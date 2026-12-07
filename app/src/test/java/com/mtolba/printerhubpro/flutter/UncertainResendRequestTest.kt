@@ -9,7 +9,7 @@ import org.junit.Test
  * 50.45: the resend of unconfirmed pages never happens without a second, explicit answer, and never sends when the
  * request is missing its job or carries no answer at all.
  *
- * Written against the real signatures; not compiled or run by the author.
+ * Written against the real signatures; compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class UncertainResendRequestTest {
 

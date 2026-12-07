@@ -12,7 +12,7 @@ import org.robolectric.RobolectricTestRunner
 
 /**
  * Spec 8.41: a text file's encoding is read, not assumed, and the printed page carries the same letters
- * the screen said it read. Written, not compiled, not run.
+ * the screen said it read. Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 @RunWith(RobolectricTestRunner::class)
 class TextSourceTextTest {

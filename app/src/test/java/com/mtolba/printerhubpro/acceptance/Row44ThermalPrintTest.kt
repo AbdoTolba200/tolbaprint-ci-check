@@ -15,7 +15,7 @@ import org.junit.Test
  * are the exact strings and bytes the code documents, worked out by hand from the source.
  * 44.4 needs two real devices and stays @Ignore.
  *
- * Status: written, not compiled, not run.
+ * Status: written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class Row44ThermalPrintTest {
 

@@ -9,7 +9,7 @@ import org.junit.Test
  * 50.45 acceptance: the record shows the source of every decision - every reason on the plan line, and the decision
  * and its source on the answer line.
  *
- * Written against the real signatures; not compiled or run by the author.
+ * Written against the real signatures; compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class RecoveryDecisionRecordTest {
 

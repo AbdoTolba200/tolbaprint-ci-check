@@ -12,7 +12,7 @@ import java.util.UUID
 
 /**
  * Area C, rows 11.2 (state, source, result, error fields) and 37.8. Written against the real
- * signatures; not compiled or run by the author.
+ * signatures; compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class AreaCJobTrackingRowsTest {
 
@@ -87,7 +87,7 @@ class AreaCJobTrackingRowsTest {
     }
 }
 
-/** Row 11.2 whole-row check on JobTrackingEngine.apply. Written, not compiled, not run by the author. */
+/** Row 11.2 whole-row check on JobTrackingEngine.apply. Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). */
 class AreaCJobRecordFieldsTest {
     @Test
     fun `row 11-2 apply keeps the fields set at submission and never invents confirmed pages or ids`() {
@@ -121,7 +121,7 @@ class AreaCJobRecordFieldsTest {
     }
 }
 
-/** 50.4 ordering: a SUCCESS event is final and carries a finish time. Written, not compiled, not run by the author. */
+/** 50.4 ordering: a SUCCESS event is final and carries a finish time. Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). */
 class AreaCSuccessFinishTimeTest {
     @Test
     fun `a SUCCESS event sets completedAt and submittedAt like COMPLETED`() {

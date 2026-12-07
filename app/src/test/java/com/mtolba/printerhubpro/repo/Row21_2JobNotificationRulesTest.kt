@@ -10,7 +10,7 @@ import org.junit.Test
  * Row 21.2, the job half, whole: accepted, started, completed only on confirmation, failed, one switch per type,
  * and no "completed" for a transfer that merely finished. The printer-alert half (offline, paper out, toner low,
  * critical error, each with its switch) is PrinterAlertTransitionsTest's. Not covered here: the notification
- * actually appearing for the user, and the settings screen. Written, not compiled, not run.
+ * actually appearing for the user, and the settings screen. Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class Row21_2JobNotificationRulesTest {
     private val all = NotificationPrefs()

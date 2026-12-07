@@ -1,0 +1,203 @@
+# ---------------------------------------------------------------------------
+# Instrumented rig: the androidTest suite against the simulated printers.
+#
+# Two things a future reader gets wrong, so they are here at the top:
+#
+# 1. This must run with sudo, or with CAP_NET_BIND_SERVICE. The app's manual-add
+#    probe dials the typed address on 631, 9100 and 515, and 631 and 515 are
+#    privileged. On an unprivileged runner the rig silently reduces to RAW/9100
+#    only, and every IPP or LPD result from it is a statement about the rig, not
+#    about the app. The preflight below is what makes that visible instead of
+#    silent.
+#
+# 2. app/src/androidTest has never been compiled by CI. This job is its first
+#    compile, not its first run. A failure in assembleDebugAndroidTest is not a
+#    regression: it is the first thing anyone has ever learned about those ten
+#    files. That is why the two assemble steps are separate from the test step.
+#
+# Manual only. A job that runs on every push spends the account's included
+# compute on tests that are not ready to be trusted yet, and an emulator job is
+# roughly 15-20 billable minutes each time.
+# ---------------------------------------------------------------------------
+name: instrumented-rig
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  # One rig at a time: two emulators on one runner is two half-working rigs.
+  group: instrumented-rig
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  instrumented:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      SIM_DIR: tools/printer-sim
+      CAPTURE_DIR: ${{ runner.temp }}/capture
+      HARNESS_LOG_DIR: ${{ runner.temp }}/harness-logs
+      HARNESS_OUT: ${{ runner.temp }}/harness.out
+      ARTIFACTS: ${{ runner.temp }}/artifacts
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Enable KVM group perms
+        # Documented setup for hardware acceleration on 2-vCPU hosted Linux
+        # runners (github.blog changelog, 2024-04-02). Without it the emulator
+        # runs without KVM and the boot wait below times out.
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: "Preflight - can this rig hold the ports the app dials"
+        # Runs before anything expensive. A BLOCKED verdict here costs two
+        # minutes; discovering it after a 12-minute build costs the run.
+        run: |
+          set -o pipefail
+          cd "$SIM_DIR"
+          sudo -E env "PATH=$PATH" python3 -m tolbaprint_sim.rig_preflight \
+            | tee "$RUNNER_TEMP/preflight.txt"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::error::rig preflight did not return READY - the paths named above are missing, and an emulator run from here would report the rig's limits as the app's behaviour"
+            exit 1
+          fi
+
+      - name: Start the harness under sudo
+        run: |
+          set -euo pipefail
+          mkdir -p "$CAPTURE_DIR" "$HARNESS_LOG_DIR" "$ARTIFACTS"
+          chmod -R 0777 "$CAPTURE_DIR" "$HARNESS_LOG_DIR"
+          cd "$SIM_DIR"
+          sudo -E env "PATH=$PATH" python3 -m tolbaprint_sim.cli serve \
+            --scenario healthy \
+            --capture-dir "$CAPTURE_DIR" \
+            --escl-port 8080 \
+            --control-port 8099 \
+            --log-dir "$HARNESS_LOG_DIR" > "$HARNESS_OUT" 2>&1 &
+          echo $! | sudo tee /var/run/tolba-harness.pid > /dev/null
+
+      - name: Verify the ports are bound, not assumed
+        # A process being alive is not a port being bound. This asks each port the
+        # app dials whether it accepts a connection, and prints which do not.
+        run: |
+          set -euo pipefail
+          cd "$SIM_DIR"
+          for attempt in $(seq 1 20); do
+            if python3 -m tolbaprint_sim.rig_preflight --check-ports; then
+              echo "harness ports are up"
+              cat "$HARNESS_OUT"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::the harness did not bind 631/9100/515/8080; harness output follows"
+          cat "$HARNESS_OUT" || true
+          exit 1
+
+      - name: Assemble debug APK
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: Assemble the instrumented test APK (first compile of this source set)
+        # Its own step on purpose: if this fails, the log line says "the ten
+        # androidTest files have never compiled" rather than burying it inside a
+        # red test step. Report the count and file:line; do not fix them here.
+        run: ./gradlew --no-daemon assembleDebugAndroidTest
+
+      - name: Run the instrumented suite on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
+          emulator-boot-timeout: 600
+          disable-animations: true
+          script: |
+            set -o pipefail
+            adb logcat -c
+            ./gradlew --no-daemon connectedAndroidTest | tee "$RUNNER_TEMP/connected.out"
+
+      - name: Collect artifacts
+        if: always()
+        run: |
+          set -uo pipefail
+          mkdir -p "$ARTIFACTS"
+          adb logcat -d > "$ARTIFACTS/logcat.txt" || true
+          adb exec-out screencap -p > "$ARTIFACTS/screen.png" || true
+          cp -r "$CAPTURE_DIR" "$ARTIFACTS/capture" || true
+          cp -r "$HARNESS_LOG_DIR" "$ARTIFACTS/harness-logs" || true
+          cp "$HARNESS_OUT" "$ARTIFACTS/harness.out" || true
+          cp "$RUNNER_TEMP/preflight.txt" "$ARTIFACTS/" || true
+          cp "$RUNNER_TEMP/connected.out" "$ARTIFACTS/" || true
+          cp -r app/build/outputs/androidTest-results "$ARTIFACTS/" || true
+          cp -r app/build/reports/androidTests "$ARTIFACTS/" || true
+          python3 -m tolbaprint_sim.instrumented_report \
+            --results app/build/outputs/androidTest-results/connected \
+            --run-log "$(ls "$HARNESS_LOG_DIR"/*.jsonl 2>/dev/null | head -1)" \
+            --capture "$CAPTURE_DIR" > "$ARTIFACTS/instrumented-report.txt" 2>&1 || true
+          cat "$ARTIFACTS/instrumented-report.txt" || true
+
+      - name: Claim A and claim B, side by side
+        # Claim A is the app's own account; claim B is the device's. They are
+        # different proofs and this step refuses to let one stand in for the
+        # other: if the app says it reached a device the device never saw, or the
+        # device saw traffic no app path claims, that disagreement is the finding.
+        if: always()
+        run: |
+          set -uo pipefail
+          A=0; B=0
+          # The marker is the subnet sweep's count line, not the log tag: the tag
+          # prints on every sweep, including one where nothing answered, so it
+          # proves the code path ran and nothing about a device. A non-zero count
+          # means at least one host answered a probe.
+          # CAVEAT: that line belongs to the sweep. The manual-add path probes one
+          # typed address and never sweeps, so a job that drives manual add will
+          # never emit it and needs that path's own marker. A grep that cannot
+          # match reads as "the app did nothing" when it means "we looked for the
+          # wrong thing".
+          if grep -Eq 'LAN scan found [1-9][0-9]* candidates' "$ARTIFACTS/logcat.txt" 2>/dev/null; then A=1; fi
+          if [ -s "$CAPTURE_DIR/index.jsonl" ]; then
+            B=$(grep -c . "$CAPTURE_DIR/index.jsonl" 2>/dev/null || echo 0)
+          fi
+          echo "claim A (the app's own log lines naming the network tools): $A"
+          echo "claim B (capture entries the device recorded):              $B"
+          if [ "$A" -eq 0 ] && [ "$B" -eq 0 ]; then
+            echo "::error::neither claim is present: nothing reached the device and nothing tried"
+            exit 1
+          fi
+          if [ "$A" -ne 0 ] && [ "$B" -eq 0 ]; then
+            echo "::error::claim A without claim B - the app reports reaching a device that recorded nothing"
+            exit 1
+          fi
+          if [ "$A" -eq 0 ] && [ "$B" -ne 0 ]; then
+            echo "::error::claim B without claim A - the device recorded traffic that no app path accounts for"
+            exit 1
+          fi
+          echo "both claims present. This is the manual-add path only: multicast discovery is not carried by an emulator's network and stays unwitnessed."
+
+      - name: Stop the harness
+        if: always()
+        run: |
+          if sudo test -f /var/run/tolba-harness.pid; then
+            sudo kill "$(sudo cat /var/run/tolba-harness.pid)" || true
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: instrumented-rig-artifacts
+          path: ${{ runner.temp }}/artifacts
+          if-no-files-found: warn

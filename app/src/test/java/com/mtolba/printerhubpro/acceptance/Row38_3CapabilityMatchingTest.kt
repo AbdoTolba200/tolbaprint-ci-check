@@ -12,7 +12,7 @@ import org.junit.Test
  * Row 38.3 Capability Matching: a printer that lacks a mandatory capability is excluded, the
  * qualified ones are ranked, and the result is explained.
  *
- * Status: written, not compiled, not run.
+ * Status: written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class Row38_3CapabilityMatchingTest {
 

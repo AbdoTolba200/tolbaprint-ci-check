@@ -13,7 +13,7 @@ import org.junit.Test
  * Row 38.8 Progress Semantics: Sent, Accepted, Completed and Unknown are different states and are
  * never mixed up. Drives the real journal through each state and asserts what separates them.
  *
- * Status: written, not compiled, not run.
+ * Status: written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class Row38_8ProgressSemanticsTest {
 

@@ -1,4 +1,4 @@
-// 50.65 history thumbnail. Written, not compiled, not run: CI is its first answer.
+// 50.65 history thumbnail. Written, and run by CI's flutter-test job (run 47797090795, green: 1931 passed, 1 skipped), which was its first answer.
 import 'dart:convert';
 import 'dart:typed_data';
 

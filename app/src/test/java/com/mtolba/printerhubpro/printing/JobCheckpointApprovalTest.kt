@@ -9,7 +9,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-/** Row 34.25 approval record. Written, not compiled, not run by the author. */
+/** Row 34.25 approval record. Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). */
 @RunWith(RobolectricTestRunner::class)
 class JobCheckpointApprovalTest {
     @get:Rule val tmp = TemporaryFolder()

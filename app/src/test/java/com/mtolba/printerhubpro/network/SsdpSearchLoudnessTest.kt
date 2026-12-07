@@ -9,7 +9,7 @@ import org.junit.Test
 
 /**
  * The scan's own SSDP read must not turn "the search did not run" into "nobody answered".
- * Written, not compiled, not run here: the applier's Kotlin unit-test job must show it passing.
+ * Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green), the applier's job, which shows it passing.
  */
 class SsdpSearchLoudnessTest {
 

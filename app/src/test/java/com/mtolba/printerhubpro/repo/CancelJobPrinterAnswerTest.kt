@@ -31,7 +31,7 @@ import org.robolectric.annotation.SQLiteMode
  * Mutations: report success from the local state instead of the printer result and test 3 fails; call the printer
  * before requestCancel and test 2 fails; drop the terminal-state guard and test 1 fails.
  *
- * Written, not compiled, not run.
+ * Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])

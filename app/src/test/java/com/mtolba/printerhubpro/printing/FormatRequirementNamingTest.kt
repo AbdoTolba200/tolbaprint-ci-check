@@ -7,7 +7,7 @@ import org.junit.Test
 
 /**
  * Spec 8.47: when a format needs an engine or a system service, the app names the requirement instead of
- * failing later. Written, not compiled, not run.
+ * failing later. Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class FormatRequirementNamingTest {
 

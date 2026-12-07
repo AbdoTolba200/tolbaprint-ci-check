@@ -7,7 +7,7 @@ import java.io.File
 /**
  * 11.3: the migration chain and the exported Room schema agree. Room writes schemas/<db>/<version>.json
  * on every build (room.schemaLocation in app/build.gradle), so after kapt the file for the LAST migration's
- * end version must exist, say that version, and carry what that step added. Written, not compiled, not run:
+ * end version must exist, say that version, and carry what that step added. Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green):
  * this reads files the build generates, so it can only be judged in CI.
  */
 class Row11_3MigrationChainSchemaTest {

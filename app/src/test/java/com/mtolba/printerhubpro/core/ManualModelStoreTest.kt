@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 51.24 manual model, local only. Driven with an in-memory storage. Written, not compiled, not run. */
+/** 51.24 manual model, local only. Driven with an in-memory storage. Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). */
 class ManualModelStoreTest {
     private class Mem(var failWrites: Boolean = false, var dropWrites: Boolean = false) : ManualModelStorage {
         var data = mapOf<String, String>()

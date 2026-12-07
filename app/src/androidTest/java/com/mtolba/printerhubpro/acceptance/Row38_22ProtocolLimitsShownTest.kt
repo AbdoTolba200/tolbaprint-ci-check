@@ -29,7 +29,7 @@ import org.junit.runner.RunWith
  * hardware test reads the job row a real RAW or LPD print left behind.
  * Exact observation: docs/ACCEPTANCE_HARNESS.md, 38.22.
  *
- * Status: written, not compiled, not run.
+ * Status: written, compiled and run by CI's androidtest job (run 47529121474, green: 20 tests, 0 failed, 9 skipped).
  */
 @RunWith(AndroidJUnit4::class)
 class Row38_22ProtocolLimitsShownTest {

@@ -5,7 +5,7 @@
 // with no reprint call at all, and an unreadable answer must never be read as a
 // yes. A reprint that fires when the host said no is a second sheet of paper.
 //
-// State: written, not compiled, not run.
+// State: written, and run by CI's flutter-test job (run 47797090795, green: 1931 passed, 1 skipped).
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';

@@ -11,7 +11,7 @@ import org.junit.Test
  * 34.24 for USB and Bluetooth. These tests cover the decision in SendWriteTracker and what the journal does with
  * it. They do NOT prove PrinterNetworkTools.sendUsbBytes, sendThermalUsb, sendBluetoothBytes or
  * sendThermalBluetooth call the tracker correctly: UsbDeviceConnection and BluetoothSocket cannot run here.
- * Written, not compiled, not run.
+ * Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class SendWriteTrackerTest {
     private fun runFailure(key: String, e: Exception): JobCheckpoint {

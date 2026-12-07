@@ -6,7 +6,7 @@ import org.junit.Test
 
 /**
  * 34.4 / 34.7 / 34.19: what recoveryPlanFor feeds the planner. The repository method itself needs Room and is not
- * covered here; this pins the evidence step it uses. Written, not compiled, not run.
+ * covered here; this pins the evidence step it uses. Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class Row34RecoveryPlanFromJournalTest {
     @Test fun onlyConfirmedUnitsAreConfirmedAndInFlightOnesAreUnknown() {

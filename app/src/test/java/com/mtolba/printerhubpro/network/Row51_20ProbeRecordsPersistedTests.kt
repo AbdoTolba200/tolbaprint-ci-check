@@ -9,7 +9,7 @@ import org.junit.Test
 
 /**
  * Spec 51.18-51.20 wiring: the readers go through the guard and their result and duration are written into
- * the stored evidence. Written, not compiled, not run.
+ * the stored evidence. Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class Row51_20ProbeRecordsPersistedTests {
 

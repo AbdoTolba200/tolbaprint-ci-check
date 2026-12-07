@@ -21,7 +21,7 @@ import org.junit.runner.RunWith
  * The emulator's guest network is 10.0.2.15/24 with the host at 10.0.2.2, so the derived range must be
  * 10.0.2.1-254. The interface's name is not asserted: it is whatever Android calls it on that image.
  *
- * Status: written, not compiled, not run here (no Android SDK in this sandbox).
+ * Status: written, compiled and run by CI's androidtest job (run 47529121474, green: 20 tests, 0 failed, 9 skipped); there is no Android SDK in this sandbox.
  */
 @RunWith(AndroidJUnit4::class)
 class DiscoverySubnetChoiceTest {

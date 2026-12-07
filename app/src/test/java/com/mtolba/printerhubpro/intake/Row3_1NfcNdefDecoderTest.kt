@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Row 3.1, NFC tag reading. Pure JVM: the decoder touches no Android class. Written, not compiled, not run. */
+/** Row 3.1, NFC tag reading. Pure JVM: the decoder touches no Android class. Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). */
 class Row3_1NfcNdefDecoderTest {
     private fun uriRecord(code: Int, rest: String) = NdefRecordData(
         NfcNdefDecoder.TNF_WELL_KNOWN, "U".toByteArray(),

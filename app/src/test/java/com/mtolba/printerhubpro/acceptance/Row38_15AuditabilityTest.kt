@@ -12,7 +12,7 @@ import org.junit.Test
  * on can be recovered. Checks the plan's explanation, its record and the rejection reasons.
  * The database half (the record stored next to the job) is outside this JVM test.
  *
- * Status: written, not compiled, not run.
+ * Status: written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class Row38_15AuditabilityTest {
 

@@ -37,7 +37,7 @@ import org.robolectric.annotation.SQLiteMode
  *  - Job fields are asserted only for the four the file is responsible for; the job's own history rows
  *    (job_events) are not exported at all and are not checked here.
  *
- * Written, not compiled, not run: CI's Kotlin unit-test job is the first compile.
+ * Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green), which was its first compile.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])

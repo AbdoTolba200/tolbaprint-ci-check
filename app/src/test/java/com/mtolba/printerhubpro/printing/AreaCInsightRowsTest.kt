@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Area C, rows 29.3, 35.4, 35.5, 35.6. Written against the real signatures; not compiled or run by the author. */
+/** Area C, rows 29.3, 35.4, 35.5, 35.6. Written against the real signatures; compiled and run by CI's Kotlin unit-test job (run 47797868579, green). */
 class AreaCInsightRowsTest {
 
     private fun printer(id: String, manufacturer: String? = null, model: String? = null, firmware: String? = null, accessories: List<String>? = null, reasons: List<String> = emptyList()) =

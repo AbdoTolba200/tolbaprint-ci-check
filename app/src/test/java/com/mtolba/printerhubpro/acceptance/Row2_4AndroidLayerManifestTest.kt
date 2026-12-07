@@ -17,7 +17,7 @@ import org.w3c.dom.Element
  * permission and a foreground service permission. USB OTG: I found NO USB permission, feature or
  * intent filter in the manifest, so that clause is NOT asserted and the row stays partial.
  * Nothing here shows behaviour on a device.
- * Status: written, not compiled, not run.
+ * Status: written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class Row2_4AndroidLayerManifestTest {
     private val repoRoot: File = generateSequence(File("").absoluteFile) { it.parentFile }

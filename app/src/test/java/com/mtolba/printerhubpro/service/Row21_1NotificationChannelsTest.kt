@@ -28,7 +28,7 @@ import org.robolectric.annotation.Config
  *  - It does not check the channel copy against the Arabic strings beyond "not blank"; wording is the string
  *    resources' business.
  *
- * Written, not compiled, not run: CI's Kotlin unit-test job is the first compile.
+ * Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green), which was its first compile.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])

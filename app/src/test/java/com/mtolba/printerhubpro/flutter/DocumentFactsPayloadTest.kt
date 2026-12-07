@@ -7,7 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Status: written, not compiled, not run. Mapper only; the activity wiring is tested by nothing. */
+/** Status: written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). Mapper only; the activity wiring is tested by nothing. */
 class DocumentFactsPayloadTest {
     @Test fun `an unread document has every fact null and is not readable`() {
         val m = DocumentFactsPayload.from(null, "PDF")

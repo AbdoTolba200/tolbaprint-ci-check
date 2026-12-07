@@ -12,7 +12,7 @@ import org.junit.Test
  * the splash, which is the empty screen the row exists to prevent. Remove one branch from [InitialScreen.forAction] and
  * the matching assertion below fails by name.
  *
- * Written against the real signatures; not compiled or run by the author.
+ * Written against the real signatures; compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class InitialScreenTest {
 

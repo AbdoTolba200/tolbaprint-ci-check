@@ -21,7 +21,7 @@ import org.robolectric.annotation.Config
  * Covered on the JVM by the pure decision code only: blank vs inked pixels, mixed page sizes warning and
  * rejection, duplex and colour refusals reported with their reasons, copies carried into the needs. Not covered: opening real multi-page
  * PDFs and rendering pages (needs a device or Robolectric with real PDFs). Row stays partial.
- * Status: written, not compiled, not run.
+ * Status: written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])

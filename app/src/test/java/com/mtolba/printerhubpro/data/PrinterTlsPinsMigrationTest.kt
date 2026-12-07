@@ -15,7 +15,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Spec 42.2 / v14 -> v15. Written, not compiled, not run.
+ * Spec 42.2 / v14 -> v15. Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  * The table MIGRATION_14_15 creates must be the table Room itself creates for PrinterTlsPinEntity, and a pin must
  * survive the REPLACE writes the printers row gets.
  */

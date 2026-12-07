@@ -14,7 +14,7 @@ import org.junit.Test
  * acceptance/Row38_18 (androidTest) and the existing PaperSelectionGuardTest; this class covers
  * the size and weight constraints in the engine.
  *
- * Status: written, not compiled, not run.
+ * Status: written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class Row38_5TraySelectionTest {
 

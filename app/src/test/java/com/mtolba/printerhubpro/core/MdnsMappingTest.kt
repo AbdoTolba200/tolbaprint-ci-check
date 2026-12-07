@@ -17,7 +17,7 @@ import org.junit.Test
  * order, merge, flags, guess, path, TXT string) are asserted in Rust,
  * `native/printer_core/tests/mdns_wire.rs`.
  *
- * Written, not compiled, not run here: the applier's Kotlin unit-test job must show this class
+ * Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green), the applier's job, which shows this class
  * passing. Each test says what it would catch.
  */
 class MdnsMappingTest {

@@ -10,7 +10,7 @@ import org.junit.Test
 
 /**
  * Spec 8.48-8.52: a job over several documents keeps the user's order, applies a job-wide option to
- * every document, and lets one document override it. Written, not compiled, not run.
+ * every document, and lets one document override it. Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class PrintJobSessionTest {
 

@@ -9,7 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** 36.4 source record and part shape (plain JVM). partPlanFor itself needs the repository and is not covered. Written, not compiled, not run. */
+/** 36.4 source record and part shape (plain JVM). partPlanFor itself needs the repository and is not covered. Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). */
 class Row36_4RecoverySourceTest {
     private fun store(max: Int = 200) = RecoverySourceStore(File.createTempFile("recovery-src", ".tsv").also { it.delete() }, max)
     private fun u(copy: Int, page: Int) = UnitKey(copy, page, copy * 100 + page)

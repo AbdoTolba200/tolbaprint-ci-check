@@ -4,7 +4,7 @@
 // PrintSetupVm it actually reads, so the assertion is about what the user sees
 // and what the widget does, not about the bridge's answer alone.
 //
-// State: written, not compiled, not run.
+// State: written, and run by CI's flutter-test job (run 47797090795, green: 1931 passed, 1 skipped).
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';

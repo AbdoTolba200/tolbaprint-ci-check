@@ -12,7 +12,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** Status: written, not compiled, not run. */
+/** Status: written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). */
 class PrintJobNeedsBuilderPayloadTest {
     private fun payload(
         copies: Int = 1, paper: PaperSize = PaperSize.UNKNOWN, color: ColorMode = ColorMode.AUTO,

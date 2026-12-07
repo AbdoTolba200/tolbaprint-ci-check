@@ -7,7 +7,7 @@ import org.junit.Test
 
 /**
  * Spec 8.47: the requirement named at pick time is checked again at submit, in the same words.
- * Written, not compiled, not run.
+ * Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class SubmitRequirementGateTest {
 

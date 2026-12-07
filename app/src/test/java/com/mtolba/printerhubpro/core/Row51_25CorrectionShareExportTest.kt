@@ -11,7 +11,7 @@ import org.robolectric.annotation.Config
 
 /**
  * Row 51.25 as far as it is built: a local, reviewable file with the network details removed. NOT built: any upload or
- * server. Every sensitive field is put in below and none may survive. Written, not compiled, not run.
+ * server. Every sensitive field is put in below and none may survive. Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])

@@ -9,7 +9,7 @@ import org.junit.Test
  * 50.45: the plan says which printer the job started on, so the surface can tell "continue here" from "continue
  * somewhere else" without guessing.
  *
- * Written against the real signatures; not compiled or run by the author.
+ * Written against the real signatures; compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class RecoveryPlanOriginalPrinterTest {
 

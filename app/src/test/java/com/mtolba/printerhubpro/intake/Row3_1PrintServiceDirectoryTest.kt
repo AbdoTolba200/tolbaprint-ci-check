@@ -13,7 +13,7 @@ import org.robolectric.RobolectricTestRunner
 /**
  * Row 3.1, print service enumeration. The XML parse runs under Robolectric because Xml.newPullParser
  * is an android.jar stub. Opening a real service screen needs a device with a third-party print service.
- * Written, not compiled, not run.
+ * Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 @RunWith(RobolectricTestRunner::class)
 class Row3_1PrintServiceDirectoryTest {

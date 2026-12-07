@@ -13,7 +13,7 @@ import java.net.URL
  * so what stops a pasted or redirected link from reaching this device or the cloud metadata
  * address is the code these tests pin. If one fails, do not edit the test to pass: a guard changed.
  *
- * Written, not compiled, not run: CI is its first answer.
+ * Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green), which was its first answer.
  */
 class ArticleSsrfGuardTest {
 

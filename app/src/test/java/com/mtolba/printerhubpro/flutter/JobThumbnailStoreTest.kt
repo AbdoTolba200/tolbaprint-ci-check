@@ -8,7 +8,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 
-// Written, not compiled, not run. CI is its first answer.
+// Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green), which was its first answer.
 class JobThumbnailStoreTest {
     @get:Rule val tmp = TemporaryFolder()
     private val bytes = byteArrayOf(1, 2, 3, 4, 5)

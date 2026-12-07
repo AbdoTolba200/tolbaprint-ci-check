@@ -16,7 +16,7 @@ import org.robolectric.RobolectricTestRunner
 
 /**
  * Spec 8.2/8.3: the preview's page count is the print write's page count, because both come from
- * [TextPageLayout.lineMetrics] and [TextPageSplitter]. Written, not compiled, not run.
+ * [TextPageLayout.lineMetrics] and [TextPageSplitter]. Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 @RunWith(RobolectricTestRunner::class)
 class TextPagePreviewTest {

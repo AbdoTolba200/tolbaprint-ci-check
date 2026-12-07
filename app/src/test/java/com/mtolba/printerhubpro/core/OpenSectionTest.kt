@@ -11,7 +11,7 @@ import org.junit.Test
  * Remove a name from [OpenSection.KNOWN] and the first test fails by name; make [OpenSection.normalize] return a
  * default instead of null and the last two tests fail.
  *
- * Written against the real signatures; not compiled or run by the author.
+ * Written against the real signatures; compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class OpenSectionTest {
 

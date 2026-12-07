@@ -16,7 +16,7 @@ import org.junit.Test
  * because PrinterSnapshot has an `internal` constructor. The hardware half stays in
  * Row38_20CopyPageStateTest (androidTest, @Ignore).
  *
- * Status: written, not compiled, not run.
+ * Status: written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class Row38_20CopyPageStatePlannerTest {
 

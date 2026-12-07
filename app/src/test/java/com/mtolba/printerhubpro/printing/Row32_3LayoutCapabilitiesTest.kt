@@ -6,7 +6,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-/** Row 32.3 capability half: scaling and margins from what the printer reported only. org.json needs Robolectric. Written, not compiled, not run. */
+/** Row 32.3 capability half: scaling and margins from what the printer reported only. org.json needs Robolectric. Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). */
 @RunWith(RobolectricTestRunner::class)
 class Row32_3LayoutCapabilitiesTest {
     private fun a(vararg p: Pair<String, String>) = p.toList()

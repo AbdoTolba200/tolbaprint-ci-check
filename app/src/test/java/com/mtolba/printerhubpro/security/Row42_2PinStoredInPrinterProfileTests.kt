@@ -10,7 +10,7 @@ import org.junit.Test
 
 /**
  * Spec 42.2, storage part: the pin lives in the printer's profile (a per-printer record), per host and port.
- * Written, not compiled, not run. The UI parts of 42.2 (showing the fingerprint, explicit approval, the warning
+ * Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). The UI parts of 42.2 (showing the fingerprint, explicit approval, the warning
  * on change) are not covered here.
  */
 class Row42_2PinStoredInPrinterProfileTests {

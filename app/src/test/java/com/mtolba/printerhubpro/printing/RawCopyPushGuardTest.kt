@@ -25,7 +25,7 @@ import java.util.UUID
  * drive the RAW loop against a device that drops the ack, that test replaces this one.
  * The second test runs the engine with that same predicate and shows what the label becomes and that later copies
  * are never started; it passes with or without the repository line, because it supplies the predicate itself.
- * Written, not compiled, not run. Lands in the same commit as p6, which it depends on.
+ * Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). Lands in the same commit as p6, which it depends on.
  */
 class RawCopyPushGuardTest {
     @Test

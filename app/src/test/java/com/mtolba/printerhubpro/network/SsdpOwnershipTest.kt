@@ -22,7 +22,7 @@ import org.junit.Test
  * list is the debt, not a loophole: adding a file to it is a decision someone has to write
  * down here, in a diff a reviewer sees.
  *
- * Written, not compiled, not run here: the applier's Kotlin unit-test job must show this
+ * Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green), the applier's job, which shows this
  * class passing.
  */
 class SsdpOwnershipTest {

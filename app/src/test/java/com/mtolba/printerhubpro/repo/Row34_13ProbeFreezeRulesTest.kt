@@ -7,7 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Row 34.13 / 33.6 wiring rule. Not covered: the monitor loop itself and a real unreachable printer. Written, not compiled, not run. */
+/** Row 34.13 / 33.6 wiring rule. Not covered: the monitor loop itself and a real unreachable printer. Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). */
 class Row34_13ProbeFreezeRulesTest {
     @Test fun noAnswerFreezesAPrinterThatIsNotFrozen() {
         assertEquals(Action.FREEZE, ProbeFreezeRules.decide(false, null))

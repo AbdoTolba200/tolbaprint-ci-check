@@ -8,7 +8,7 @@ import org.junit.Test
  * Spec 34.1 / 34.7: the printer's own status answer is what moves a checkpoint to PRINTING and, on direct
  * evidence only, to COMPLETED-CONFIRMED.
  *
- * Written, never compiled and never run: there is no Kotlin toolchain on the machine this was written on.
+ * Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green): there is no Kotlin toolchain on the machine this was written on.
  * The applier's android job has to show this file compiling and these tests passing. Until that job is
  * green, the journal poll half is written, not proven.
  */

@@ -16,7 +16,7 @@ import org.junit.Test
  * unit-test source set of the same module. The hardware half stays in
  * Row38_19FaultConfirmedPagesTest (androidTest, @Ignore).
  *
- * Status: written, not compiled, not run.
+ * Status: written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class Row38_19ConfirmedPagesPlannerTest {
 

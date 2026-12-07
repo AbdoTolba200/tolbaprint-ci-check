@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Rows 32.2 (per-page orientation) and 32.3 (margins and scaling). Written, not compiled, not run by the author. */
+/** Rows 32.2 (per-page orientation) and 32.3 (margins and scaling). Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). */
 class AreaCLayoutRowsTest {
 
     private fun printer(id: String, scalings: Set<String>? = null, minMargin: Int? = null) = PrinterSnapshot(

@@ -13,7 +13,7 @@ import org.robolectric.annotation.Config
  * (2525, 1234) ports are probed; 80/443 are web ports and never chosen as a print-protocol probe; an open port alone
  * adds nothing that is not a known or configured print port; the count is capped. NOT covered by this file: that the
  * probe is read-only and withholds IPP until HTTP is proven (adaptive probe, Rust), IPPS 443 handling, and any
- * real printer. So 3.3 stays partial. Written, not compiled, not run.
+ * real printer. So 3.3 stays partial. Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])

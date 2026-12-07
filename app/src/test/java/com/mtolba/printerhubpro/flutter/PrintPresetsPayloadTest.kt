@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Status: written, not compiled, not run. */
+/** Status: written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). */
 class PrintPresetsPayloadTest {
     private fun support(duplex: String = "", quality: String = "", media: String = "", sizes: String = "", cmax: Int? = null) =
         PrintPresetsPayload.supportFrom(sizes, quality, "", duplex, "", media, "", null, cmax)

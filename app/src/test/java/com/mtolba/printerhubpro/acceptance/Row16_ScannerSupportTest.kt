@@ -15,7 +15,7 @@ import org.junit.Test
  * NOT covered: Scanner Discovery (mDNS, no JVM path), a real device, and 16.1 (the extensible
  * architecture, only covered by EslScanPlanTest and EslScanTransportTest which I have not rerun),
  * and 16.3 camera capture/crop/edge/perspective/multi-page/PDF export (device only).
- * Status: written, not compiled, not run. 16.2 and 16.3 stay partial.
+ * Status: written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). 16.2 and 16.3 stay partial.
  */
 class Row16_ScannerSupportTest {
     private val xml = """

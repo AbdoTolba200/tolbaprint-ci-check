@@ -8,7 +8,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** What applyCapabilityQueryReply does, minus the database: reply JSON -> firmwareVersionOf -> merge with the stored value. Written, not compiled, not run. */
+/** What applyCapabilityQueryReply does, minus the database: reply JSON -> firmwareVersionOf -> merge with the stored value. Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class FirmwareFromQueryReplyTest {

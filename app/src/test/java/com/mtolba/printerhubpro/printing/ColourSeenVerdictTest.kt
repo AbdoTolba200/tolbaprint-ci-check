@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** Extends, and does not replace, the existing ColourSampleAggregator tests. Status: written, not compiled, not run. */
+/** Extends, and does not replace, the existing ColourSampleAggregator tests. Status: written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). */
 class ColourSeenVerdictTest {
     @Test fun `colour in a partial sample is seen`() =
         assertEquals(true, ColourSeenVerdict.of(listOf(true, false), 2, 50))

@@ -10,7 +10,7 @@ import org.junit.Test
  * 36.4, driven with a real journal on an in-memory store (the fake): a recovery part starts only
  * on a named printer with the user's yes, carries only the planner's units, and lands in the
  * journal under the original's group with the next part index. Needs C batches 5, 6 (partsOf), 11, 12.
- * Written, not compiled, not run.
+ * Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class RecoveryPartStartTest {
     private fun journal() = JobCheckpointJournal(InMemoryCheckpointStore(), { 1_000L })

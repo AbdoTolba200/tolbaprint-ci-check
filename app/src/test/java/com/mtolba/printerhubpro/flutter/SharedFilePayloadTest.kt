@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** Status: written, not compiled, not run. Mapper only; the event and the gate flag are untested. */
+/** Status: written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). Mapper only; the event and the gate flag are untested. */
 class SharedFilePayloadTest {
     @Test fun `no file means hasFile false and nothing else`() =
         assertEquals(mapOf<String, Any?>("hasFile" to false), SharedFilePayload.of(0, null, null, null, null, null, null))

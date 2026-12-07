@@ -5,7 +5,7 @@
 // printer with no note shows no note line rather than an empty one, and that the
 // row still reports its own tap.
 //
-// State: written, not compiled, not run.
+// State: written, and run by CI's flutter-test job (run 47797090795, green: 1931 passed, 1 skipped).
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';

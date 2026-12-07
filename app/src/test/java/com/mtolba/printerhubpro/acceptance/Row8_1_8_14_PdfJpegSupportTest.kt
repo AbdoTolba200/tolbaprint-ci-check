@@ -9,7 +9,7 @@ import org.junit.Test
  * gives a PDF and a JPEG at intake is tested, using real file-signature bytes (%PDF-, FF D8 FF),
  * a wrong extension, and a wrong MIME. NOT covered: PdfRenderer page counting and bitmap decode,
  * which need a device. So both rows stay partial: intake is tested, rendering is not.
- * Status: written, not compiled, not run.
+ * Status: written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class Row8_1_8_14_PdfJpegSupportTest {
     private val pdfHead = "%PDF-1.7\n".toByteArray()

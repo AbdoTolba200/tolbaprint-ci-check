@@ -10,7 +10,7 @@ import org.junit.Test
  * Rows 46.2 and 46.4, the parts a JVM can prove from a catalog document held in memory (no network, so this is also the
  * offline fallback path): lookup by Device ID and by company+model+Device ID, one hit only; provenance gates the image;
  * hotspots are read and malformed ones dropped. NOT covered: the real asset file, a downloadable update (46.3 has no
- * code), contribution review, and showing the image on a device (46.4 acceptance). Written, not compiled, not run.
+ * code), contribution review, and showing the image on a device (46.4 acceptance). Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class Row46_CatalogLookupAndHotspotsTest {
     private val json = """

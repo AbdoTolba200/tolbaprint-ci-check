@@ -24,7 +24,7 @@ import org.junit.Test
  *  - Printer Profiles: NO entity and NO store found. The spec asks for an independent profile per
  *    device. This is a real gap and the test records it as one (it fails if a profile entity appears
  *    without the gap list being updated, which is the intended prompt).
- * Status: written, not compiled, not run.
+ * Status: written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class Row2_5_2_6ArchitectureTest {
     private val repoRoot: File = generateSequence(File("").absoluteFile) { it.parentFile }

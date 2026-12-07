@@ -10,7 +10,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-/** Row 36.4 support: a job split across printers. Written, not compiled, not run by the author. */
+/** Row 36.4 support: a job split across printers. Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). */
 @RunWith(RobolectricTestRunner::class)
 class JobCheckpointGroupTest {
     @get:Rule val tmp = TemporaryFolder()
@@ -52,7 +52,7 @@ class JobCheckpointGroupTest {
     }
 }
 
-/** Linking of the parts of a split job (36.4). Written, not compiled, not run by the author. */
+/** Linking of the parts of a split job (36.4). Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). */
 @RunWith(RobolectricTestRunner::class)
 class JobCheckpointGroupLinkTest {
     private var now = 1_000L

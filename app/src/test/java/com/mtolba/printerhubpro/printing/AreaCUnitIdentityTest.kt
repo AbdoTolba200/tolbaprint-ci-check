@@ -5,7 +5,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Row 34.8: a unit is copy, page and side; collation is a job setting. Written, not compiled, not run by the author. */
+/** Row 34.8: a unit is copy, page and side; collation is a job setting. Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). */
 class AreaCUnitIdentityTest {
 
     @Test

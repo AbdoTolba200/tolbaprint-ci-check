@@ -26,7 +26,7 @@ import org.junit.Test
  *     repo.submitPrint - the shared entry every other print uses. When this test first ran there was no
  *     implementation at all; it now pins the one there is, as it said it would.
  *
- * Written, not compiled, not run.
+ * Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class CameraCopySinglePathGuardTest {
     private val root = "src/main/java/com/mtolba/printerhubpro"

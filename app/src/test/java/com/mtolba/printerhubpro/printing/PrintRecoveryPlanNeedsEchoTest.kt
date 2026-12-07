@@ -11,7 +11,7 @@ import org.junit.Test
  * Every case goes through the planner and then through the bridge shape the screen reads, so a field
  * that stops being copied from the needs, or stops being sent, fails here rather than on the card.
  *
- * Status: written, not compiled, not run.
+ * Status: written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class PrintRecoveryPlanNeedsEchoTest {
     private fun planOf(needs: JobNeeds) = PrintRecoveryPlanner.plan(

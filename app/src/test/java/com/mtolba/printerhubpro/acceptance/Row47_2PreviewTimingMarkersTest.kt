@@ -7,7 +7,7 @@ import org.junit.Test
 
 /**
  * Tests the clock only, with an injected time source. It says nothing about real preview speed.
- * Status: written, not compiled, not run.
+ * Status: written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class Row47_2PreviewTimingMarkersTest {
 

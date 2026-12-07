@@ -19,7 +19,7 @@ import org.junit.Test
  * auto-continued.
  *
  * Not covered: the live status query before classification (row 34.24 says none was found), and a
- * real dropped connection. Status: written, not compiled, not run. Row stays partial for those.
+ * real dropped connection. Status: written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). Row stays partial for those.
  */
 class Row38_11UncertainOriginalJobTest {
     private val a4 = "iso_a4_210x297mm"

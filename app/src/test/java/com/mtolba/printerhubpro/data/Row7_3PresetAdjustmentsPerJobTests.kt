@@ -25,7 +25,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Spec 7.3 / v17 -> v18. Written, not compiled, not run. The adjustments belong to the JOB: two jobs for one
+ * Spec 7.3 / v17 -> v18. Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). The adjustments belong to the JOB: two jobs for one
  * printer keep their own, and a job from before v18 reads "not recorded", never "none".
  */
 @RunWith(RobolectricTestRunner::class)

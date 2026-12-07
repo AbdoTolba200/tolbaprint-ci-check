@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Area C, queue rows 33.1, 33.2, 33.4, 33.6. Written against the real signatures; not compiled or run by the author. */
+/** Area C, queue rows 33.1, 33.2, 33.4, 33.6. Written against the real signatures; compiled and run by CI's Kotlin unit-test job (run 47797868579, green). */
 class AreaCQueueRowsTest {
 
     private fun printer(id: String, queued: Int = 0, color: Boolean? = true) = PrinterSnapshot(

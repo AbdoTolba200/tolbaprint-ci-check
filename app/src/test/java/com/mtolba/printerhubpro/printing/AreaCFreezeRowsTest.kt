@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Row 34.13 freeze. Written, not compiled, not run by the author. */
+/** Row 34.13 freeze. Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). */
 class AreaCFreezeRowsTest {
     private val q = PrintJobQueue()
 

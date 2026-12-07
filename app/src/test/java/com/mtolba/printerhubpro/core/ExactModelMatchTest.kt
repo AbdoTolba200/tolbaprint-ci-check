@@ -9,7 +9,7 @@ import org.junit.Test
  * bestModelMatch returns a model only on an exact normalized alias hit on one entry. Otherwise null, so the caller
  * (OnlinePrinterIdentityResolver) falls through to its cache and online path. The aliases below are copied from
  * assets/catalog/printer_catalog.json. The expected-wrong results in the comments are from a Python port of the old
- * scoring, not from running the old Kotlin. Written, not compiled, not run.
+ * scoring, not from running the old Kotlin. Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class ExactModelMatchTest {
     private val cat = PrinterKnowledgeCatalog.fromJson("""

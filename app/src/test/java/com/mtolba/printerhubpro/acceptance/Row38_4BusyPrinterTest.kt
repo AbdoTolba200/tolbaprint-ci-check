@@ -15,7 +15,7 @@ import org.junit.Test
  * policy on automatic switching is respected. The assertions hold whichever of the two printers
  * scores higher, because the scores themselves are the engine's and not asserted here.
  *
- * Status: written, not compiled, not run.
+ * Status: written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class Row38_4BusyPrinterTest {
 

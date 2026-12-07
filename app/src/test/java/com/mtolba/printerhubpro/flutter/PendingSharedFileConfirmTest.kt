@@ -5,7 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Status: written, not compiled, not run. */
+/** Status: written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). */
 class PendingSharedFileConfirmTest {
     private var pending: List<String> = listOf("a.pdf", "b.pdf")
     private fun confirm(prepare: suspend (String) -> String) = runBlocking {

@@ -11,7 +11,7 @@ import org.junit.Test
  * The other twelve items (add, delete, rename, default, favorite, groups, notes, manual connection, test connection,
  * refresh status, refresh capabilities, history) are covered by their own tests; groups by Row15_2PrinterGroupsTest.
  * Not covered: the edit screen and the browser launch (host), and editPrinter's database write (needs Room).
- * Written, not compiled, not run.
+ * Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class Row15_1EditAndWebInterfaceTest {
     @Test fun addressesMustBeRealIpsOrHostnames() {

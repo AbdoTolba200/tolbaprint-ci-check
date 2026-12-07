@@ -12,7 +12,7 @@ import org.junit.Test
  * environment instead of a literal. Proves only those two things; it says nothing about
  * whether a signed release builds.
  *
- * Status: written, not compiled, not run.
+ * Status: written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class Row23_1NoCommittedSigningTest {
 

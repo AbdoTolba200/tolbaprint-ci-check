@@ -20,7 +20,7 @@ import org.junit.runner.RunWith
  * same transition observed end to end on a physical device with a discovered printer.
  * Exact observation: docs/ACCEPTANCE_HARNESS.md, 38.17.
  *
- * Status: written, not compiled, not run.
+ * Status: written, compiled and run by CI's androidtest job (run 47529121474, green: 20 tests, 0 failed, 9 skipped).
  */
 @RunWith(AndroidJUnit4::class)
 class Row38_17SelectionTransitionTest {

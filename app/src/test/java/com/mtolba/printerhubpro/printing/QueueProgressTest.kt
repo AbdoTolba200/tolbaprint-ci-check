@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Row 33.1 progress. Written, not compiled, not run by the author. */
+/** Row 33.1 progress. Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). */
 class QueueProgressTest {
     private val plan = JobProgress(copies = 2, pagesPerCopy = 5) // 10 units
 

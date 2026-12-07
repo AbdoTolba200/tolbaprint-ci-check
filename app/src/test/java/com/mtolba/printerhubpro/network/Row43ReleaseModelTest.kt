@@ -12,7 +12,7 @@ import org.junit.Test
  * - 43.2/43.5 sending job-account-id and job-accounting-user-id: RustNetBridge.IppJobOptions carries only the
  *   PIN and hold-until, so the accounting fields never leave the app. Needs a native/bridge change.
  * - the screen (43.4 host), pull printing / print-management link (43.3, see report), a real releasing printer.
- * Written, not compiled, not run.
+ * Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class Row43ReleaseModelTest {
     private fun d(vararg a: Pair<String, String>) = ReleaseCapabilities.from(a.toList())

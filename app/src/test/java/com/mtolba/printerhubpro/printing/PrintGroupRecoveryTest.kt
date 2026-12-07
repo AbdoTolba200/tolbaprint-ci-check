@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import com.mtolba.printerhubpro.printing.PrintGroupRecovery.PartAction
 
-/** Row 36.4: a split job is planned as a group. Written, not compiled, not run by the author. */
+/** Row 36.4: a split job is planned as a group. Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). */
 class PrintGroupRecoveryTest {
     private val j = JobCheckpointJournal(InMemoryCheckpointStore(), { 1_000L })
 
@@ -60,7 +60,7 @@ class PrintGroupRecoveryTest {
     }
 }
 
-/** 36.4: group-aware retention and the recovery-on-start report. Written, not compiled, not run. */
+/** 36.4: group-aware retention and the recovery-on-start report. Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). */
 class PrintGroupRetentionAndStartTest {
     private var now = 1_000L
     private val day = 24L * 60 * 60 * 1000

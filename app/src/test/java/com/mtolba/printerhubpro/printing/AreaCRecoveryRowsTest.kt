@@ -13,7 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Area C, recovery rows 34.3 to 34.29. Written against the real signatures; not compiled or run by
+ * Area C, recovery rows 34.3 to 34.29. Written against the real signatures; compiled and run by CI's Kotlin unit-test job (run 47797868579, green), not by
  * the author. Test names start with the row number.
  */
 class AreaCRecoveryRowsTest {

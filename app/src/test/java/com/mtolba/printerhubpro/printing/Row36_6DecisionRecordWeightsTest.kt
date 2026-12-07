@@ -6,7 +6,7 @@ import org.junit.Test
 
 /**
  * 36.6, the record side: every eligible printer's row keeps the weights its score was built from,
- * in order, and an unscored printer keeps an empty list. Written, not compiled, not run. The JSON
+ * in order, and an unscored printer keeps an empty list. Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). The JSON
  * writing around these rows lives in PrinterRepository.decisionJson and is not unit tested (needs org.json at test time).
  */
 class Row36_6DecisionRecordWeightsTest {

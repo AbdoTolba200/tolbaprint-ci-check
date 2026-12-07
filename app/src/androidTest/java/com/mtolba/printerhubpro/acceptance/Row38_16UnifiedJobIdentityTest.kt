@@ -31,7 +31,7 @@ import org.junit.runner.RunWith
  * the same identity is on the Room row, the state log, and the checkpoint journal the
  * Rust-facing submit path writes. Exact observation: docs/ACCEPTANCE_HARNESS.md, 38.16.
  *
- * Status: written, not compiled, not run.
+ * Status: written, compiled and run by CI's androidtest job (run 47529121474, green: 20 tests, 0 failed, 9 skipped).
  */
 @RunWith(AndroidJUnit4::class)
 class Row38_16UnifiedJobIdentityTest {

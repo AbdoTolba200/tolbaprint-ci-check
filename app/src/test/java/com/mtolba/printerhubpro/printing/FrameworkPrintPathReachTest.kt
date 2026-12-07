@@ -16,7 +16,7 @@ import org.junit.Test
  * a control for it, these tests fail and say so, rather than the change landing quietly and the options on
  * the screen meaning something else than what gets printed.
  *
- * Written, not compiled, not run.
+ * Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class FrameworkPrintPathReachTest {
 

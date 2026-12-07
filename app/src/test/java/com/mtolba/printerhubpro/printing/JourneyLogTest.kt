@@ -7,7 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Row 37.4. Written, not compiled, not run by the author. */
+/** Row 37.4. Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). */
 class JourneyLogTest {
     @Test
     fun `a new correlation id is valid for the trace id rules and unique`() {

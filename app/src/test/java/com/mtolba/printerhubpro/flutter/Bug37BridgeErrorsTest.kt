@@ -7,7 +7,7 @@ import com.mtolba.printerhubpro.repo.UnidentifiedPrinterRefused
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** Written, not compiled, not run. */
+/** Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). */
 class Bug37BridgeErrorsTest {
     @Test fun Bug37_TypedExceptionsKeepTheirIdentity() {
         assertEquals(BridgeErrors.JOB_SETTINGS_REFUSED, BridgeErrors.codeOf(JobSettingsRefused("copies", "max 5")))

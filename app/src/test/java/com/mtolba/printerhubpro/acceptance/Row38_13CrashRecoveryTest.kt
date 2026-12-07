@@ -17,7 +17,7 @@ import org.junit.rules.TemporaryFolder
  * from the same file, and check the history is restored without inventing a state. Closing the app
  * or rebooting the phone mid-job on a device is the hardware half and is not run here.
  *
- * Status: written, not compiled, not run.
+ * Status: written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class Row38_13CrashRecoveryTest {
 

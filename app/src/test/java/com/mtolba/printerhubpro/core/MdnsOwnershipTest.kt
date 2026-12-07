@@ -16,7 +16,7 @@ import org.junit.Test
  * the ordering or the interpretation comes back into the Kotlin files, or if the dead second
  * mDNS path in PrinterNetworkTools returns.
  *
- * Written, not compiled, not run here: the applier's Kotlin unit-test job must show this class
+ * Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green), the applier's job, which shows this class
  * passing.
  */
 class MdnsOwnershipTest {

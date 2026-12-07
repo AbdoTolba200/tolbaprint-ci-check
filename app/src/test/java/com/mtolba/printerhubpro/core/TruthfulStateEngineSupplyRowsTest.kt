@@ -11,7 +11,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Area E batch E12, spec rows 31.7, 31.8, 31.9. Written, not compiled, not run.
+ * Area E batch E12, spec rows 31.7, 31.8, 31.9. Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  * Runs under Robolectric because the mapping round-trips through org.json.
  *
  * 31.7: every colour channel keeps its own level and status; no channel is invented.

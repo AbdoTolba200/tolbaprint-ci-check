@@ -14,7 +14,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Rows 2.6 and 50.27, v16 -> v17. Written, not compiled, not run. */
+/** Rows 2.6 and 50.27, v16 -> v17. Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class PrinterProfileMigrationTest {

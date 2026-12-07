@@ -13,7 +13,7 @@ import org.junit.Test
  * tcp_send result is not ok. The senders themselves reach Rust over JNI and cannot run here, so these tests
  * cover the classification and what the journal does with each result. Needs the Rust patch that gives
  * tcp_send an "outcome" field ("failed" | "uncertain"); without it the field stays at its default "failed".
- * Written, not compiled, not run.
+ * Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class RawMidWriteOutcomeTest {
     private fun journal() = JobCheckpointJournal(InMemoryCheckpointStore(), { 1_000L })

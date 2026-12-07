@@ -14,7 +14,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Row 50.4 / v15 -> v16. Written, not compiled, not run. The stored fields are the settings SENT, after the app's
+ * Row 50.4 / v15 -> v16. Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). The stored fields are the settings SENT, after the app's
  * own adjustment, never what the printer used.
  */
 @RunWith(RobolectricTestRunner::class)

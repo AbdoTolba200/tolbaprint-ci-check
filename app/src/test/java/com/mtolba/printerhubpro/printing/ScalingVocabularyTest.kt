@@ -11,7 +11,7 @@ import org.junit.Test
  * capability reader dropped the keyword. So a printer that reported only fill offered no scaling picker at all, and
  * one that reported fit and fill offered only fit. These tests hold the reader to the transport's vocabulary.
  *
- * Written, not compiled, not run.
+ * Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class ScalingVocabularyTest {
 

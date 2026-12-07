@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** assignGroup: the original job joins its recovery group. Written, not compiled, not run by the author. */
+/** assignGroup: the original job joins its recovery group. Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). */
 class JobCheckpointAssignGroupTest {
     private var now = 1_000L
     private fun journal() = JobCheckpointJournal(InMemoryCheckpointStore(), { now })

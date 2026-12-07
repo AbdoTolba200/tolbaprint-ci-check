@@ -5,7 +5,7 @@
 // setting is off is distinguishable from a host that simply had nothing, so a
 // caller cannot mistake the two.
 //
-// State: written, not compiled, not run.
+// State: written, and run by CI's flutter-test job (run 47797090795, green: 1931 passed, 1 skipped).
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';

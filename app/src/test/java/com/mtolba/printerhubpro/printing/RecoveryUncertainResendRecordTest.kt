@@ -7,7 +7,7 @@ import org.junit.Test
 /**
  * 50.45: the record of an explicit resend of unconfirmed pages names the count and says the approval was explicit.
  *
- * Written against the real signatures; not compiled or run by the author.
+ * Written against the real signatures; compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class RecoveryUncertainResendRecordTest {
 

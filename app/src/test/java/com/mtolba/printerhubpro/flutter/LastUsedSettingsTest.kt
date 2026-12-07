@@ -5,7 +5,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Status: written, not compiled, not run. Covers the mapper only, not the handler or the repo query. */
+/** Status: written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). Covers the mapper only, not the handler or the repo query. */
 class LastUsedSettingsTest {
     private fun s(confirmed: Boolean, quality: String? = null, source: String? = null) = LastUsedSettings(
         printerId = "p1", documentKind = "pdf", confirmed = confirmed, completedAtMs = 5L, copies = 2,

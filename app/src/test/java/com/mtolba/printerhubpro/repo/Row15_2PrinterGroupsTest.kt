@@ -8,7 +8,7 @@ import org.junit.Test
 /**
  * Row 15.2, whole: Office, Home, Network, USB, Color, Monochrome, other custom groups. Not covered: any screen
  * for choosing a group (host work). One stored user group per printer; derived groups come on top.
- * Written, not compiled, not run.
+ * Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class Row15_2PrinterGroupsTest {
     private fun g(cat: String = "General", conn: String = "Manual", ch: String = "LAN", colors: String = "", net: Boolean = true) =

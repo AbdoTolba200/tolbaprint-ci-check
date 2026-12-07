@@ -10,7 +10,7 @@ import org.w3c.dom.Element
  * Row 2.4, USB OTG clause, declaration only: the manifest declares usb.host as an OPTIONAL feature
  * (required=false), because the USB transport in PrinterNetworkTools uses UsbManager. This does not
  * show that USB printing works or that the permission is ever granted (no requestPermission flow was
- * found; assigned to area D). Status: written, not compiled, not run.
+ * found; assigned to area D). Status: written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class Row2_4UsbHostFeatureTest {
     private val repoRoot: File = generateSequence(File("").absoluteFile) { it.parentFile }

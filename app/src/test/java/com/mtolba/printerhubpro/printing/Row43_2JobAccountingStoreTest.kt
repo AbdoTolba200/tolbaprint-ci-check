@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Rows 43.2/43.5 (store half): values kept per trace id, refused when unusable, bounded, cleared. Sending is covered by the bridge and CI integration, not here. Written, not compiled, not run. */
+/** Rows 43.2/43.5 (store half): values kept per trace id, refused when unusable, bounded, cleared. Sending is covered by the bridge and CI integration, not here. Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). */
 class Row43_2JobAccountingStoreTest {
     @Test fun storesTrimmedPairPerTraceId() {
         val s = JobAccountingStore()

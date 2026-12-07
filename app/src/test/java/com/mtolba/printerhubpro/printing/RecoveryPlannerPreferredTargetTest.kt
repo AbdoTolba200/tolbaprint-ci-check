@@ -11,7 +11,7 @@ import org.junit.Test
  * 50.45: when the user names a printer, only that printer may be targeted, and the original's own failure stays in
  * the reasons beside the refusal instead of being dropped with it.
  *
- * Written against the real signatures; not compiled or run by the author.
+ * Written against the real signatures; compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class RecoveryPlannerPreferredTargetTest {
 

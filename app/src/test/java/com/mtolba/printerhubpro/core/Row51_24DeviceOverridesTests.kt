@@ -14,7 +14,7 @@ import org.junit.Test
  * Row 51.24 host side. The user's correction of what a device is: four accepted labels, anything else refused,
  * the stored label and date win, "not a printer" is its own band and leaves the printer lists, and a model the
  * user typed is evidence that lists itself as the user's statement and cannot confirm a printer alone.
- * Written, not compiled, not run. The repository methods setDeviceCorrection / setDeviceManualModel and the list
+ * Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green). The repository methods setDeviceCorrection / setDeviceManualModel and the list
  * filters need a Room database and are not covered here.
  */
 class Row51_24DeviceOverridesTests {

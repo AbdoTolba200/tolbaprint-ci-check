@@ -20,7 +20,7 @@ import org.junit.Test
  * reports Unknown), PRINTER_OFFLINE, PROTOCOL_UNSUPPORTED, AUTH_FAILURE and PRINTER_ERROR are never
  * produced by anything in the runner, 12.4's "practical suggestions" live in the activity's
  * diagnosticsSnapshot (private, not unit-testable without the Activity), 12.1 is a screen.
- * Status: written, not compiled, not run.
+ * Status: written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class Row12_DiagnosticsTest {
     private var t = 1000L

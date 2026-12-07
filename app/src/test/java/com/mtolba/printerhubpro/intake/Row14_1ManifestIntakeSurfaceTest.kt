@@ -7,7 +7,7 @@ import org.junit.Test
 /**
  * Row 14.1-14.3. This checks only that the entry points are DECLARED. An intent filter is not
  * evidence that the journey (receive, preview, printer choice, settings, confirm, send) works;
- * that needs a device. Written, not compiled, not run.
+ * that needs a device. Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class Row14_1ManifestIntakeSurfaceTest {
     private val manifest: String by lazy {
