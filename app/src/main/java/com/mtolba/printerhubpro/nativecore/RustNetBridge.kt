@@ -275,6 +275,8 @@ object RustNetBridge {
         val port: Int,
         val timeoutMs: Int,
         val bytesSent: Int,
+        /** "failed" | "uncertain" - uncertain = the write had started when it stopped. */
+        val outcome: String = "failed",
         val reason: String,
         val error: String
     )
@@ -984,6 +986,7 @@ object RustNetBridge {
             port = obj.optInt("port", port),
             timeoutMs = obj.optInt("timeoutMs", timeoutMs),
             bytesSent = obj.optInt("bytesSent", 0),
+            outcome = obj.optString("outcome", "failed"),
             reason = obj.optString("reason"),
             error = obj.optString("error")
         )

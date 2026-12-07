@@ -31,6 +31,7 @@ import com.mtolba.printerhubpro.model.PrinterHealthResult
 import com.mtolba.printerhubpro.nativecore.PrinterAdoption
 import com.mtolba.printerhubpro.nativecore.DiscoveryChannelUnavailable
 import com.mtolba.printerhubpro.nativecore.RustNetBridge
+import com.mtolba.printerhubpro.printing.PrintOutcomeUncertainException
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
@@ -1168,7 +1169,7 @@ object PrinterNetworkTools {
         )
         onProgress?.invoke(framed.size.toLong(), framed.size.toLong())
         if (!result.ok) {
-            error("Rust RAW send failed: ${result.reason.ifBlank { result.error }}")
+            throw com.mtolba.printerhubpro.printing.RawSendFailure.of("Rust RAW send failed", result.outcome, result.reason.ifBlank { result.error })
         }
     }
 
@@ -1191,7 +1192,7 @@ object PrinterNetworkTools {
         )
         onProgress?.invoke(framed.size.toLong(), framed.size.toLong())
         if (!result.ok) {
-            error("Rust RAW send failed: ${result.reason.ifBlank { result.error }}")
+            throw com.mtolba.printerhubpro.printing.RawSendFailure.of("Rust RAW send failed", result.outcome, result.reason.ifBlank { result.error })
         }
     }
 
@@ -1201,7 +1202,7 @@ object PrinterNetworkTools {
         onProgress?.invoke(0L, bytes.size.toLong())
         val result = RustNetBridge.tcpSend(host = ip, port = port, timeoutMs = 8000, payload = bytes)
         onProgress?.invoke(bytes.size.toLong(), bytes.size.toLong())
-        if (!result.ok) error("Thermal LAN send failed: ${result.reason.ifBlank { result.error }}")
+        if (!result.ok) throw com.mtolba.printerhubpro.printing.RawSendFailure.of("Thermal LAN send failed", result.outcome, result.reason.ifBlank { result.error })
     }
 
     fun sendThermalBluetooth(address: String, bytes: ByteArray, onProgress: ((Long, Long) -> Unit)? = null) {
@@ -1216,9 +1217,14 @@ object PrinterNetworkTools {
             .getOrElse { throw IllegalStateException("Unable to create Bluetooth socket: ${it.message}", it) }
         socket.use { bt ->
             bt.connect()
-            bt.outputStream.use { os ->
-                writeChunked(os, bytes, onProgress)
-                os.flush()
+            val tracker = com.mtolba.printerhubpro.printing.SendWriteTracker()
+            try {
+                bt.outputStream.use { os ->
+                    writeChunked(os, bytes, onProgress, tracker)
+                    os.flush()
+                }
+            } catch (e: Exception) {
+                throw tracker.classify("Thermal Bluetooth send failed", e)
             }
         }
     }
@@ -1232,7 +1238,12 @@ object PrinterNetworkTools {
         val connection = manager.openDevice(device) ?: error("Unable to open USB printer connection")
         try {
             if (!connection.claimInterface(usbInterface, true)) error("Unable to claim USB printer interface")
-            writeUsbBuffer(connection, endpoint, bytes, onProgress)
+            val tracker = com.mtolba.printerhubpro.printing.SendWriteTracker()
+            try {
+                writeUsbBuffer(connection, endpoint, bytes, onProgress, tracker)
+            } catch (e: Exception) {
+                throw tracker.classify("Thermal USB send failed", e)
+            }
         } finally {
             runCatching { connection.releaseInterface(usbInterface) }
             connection.close()
@@ -1262,17 +1273,23 @@ object PrinterNetworkTools {
             .getOrElse { throw IllegalStateException("Unable to create Bluetooth socket: ${it.message}", it) }
         socket.use { bt ->
             bt.connect()
-            bt.outputStream.use { os ->
-                val totalCopies = payload.copies.coerceAtLeast(1)
-                // Same framing builder as the RAW path: UNKNOWN derives the document
-                // language from the payload bytes (PDF payloads are never framed as PCL).
-                val resolvedLanguage = resolveDocumentLanguage(language, bytes)
-                repeat(totalCopies) {
-                    os.write(buildPjlPrefix(payload.copy(copies = 1), resolvedLanguage))
-                    writeChunked(os, bytes, onProgress)
-                    os.write(buildPjlSuffix())
+            val tracker = com.mtolba.printerhubpro.printing.SendWriteTracker()
+            try {
+                bt.outputStream.use { os ->
+                    val totalCopies = payload.copies.coerceAtLeast(1)
+                    // Same framing builder as the RAW path: UNKNOWN derives the document
+                    // language from the payload bytes (PDF payloads are never framed as PCL).
+                    val resolvedLanguage = resolveDocumentLanguage(language, bytes)
+                    repeat(totalCopies) {
+                        os.write(buildPjlPrefix(payload.copy(copies = 1), resolvedLanguage))
+                        tracker.wrote()
+                        writeChunked(os, bytes, onProgress)
+                        os.write(buildPjlSuffix())
+                    }
+                    os.flush()
                 }
-                os.flush()
+            } catch (e: Exception) {
+                throw tracker.classify("Bluetooth send failed", e)
             }
         }
     }
@@ -1306,10 +1323,15 @@ object PrinterNetworkTools {
             // Same framing builder as the RAW path: UNKNOWN derives the document
             // language from the payload bytes (PDF payloads are never framed as PCL).
             val resolvedLanguage = resolveDocumentLanguage(language, bytes)
-            repeat(totalCopies) {
-                writeUsbBuffer(connection, endpoint, buildPjlPrefix(payload.copy(copies = 1), resolvedLanguage))
-                writeUsbBuffer(connection, endpoint, bytes, onProgress)
-                writeUsbBuffer(connection, endpoint, buildPjlSuffix())
+            val tracker = com.mtolba.printerhubpro.printing.SendWriteTracker()
+            try {
+                repeat(totalCopies) {
+                    writeUsbBuffer(connection, endpoint, buildPjlPrefix(payload.copy(copies = 1), resolvedLanguage), null, tracker)
+                    writeUsbBuffer(connection, endpoint, bytes, onProgress, tracker)
+                    writeUsbBuffer(connection, endpoint, buildPjlSuffix(), null, tracker)
+                }
+            } catch (e: Exception) {
+                throw tracker.classify("USB send failed", e)
             }
         } finally {
             runCatching { connection.releaseInterface(usbInterface) }
@@ -1332,7 +1354,7 @@ object PrinterNetworkTools {
             if (result.outcome == "uncertain") {
                 // Data body reached the printer but the final LPD ack was lost — the job
                 // may print. Never retry automatically; surface the honest state.
-                throw IllegalStateException(
+                throw PrintOutcomeUncertainException(
                     "نتيجة إرسال LPD غير مؤكدة — وصلت البيانات للطابعة وانقطع الإقرار النهائي؛ تحقق من الطابعة قبل إعادة المحاولة."
                 )
             }
@@ -1418,23 +1440,36 @@ object PrinterNetworkTools {
             }
     }
 
-    private fun writeUsbBuffer(connection: UsbDeviceConnection, endpoint: UsbEndpoint, bytes: ByteArray, onProgress: ((Long, Long) -> Unit)? = null) {
+    private fun writeUsbBuffer(
+        connection: UsbDeviceConnection,
+        endpoint: UsbEndpoint,
+        bytes: ByteArray,
+        onProgress: ((Long, Long) -> Unit)? = null,
+        tracker: com.mtolba.printerhubpro.printing.SendWriteTracker? = null
+    ) {
         var offset = 0
         while (offset < bytes.size) {
             val chunkSize = min(4096, bytes.size - offset)
             val sent = connection.bulkTransfer(endpoint, bytes, offset, chunkSize, 7000)
             if (sent <= 0) error("USB bulk transfer failed")
+            tracker?.wrote()
             offset += sent
             onProgress?.invoke(offset.toLong(), bytes.size.toLong())
         }
     }
 
-    private fun writeChunked(os: java.io.OutputStream, bytes: ByteArray, onProgress: ((Long, Long) -> Unit)? = null) {
+    private fun writeChunked(
+        os: java.io.OutputStream,
+        bytes: ByteArray,
+        onProgress: ((Long, Long) -> Unit)? = null,
+        tracker: com.mtolba.printerhubpro.printing.SendWriteTracker? = null
+    ) {
         val chunkSize = 8192
         var sent = 0
         while (sent < bytes.size) {
             val toWrite = min(chunkSize, bytes.size - sent)
             os.write(bytes, sent, toWrite)
+            tracker?.wrote()
             sent += toWrite
             onProgress?.invoke(sent.toLong(), bytes.size.toLong())
         }

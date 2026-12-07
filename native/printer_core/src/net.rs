@@ -39,6 +39,11 @@ pub struct TcpSendResult {
     /// every phase, "unknown" = the data was sent but the final ack was lost.
     /// Never "completed": neither protocol can report that a page was printed.
     pub confirmation_level: String,
+    /// "failed" | "uncertain" - uncertain means part of the payload reached the wire and the write
+    /// then failed, so the printer may act on what it got. RAW has no duplicate suppression, so a
+    /// caller must not auto-retry an uncertain send. Same key, same meaning as LpdSendResult's
+    /// outcome: the two paths must not disagree about what "the body may have been written" means.
+    pub outcome: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -126,6 +131,17 @@ pub fn tcp_probe(host: &str, port: i32, timeout_ms: i32) -> TcpProbeResult {
     }
 }
 
+/// A write that failed after some bytes reached the wire is uncertain; one that failed before
+/// any did is a clean failure. The pair with LPD depends on this line: both paths must answer the
+/// same way about what "the body may have been written" means.
+fn write_outcome(bytes_written: usize) -> &'static str {
+    if bytes_written > 0 {
+        "uncertain"
+    } else {
+        "failed"
+    }
+}
+
 pub fn tcp_send(host: &str, port: i32, payload: &[u8], timeout_ms: i32) -> TcpSendResult {
     let safe_host = host.trim().trim_end_matches('.').to_string();
     let safe_port = port.clamp(1, 65535);
@@ -140,6 +156,7 @@ pub fn tcp_send(host: &str, port: i32, payload: &[u8], timeout_ms: i32) -> TcpSe
         error: String::new(),
         duplicate_suppression: duplicate_suppression_for("raw"),
         confirmation_level: "none".to_string(),
+        outcome: "failed".to_string(),
     };
 
     if safe_host.is_empty() {
@@ -176,14 +193,48 @@ pub fn tcp_send(host: &str, port: i32, payload: &[u8], timeout_ms: i32) -> TcpSe
     let _ = stream.set_read_timeout(Some(Duration::from_millis(safe_timeout as u64)));
     let _ = stream.set_write_timeout(Some(Duration::from_millis(safe_timeout as u64)));
 
-    if let Err(error) = stream.write_all(payload) {
-        result.reason = format!("TCP write failed: {error}");
-        result.error = error.to_string();
+    // A counted loop, not write_all: write_all cannot say how much landed, and a raw send that
+    // stopped mid-payload has put part of the document on the wire. Reporting that as a plain
+    // failure is the app telling itself nothing was delivered at the moment a retry would print
+    // the job twice.
+    let mut written: usize = 0;
+    while written < payload.len() {
+        match stream.write(&payload[written..]) {
+            Ok(0) => break,
+            Ok(count) => written += count,
+            Err(error) => {
+                result.bytes_sent = written.min(i32::MAX as usize) as i32;
+                result.reason = format!(
+                    "TCP write failed after {} of {} bytes: {error}",
+                    written,
+                    payload.len()
+                );
+                result.error = error.to_string();
+                result.outcome = write_outcome(written).to_string();
+                if written > 0 {
+                    result.confirmation_level = "unknown".to_string();
+                }
+                return result;
+            }
+        }
+    }
+    if written < payload.len() {
+        result.bytes_sent = written.min(i32::MAX as usize) as i32;
+        result.reason = format!("TCP write stopped after {} of {} bytes", written, payload.len());
+        result.error = result.reason.clone();
+        result.outcome = write_outcome(written).to_string();
+        if written > 0 {
+            result.confirmation_level = "unknown".to_string();
+        }
         return result;
     }
     if let Err(error) = stream.flush() {
+        // Every byte was written before the flush failed, so the payload is on the wire.
+        result.bytes_sent = written.min(i32::MAX as usize) as i32;
         result.reason = format!("TCP flush failed: {error}");
         result.error = error.to_string();
+        result.outcome = "uncertain".to_string();
+        result.confirmation_level = "unknown".to_string();
         return result;
     }
 
@@ -414,5 +465,20 @@ impl StringExt for &str {
         } else {
             self.to_string()
         }
+    }
+}
+
+#[cfg(test)]
+mod write_outcome_tests {
+    use super::write_outcome;
+
+    /// The guard that keeps a send which never wrote a byte from being called uncertain. The
+    /// socket tests cannot pin it - a refused connection returns before the write loop - so it is
+    /// pinned here, where the decision lives.
+    #[test]
+    fn write_outcome_depends_on_whether_any_byte_was_written() {
+        assert_eq!(write_outcome(0), "failed");
+        assert_eq!(write_outcome(1), "uncertain");
+        assert_eq!(write_outcome(1024 * 1024), "uncertain");
     }
 }

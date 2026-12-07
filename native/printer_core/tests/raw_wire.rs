@@ -36,6 +36,11 @@ fn tcp_send_delivers_exact_payload() {
         result.reason, result.error
     );
     assert_eq!(result.bytes_sent as usize, payload.len());
+    // The outcome field is present on success too, so no caller can read a missing key as
+    // "nothing to worry about": a clean send stays "failed" and the confirmation level says the
+    // bytes reached the transport.
+    assert_eq!(result.outcome, "failed");
+    assert_eq!(result.confirmation_level, "transport-sent");
     // Spec 34.21: RAW has no duplicate suppression, and the result says so rather than
     // leaving the field out.
     assert_eq!(result.duplicate_suppression.level, "none");
@@ -106,6 +111,8 @@ fn tcp_probe_closed_port_reports_port_not_open() {
 /// The portable, honest contract asserted here: no panic, and the result is
 /// internally consistent. Note the semantic: tcp_send's ok=true means
 /// "payload accepted by the OS", NOT "delivered to the peer application".
+/// When the write does fail mid-payload the result says so: bytes_sent is what
+/// reached the OS and outcome is "uncertain", never a clean failure.
 #[test]
 fn tcp_send_mid_body_close_is_documented_without_panic() {
     let payload = vec![0xA5u8; 4 * 1024 * 1024];
@@ -121,9 +128,13 @@ fn tcp_send_mid_body_close_is_documented_without_panic() {
         // Observed on Windows 11 24H2 loopback fast path: write fully accepted.
         assert_eq!(result.bytes_sent as usize, payload.len());
     } else {
-        // Classic-stack behavior: the write failed against the reset.
-        assert_eq!(result.bytes_sent, 0);
+        // Classic-stack behavior: the write failed against the reset. The bytes that did reach
+        // the OS are reported, not dropped, and the send is uncertain rather than failed: this
+        // branch used to assert bytes_sent == 0, which was the defect stated as a contract.
+        assert!(result.bytes_sent > 0, "reason={}", result.reason);
         assert!(!result.error.is_empty());
+        assert_eq!(result.outcome, "uncertain");
+        assert_eq!(result.confirmation_level, "unknown");
     }
 }
 
@@ -138,4 +149,72 @@ fn tcp_send_to_refused_port_fails_cleanly() {
     assert!(!result.ok);
     assert_eq!(result.bytes_sent, 0);
     assert!(!result.error.is_empty());
+}
+
+/// A raw send that stops mid-payload must answer uncertain, not failed: part of the document is on
+/// the wire, RAW has no duplicate suppression, and a retry would print it twice. This is the RAW
+/// half of the pair; the LPD half is lpd-body-write-uncertain.patch, and the two must agree.
+#[test]
+fn tcp_send_stopping_mid_payload_reports_uncertain() {
+    let payload = vec![0x41u8; 8 * 1024 * 1024];
+    let mut server = support::spawn_fake_byte_server(ByteServerBehavior::ReadSomeThenClose {
+        read_some: 1024,
+        delay_before_close_ms: 50,
+    });
+    let result = tcp_send("127.0.0.1", server.port as i32, &payload, 3000);
+    server.join();
+
+    assert!(!result.ok, "a stopped send is not ok");
+    assert!(
+        result.bytes_sent > 0,
+        "reason={} error={}",
+        result.reason,
+        result.error
+    );
+    assert_eq!(
+        result.outcome, "uncertain",
+        "reason={} error={}",
+        result.reason, result.error
+    );
+    assert_eq!(result.confirmation_level, "unknown");
+}
+
+/// A raw send that fails before a single byte reached the wire stays a plain failure: nothing was
+/// delivered, so a retry is safe and the app may say so.
+#[test]
+fn tcp_send_failing_before_any_byte_reports_failed() {
+    // Bind and drop, so the port is closed and the connect is refused.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = listener.local_addr().expect("local_addr").port();
+    drop(listener);
+
+    let result = tcp_send("127.0.0.1", port as i32, b"payload", 1000);
+    assert!(!result.ok);
+    assert_eq!(result.bytes_sent, 0);
+    assert_eq!(result.outcome, "failed", "reason={}", result.reason);
+    assert_eq!(result.confirmation_level, "none");
+}
+
+/// The Kotlin bridge reads the raw send's outcome by one exact JSON key, "outcome" - the string
+/// B3's p4 reads. TcpSendResult is camelCased, so this pins that the key did not move to
+/// "sendOutcome" or anything else a reader would have to guess.
+#[test]
+fn tcp_send_result_serializes_outcome_under_the_key_the_bridge_reads() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = listener.local_addr().expect("local_addr").port();
+    drop(listener);
+
+    let result = tcp_send("127.0.0.1", port as i32, b"payload", 500);
+    let json = serde_json::to_value(&result).expect("serialize TcpSendResult");
+    let object = json.as_object().expect("result serializes as an object");
+    assert_eq!(
+        object.get("outcome").and_then(|value| value.as_str()),
+        Some("failed"),
+        "keys present: {:?}",
+        object.keys().collect::<Vec<_>>()
+    );
+    assert!(
+        object.contains_key("confirmationLevel"),
+        "the camelCased neighbours must stay camelCased"
+    );
 }

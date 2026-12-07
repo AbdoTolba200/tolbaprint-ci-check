@@ -6868,18 +6868,10 @@ class PrinterRepository(
                         "تم قبول الإلغاء محليًا — توقف الإرسال قبل إرسال مهمة LPD إضافية (${i + 1}/$copies)."
                     )
                     updateServiceProgress("$docName (copy ${i + 1} of $copies)", i + 1, copies)
-                    try {
-                        JobTrackingEngine.copyPush(submissionId, i + 1, copies, { it.message?.contains("غير مؤكدة") == true }) {
-                            PrinterNetworkTools.sendLpdBytes(printer.ip, bytes, "TolbaPrint-Text")
-                        }
-                    } catch (t: IllegalStateException) {
-                        // LPD body reached the printer but the final ack was lost — the
-                        // job may have printed. Re-signal as uncertain: never retried,
-                        // never auto-resubmitted.
-                        if (t.message?.contains("غير مؤكدة") == true) {
-                            throw PrintOutcomeUncertainException(t.message ?: "Uncertain LPD outcome")
-                        }
-                        throw t
+                    // sendLpdBytes throws PrintOutcomeUncertainException itself when the body reached the
+                    // printer and the final ack was lost: never retried, never auto-resubmitted.
+                    JobTrackingEngine.copyPush(submissionId, i + 1, copies, { it is PrintOutcomeUncertainException }) {
+                        PrinterNetworkTools.sendLpdBytes(printer.ip, bytes, "TolbaPrint-Text")
                     }
                     journalCopiesSubmitted(unitsAreWholeSubmission, submissionKey, i + 1)
                 }
@@ -7234,7 +7226,7 @@ class PrinterRepository(
                     submissionId,
                     "تم قبول الإلغاء محليًا — توقف الإرسال قبل دفع نسخة إضافية (${i + 1}/$copies)."
                 )
-                JobTrackingEngine.copyPush(submissionId, i + 1, copies) {
+                JobTrackingEngine.copyPush(submissionId, i + 1, copies, { it is PrintOutcomeUncertainException }) {
                     PrinterNetworkTools.sendRawBytes(printer.ip, printer.rawPort, bytes, payload.copy(copies = 1)) { curr, total ->
                         progressCallback(i, curr, total)
                     }
@@ -7246,19 +7238,12 @@ class PrinterRepository(
                     submissionId,
                     "تم قبول الإلغاء محليًا — توقف الإرسال قبل إرسال مهمة LPD إضافية (${i + 1}/$copies)."
                 )
-                try {
-                    JobTrackingEngine.copyPush(submissionId, i + 1, copies, { it.message?.contains("غير مؤكدة") == true }) {
-                        PrinterNetworkTools.sendLpdBytes(printer.ip, bytes, name) { curr, total ->
-                            progressCallback(i, curr, total)
-                        }
+                // sendLpdBytes throws PrintOutcomeUncertainException itself when the body reached the
+                // printer and the final ack was lost: never retried, never auto-resubmitted.
+                JobTrackingEngine.copyPush(submissionId, i + 1, copies, { it is PrintOutcomeUncertainException }) {
+                    PrinterNetworkTools.sendLpdBytes(printer.ip, bytes, name) { curr, total ->
+                        progressCallback(i, curr, total)
                     }
-                } catch (t: IllegalStateException) {
-                    // LPD body reached the printer but the final ack was lost — never
-                    // retried, never auto-resubmitted.
-                    if (t.message?.contains("غير مؤكدة") == true) {
-                        throw PrintOutcomeUncertainException(t.message ?: "Uncertain LPD outcome")
-                    }
-                    throw t
                 }
                 journalCopiesSubmitted(unitsAreWholeSubmission, submissionKey, i + 1)
             }
