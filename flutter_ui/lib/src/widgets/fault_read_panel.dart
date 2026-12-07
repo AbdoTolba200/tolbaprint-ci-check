@@ -20,6 +20,8 @@ const Map<String, Map<String, String>> _copy = <String, Map<String, String>>{
     'rawText': 'النص كما قُرئ',
     'explanation': 'الشرح',
     'nextStep': 'الخطوة التالية',
+    'steps': 'الخطوات',
+    'stopCondition': 'متى تتوقف',
     'unknown': 'الرسالة دي مش موجودة في جدول أكواد الأعطال، فبنعرض النص اللي اتقرأ بس، من غير تفسير.',
     'unclear': 'الصورة مش واضحة كفاية، فمش بنقرأ منها حاجة ولا بنشخّص. '
         'صوّر شاشة الطابعة تاني من مسافة أقرب ومن غير انعكاس.',
@@ -30,6 +32,8 @@ const Map<String, Map<String, String>> _copy = <String, Map<String, String>>{
     'rawText': 'Text as read',
     'explanation': 'Explanation',
     'nextStep': 'Next step',
+    'steps': 'Steps',
+    'stopCondition': 'When to stop',
     'unknown': 'This message is not in the error-code table, so only the text that was read is '
         'shown, with no explanation.',
     'unclear': 'The photo is not clear enough to read, so nothing is read from it and nothing is '
@@ -63,6 +67,8 @@ class FaultScreenMatch {
     required this.code,
     required this.meaning,
     this.nextStep = '',
+    this.steps = const <String>[],
+    this.stopCondition,
     this.diagnosticId,
   });
 
@@ -75,6 +81,16 @@ class FaultScreenMatch {
 
   /// The table's own next step, when it has one.
   final String nextStep;
+
+  /// The table's ordered steps, when it carries them. The shipped table carries them on all
+  /// 145 records; this is a list rather than the single [nextStep] because the panel was
+  /// drawing one derived summary of a list it never received, and the stop condition that
+  /// belongs to those steps had no route to the user at all.
+  final List<String> steps;
+
+  /// The table's stopping condition: when to stop trying and call service. Deliberately a
+  /// separate field from [steps], because it is a different kind of instruction.
+  final String? stopCondition;
 
   /// Set when a diagnostic test is linked to this code. Null means no link, so no button is drawn.
   final String? diagnosticId;
@@ -211,9 +227,32 @@ class FaultReadPanel extends StatelessWidget {
                 ),
               ],
             ),
-            if (step.isNotEmpty) ...[
+            if (match.steps.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(_t('steps'), style: const TextStyle(fontWeight: FontWeight.w600)),
+              for (var i = 0; i < match.steps.length; i++)
+                Padding(
+                  key: Key('faultRead.step.$i'),
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text('${i + 1}. ${match.steps[i]}'),
+                ),
+            ] else if (step.isNotEmpty) ...[
+              // Fallback, and only that: every record in the shipped table carries steps, so
+              // this path exists for a hand-built match, not for patchy data. It keeps the
+              // single instruction the panel drew before, so no match loses its only line.
               const SizedBox(height: 12),
               _labelled(_t('nextStep'), step, const Key('faultRead.nextStep')),
+            ],
+            if ((match.stopCondition ?? '').trim().isNotEmpty) ...[
+              const SizedBox(height: 12),
+              // Not numbered and not folded into the steps above: "stop and call service" is a
+              // different instruction from "do this next", and a reader who sees it as step 5
+              // keeps trying instead of stopping.
+              _labelled(
+                _t('stopCondition'),
+                match.stopCondition!.trim(),
+                const Key('faultRead.stopCondition'),
+              ),
             ],
             if (diagnosticId != null && onOpenDiagnostic != null) ...[
               const SizedBox(height: 8),

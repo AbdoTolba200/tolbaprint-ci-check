@@ -26,6 +26,8 @@ class PrinterErrorTableMatcher implements FaultScreenMatcher {
       code: found.seenCode ?? entry.code,
       meaning: entry.explanationAr,
       nextStep: entry.nextStepAr,
+      steps: entry.stepsAr,
+      stopCondition: entry.stopCondition,
     );
   }
 }
