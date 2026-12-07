@@ -260,7 +260,9 @@ internal fun PrintPayload.toJobSettingsRequest() = JobSettingsRequest(
     duplexMode = duplexMode,
     quality = quality,
     mediaType = mediaType,
-    pageRange = pageRange
+    pageRange = pageRange,
+    // 6.20: the flag travels with the job so the send path can be refused for it.
+    borderless = borderless
 )
 
 data class CanonicalPayloadPlan(

@@ -320,12 +320,17 @@ data class JobSettingLimits(
     val colorModesRaw: String? = null,
     val duplexModesRaw: String? = null,
     val qualitiesRaw: String? = null,
-    val mediaTypesRaw: String? = null
+    val mediaTypesRaw: String? = null,
+    /**
+     * 6.20: whether this printer can print borderless, from its stored margins. Null means nobody
+     * read them, and null refuses nothing - a printer that never answered has not said no.
+     */
+    val borderlessSupported: Boolean? = null
 ) {
     /** True when the printer reported at least one limit this validator can check. */
     val hasAnyLimit: Boolean
         get() = copiesMin != null || copiesMax != null || pagesPerSheetSupported != null ||
-            collationSupported != null ||
+            collationSupported != null || borderlessSupported != null ||
             listOf(paperSizesRaw, paperSourcesRaw, colorModesRaw, duplexModesRaw, qualitiesRaw, mediaTypesRaw)
                 .any { !it.isNullOrBlank() }
 
@@ -376,7 +381,9 @@ data class JobSettingLimits(
                 copiesMax = max,
                 // 6.19: what the printer advertised for n-up, or null when it said nothing.
                 pagesPerSheetSupported = IppLayoutCapabilities.storedNumberUp(capabilitiesJson),
-                collationSupported = null
+                collationSupported = null,
+                // 6.20: the stored margin answer, or null when the margins were never read.
+                borderlessSupported = IppLayoutCapabilities.storedBorderlessSupported(capabilitiesJson)
             )
         }
     }
@@ -401,7 +408,9 @@ data class JobSettingsRequest(
     val quality: PrintQuality? = null,
     val mediaType: String? = null,
     /** Spec 7.3: null, blank and "All" mean every page; anything else must be a well-formed range like "1-3,5". */
-    val pageRange: String? = null
+    val pageRange: String? = null,
+    /** 6.20: the job asks for borderless. False by default, so no construction site had to change. */
+    val borderless: Boolean = false
 )
 
 data class JobSettingViolation(
@@ -434,6 +443,12 @@ object JobSettingsValidator {
 
         if (request.collate && limits.collationSupported == false) {
             add(JobSettingViolation("collate", "هذه الطابعة لا تُبلّغ عن دعم ترتيب النسخ."))
+        }
+
+        // 6.20: a job that asks for borderless on a printer whose own margins rule it out is refused
+        // here, before it is queued. null is "nobody read the margins" and refuses nothing.
+        if (request.borderless && limits.borderlessSupported == false) {
+            add(JobSettingViolation("borderless", "هذه الطابعة لا تدعم الطباعة بلا حدود."))
         }
 
         addAll(listChecks(request, limits))

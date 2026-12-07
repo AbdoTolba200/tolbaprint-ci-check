@@ -707,7 +707,16 @@ data class PrintPayload(
      * 7.3: what the payload build changed because the printer does not list the stored default. Travels with
      * the payload, so it ends up on the job record it belongs to. Empty = this layer changed nothing.
      */
-    val presetAdjustments: List<com.mtolba.printerhubpro.printing.PresetAdjustment> = emptyList()
+    val presetAdjustments: List<com.mtolba.printerhubpro.printing.PresetAdjustment> = emptyList(),
+    /**
+     * 6.20: this job asks to print borderless. False is the default so every construction site that
+     * never knew about borderless keeps compiling and keeps sending an ordinary job.
+     *
+     * It is a request, not a capability: whether the printer can honour it is a fact about the
+     * printer, read from its stored margins, and JobSettingsValidator refuses the job when that
+     * fact says no. Nothing here decides it.
+     */
+    val borderless: Boolean = false
 )
 
 data class PrinterPreset(

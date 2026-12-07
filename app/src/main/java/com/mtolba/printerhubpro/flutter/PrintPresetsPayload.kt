@@ -84,7 +84,12 @@ object PrintPresetsPayload {
         inputTrays = tokens(paperSources), copiesMin = copiesMin, copiesMax = copiesMax,
         // 6.19: only what the printer advertised. Empty means it said nothing, and the validator then
         // applies the spec's own values rather than pretending to know this printer's.
-        pagesPerSheet = pagesPerSheet
+        pagesPerSheet = pagesPerSheet,
+        // 6.20: the stored answer, or null when this printer's margins were never read. Until this
+        // line existed the blob was handed in and never read, so the validator's borderless rule
+        // could not fire and the screen offered a control it had never checked.
+        borderlessSupported = com.mtolba.printerhubpro.printing.IppLayoutCapabilities
+            .storedBorderlessSupported(capabilitiesJson)
     )
 
     /** True when the printer reported something the validator can check against. */

@@ -4700,7 +4700,8 @@ class FlutterFrontendActivity : FlutterActivity() {
                 .ifBlank { "FLUTTER_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}" },
             // Spec 9.1: the rotation the preview showed travels with the job, so the pages that
             // looked turned on screen are the pages that come out turned.
-            rotationDegrees = session.rotationDegrees
+            rotationDegrees = session.rotationDegrees,
+            borderless = call.argument<Boolean>("borderless") == true
         )
 
         // 6l0: a UI-supplied trace id is a lookup key (secure-print PINs are registered under it),
