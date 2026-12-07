@@ -29,7 +29,6 @@ const Map<String, Map<String, String>> _qs = {
     'en': 'Estimated from how long this printer\'s last sends took (sending time, not printing time):'
   },
   'holdFrozen': {'ar': 'ينتظر: الطابعة مجمّدة', 'en': 'Waiting: the printer is frozen'},
-  'holdPaused': {'ar': 'ينتظر: الطابعة متوقفة مؤقتًا', 'en': 'Waiting: the printer is paused'},
   'holdByUser': {'ar': 'أوقفتها بنفسك', 'en': 'Held by you'},
   'holdAction': {'ar': 'إيقاف', 'en': 'Hold'},
   'releaseAction': {'ar': 'استئناف', 'en': 'Release'},
