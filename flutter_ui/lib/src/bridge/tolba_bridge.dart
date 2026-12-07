@@ -2454,6 +2454,12 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     // confirmation and carries none.
     bool planConfirmed = false,
     bool? planNeedsConfirmation,
+    // 38.21: the screen's answer to the office text-route question. Null leaves the
+    // key off, which the engine reads as "no answer of its own" and resolves to the
+    // plan's confirmation, so every existing caller keeps the behaviour it has. The
+    // confirm screen always sends a real true or false: an absent answer there is
+    // the defect the row removes.
+    bool? officeTextApproved,
   }) async {
     final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
       'submitPrintPlan',
@@ -2467,6 +2473,9 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
         // is what an absent key already means.
         if (planConfirmed) 'planConfirmed': true,
         if (planNeedsConfirmation != null) 'planNeedsConfirmation': planNeedsConfirmation,
+        // 38.21: sent only when the caller has an answer, so a host that was never
+        // asked keeps the engine's fallback instead of receiving a made-up false.
+        if (officeTextApproved != null) 'officeTextApproved': officeTextApproved,
         // 0 keeps the immediate dispatch. The engine clamps to 0..30.
         if (holdSeconds > 0) 'holdSeconds': holdSeconds,
         'printerId': printerId,

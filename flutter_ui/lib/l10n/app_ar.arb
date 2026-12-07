@@ -450,7 +450,7 @@
   "liveMonitoringTitle": "المراقبة المباشرة",
   "liveMonitoringSub": "نظام TolbaPrint يراقب الجودة بدقة",
   "liveTerminalTitle": "حالة المهمة",
-  "liveTerminalSub": "انتهت عملية المعالجة بنجاح",
+  "liveTerminalSub": "انتهت المعالجة",
   "liveCancelFailed": "تعذر إلغاء المهمة.",
   "liveRetryUnavailable": "إعادة المحاولة غير متاحة لهذه المهمة.",
   "liveStatPages": "عدد الصفحات",

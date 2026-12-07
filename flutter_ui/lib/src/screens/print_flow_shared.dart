@@ -127,6 +127,23 @@ const Map<String, Map<String, String>> _pfs = {
     'en': 'Choose a printer',
   },
   'confirmSheetsSuffix': {'ar': 'ورقة', 'en': 'sheets'},
+  // Spec 38.21: the office text-route ask on the confirm step. The engine's own
+  // note is printed above these verbatim; the statement and the body are the
+  // approved wording, so the screen says exactly what the job will do.
+  'officeTextStatement': {
+    'ar': 'سيُطبع هذا الملف كنص فقط.',
+    'en': 'This file will print as text only.',
+  },
+  'officeTextBody': {
+    'ar': 'لا تُطبع التنسيقات والجداول والصور والألوان. وإذا لم يُستخرج أي نص من الملف، يُرفض الأمر ولا يُطبع شيء.',
+    'en': 'Formatting, tables, images and colour are not printed. If no text can be extracted from the file, the job is refused and nothing prints.',
+  },
+  'officeTextPrint': {'ar': 'طباعة النص', 'en': 'Print the text'},
+  'officeTextChooseAnother': {'ar': 'اختيار ملف آخر', 'en': 'Choose another file'},
+  'officeTextHint': {
+    'ar': 'أجب على السؤال أعلاه للمتابعة.',
+    'en': 'Answer above to continue.',
+  },
   // The job over several documents (spec 8.48-8.52). The confirm step is where the job becomes
   // real: the documents it will send, in the order they will go out, and what each one overrides.
   'jobDocumentsTitle': {

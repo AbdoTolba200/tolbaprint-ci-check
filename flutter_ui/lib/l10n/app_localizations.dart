@@ -1949,7 +1949,7 @@ abstract class AppLocalizations {
   /// No description provided for @liveTerminalSub.
   ///
   /// In ar, this message translates to:
-  /// **'انتهت عملية المعالجة بنجاح'**
+  /// **'انتهت المعالجة'**
   String get liveTerminalSub;
 
   /// No description provided for @liveCancelFailed.

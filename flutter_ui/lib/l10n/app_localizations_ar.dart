@@ -1015,7 +1015,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get liveTerminalTitle => 'حالة المهمة';
 
   @override
-  String get liveTerminalSub => 'انتهت عملية المعالجة بنجاح';
+  String get liveTerminalSub => 'انتهت المعالجة';
 
   @override
   String get liveCancelFailed => 'تعذر إلغاء المهمة.';

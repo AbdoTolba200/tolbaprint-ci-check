@@ -10,6 +10,8 @@ import 'package:tolbaprint_flutter_ui/src/screens/dashboard_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/discovery_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/help_support_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/job_history_screen.dart';
+import 'package:tolbaprint_flutter_ui/src/screens/print_confirm_screen.dart';
+import 'package:tolbaprint_flutter_ui/src/screens/print_setup_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/printer_details_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/scan_center_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/settings_screen.dart';
@@ -23,9 +25,9 @@ import 'package:tolbaprint_flutter_ui/src/screens/settings_screen.dart';
 ///    screen, mounted the way app.dart mounts it (inside a Scaffold), on a real
 ///    TolbaBridge with only the host channel mocked.
 ///  * NOT swept, because they overflow at this size today and a green run would
-///    be a lie: diagnostics (a horizontal Row overflows by 90px) and saved
-///    printers (174px). Reported to the lane that owns them; add them to this
-///    map the moment they are fixed.
+///    be a lie: diagnostics (a horizontal Row overflows by 90px), saved printers
+///    (174px) and the preview screen (173px). Reported to the lane that owns
+///    them; add them to this map the moment they are fixed.
 ///  * The readable-state half of the row - every visual state also has a word -
 ///    is already witnessed for the shared state widgets: ink_bar unknown, low
 ///    and not-reported carry text in design_system_test.dart, status_badge
@@ -33,6 +35,13 @@ import 'package:tolbaprint_flutter_ui/src/screens/settings_screen.dart';
 ///    pinned in printer_state_agreement_test.dart. Not duplicated here.
 const _channel = MethodChannel('com.mtolba.printerhubpro/flutter_bridge');
 const _events = MethodChannel('com.mtolba.printerhubpro/events');
+
+/// Proof that a screen rendered its real content and not a loading or empty
+/// state that would pass this sweep while proving nothing.
+final Map<String, Finder> _contentProbe = {
+  'printSetup': find.byKey(const ValueKey('setup-open-presets')),
+  'printConfirm': find.byKey(const Key('confirm-submit')),
+};
 
 Map<String, Widget Function(TolbaBridge)> get _screens => {
       'dashboard': (b) => DashboardScreen(bridge: b, setSection: (_) {}),
@@ -49,6 +58,8 @@ Map<String, Widget Function(TolbaBridge)> get _screens => {
           setSection: (_) {}),
       'capabilities': (b) => CapabilitiesScreen(bridge: b, printerId: 'p1'),
       'printerDetails': (b) => PrinterDetailsScreen(bridge: b),
+      'printSetup': (b) => PrintSetupScreen(bridge: b, setSection: (_) {}),
+      'printConfirm': (b) => PrintConfirmScreen(bridge: b, setSection: (_) {}),
     };
 
 void main() {
@@ -72,6 +83,46 @@ void main() {
             };
           }
           if (c.method == 'getQueueRows') return {'rows': <Object?>[]};
+          if (c.method == 'getPreviewState') {
+            return <String, Object?>{
+              'known': true,
+              'hasSource': true,
+              'previewKind': 'pdf',
+              'fileName': 'report.pdf',
+              'mimeType': 'application/pdf',
+              'sizeBytes': 2048,
+              'pageSelectionSupported': true,
+              'totalPages': 3,
+              'selectedPages': <Object?>[],
+              'pageRange': 'All',
+              'canSubmit': true,
+              'previewAvailable': true,
+              'userMessage': '',
+              'technicalMessage': '',
+            };
+          }
+          if (c.method == 'getPrintSetupState') {
+            return <String, Object?>{
+              'fileName': 'report.pdf',
+              'mimeType': 'application/pdf',
+              'pageCount': 3,
+              'pageRange': 'All',
+              'selectedPages': <Object?>[],
+              'supportsPageSelection': true,
+              'canSubmit': true,
+            };
+          }
+          if (c.method == 'explainPrintDecision') {
+            return <String, Object?>{
+              'ok': true,
+              'chosenPrinterId': 'p1',
+              'chosenPrinterName': 'Printer one',
+              'eligible': [
+                {'printerId': 'p1', 'name': 'Printer one', 'reasons': <String>[]}
+              ],
+              'rejected': <Object?>[],
+            };
+          }
           throw MissingPluginException();
         });
         final bridge = TolbaBridge();
@@ -97,6 +148,17 @@ void main() {
         // An overflow is thrown as an exception by the framework.
         expect(tester.takeException(), isNull,
             reason: '${screen.key} overflowed at 200% text in $name');
+        final probe = _contentProbe[screen.key];
+        if (probe != null) {
+          // The screens are long and lazy: scroll to the control that only exists
+          // once the screen has real content, which also walks everything above it.
+          await tester.scrollUntilVisible(probe, 300,
+              scrollable: find.byType(Scrollable).first, maxScrolls: 60);
+          expect(probe, findsWidgets,
+              reason: '${screen.key} did not render its own content, only a placeholder');
+          expect(tester.takeException(), isNull,
+              reason: '${screen.key} overflowed while scrolled, in $name');
+        }
         // Something readable is on the screen at this size.
         final texts = tester
             .widgetList<Text>(find.byType(Text))
