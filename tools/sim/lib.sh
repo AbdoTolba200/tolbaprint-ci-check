@@ -48,6 +48,13 @@ _json_escape() {
 : "${ADB_TIMEOUT:=20}"
 : "${ADB_LONG_TIMEOUT:=120}"
 
+# record() writes here. Five step files export it themselves; the other thirteen scenario steps
+# never did, and under `set -u` the first record() killed the step with
+# "STEP_RESULTS: unbound variable" - so thirteen scenarios failed as harness errors with no verdict
+# about the app at all, and the one line that said why was buried under a qemu process dump. A
+# default here means a step file that forgets the export loses nothing.
+: "${STEP_RESULTS:=$ARTIFACTS/steps.jsonl}"
+
 shot() {
   # shot <label>: a full screenshot in the artifact directory. Bounded like every other adb
   # call: a wedged device leaves a missing file and a 124, not a scenario that never ends.
