@@ -169,8 +169,25 @@ jobs:
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
       - name: Install Android platform and NDK
         run: |
+          set +e
           SDKM=$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager; yes | $SDKM --licenses >/dev/null || true
-          $SDKM "platforms;android-34" "build-tools;34.0.0" "ndk;${NDK_VERSION}"
+          $SDKM "platforms;android-34" "build-tools;34.0.0"
+          # The NDK is a ~700 MB download and Google's CDN truncates it often enough to matter.
+          # sdkmanager then leaves a directory with no source.properties, exits 1, and every step
+          # after this one is skipped - so the job reports a red it cannot explain and proves
+          # nothing about the app. Three attempts from a clean directory, and if it still is not
+          # there, say so here instead of letting Gradle fail later with CXX1101.
+          for attempt in 1 2 3; do
+            if [ -f "$ANDROID_SDK_ROOT/ndk/${NDK_VERSION}/source.properties" ]; then break; fi
+            rm -rf "$ANDROID_SDK_ROOT/ndk/${NDK_VERSION}"
+            if $SDKM "ndk;${NDK_VERSION}"; then break; fi
+            echo "::warning title=NDK download attempt ${attempt} failed::retrying from a clean directory"
+            sleep $((attempt * 15))
+          done
+          if [ ! -f "$ANDROID_SDK_ROOT/ndk/${NDK_VERSION}/source.properties" ]; then
+            echo "::error title=NDK ${NDK_VERSION} unavailable::sdkmanager could not install it in three attempts, so no step after this one can run"
+            exit 1
+          fi
           echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
@@ -228,8 +245,25 @@ jobs:
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
       - name: Install Android platform and NDK
         run: |
+          set +e
           SDKM=$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager; yes | $SDKM --licenses >/dev/null || true
-          $SDKM "platforms;android-34" "build-tools;34.0.0" "ndk;${NDK_VERSION}"
+          $SDKM "platforms;android-34" "build-tools;34.0.0"
+          # The NDK is a ~700 MB download and Google's CDN truncates it often enough to matter.
+          # sdkmanager then leaves a directory with no source.properties, exits 1, and every step
+          # after this one is skipped - so the job reports a red it cannot explain and proves
+          # nothing about the app. Three attempts from a clean directory, and if it still is not
+          # there, say so here instead of letting Gradle fail later with CXX1101.
+          for attempt in 1 2 3; do
+            if [ -f "$ANDROID_SDK_ROOT/ndk/${NDK_VERSION}/source.properties" ]; then break; fi
+            rm -rf "$ANDROID_SDK_ROOT/ndk/${NDK_VERSION}"
+            if $SDKM "ndk;${NDK_VERSION}"; then break; fi
+            echo "::warning title=NDK download attempt ${attempt} failed::retrying from a clean directory"
+            sleep $((attempt * 15))
+          done
+          if [ ! -f "$ANDROID_SDK_ROOT/ndk/${NDK_VERSION}/source.properties" ]; then
+            echo "::error title=NDK ${NDK_VERSION} unavailable::sdkmanager could not install it in three attempts, so no step after this one can run"
+            exit 1
+          fi
           echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
@@ -288,8 +322,25 @@ jobs:
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
       - name: Install Android platform and NDK
         run: |
+          set +e
           SDKM=$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager; yes | $SDKM --licenses >/dev/null || true
-          $SDKM "platforms;android-34" "build-tools;34.0.0" "ndk;${NDK_VERSION}"
+          $SDKM "platforms;android-34" "build-tools;34.0.0"
+          # The NDK is a ~700 MB download and Google's CDN truncates it often enough to matter.
+          # sdkmanager then leaves a directory with no source.properties, exits 1, and every step
+          # after this one is skipped - so the job reports a red it cannot explain and proves
+          # nothing about the app. Three attempts from a clean directory, and if it still is not
+          # there, say so here instead of letting Gradle fail later with CXX1101.
+          for attempt in 1 2 3; do
+            if [ -f "$ANDROID_SDK_ROOT/ndk/${NDK_VERSION}/source.properties" ]; then break; fi
+            rm -rf "$ANDROID_SDK_ROOT/ndk/${NDK_VERSION}"
+            if $SDKM "ndk;${NDK_VERSION}"; then break; fi
+            echo "::warning title=NDK download attempt ${attempt} failed::retrying from a clean directory"
+            sleep $((attempt * 15))
+          done
+          if [ ! -f "$ANDROID_SDK_ROOT/ndk/${NDK_VERSION}/source.properties" ]; then
+            echo "::error title=NDK ${NDK_VERSION} unavailable::sdkmanager could not install it in three attempts, so no step after this one can run"
+            exit 1
+          fi
           echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
