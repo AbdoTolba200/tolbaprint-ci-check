@@ -161,7 +161,13 @@ object FlutterUiBridgeMapper {
             "totalPages" to totalPages,
             "progress" to percent?.let { it / 100.0 },
             "progressReported" to (percent != null),
-            "explanation" to job.message,
+            // A failed job's message is the transport's own words - on the IPP path a diagnostic dump
+            // ("IPP Print-Job failed: ... [class=..., http=..., ipp=...]"). The screen translates
+            // failureReason through its own table and falls back to the raw text, but it returns a
+            // non-empty explanation BEFORE reaching that table, so handing the same string over here
+            // made the table unreachable for exactly the rows that need it. A failed row therefore
+            // carries no explanation; every other row keeps its status line.
+            "explanation" to if (normalizedStatus == "failed") "" else job.message,
             "failureReason" to if (normalizedStatus == "failed") job.message else "",
             "canRetry" to (normalizedStatus == "failed"),
             "canCancel" to canCancel,

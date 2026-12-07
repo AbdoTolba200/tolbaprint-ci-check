@@ -147,7 +147,13 @@ class _LiveJobScreenState extends State<LiveJobScreen> {
     if (explanation.isNotEmpty) return explanation;
     final r = reason.toLowerCase();
     if (r.isEmpty) return l10n.liveErrUnexpected;
-    if (r.contains('timeout')) return l10n.liveErrTimeout;
+    // No timeout translation, on purpose. "Connection timed out. The printer isn't responding
+    // right now." is true only while nothing has been written; once bytes may have gone out the
+    // pages can already be moving, and this layer cannot tell the two apart - the host's own
+    // message is the only thing here that knows, so a timeout is left in the transport's words.
+    // A confusing truth beats a confident reassurance that invites a second copy of the document.
+    // "refused" and "unreachable" stay: both describe a connection that never opened, so nothing
+    // was sent and telling the user to check the network is sound.
     if (r.contains('refused') || r.contains('unreachable')) return l10n.liveErrUnreachable;
     if (r.contains('paper') && r.contains('jam')) return l10n.liveErrPaperJam;
     if (r.contains('out of paper') || r.contains('no paper')) return l10n.liveErrPaperOut;
