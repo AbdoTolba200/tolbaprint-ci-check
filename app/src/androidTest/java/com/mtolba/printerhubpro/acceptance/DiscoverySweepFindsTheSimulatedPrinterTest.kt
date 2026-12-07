@@ -1,0 +1,129 @@
+package com.mtolba.printerhubpro.acceptance
+
+import android.util.Log
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.mtolba.printerhubpro.model.AppSettings
+import com.mtolba.printerhubpro.network.AndroidDiscoveryTools
+import com.mtolba.printerhubpro.network.NetworkInterfaceFacts
+import com.mtolba.printerhubpro.repo.PrinterRepository
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * The row nobody could answer from a unit test: does the app, running on a device, find the simulated
+ * printer on the network and read what it is - and does it get a picture of it.
+ *
+ * The twenty instrumented tests that ran before this one add a printer by hand. They never dial, which is
+ * why the rig's claim A and claim B were both zero on every run up to 11, and why "the app was tested
+ * against the simulator" was not true when it was said. This test dials: it runs the app's real discovery
+ * chain, which sweeps the subnet the engine derives from the emulator's own interface list, probes every
+ * host that answers, and classifies what it finds.
+ *
+ * The emulator's guest network is 10.0.2.15/24 with the host machine at 10.0.2.2, and the rig's harness
+ * binds 631, 6631, 161, 515 and 9100 on that host. So the sweep reaches the harness at 10.0.2.2 if it
+ * reaches anything, and the classification that comes back is the app's own answer, not the harness's.
+ *
+ * What this test asserts and what it only reports:
+ * - asserts: the LAN channel ran and was not refused, and the harness host was found at all.
+ * - reports: everything else, in lines tagged SWEEP and PICTURE that survive in the rig's logcat artifact,
+ *   because a zero has to carry its reason. "Found nothing" with no explanation is the one result that is
+ *   worse than a red test: it looks like the app failing when it may be the network, the gate, the harness
+ *   or the deadline.
+ *
+ * The picture half follows the owner's order and the code's: the printer's own icon from IPP
+ * printer-icons, then the other protocols' icon sources (mDNS TXT, UPnP iconList, the web page links),
+ * then a bare favicon.ico guess, then the catalog image, then a user photo. A PICTURE zero line names which
+ * of those it stopped at and why.
+ *
+ * Status: first run is the rig's next dispatch. There is no Android SDK in the applier's sandbox, so this
+ * file's first compile is CI.
+ */
+@RunWith(AndroidJUnit4::class)
+class DiscoverySweepFindsTheSimulatedPrinterTest {
+
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    /** The emulator's alias for the machine running it, which is where the rig's harness listens. */
+    private val harnessHost = "10.0.2.2"
+
+    @Test
+    fun theAppFindsTheSimulatedPrinterOnTheNetworkAndSaysWhatItSaw() = runBlocking {
+        // The sweep's own view of the network, printed before any count. If the range is wrong, or there
+        // is no usable interface, this line says so and nothing below it can be read as "the app failed".
+        val interfaces = NetworkInterfaceFacts.toJson(NetworkInterfaceFacts.read(context))
+        Log.i(TAG, "SWEEP interfaces: $interfaces")
+
+        val result = AndroidDiscoveryTools.discoverAll(context = context, settings = AppSettings())
+        val sweep = result.lanSweep
+
+        if (sweep == null) {
+            Log.i(TAG, "SWEEP lan: no sweep ran (LAN discovery disabled, or the channel threw before returning)")
+        } else {
+            Log.i(
+                TAG,
+                "SWEEP lan: refused=${sweep.refused} refusalCode='${sweep.refusalCode}' " +
+                    "refusalDetail='${sweep.refusalDetail}' truncated=${sweep.truncated} " +
+                    "hostsInRange=${sweep.hostsInRange} hostsNotReached=${sweep.hostsNotReached} " +
+                    "coverage=${sweep.coverage}"
+            )
+        }
+        Log.i(TAG, "SWEEP devices: ${result.devices.size}")
+        result.devices.forEach { device ->
+            Log.i(
+                TAG,
+                "SWEEP device ip=${device.ip} kind=${device.deviceKind} services=${device.serviceSummary} " +
+                    "model='${device.modelHint}' modelInferred=${device.modelHintInferred} " +
+                    "truth=${device.capabilityTruth} colours='${device.supportedColorModes}' " +
+                    "sizes='${device.supportedPaperSizes}' sources='${device.supportedPaperSources}' " +
+                    "qualities='${device.supportedQualities}' duplex='${device.supportedDuplexModes}'"
+            )
+        }
+
+        // The claim: the app found the harness. Everything above is the reason if it did not.
+        assertNotNull("no sweep ran at all - see the SWEEP lan line", sweep)
+        assertFalse(
+            "the LAN sweep was refused, so nothing was scanned: ${sweep!!.refusalCode} ${sweep.refusalDetail}",
+            sweep.refused
+        )
+        assertTrue("the sweep covered no hosts at all: hostsInRange=${sweep.hostsInRange}", sweep.hostsInRange > 0)
+
+        val found = result.devices.firstOrNull { it.ip == harnessHost }
+        assertNotNull(
+            "the simulated printer at $harnessHost was not found. What the sweep saw: " +
+                "hostsInRange=${sweep.hostsInRange} hostsNotReached=${sweep.hostsNotReached} " +
+                "truncated=${sweep.truncated} coverage=${sweep.coverage} " +
+                "devices=${result.devices.map { it.ip }}",
+            found
+        )
+
+        // The picture half. Reported in one greppable line with its reason, never left as a bare zero.
+        val repo = PrinterRepository(context)
+        val icons = try {
+            repo.probePrinterDeviceIconCandidates(found!!)
+        } catch (error: Exception) {
+            Log.i(TAG, "PICTURE: the app threw while asking the printer for its icon: ${error.message}")
+            emptyList()
+        }
+        if (icons.isEmpty()) {
+            Log.i(
+                TAG,
+                "PICTURE zero: the app asked the printer for its icon and got no usable candidate. " +
+                    "Reasons, in the order the app tries them: IPP printer-icons answered nothing, " +
+                    "the other protocol sources (mDNS TXT, UPnP iconList, web page links) offered nothing, " +
+                    "and the bare favicon guess produced nothing. If the harness offered an icon, this is " +
+                    "the app's answer; if it offered none, this is the harness's."
+            )
+        } else {
+            Log.i(TAG, "PICTURE candidates=${icons.size}: ${icons.joinToString(" ")}")
+        }
+    }
+
+    private companion object {
+        const val TAG = "TolbaSweep"
+    }
+}
