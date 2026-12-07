@@ -1038,6 +1038,8 @@ class PrintSetupVm {
     this.scalingModes = const <String>[],
     this.pagesPerSheetModes = const <int>[],
     this.pagesPerSheetAvailability = '',
+    this.copiesMin,
+    this.copiesMax,
     required this.support,
     required this.defaults,
     required this.warnings,
@@ -1074,6 +1076,10 @@ class PrintSetupVm {
   /// 6.19: the host's word for why the list is what it is ("AVAILABLE", "UNSUPPORTED", ...).
   /// Recorded so the screen can tell "said nothing" apart from "said it cannot".
   final String pagesPerSheetAvailability;
+  /// 6.34: the copies range the printer itself reported, when it reported one. Null means it said
+  /// nothing about that end of the range, and null refuses nothing - the app's own 1..999 stands.
+  final int? copiesMin;
+  final int? copiesMax;
   final Map<String, String> support;
   final Map<String, dynamic> defaults;
   final List<String> warnings;
@@ -1124,6 +1130,10 @@ class PrintSetupVm {
           .where((e) => e > 0)
           .toList(growable: false),
       pagesPerSheetAvailability: map['pagesPerSheetAvailability']?.toString() ?? '',
+      // 6.34: a bound that is not a positive whole number is not a copies bound the printer can
+      // have meant, so it is dropped rather than guessed at.
+      copiesMin: _copiesBound(map['copiesMin']),
+      copiesMax: _copiesBound(map['copiesMax']),
       support: supportRaw.map((key, value) => MapEntry(key.toString(), value.toString())),
       defaults: defaultsRaw.map((key, value) => MapEntry(key.toString(), value)),
       warnings: ((map['warnings'] as List?) ?? const [])
@@ -2106,4 +2116,26 @@ Map<String, double> parsePaperCostByType(Object? raw) {
     out[key] = price;
   });
   return out;
+}
+
+/// 6.34: the copies value this setup accepts, given what the printer reported.
+///
+/// A printer that reported 1-5 must not let the field hold 9 and then refuse the job after the user
+/// has chosen everything else. A printer that reported nothing keeps the app's own 1..999: silence
+/// is not a refusal. A reported range that is inverted (min above max) collapses to its minimum
+/// rather than producing an empty interval, because a range the printer contradicted itself on is
+/// not evidence for either bound.
+int clampCopies(int value, int? min, int? max) {
+  final lo = (min != null && min >= 1) ? min : 1;
+  final hiRaw = (max != null && max >= 1) ? max : 999;
+  final hi = hiRaw < lo ? lo : hiRaw;
+  return value < lo ? lo : (value > hi ? hi : value);
+}
+
+/// 6.34: a copies bound as the payload carried it, or null when it carried none. A bound that is
+/// not a positive whole number is not a copies bound the printer can have meant.
+int? _copiesBound(dynamic raw) {
+  final v = raw is num ? raw.toInt() : int.tryParse('${raw ?? ''}');
+  if (v == null || v < 1) return null;
+  return v;
 }

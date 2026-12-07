@@ -283,7 +283,10 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
           case 'copies':
             final n = int.tryParse(value);
             if (n == null) return;
-            _copies = n.clamp(1, 999);
+            // 6.34: the field holds what this printer accepts, not the app's own ceiling. A value
+            // outside the reported range is pulled to the nearest end the printer named, so the
+            // refusal happens here instead of at send after every other choice was made.
+            _copies = clampCopies(n, setup?.copiesMin, setup?.copiesMax);
             widget.bridge.updatePrintDraftValue(key, _copies);
             return;
           default:
@@ -350,7 +353,7 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
       }
       final copies = (preset['copies'] as num?)?.toInt() ?? 0;
       if (copies > 0) {
-        _copies = copies.clamp(1, 999);
+        _copies = clampCopies(copies, setup.copiesMin, setup.copiesMax);
         widget.bridge.updatePrintDraftValue('copies', _copies);
       }
       // Row 7.3: a preset carries pages per sheet and collation too, and the
@@ -492,7 +495,7 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
     if (freshDraft) _seedFromLastSuccess(setup);
     final draft = widget.bridge.printDraft;
 
-    _copies = ((draft['copies'] as num?)?.toInt() ?? 1).clamp(1, 999);
+    _copies = clampCopies((draft['copies'] as num?)?.toInt() ?? 1, setup.copiesMin, setup.copiesMax);
     // 6.19: a draft value the payload lists is kept. A draft value the payload does NOT list is
     // dropped only when the printer actually advertised a list - then the job would otherwise carry
     // a sheet count this printer never offered. An empty list is the printer saying nothing, and

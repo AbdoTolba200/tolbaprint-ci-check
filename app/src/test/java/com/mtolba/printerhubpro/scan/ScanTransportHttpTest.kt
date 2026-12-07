@@ -270,6 +270,9 @@ class ScanTransportHttpTest {
             maxPages = 50,
             timeoutMs = 5000,
             nowMs = { 0L },
+            // The guard refuses before any scan starts, so nothing is ever cancelled here: this is the
+            // honest value for this call, not a convenient one. The parameter was added, not defaulted.
+            cancelled = { false },
             assemblePdf = { _, _, _, _, _ -> null }
         )
         assertEquals("HOST_NOT_ON_PRIVATE_NETWORK", result.reason)

@@ -674,6 +674,62 @@ def _scenario_checks(checker, run):
                       str(run.device.print_requests[-2:]))
 
 
+    elif key == "printing-state":
+        from . import ipp as ipp_mod
+        _, _, payload = _ipp_attrs(ipp)
+        before = ipp_mod.parse_response(payload) if payload else None
+        checker.check(key, "printer-state is idle (3) before any job",
+                      before is not None and before.get("printer-state") == 3,
+                      str(before.get("printer-state") if before else None))
+
+        status, _, payload = ipp.print_job(name="printing-state.pdf")
+        job = ipp_mod.parse_response(payload) if payload else None
+        checker.check(key, "Print-Job is accepted",
+                      status == 200 and job is not None and job.status == 0,
+                      job.status_name if job else "no body")
+        job_id = job.get("job-id") if job else None
+
+        saw_job_processing = False
+        saw_printer_processing = False
+        mid_impressions = []
+        final = None
+        deadline = time.time() + 6.0
+        while time.time() < deadline:
+            _, _, payload = ipp.get_job_attributes(job_id)
+            attrs = ipp_mod.parse_response(payload) if payload else None
+            if attrs is None:
+                break
+            state = attrs.get("job-state")
+            if state == 5:
+                saw_job_processing = True
+                mid_impressions.append(attrs.get("job-impressions-completed"))
+                _, _, printer_payload = _ipp_attrs(ipp)
+                printer = ipp_mod.parse_response(printer_payload) if printer_payload else None
+                if printer is not None and printer.get("printer-state") == 4:
+                    saw_printer_processing = True
+            if state == 9:
+                final = attrs
+                break
+            time.sleep(0.05)
+
+        checker.check(key, "the job is in processing (5) while it runs", saw_job_processing,
+                      "never saw state 5")
+        checker.check(key, "printer-state is processing (4) while the job runs",
+                      saw_printer_processing, "never saw printer-state 4")
+        partial = [n for n in mid_impressions if isinstance(n, int) and 0 < n < 3]
+        checker.check(key, "job-impressions-completed climbs mid-job (0 < n < 3)",
+                      bool(partial), str(mid_impressions))
+        checker.check(key, "the job finishes with all three impressions counted",
+                      final is not None and final.get("job-impressions-completed") == 3,
+                      "impressions %s" % (final.get("job-impressions-completed")
+                                          if final else None))
+        _, _, payload = _ipp_attrs(ipp)
+        after = ipp_mod.parse_response(payload) if payload else None
+        checker.check(key, "printer-state returns to idle (3) when the queue is empty",
+                      after is not None and after.get("printer-state") == 3,
+                      str(after.get("printer-state") if after else None))
+
+
 def _times_out(fn):
     try:
         fn()
@@ -1040,6 +1096,57 @@ def _modern_alias_checks(checker):
                   "no expectation mentions a job")
 
 
+def _tls_fixture_checks(checker, only=None):
+    """The scenarios where the certificate is wrong on purpose.
+
+    The generic TLS checks expect the verified client to succeed, so these cannot
+    go through them. What is checked here is the negative: a verifying client must
+    be refused, the refusal must be about the certificate rather than the network,
+    and a client that accepts any certificate must still get the device's real
+    answers - which is what makes the app's own behaviour observable on the same
+    device.
+    """
+    from .ipp_server import DEFAULT_CERT
+    keys = [k for k in sorted(scenarios.SCENARIOS)
+            if scenarios.SCENARIOS[k].get("selftest_skip") and (not only or k in only)]
+    for index, key in enumerate(keys):
+        scenario = scenarios.SCENARIOS[key]
+        print("\n%s  (%s)" % (scenario["title"], key), flush=True)
+        ports = {name: port + 700 + index * 10 for name, port in TEST_PORTS.items()}
+        run_harness = Harness(key, host="127.0.0.1", ports=ports, echo=False)
+        try:
+            run_harness.start()
+            time.sleep(0.2)
+            refused, reason = False, ""
+            try:
+                client = clients.IppClient("127.0.0.1", run_harness.ports["ipps"],
+                                           tls=DEFAULT_CERT)
+                client.get_printer_attributes()
+            except Exception as exc:
+                refused, reason = True, repr(exc)
+            checker.check(key, "a verifying client is refused", refused, reason[:110])
+            checker.check(key, "the refusal is about the certificate, not the network",
+                          any(mark in reason for mark in ("CERTIFICATE_VERIFY_FAILED",
+                                                          "certificate", "SSL")),
+                          reason[:110])
+            accepted, detail = False, reason
+            try:
+                client = clients.IppClient("127.0.0.1", run_harness.ports["ipps"],
+                                           tls="unverified")
+                status, _headers, payload = client.get_printer_attributes()
+                accepted = status == 200 and ipp.parse_response(payload).status == 0
+                detail = "http %s" % status
+            except Exception as exc:
+                detail = repr(exc)
+            checker.check(key, "a trusting client still gets the device's real answers",
+                          accepted, detail[:110])
+        except Exception as exc:
+            checker.check(key, "fixture scenario ran without raising", False, str(exc))
+        finally:
+            run_harness.stop()
+            time.sleep(0.15)
+
+
 def run(verbose=True, only=None):
     checker = Checker(verbose=verbose)
     print("TolbaPrint simulator self-test")
@@ -1049,7 +1156,9 @@ def run(verbose=True, only=None):
     _allow_list_checks(checker)
     _pjl_checks(checker)
     _wirelog_checks(checker)
-    keys = [k for k in sorted(scenarios.SCENARIOS) if not only or k in only]
+    _tls_fixture_checks(checker, only=only)
+    keys = [k for k in sorted(scenarios.SCENARIOS)
+            if (not only or k in only) and not scenarios.SCENARIOS[k].get("selftest_skip")]
     for index, key in enumerate(keys):
         scenario = scenarios.SCENARIOS[key]
         print("\n%s  (%s)" % (scenario["title"], key), flush=True)

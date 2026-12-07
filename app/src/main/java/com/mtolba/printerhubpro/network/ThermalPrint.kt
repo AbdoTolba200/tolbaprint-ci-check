@@ -69,15 +69,23 @@ object ThermalPrint {
         return out
     }
 
-    /** ESC/POS receipt: init, wrapped ASCII lines, feed, then feed-and-partial-cut when [autoCut]. */
-    fun receipt(roll: Roll, text: String, autoCut: Boolean): ByteArray {
+    /**
+     * ESC/POS receipt: init, wrapped ASCII lines, feed, then feed-and-partial-cut when [autoCut].
+     *
+     * [copies] complete receipts are written one after another, each with its own init and its own cut, because
+     * ESC/POS has no copy command: the printer prints exactly the stream it is handed. A count below one is one
+     * receipt, never zero, so a bad number cannot turn a print into silence.
+     */
+    fun receipt(roll: Roll, text: String, autoCut: Boolean, copies: Int = 1): ByteArray {
         val out = java.io.ByteArrayOutputStream()
-        out.write(byteArrayOf(0x1B, 0x40))
-        for (line in wrap(text, roll.columns)) {
-            out.write(line.toByteArray(Charsets.US_ASCII)); out.write(0x0A)
+        repeat(copies.coerceAtLeast(1)) {
+            out.write(byteArrayOf(0x1B, 0x40))
+            for (line in wrap(text, roll.columns)) {
+                out.write(line.toByteArray(Charsets.US_ASCII)); out.write(0x0A)
+            }
+            out.write(byteArrayOf(0x1B, 0x64, 0x03))
+            if (autoCut) out.write(byteArrayOf(0x1D, 0x56, 0x42, 0x00))
         }
-        out.write(byteArrayOf(0x1B, 0x64, 0x03))
-        if (autoCut) out.write(byteArrayOf(0x1D, 0x56, 0x42, 0x00))
         return out.toByteArray()
     }
 

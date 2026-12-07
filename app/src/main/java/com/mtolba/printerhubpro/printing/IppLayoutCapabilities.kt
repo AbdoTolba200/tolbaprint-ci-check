@@ -129,6 +129,35 @@ object IppLayoutCapabilities {
     fun numberUpAvailability(capabilitiesJson: String): OptionAvailability =
         if (storedNumberUp(capabilitiesJson) != null) OptionAvailability.AVAILABLE else OptionAvailability.UNKNOWN
 
+    /** The key that records the one-time Get-Printer-Attributes read the pages-per-sheet picker is built from. */
+    const val NUMBER_UP_CHECKED_KEY = "ippNumberUpCheckedAt"
+
+    /**
+     * 8.39 / 6.19: whether the app still has to ask this printer which pages-per-side values it takes.
+     *
+     * True while the row holds no number-up evidence and no read has been attempted. The marker is its own
+     * key, written by the same read, so a printer that answers with silence is asked once and then left
+     * alone instead of costing a round trip on every setup screen. An unreadable row counts as "ask":
+     * malformed JSON is evidence of nothing.
+     */
+    fun needsNumberUpRead(capabilitiesJson: String): Boolean {
+        if (storedNumberUp(capabilitiesJson) != null) return false
+        val obj = runCatching { JSONObject(capabilitiesJson) }.getOrNull() ?: return true
+        return !obj.has(NUMBER_UP_CHECKED_KEY)
+    }
+
+    /**
+     * 8.39 / 6.19: the same row with the attempt recorded, every other key untouched. Written whether the
+     * printer named its values or said nothing, so the read stays a one-time cost per printer.
+     */
+    fun withNumberUpChecked(capabilitiesJson: String, at: Long): String {
+        val obj = runCatching {
+            if (capabilitiesJson.isBlank()) JSONObject() else JSONObject(capabilitiesJson)
+        }.getOrElse { JSONObject() }
+        obj.put(NUMBER_UP_CHECKED_KEY, at)
+        return obj.toString()
+    }
+
     fun storedMinMarginMm(capabilitiesJson: String): Int? {
         val obj = runCatching { JSONObject(capabilitiesJson) }.getOrNull() ?: return null
         if (!obj.has("ippMinMarginMm") || obj.isNull("ippMinMarginMm")) return null

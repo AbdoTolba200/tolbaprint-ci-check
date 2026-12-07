@@ -49,8 +49,9 @@ class PrintUsageStore(
     /** The weights to score with next: the learned ones, already inside the 0.5-2.0 bound. */
     fun weights(enabled: Boolean = true): DecisionWeights = adjustment(enabled = enabled).weights
 
-    /** 35.7: the line the UI shows next to a learned weight. */
-    fun describe(enabled: Boolean = true): String = PrintUsageLearning.describe(adjustment(enabled = enabled))
+    /** 35.7: the line the UI shows next to a learned weight, with how old its sample is when [nowMs] is known. */
+    fun describe(enabled: Boolean = true, nowMs: Long = 0L): String =
+        PrintUsageLearning.describe(adjustment(enabled = enabled), nowMs)
 
     /** 35.4: repeated failures, from the same outcomes. */
     fun anomalies(): List<PrintUsageLearning.Anomaly> = PrintUsageLearning.anomalies(outcomes())

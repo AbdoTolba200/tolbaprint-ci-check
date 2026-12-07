@@ -26,12 +26,14 @@ internal fun applyPrinterJournalEvidence(
     state: JobStatus,
     confirmedComplete: Boolean,
     evidence: String,
-    impressionsCompleted: Int? = null
+    impressionsCompleted: Int? = null,
+    /** 34.4: where this answer came from, recorded on the checkpoint beside the evidence it produced. */
+    source: String = "IPP_GET_JOB_ATTRIBUTES"
 ): Boolean {
     if (submissionKey.isBlank()) return false
     var changed = false
     if (state == JobStatus.PRINTING) {
-        changed = journal.markPrinting(submissionKey) || changed
+        changed = journal.markPrinting(submissionKey, source) || changed
     }
     // 34.3: the printer's own count of impressions confirms the pages it says came out, while the job
     // is still running. Recorded before the completion branch so a terminal answer still sets the whole
@@ -44,7 +46,7 @@ internal fun applyPrinterJournalEvidence(
         // page count read off a partial answer. Recorded before the stage so the checkpoint that says
         // COMPLETED is never one that still reads zero confirmed.
         recordJobConfirmed(journal, submissionKey)
-        changed = journal.markCompletedConfirmed(submissionKey, evidence) || changed
+        changed = journal.markCompletedConfirmed(submissionKey, evidence, source) || changed
     }
     return changed
 }

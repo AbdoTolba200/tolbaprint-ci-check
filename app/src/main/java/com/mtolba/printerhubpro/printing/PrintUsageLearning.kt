@@ -32,7 +32,12 @@ object PrintUsageLearning {
         /** Why the weights moved, in the user's terms. */
         val notes: List<String>,
         val samples: Int,
-        val confidence: FactConfidence
+        val confidence: FactConfidence,
+        /**
+         * 35.7: when the newest job in the sample finished, in epoch millis. 0 means no outcome carried a
+         * time, which is "not known" - [describe] then says the time is unknown instead of dating the number.
+         */
+        val newestSampleAtMs: Long = 0L
     )
 
     /**
@@ -68,7 +73,8 @@ object PrintUsageLearning {
                 weights = base,
                 notes = listOf("التعلّم من اختياراتك متوقف؛ الأوزان كما هي."),
                 samples = outcomes.size,
-                confidence = FactConfidence.UNKNOWN
+                confidence = FactConfidence.UNKNOWN,
+                newestSampleAtMs = outcomes.maxOfOrNull { it.atMs } ?: 0L
             )
         }
         if (outcomes.size < minSamples) {
@@ -76,7 +82,8 @@ object PrintUsageLearning {
                 weights = base,
                 notes = listOf("لا تغيير: ${outcomes.size} مهمة فقط، وأقل من $minSamples لا يُعد دليلًا."),
                 samples = outcomes.size,
-                confidence = FactConfidence.UNKNOWN
+                confidence = FactConfidence.UNKNOWN,
+                newestSampleAtMs = outcomes.maxOfOrNull { it.atMs } ?: 0L
             )
         }
         val total = outcomes.size.toDouble()
@@ -102,7 +109,8 @@ object PrintUsageLearning {
             weights = base.copy(preference = preference, reliability = reliability),
             notes = notes,
             samples = outcomes.size,
-            confidence = if (outcomes.size >= minSamples * 4) FactConfidence.ESTIMATED else FactConfidence.UNKNOWN
+            confidence = if (outcomes.size >= minSamples * 4) FactConfidence.ESTIMATED else FactConfidence.UNKNOWN,
+            newestSampleAtMs = outcomes.maxOfOrNull { it.atMs } ?: 0L
         )
     }
 
@@ -150,12 +158,36 @@ object PrintUsageLearning {
     }
 
     /**
-     * 35.7: one line that says where a learned number came from, for the UI to show next to it.
+     * 35.7: one line that says where a learned number came from, how sure it is, and how old the sample is,
+     * for the UI to show next to it.
+     *
+     * [nowMs] is the clock at the moment of showing. 0 means the caller has none, and the line then says the
+     * time is unknown rather than inventing one. Every line whose confidence is not CONFIRMED carries the
+     * estimate clause: a weight learned from the user's own jobs is an estimate, never a measured fact.
      */
-    fun describe(adjustment: Adjustment): String = buildString {
+    fun describe(adjustment: Adjustment, nowMs: Long = 0L): String = buildString {
         append("مبني على ${adjustment.samples} مهمة")
         append("، الثقة: ${confidenceLabel(adjustment.confidence)}")
-        if (adjustment.notes.isNotEmpty()) append(" — ${adjustment.notes.first()}")
+        append("، المصدر: سجل مهامك")
+        append("، ${ageText(adjustment.newestSampleAtMs, nowMs)}")
+        if (adjustment.confidence != FactConfidence.CONFIRMED) {
+            append(" — الرقم تقدير من استخدامك، وليس قياسًا من الطابعة.")
+        }
+        if (adjustment.notes.isNotEmpty()) append(" ${adjustment.notes.first()}")
+    }
+
+    /** How old the newest sample is, or that nobody knows. Never a guessed timestamp. */
+    private fun ageText(newestSampleAtMs: Long, nowMs: Long): String {
+        if (newestSampleAtMs <= 0L) return "وقت آخر عينة غير معروف"
+        if (nowMs <= 0L) return "وقت آخر عينة غير معروف الآن"
+        val minutes = ((nowMs - newestSampleAtMs).coerceAtLeast(0L)) / 60_000L
+        val age = when {
+            minutes < 1L -> "أقل من دقيقة"
+            minutes < 120L -> "$minutes دقيقة"
+            minutes < 60L * 48L -> "${minutes / 60L} ساعة"
+            else -> "${minutes / (60L * 24L)} يوم"
+        }
+        return "آخر عينة قبل $age"
     }
 
     private fun confidenceLabel(confidence: FactConfidence): String = when (confidence) {

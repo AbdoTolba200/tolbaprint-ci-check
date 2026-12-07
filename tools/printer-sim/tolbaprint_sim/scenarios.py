@@ -1290,3 +1290,36 @@ for _key, _stem, _title, _intent in _TLS_FIXTURES:
     _spec["proves"] = ["the app's behaviour on a printer whose certificate is wrong",
                        "that a TLS failure is reported as a TLS failure"]
     SCENARIOS[_key] = _spec
+
+# ---------------------------------------------------------------------------
+# A device that says what it is doing while it does it
+# ---------------------------------------------------------------------------
+# Three pages at 180 ppm is one second of printing, which is long enough for a
+# client to watch the job change and short enough to keep the self-test quick.
+_printing_state = dict(SCENARIOS["healthy"])
+_printing_state.update(
+    key="printing-state",
+    title="The device reports printing while it prints, and counts sheets as they come",
+    intent="A printer that takes a three-page job and spends about a second on it. While "
+           "the job runs the device answers printer-state=processing (4) and the job "
+           "answers job-state=processing (5) with job-impressions-completed climbing from "
+           "0 to 3; when the queue is empty the device returns to idle (3). A device that "
+           "reports idle while printing, or that only produces the final count once the "
+           "job is over, is the reason the app's printing indicator was never testable.",
+    policy={"complete_after": 0.2, "start_after": 0.2, "pages": 3, "ppm": 180,
+            "progress": True, "complete_jobs": True, "impressions": 3, "sheets": 3},
+    state_machine=True,
+    expected=[
+        "printer-state is idle before the job and processing while it prints",
+        "job-state moves 3 to 5 to 9 rather than jumping straight to completed",
+        "job-impressions-completed climbs while the job runs, not only at the end",
+        "printer-state returns to idle once the queue is empty",
+    ],
+    must_not=[
+        "must not answer printer-state=idle while a job is processing",
+        "must not report a completed job before the pages are counted",
+        "must not leave printer-state at processing after the queue drains",
+    ],
+    proves=["printer-state follows the work", "job progress is observable mid-job"],
+)
+SCENARIOS["printing-state"] = _printing_state

@@ -681,5 +681,16 @@ void main() {
     expect(find.text('المستوى المُبلَّغ: 40%'), findsOneWidget);
     expect(find.byTooltip('Black Toner'), findsOneWidget);
     expect(find.textContaining('اضغط أي مؤشر'), findsOneWidget);
+
+    // 5.16, the half that was missing: the panel is a control panel, not a decorative picture, and
+    // the way in is the marker itself. Tapping it opens that component's own sheet, which carries
+    // the reading the printer reported for it - facts that exist nowhere on the panel behind it.
+    // Mutation: remove the marker's tap handler (the InkWell/GestureDetector around the hotspot in
+    // printer_visual_panel.dart) and the sheet never opens, so the unit row and the data-source
+    // row below are not found.
+    await tapMarker(tester, 'Black Toner');
+    expect(find.text('نسبة مئوية (%)'), findsOneWidget);
+    expect(find.textContaining('مصدر البيانات'), findsWidgets);
+    expect(find.text('71%'), findsWidgets);
   });
 }

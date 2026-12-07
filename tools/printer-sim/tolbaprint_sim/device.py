@@ -47,6 +47,10 @@ class Job:
         self.sheets = 0
         self.created = time.time()
         self.completed_at = None
+        # Engine bookkeeping. Nothing here is IPP; it is how the device remembers
+        # where it is in the job, so a client polling mid-job sees a device that is
+        # doing something rather than one that jumps from accepted to finished.
+        self.processing_started_at = None
 
     def attributes(self):
         attrs = [
@@ -115,28 +119,97 @@ class Device:
         self._stop.set()
 
     def _complete_loop(self):
-        delay = float(self.policy.get("complete_after", 2.0))
+        """The device's own clock.
+
+        A real printer does not accept a job and complete it in the same breath. It
+        starts it, counts sheets as they come out, stops when something is wrong and
+        resumes when it is fixed, and finishes at a time that depends on how much
+        there is to print. This loop is that behaviour, driven entirely by the
+        scenario's policy, so a test can watch a job change instead of being handed
+        its final answer.
+
+        Policy keys it reads, all optional and all off by default so the older
+        scenarios keep the exact timing they were written against:
+          complete_after      seconds from acceptance to the start of processing
+                              (and, when nothing else is given, the processing time)
+          start_after         explicit override for when processing begins
+          pages               sheets in the job (default: impressions, else 1)
+          ppm                 pages per minute, which sets the processing time
+          processing_seconds  explicit processing time when ppm is not given
+          progress            count impressions and sheets as the job runs
+          complete_jobs       False leaves a job in processing forever
+
+        Faults, cancel windows and the not-accepting and busy refusals are NOT here:
+        they are parked until the app's own work allows them, and an untested code
+        path in this file is worse than a missing one.
+        """
         while not self._stop.is_set():
-            time.sleep(0.2)
+            time.sleep(0.05)
             now = time.time()
             with self._lock:
-                for job in self.jobs.values():
-                    if job.state == STATE_PENDING and now - job.created >= delay:
-                        job.state = STATE_PROCESSING
-                        job.reasons = ["job-printing"]
-                    elif job.state == STATE_PROCESSING and now - job.created >= delay * 2:
-                        if self.policy.get("complete_jobs", True):
-                            job.state = STATE_COMPLETED
-                            job.reasons = ["job-completed-successfully"]
-                            job.impressions = self.policy.get("impressions", 1)
-                            job.sheets = self.policy.get("sheets", 1)
-                            job.completed_at = now
-                            if getattr(self.model, "state_machine", False) and not getattr(self.model, "state_pinned", False):
-                                still_busy = any(j.state in (STATE_PENDING, STATE_PROCESSING)
-                                                 for j in self.jobs.values())
-                                if not still_busy:
-                                    self.model.state = "idle"
-                                    self.model.state_reasons = ["none"]
+                for job in list(self.jobs.values()):
+                    self._advance_job(job, now)
+                self._sync_state()
+
+    # ---- the device's state machine -------------------------------------
+    def _advance_job(self, job, now):
+        if job.state in (STATE_CANCELED, STATE_ABORTED, STATE_COMPLETED):
+            return
+
+        if job.state == STATE_PENDING:
+            start_after = self.policy.get("start_after")
+            if start_after is None:
+                start_after = self.policy.get("complete_after", 2.0)
+            if now - job.created >= float(start_after):
+                job.state = STATE_PROCESSING
+                job.reasons = ["job-printing"]
+                job.processing_started_at = now
+            return
+
+        if job.state != STATE_PROCESSING:
+            return
+
+        pages, per_page = self._job_timing()
+        if self.policy.get("progress") and pages and per_page > 0:
+            done = int((now - job.processing_started_at) / per_page)
+            job.impressions = max(0, min(pages, done))
+            job.sheets = job.impressions
+        if now - job.processing_started_at >= pages * per_page:
+            if self.policy.get("complete_jobs", True):
+                job.state = STATE_COMPLETED
+                job.reasons = ["job-completed-successfully"]
+                job.impressions = self.policy.get("impressions", pages)
+                job.sheets = self.policy.get("sheets", pages)
+                job.completed_at = now
+
+    def _job_timing(self):
+        """(pages, seconds per page) for this scenario."""
+        pages = int(self.policy.get("pages") or self.policy.get("impressions") or 1)
+        ppm = self.policy.get("ppm")
+        if ppm:
+            return pages, 60.0 / float(ppm)
+        duration = float(self.policy.get("processing_seconds",
+                                         self.policy.get("complete_after", 2.0)))
+        return pages, (duration / pages if pages > 0 else duration)
+
+    def _sync_state(self):
+        """printer-state follows the work, the way a real device's does."""
+        if not getattr(self.model, "state_machine", False):
+            return
+        if getattr(self.model, "state_pinned", False):
+            return
+        active = [j for j in self.jobs.values()
+                  if j.state in (STATE_PROCESSING, STATE_PROCESSING_STOPPED)]
+        stopped = [j for j in active if j.state == STATE_PROCESSING_STOPPED]
+        if stopped:
+            self.model.state = "stopped"
+            self.model.state_reasons = list(stopped[0].reasons)
+        elif active:
+            self.model.state = "processing"
+            self.model.state_reasons = ["job-printing"]
+        else:
+            self.model.state = "idle"
+            self.model.state_reasons = ["none"]
 
     # ---- IPP: printer attributes ---------------------------------------
     def printer_attributes(self, requested=None):
@@ -213,12 +286,9 @@ class Device:
                       media=media, copies=copies, fmt=fmt)
             self.jobs[job_id] = job
             self.jobs_accepted += 1
-        # Opt-in per scenario: a device that moves to processing when it takes a job.
-        # Off by default because the existing scenarios pin a state for their own
-        # assertions, and moving it under them would change what they measure.
-        if getattr(self.model, "state_machine", False) and not getattr(self.model, "state_pinned", False):
-            self.model.state = "processing"
-            self.model.state_reasons = ["job-printing"]
+        # The device does not change state here. Accepting a job is not printing it:
+        # printer-state moves in the engine when the job actually starts, stops and
+        # finishes, which is what a client polling the device would see.
         self.log("ipp", "Print-Job accepted: id=%d name=%r format=%s media=%s bytes=%d"
                  % (job_id, name, fmt or "(none)", media or "(none)", len(document)))
         if self.on_job_accepted:
@@ -259,6 +329,7 @@ class Device:
             return 0x0404, []  # client-error-not-possible
         job.state = STATE_CANCELED
         job.reasons = ["job-canceled-by-user"]
+        job.completed_at = time.time()
         return 0x0000, []
 
     def validate_job(self, request):

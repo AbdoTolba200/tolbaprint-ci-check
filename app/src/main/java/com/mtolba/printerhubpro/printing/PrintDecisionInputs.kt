@@ -35,7 +35,7 @@ object PrintDecisionInputs {
             stateReasons = stateReasons(printer),
             trays = trays,
             outputBins = bins,
-            supplies = readSupplies(printer.inkLevelsJson),
+            supplies = readSupplies(printer.inkLevelsJson, printer.capabilitiesJson),
             supportedMediaSizes = tokens(printer.supportedPaperSizes),
             supportedMediaTypes = tokens(printer.supportedMediaTypes),
             supportsColor = colorSupport(printer),
@@ -54,7 +54,7 @@ object PrintDecisionInputs {
             // queue, and inventing one here would be exactly the guess this mapper exists to avoid.
             capabilityTrust = CapabilityTrustRules.resolve(printer, nowMs),
             // 29.3: identity as far as the app knows it. A catalog match beats a hint, and the source
-            // says which one it was. No firmware or accessory list is stored, so they stay null.
+            // says which one it was.
             manufacturer = printer.brandHint.takeIf { it.isNotBlank() },
             model = printer.catalogModelName.takeIf { it.isNotBlank() } ?: printer.modelHint.takeIf { it.isNotBlank() },
             modelSource = when {
@@ -62,6 +62,14 @@ object PrintDecisionInputs {
                 printer.modelHint.isNotBlank() -> "hint"
                 else -> ""
             },
+            // 29.3: the firmware version the printer itself reported, as stored by the capability query
+            // (PrinterDevice.firmwareVersion, written only through FirmwareVersionRules.merge). Blank is
+            // "never reported", which is not a version, so it stays null.
+            firmware = printer.firmwareVersion?.trim()?.takeIf { it.isNotEmpty() },
+            // 29.3: accessories, only from what the printer reported about itself.
+            accessories = accessories(printer),
+            // 29.3: nothing stored names the device's region, so this stays null rather than being guessed.
+            region = null,
             supportedResolutionsDpi = parseDpi(printer.supportedResolutions),
             // 32.3: only what the printer itself reported (stored by the Get-Printer-Attributes read at submit).
             // Absent means not reported, which stays null, never "all" and never 0 mm.
@@ -114,7 +122,18 @@ object PrintDecisionInputs {
 
     // ---- supplies ------------------------------------------------------------------------
 
-    private fun readSupplies(json: String): List<ReportedSupply> {
+    /**
+     * 31.7: what the printer last reported about its consumables. inkLevelsJson first, because SNMP gives the
+     * live level; the IPP marker answer is used only when nothing was stored there, so a printer that answers
+     * Get-Printer-Attributes and nothing else is no longer shown as "not reported".
+     */
+    private fun readSupplies(inkLevelsJson: String, capabilitiesJson: String = ""): List<ReportedSupply> {
+        val fromInk = readInkLevels(inkLevelsJson)
+        if (fromInk.isNotEmpty()) return fromInk
+        return IppMarkerSupplies.stored(capabilitiesJson).orEmpty()
+    }
+
+    private fun readInkLevels(json: String): List<ReportedSupply> {
         val root = runCatching { JSONObject(json.ifBlank { "{}" }) }.getOrNull() ?: return emptyList()
         val out = mutableListOf<ReportedSupply>()
         val channels = root.optJSONArray("channels")
@@ -154,6 +173,42 @@ object PrintDecisionInputs {
         "maintenance", "maintenance_kit" -> SupplyKind.MAINTENANCE_KIT
         "ink", "" -> SupplyKind.INK
         else -> SupplyKind.OTHER
+    }
+
+    /**
+     * 29.3: the accessories the printer reported, or null when it reported none of them.
+     *
+     * Two sources, both the printer's own answers: a two-sided mode in supportedDuplexModes means a duplex
+     * unit is fitted, and the finishing operations in capabilitiesJson are the ones only a finisher can do.
+     * Nothing is inferred from the model name. A printer that said neither gives null, which is "not
+     * reported" - an empty list would read as "it has no accessories", which is a different claim.
+     */
+    private fun accessories(printer: PrinterDevice): List<String>? {
+        val out = mutableListOf<String>()
+        val duplex = tokens(printer.supportedDuplexModes)?.map { it.uppercase() }.orEmpty()
+        val twoSided = duplex.any {
+            it.contains("TWO_SIDED") || it.contains("TWO-SIDED") || it.contains("DUPLEX") ||
+                it.contains("SHORT_EDGE") || it.contains("LONG_EDGE")
+        }
+        if (twoSided) out += "duplex-unit"
+        out += reportedFinishings(printer.capabilitiesJson)
+        return out.takeIf { it.isNotEmpty() }
+    }
+
+    /** Finishings the printer reported, from finishings-supported (IPP) or finishings, as it named them. */
+    private fun reportedFinishings(capabilitiesJson: String): List<String> {
+        val obj = runCatching { JSONObject(capabilitiesJson.ifBlank { "{}" }) }.getOrNull() ?: return emptyList()
+        val raw = mutableListOf<String>()
+        for (key in listOf("finishings-supported", "finishings")) {
+            if (!obj.has(key) || obj.isNull(key)) continue
+            val array = obj.optJSONArray(key)
+            if (array != null) {
+                for (index in 0 until array.length()) raw += array.optString(index)
+            } else {
+                raw += obj.optString(key).split(',', ';', '|', ' ')
+            }
+        }
+        return raw.map { it.trim() }.filter { it.isNotEmpty() && !it.equals("none", ignoreCase = true) }.distinct()
     }
 
     // ---- live state and capabilities -----------------------------------------------------

@@ -100,6 +100,10 @@ object PrintJobArgs {
                 else -> "DUPLEX_LONG"
             }
         }
+        // 8.52/6.19: a document's own pages per side. It was resolved into the options the state shows and
+        // counted in the estimate, then dropped here, so a document could promise four pages to a sheet and
+        // the printer was still handed one. Zero and below are not an override: the job's value stands.
+        options.pagesPerSheet?.takeIf { it > 0 }?.let { merged[PAGES_PER_SHEET] = it }
         options.pageRange?.takeIf { it.isNotBlank() }?.let { merged[PAGE_RANGE] = it }
         return merged
     }

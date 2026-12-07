@@ -130,10 +130,34 @@ data class JobCheckpoint(
      * and it is the only thing [runJournaled] may guard the write on. Records written before the flag
      * existed fall back to the plan's own copy count on load, so an old file keeps its protection.
      */
-    val hasPlan: Boolean = false
+    val hasPlan: Boolean = false,
+    /**
+     * 34.4: when the job was actually written to the printer. 0 means it never got that far, which is not
+     * the same as "sent at the epoch" - nothing may read a 0 as a time.
+     */
+    val submittedAtMs: Long = 0L,
+    /**
+     * 34.4: which source the last piece of evidence came from, e.g. the printer's own job-state answer.
+     * Blank means no source was recorded, never "the app decided it".
+     */
+    val evidenceSource: String = "",
+    /** 34.4: every acceptance the printer gave for this key, oldest first. Empty means it never answered. */
+    val acceptanceReplies: List<RecordedAcceptance> = emptyList()
 )
 
 enum class ApprovalAnswer { APPROVED, DECLINED }
+
+/**
+ * 34.4: one reply the printer gave when it took the job.
+ *
+ * [printerJobId] is the handle the printer gave it, blank when the answer carried none - the journal keeps
+ * what the printer said, not what the app hoped. [stage] is the checkpoint stage that reply moved the job to.
+ */
+data class RecordedAcceptance(
+    val atMs: Long,
+    val stage: CheckpointStage,
+    val printerJobId: String = ""
+)
 
 /** 34.25: one answer the user gave to a recovery plan, with the plan's own audit lines at that moment. */
 data class RecordedApproval(
@@ -255,7 +279,10 @@ class FileCheckpointStore(private val file: File) : CheckpointStore {
                             if (o.has("partIndex")) o.optInt("partIndex") else null,
                             readApprovals(o.optJSONArray("approvals")),
                             hasPlan = if (o.has("hasPlan")) o.optBoolean("hasPlan")
-                            else readProgress(o.optJSONObject("progress")).copies > 0
+                            else readProgress(o.optJSONObject("progress")).copies > 0,
+                            submittedAtMs = o.optLong("submittedAtMs", 0L),
+                            evidenceSource = o.optString("evidenceSource"),
+                            acceptanceReplies = readAcceptances(o.optJSONArray("acceptanceReplies"))
                         )
                     )
                 }
@@ -285,6 +312,10 @@ class FileCheckpointStore(private val file: File) : CheckpointStore {
             it.partIndex?.let { n -> entry.put("partIndex", n) }
             if (it.approvals.isNotEmpty()) entry.put("approvals", writeApprovals(it.approvals))
             entry.put("hasPlan", it.hasPlan)
+            // 34.4: written only when it happened, so an absent key keeps meaning "not recorded".
+            if (it.submittedAtMs > 0L) entry.put("submittedAtMs", it.submittedAtMs)
+            if (it.evidenceSource.isNotBlank()) entry.put("evidenceSource", it.evidenceSource)
+            if (it.acceptanceReplies.isNotEmpty()) entry.put("acceptanceReplies", writeAcceptances(it.acceptanceReplies))
             arr.put(entry)
         }
         file.parentFile?.mkdirs()
@@ -324,6 +355,28 @@ private fun readApprovals(arr: JSONArray?): List<RecordedApproval> {
                     planAudit = if (lines == null) emptyList() else (0 until lines.length()).map { lines.optString(it) }
                 )
             )
+        }
+    }
+}
+
+private fun writeAcceptances(list: List<RecordedAcceptance>): JSONArray {
+    val arr = JSONArray()
+    list.forEach { a ->
+        val o = JSONObject().put("atMs", a.atMs).put("stage", a.stage.name)
+        if (a.printerJobId.isNotBlank()) o.put("printerJobId", a.printerJobId)
+        arr.put(o)
+    }
+    return arr
+}
+
+/** A reply whose stage cannot be read is skipped: an acceptance with no state is not an acceptance. */
+private fun readAcceptances(arr: JSONArray?): List<RecordedAcceptance> {
+    if (arr == null) return emptyList()
+    return buildList {
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val stage = runCatching { CheckpointStage.valueOf(o.optString("stage")) }.getOrNull() ?: continue
+            add(RecordedAcceptance(atMs = o.optLong("atMs"), stage = stage, printerJobId = o.optString("printerJobId")))
         }
     }
 }
@@ -530,10 +583,17 @@ class JobCheckpointJournal(
     }
 
     fun markSending(key: String) = move(key, CheckpointStage.SENDING, setOf(CheckpointStage.PREPARED))
-    fun markAccepted(key: String) = move(key, CheckpointStage.ACCEPTED, setOf(CheckpointStage.SENDING))
+
+    /**
+     * 34.4: the printer took the job. [printerJobId] is its own handle for it, when the answer carried one,
+     * and [source] is where the acceptance came from. Both are recorded as given; neither is inferred.
+     */
+    fun markAccepted(key: String, printerJobId: String = "", source: String = "") =
+        move(key, CheckpointStage.ACCEPTED, setOf(CheckpointStage.SENDING), source = source, acceptedAs = printerJobId)
 
     /** The printer says it is executing the job. Still not evidence that paper came out. */
-    fun markPrinting(key: String) = move(key, CheckpointStage.PRINTING, setOf(CheckpointStage.ACCEPTED))
+    fun markPrinting(key: String, source: String = "") =
+        move(key, CheckpointStage.PRINTING, setOf(CheckpointStage.ACCEPTED), source = source)
 
     /**
      * 34.22 / 34.24: the job vanished from the printer's queue or its status could not be read, so
@@ -554,13 +614,14 @@ class JobCheckpointJournal(
      * 34.7: completion from evidence the printer finished the job, never from a successful submit.
      * The evidence string is required: a blank one is the same guess as no evidence at all.
      */
-    fun markCompletedConfirmed(key: String, evidence: String): Boolean {
+    fun markCompletedConfirmed(key: String, evidence: String, source: String = ""): Boolean {
         if (evidence.isBlank()) return false
         return move(
             key,
             CheckpointStage.COMPLETED,
             setOf(CheckpointStage.ACCEPTED, CheckpointStage.SENDING, CheckpointStage.PRINTING),
-            evidence
+            evidence,
+            source
         )
     }
     /** Transport reported an uncertain outcome (may have printed). Same state a restart would produce. */
@@ -742,12 +803,35 @@ class JobCheckpointJournal(
         items.values.filter { it.stage == CheckpointStage.SENDING }
     }
 
-    private fun move(key: String, to: CheckpointStage, from: Set<CheckpointStage>, detail: String = ""): Boolean =
+    private fun move(
+        key: String,
+        to: CheckpointStage,
+        from: Set<CheckpointStage>,
+        detail: String = "",
+        /** 34.4: the source of the evidence this move rests on. Blank keeps whatever was recorded before. */
+        source: String = "",
+        /** 34.4: the printer's handle for the job, when the move to ACCEPTED came from its answer. */
+        acceptedAs: String = ""
+    ): Boolean =
         synchronized(lock) {
             val cur = items[key] ?: return false
             if (cur.stage !in from) return false
             claimed.remove(key)
-            items[key] = cur.copy(stage = to, updatedAtMs = clock(), detail = detail.ifBlank { cur.detail })
+            val now = clock()
+            items[key] = cur.copy(
+                stage = to,
+                updatedAtMs = now,
+                detail = detail.ifBlank { cur.detail },
+                // 34.4: the first time the job is written to the printer, not the last: a retry does not
+                // rewrite when the job was handed over.
+                submittedAtMs = if (to == CheckpointStage.SENDING && cur.submittedAtMs <= 0L) now else cur.submittedAtMs,
+                evidenceSource = source.ifBlank { cur.evidenceSource },
+                acceptanceReplies = if (to == CheckpointStage.ACCEPTED) {
+                    cur.acceptanceReplies + RecordedAcceptance(atMs = now, stage = to, printerJobId = acceptedAs)
+                } else {
+                    cur.acceptanceReplies
+                }
+            )
             persist()
             true
         }

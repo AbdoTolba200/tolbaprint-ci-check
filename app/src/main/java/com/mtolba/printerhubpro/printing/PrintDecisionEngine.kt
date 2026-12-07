@@ -704,7 +704,9 @@ data class ReportedSupply(
     val kind: SupplyKind = SupplyKind.INK,
     val levelPercent: Int? = null,
     val source: String = "",
-    val ageSeconds: Long = 0
+    val ageSeconds: Long = 0,
+    /** 31.7: the cartridge name the printer itself gave (marker-names), e.g. "Black Cartridge HP 26A". */
+    val name: String? = null
 )
 
 /** One input tray. Null fields mean "not reported", never 0. */
@@ -785,6 +787,12 @@ data class PrinterSnapshot internal constructor(
     val firmware: String? = null,
     /** 29.3: installed accessories (duplex unit, finisher...) when the printer reported them; null = not reported. */
     val accessories: List<String>? = null,
+    /**
+     * 29.3: the region the device is set for. No stored fact names one today - not the model, not the serial,
+     * not the capability reply - so nothing fills it and it stays null. The field exists so a source that
+     * reports a region has one place to land, and so a reader can tell "not reported" from "not modelled".
+     */
+    val region: String? = null,
     /** 30.2: resolutions the printer reported, in dpi; null means not reported. */
     val supportedResolutionsDpi: List<Int>? = null,
     /** 34.11: duplex flip edges the printer reported, "long" and/or "short". null means not reported, never "both". */

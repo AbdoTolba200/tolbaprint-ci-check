@@ -67,4 +67,85 @@ class PrinterPools(private val store: PoolStore) {
             missing = ids.filter { it !in byId }
         )
     }
+
+    /**
+     * 30.11: what a pool screen reads, and the separation the pool promises.
+     *
+     * The pool is one shared resource; its records are not. Every member keeps its own line, its own jobs and
+     * its own audit entries, and an entry is attributed to a member only through the job it names - so two
+     * devices that have both used the pool still show exactly what each of them did. A member the app no
+     * longer has a snapshot for is still listed, with present = false, so a pool never quietly shrinks.
+     */
+    fun view(
+        id: String,
+        known: List<PrinterSnapshot>,
+        jobs: List<QueuedJob> = emptyList(),
+        audit: List<PrintQueueHealth.AuditEntry> = emptyList()
+    ): PoolView? {
+        val ids = store.load()[id] ?: return null
+        val byId = known.associateBy { it.printerId }
+        val members = ids.map { printerId ->
+            val own = jobs.filter { it.printerId == printerId }
+            val ownIds = own.map { it.id }.toSet()
+            MemberView(
+                printerId = printerId,
+                displayName = byId[printerId]?.displayName ?: printerId,
+                present = byId.containsKey(printerId),
+                jobIds = own.map { it.id },
+                queuedJobs = own.count { it.state == QueuedJobState.QUEUED },
+                auditEntries = audit.count { it.jobId in ownIds },
+                reportedQueueDepth = byId[printerId]?.queuedJobs
+            )
+        }
+        return PoolView(
+            poolId = id,
+            members = members,
+            missing = ids.filter { it !in byId },
+            jobCount = members.sumOf { it.jobIds.size }
+        )
+    }
+
+    /** 30.11: one member on its own line. Nothing here is shared with another member. */
+    data class MemberView(
+        val printerId: String,
+        val displayName: String,
+        /** False when the pool still names a printer the app has no snapshot for. */
+        val present: Boolean,
+        val jobIds: List<String>,
+        val queuedJobs: Int,
+        /** Audit entries that name one of THIS member's jobs - never another member's. */
+        val auditEntries: Int,
+        /** What the printer itself reported for its own queue; null means it did not say. */
+        val reportedQueueDepth: Int?
+    )
+
+    /** 30.11: the pool as a screen reads it: its members, and what the app cannot find. */
+    data class PoolView(
+        val poolId: String,
+        val members: List<MemberView>,
+        val missing: List<String>,
+        /** Jobs the pool accounts for, each counted once. */
+        val jobCount: Int
+    )
+
+    /**
+     * 30.11: the same view as plain values, so a bridge can hand it to the screen unchanged. The members stay
+     * separate rows here too; nothing is merged on the way out.
+     */
+    fun viewMap(view: PoolView): Map<String, Any?> = mapOf(
+        "poolId" to view.poolId,
+        "missing" to view.missing,
+        "jobCount" to view.jobCount,
+        "members" to view.members.map { m ->
+            mapOf(
+                "printerId" to m.printerId,
+                "displayName" to m.displayName,
+                "present" to m.present,
+                "jobIds" to m.jobIds,
+                "queuedJobs" to m.queuedJobs,
+                "auditEntries" to m.auditEntries,
+                "reportedQueueDepth" to m.reportedQueueDepth
+            )
+        }
+    )
 }

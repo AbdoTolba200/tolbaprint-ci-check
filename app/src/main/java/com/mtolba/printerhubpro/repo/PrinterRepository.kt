@@ -2169,6 +2169,17 @@ class PrinterRepository(
     fun jobDetails(job: PrintJob): List<com.mtolba.printerhubpro.printing.JobCentre.DetailLine> =
         com.mtolba.printerhubpro.printing.JobCentre.details(job)
 
+    /** 11.1: the journal's per-copy, per-page reading for this job. Empty when it has no record. */
+    fun jobCopyProgress(job: PrintJob): List<com.mtolba.printerhubpro.printing.JobCentre.DetailLine> {
+        val record = com.mtolba.printerhubpro.printing.JobCheckpointJournal.get(job.submissionKey)
+            ?: return com.mtolba.printerhubpro.printing.JobCentre.copyProgressLines(
+                com.mtolba.printerhubpro.printing.PerCopyProgress.Reading(emptyList(), false)
+            )
+        return com.mtolba.printerhubpro.printing.JobCentre.copyProgressLines(
+            com.mtolba.printerhubpro.printing.PerCopyProgress.of(record.progress)
+        )
+    }
+
     /** 11.1 / 11.2: per-copy lines for the job-details screen. */
     fun jobCopyDetails(job: PrintJob): List<com.mtolba.printerhubpro.printing.JobCentre.DetailLine> =
         com.mtolba.printerhubpro.printing.JobCentre.copyDetails(job, JobTrackingEngine.copyProgress(job.traceId))
@@ -2342,7 +2353,8 @@ class PrinterRepository(
         val bytes: ByteArray = when (kind.lowercase()) {
             "receipt" -> {
                 val roll = if (rollWidthMm >= 80) com.mtolba.printerhubpro.network.ThermalPrint.Roll.MM80 else com.mtolba.printerhubpro.network.ThermalPrint.Roll.MM58
-                T.receipt(roll, text, autoCut)
+                // 44.1: the copy count used to be dropped here, so a receipt asked for three times printed once.
+                T.receipt(roll, text, autoCut, copies)
             }
             "zpl" -> T.zplLabel(labelWidthMm * 8, labelHeightMm * 8, copies, text)?.toByteArray(Charsets.UTF_8)
                 ?: return mapOf("ok" to false, "error" to "INVALID_LABEL")
@@ -7893,6 +7905,9 @@ class PrinterRepository(
         }
         // 32.3: while the printer's answer is in hand, keep what it said about scaling and margins.
         runCatching { persistIppLayoutCapabilities(printer, diagnostic.attributes.map { it.name to it.value }, submissionId) }
+        // 31.7: the same answer carries the printer's own marker-levels, which are the only consumable levels an
+        // IPP-only printer reports. Nothing is written when it named no usable markers.
+        runCatching { persistIppMarkerSupplies(printer, diagnostic.attributes.map { it.name to it.value }) }
         val copiesValues = diagnostic.attributes
             .filter { it.name.equals("copies-supported", true) }
             .map { it.value.trim() }
@@ -8148,6 +8163,71 @@ class PrinterRepository(
     }
 
     /**
+     * 8.39 / 6.19: learn, once, which pages-per-side values this printer accepts.
+     *
+     * The pages-per-sheet picker and the submit gate both read ippNumberUpSupported out of the printer row,
+     * and the only writer of that key was a send that already carried more than one copy. A printer that had
+     * never been sent two copies therefore offered no pages-per-sheet choice at all, so the request the user
+     * could not make is the one that never reached the printer. This asks the printer directly the first time
+     * the setup screen needs the answer, stores what it reported through the same key rules as every other
+     * layout capability, and records the attempt so one silent answer is not asked for again on every open.
+     *
+     * Nothing is invented: a printer that reports no number-up-supported keeps an empty picker, and any
+     * failure returns the row exactly as it was. A non-IPP printer and an unconfirmed network are left alone,
+     * the same two gates the send path uses before it talks to a device.
+     */
+    suspend fun learnNumberUpEvidence(printer: PrinterDevice): PrinterDevice {
+        if (!com.mtolba.printerhubpro.printing.IppLayoutCapabilities.needsNumberUpRead(printer.capabilitiesJson)) {
+            return printer
+        }
+        val endpoint = resolveIppEndpointConfig(printer) ?: return printer
+        val trust = getNetworkTrust()
+        if (trust["evaluated"] == true && trust["decision"] != "ALLOW") return printer
+        val submissionId = nextSubmissionId("LAYOUT_READ")
+        val allowSelfSignedTls = runCatching {
+            runBlocking { settingsStore.settings.first().ippAllowSelfSignedTls }
+        }.getOrDefault(false)
+        val diagnostic = runCatching {
+            kotlinx.coroutines.withContext(Dispatchers.IO) {
+                runIppOperationWithEndpointFallback(
+                    printer = printer,
+                    endpoint = endpoint,
+                    operationName = "Get-Printer-Attributes",
+                    timeoutMs = numberUpReadTimeoutMs,
+                    traceRequestId = submissionId,
+                    allowSelfSignedTls = allowSelfSignedTls
+                ) { rustEndpoint, timeout ->
+                    RustNetBridge.ippGetPrinterAttributes(
+                        endpoint = rustEndpoint,
+                        timeoutMs = timeout,
+                        requestTraceId = submissionId
+                    )
+                }
+            }
+        }.getOrNull()
+        if (diagnostic != null && diagnostic.ok) {
+            runCatching {
+                persistIppLayoutCapabilities(printer, diagnostic.attributes.map { it.name to it.value }, submissionId)
+            }
+        }
+        // The marker is written even when the printer said nothing, so the next screen open does not spend
+        // another round trip on the same silence.
+        runCatching {
+            val latest = printerDao.getById(printer.id) ?: printer
+            printerDao.upsert(
+                latest.copy(
+                    capabilitiesJson = com.mtolba.printerhubpro.printing.IppLayoutCapabilities
+                        .withNumberUpChecked(latest.capabilitiesJson, System.currentTimeMillis())
+                )
+            )
+        }
+        return runCatching { printerDao.getById(printer.id) }.getOrNull() ?: printer
+    }
+
+    /** How long the one-time pages-per-side read may take before the screen shows what it already had. */
+    private val numberUpReadTimeoutMs: Int = 2500
+
+    /**
      * 32.3: stores print-scaling and the four margin attributes exactly as the printer reported them, as
      * ippScalingsSupported and ippMinMarginMm in capabilitiesJson. Nothing is written when the printer did not
      * report them, and an earlier stored value is only replaced by a newer report.
@@ -8186,6 +8266,25 @@ class PrinterRepository(
             printerDao.upsert(latest.copy(capabilitiesJson = updated))
         }
         logPipeline(submissionId, "layout capability stored scalingKeywords=${rawScalingKeywords ?: "-"} scalings=${layout.scalings ?: "-"} minMarginMm=${layout.minMarginMm ?: "-"} numberUp=${layout.numberUp ?: "-"} borderless=${layout.borderless ?: "-"} mediaKeywords=${rawMediaKeywords?.size ?: "-"}")
+    }
+
+    /**
+     * 31.7: stores marker-levels, marker-colors, marker-names and marker-types from a Get-Printer-Attributes
+     * answer. The parse and the keys live in IppMarkerSupplies, which is pure, so what gets stored can be
+     * asserted without a database. An answer that names no usable marker-levels writes nothing, so an earlier
+     * report is never replaced by silence.
+     */
+    private fun persistIppMarkerSupplies(printer: PrinterDevice, attributes: List<Pair<String, String>>) {
+        val supplies = com.mtolba.printerhubpro.printing.IppMarkerSupplies.from(attributes) ?: return
+        runBlocking {
+            val latest = printerDao.getById(printer.id) ?: printer
+            val updated = com.mtolba.printerhubpro.printing.IppMarkerSupplies.withMarkers(
+                existing = latest.capabilitiesJson,
+                supplies = supplies,
+                verifiedAtMs = System.currentTimeMillis()
+            ) ?: return@runBlocking
+            printerDao.upsert(latest.copy(capabilitiesJson = updated))
+        }
     }
 
     private fun persistIppCopiesCapability(

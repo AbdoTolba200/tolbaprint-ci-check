@@ -379,6 +379,17 @@ object PrintRecoveryPlanner {
             )
         }
 
+        // 34.21: a key stops THIS app from sending the same page twice. It is not the printer's promise, and the
+        // user is told so on the plan itself whenever anything is going to be sent again.
+        if (notPrinted.isNotEmpty() || unknown.isNotEmpty()) {
+            reasons += Reason(
+                "IDEMPOTENCY_KEY_NOT_A_GUARANTEE",
+                "مفتاح عدم التكرار يمنع التطبيق من إرسال الصفحة نفسها مرتين، ولا يضمن أن الطابعة لم تطبعها مرتين؛ " +
+                    "هذا الضمان يقرره البروتوكول والجهاز، لا المفتاح.",
+                null
+            )
+        }
+
         val audit = buildList {
             add("job=$jobId original=$originalPrinterId target=${targetPrinter?.printerId ?: "none"}")
             add("evidence=$evidenceLevel stale=$evidenceStale units=${latest.size}")

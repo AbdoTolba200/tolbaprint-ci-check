@@ -63,6 +63,31 @@ object JobCentre {
         }
     }
 
+    /**
+     * 11.1: the journal's per-page reading, worded for the user, beside [copyDetails] above.
+     *
+     * [copyDetails] says what the app did with each copy's bytes (pending, sent, handed off). This says
+     * what the printer confirmed about each copy's pages, which is the other half: a copy that was
+     * handed off and then stopped at page 4 reads as "handed off" there and as "stopped at page 4" here.
+     *
+     * A record with no plan is NOT_RECORDED, never a list of zeros - "we do not know" and "this copy
+     * printed nothing" are different facts and only one of them is ours to claim.
+     */
+    fun copyProgressLines(reading: PerCopyProgress.Reading): List<DetailLine> {
+        if (!reading.planRecorded) return listOf(DetailLine("تقدّم النسخ", NOT_RECORDED, false))
+        val total = reading.copies.size
+        return reading.copies.map { copy ->
+            val text = when (copy.state) {
+                PerCopyProgress.CopyState.CONFIRMED -> "اكتملت: ${copy.pages} صفحة مؤكدة"
+                PerCopyProgress.CopyState.NOT_STARTED -> "لم تبدأ"
+                PerCopyProgress.CopyState.IN_FLIGHT ->
+                    "توقفت عند الصفحة ${copy.stoppedAtPage} من ${copy.pages}؛ " +
+                        "${copy.confirmedPages} صفحة مؤكدة و${copy.unknownPages} قد تكون خرجت ولم تتأكد"
+            }
+            DetailLine("النسخة ${copy.copyIndex} من $total", text, true)
+        }
+    }
+
     // ---- 11.3 search and sort ----
 
     fun matches(job: PrintJob, query: String): Boolean {

@@ -2681,6 +2681,12 @@ class FlutterFrontendActivity : FlutterActivity() {
                     },
                     "copyLines" to repo.jobCopyDetails(job).map {
                         mapOf("label" to it.label, "value" to it.value, "recorded" to it.recorded)
+                    },
+                    // 11.1: what the printer confirmed per copy, page by page, from the journal
+                    // record. Absent when the job has no record - the reading then says "not
+                    // recorded" rather than a list of zeros.
+                    "copyProgressLines" to repo.jobCopyProgress(job).map {
+                        mapOf("label" to it.label, "value" to it.value, "recorded" to it.recorded)
                     }
                 )
             }
@@ -3887,15 +3893,13 @@ class FlutterFrontendActivity : FlutterActivity() {
         }
         var uri = originalUri
         var meta = PrintDocumentHelper.readFileMeta(applicationContext, originalUri)
-        // Spec 52b2: any file type may arrive (share sheet, open-with), but only formats
-        // the print pipeline really handles become a session. Refuse the rest NOW with
-        // the format named, instead of a generic failure at submit time.
+        // Spec 52b2: any file type may arrive (share sheet, open-with), and the policy names what
+        // each one gets. There is no refusal here: SourceFormatPolicy.classify returns PRINTABLE,
+        // PRINTABLE_TEXT_ONLY or NEEDS_CONVERSION and never UNSUPPORTED, so a gate that refused
+        // "the rest" was a gate that could not fire.
         val verdict = com.mtolba.printerhubpro.printing.SourceFormatPolicy.classify(
             meta.displayName, meta.mimeType
         )
-        if (verdict.status == com.mtolba.printerhubpro.printing.SourceFormatPolicy.Status.UNSUPPORTED) {
-            error("UNSUPPORTED_FORMAT: ${verdict.label}")
-        }
         if (verdict.status == com.mtolba.printerhubpro.printing.SourceFormatPolicy.Status.NEEDS_CONVERSION) {
             // HEIC/HEIF/AVIF photo: print a JPEG made on the device. The FileProvider serves
             // cache/scans/, so the converted file lives in cache/scans/converted/.
@@ -4333,10 +4337,14 @@ class FlutterFrontendActivity : FlutterActivity() {
 
     private suspend fun buildPrintSetupState(printerId: String?): Map<String, Any?> {
         val printers = repo.printers.first()
-        val printer = printerId
+        val stored = printerId
             ?.takeIf { it.isNotBlank() }
             ?.let { selectedId -> printers.firstOrNull { it.id == selectedId } }
             ?: error("PRINTER_NOT_FOUND")
+        // 8.39/6.19: the pages-per-sheet choices below are what this printer itself reported, and a printer
+        // that was never asked is asked here, once. An empty picker is a request the user never gets to
+        // make, and that is how the n-up request stopped reaching the printer.
+        val printer = repo.learnNumberUpEvidence(stored)
         val session = printSourceSession
         val hasPdfSelection = session?.pageSelectionSupported == true
         val capabilityState = resolveCapabilityState(
@@ -4429,6 +4437,14 @@ class FlutterFrontendActivity : FlutterActivity() {
                 ),
             "pagesPerSheetAvailability" to com.mtolba.printerhubpro.printing.IppLayoutCapabilities
                 .numberUpAvailability(printer.capabilitiesJson).name,
+            // 6.34: the copies range this printer itself reported, so the setup field can hold what
+            // the printer accepts instead of the app's own 1..999. Null at either end means the
+            // printer said nothing there, and the Dart side then keeps its own bound - silence is
+            // not a bound and the app must not invent one.
+            "copiesMin" to com.mtolba.printerhubpro.printing.JobSettingLimits
+                .fromCapabilities(printer.capabilitiesJson).copiesMin,
+            "copiesMax" to com.mtolba.printerhubpro.printing.JobSettingLimits
+                .fromCapabilities(printer.capabilitiesJson).copiesMax,
             "support" to mapOf(
                 "copies" to optionAvailability(capabilityState.support.copies),
                 "paperSize" to optionAvailability(capabilityState.support.paperSize),
