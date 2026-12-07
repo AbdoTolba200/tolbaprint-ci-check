@@ -4,7 +4,7 @@
 mod perf_budget;
 mod label;
 mod capabilities;
-mod discovery;
+pub mod discovery;
 mod duplicate_suppression;
 #[allow(dead_code)]
 mod device_identity;
@@ -41,7 +41,7 @@ use ipp::{
     set_ipp_credentials, set_tls_pin, IppEndpointInput, IppJobOptions,
 };
 use jni::objects::{JByteArray, JClass, JString};
-use jni::sys::{jboolean, jint, jstring};
+use jni::sys::{jboolean, jint, jlong, jstring};
 use jni::JNIEnv;
 use net::{lpd_send, tcp_probe, tcp_send};
 use serde_json::{json, Value};
@@ -970,6 +970,237 @@ fn stamp_adopted(reports: &mut [ProbeReport]) {
     }
 }
 
+// ---------------------------------------------------------------------------------------
+// SSDP. The socket, the M-SEARCH, the response parsing and the description read are the
+// engine's; Kotlin holds the multicast lock and maps the answers into device records.
+// ---------------------------------------------------------------------------------------
+
+fn ssdp_device_json(device: &discovery::ssdp::SsdpDevice) -> Value {
+    json!({
+        "host": device.host,
+        "location": device.location,
+        "serviceType": device.service_type,
+        "usn": device.usn,
+        "server": device.server,
+        "deviceType": device.device_type()
+    })
+}
+
+/// One M-SEARCH for the whole scan (D6). Returns the answers as a JSON array.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeSsdpSearch(
+    mut env: JNIEnv,
+    _class: JClass,
+    timeout_ms: jint,
+    limit: jint,
+) -> jstring {
+    jni_guard(&mut env, "[]", |env| {
+        let devices = discovery::ssdp::discover(timeout_ms, limit);
+        let array: Vec<Value> = devices.iter().map(ssdp_device_json).collect();
+        let json = safe_json_string(json!(array));
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
+/// Manufacturer and model name from one UPnP description URL. Empty fields when the
+/// description could not be read: a refused read is not an identity.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeSsdpIdentity(
+    mut env: JNIEnv,
+    _class: JClass,
+    location: JString,
+) -> jstring {
+    jni_guard(&mut env, r#"{"manufacturer":"","modelName":""}"#, |env| {
+        let location_value = to_rust_string(env, location);
+        let body = discovery::ssdp::fetch_identity_body(&location_value);
+        let (manufacturer, model_name) = discovery::ssdp::identity_from_description(&body);
+        let json = safe_json_string(json!({
+            "manufacturer": manufacturer,
+            "modelName": model_name
+        }));
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
+
+/// A unicast search at one printer, answered with its LOCATION headers (spec 5.1 icon lookup).
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeSsdpUnicastLocations(
+    mut env: JNIEnv,
+    _class: JClass,
+    host: JString,
+    timeout_ms: jint,
+) -> jstring {
+    jni_guard(&mut env, "[]", |env| {
+        let host_value = to_rust_string(env, host);
+        let locations = discovery::ssdp::unicast_locations(&host_value, timeout_ms);
+        let json = safe_json_string(json!(locations));
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
+
+/// Asks a running SSDP discovery to stop at its next check (about every 50 ms).
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeSsdpCancel(
+    mut env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    jni_guard(&mut env, "{}", |env| {
+        discovery::ssdp::request_cancel();
+        env.new_string("{}").unwrap().into_raw()
+    })
+}
+
+/// The discovery pipeline's SSDP phase: both search targets, the description read and the
+/// printer filter. Returns the devices as a JSON array; the caller maps them into records.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeSsdpDiscover(
+    mut env: JNIEnv,
+    _class: JClass,
+    timeout_ms: jint,
+) -> jstring {
+    jni_guard(&mut env, "[]", |env| {
+        let devices = discovery::ssdp::discover_devices(timeout_ms);
+        let array: Vec<Value> = devices
+            .iter()
+            .map(|device| {
+                json!({
+                    "host": device.host,
+                    "location": device.announcement.location,
+                    "server": device.announcement.server,
+                    "searchTarget": device.announcement.search_target,
+                    "uniqueServiceName": device.announcement.unique_service_name,
+                    "friendlyName": device.description.friendly_name,
+                    "manufacturer": device.description.manufacturer,
+                    "modelName": device.description.model_name,
+                    "deviceType": device.description.device_type
+                })
+            })
+            .collect();
+        let json = safe_json_string(json!(array));
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
+// ---------------------------------------------------------------------------------------
+// mDNS. NsdManager (find, resolve) is Android's and stays in Kotlin. What the announcements
+// mean is the engine's (discovery::mdns): the plan, the dedupe, the resolve order, the merge and
+// the interpretation. Counts and indexes travel as plain decimal strings.
+// ---------------------------------------------------------------------------------------
+
+/// How a run is laid out: budget split, resolve attempt time, service types to ask for.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeMdnsPlan(
+    mut env: JNIEnv,
+    _class: JClass,
+    timeout_ms: jint,
+) -> jstring {
+    jni_guard(&mut env, "{}", |env| {
+        let plan = discovery::mdns::plan(timeout_ms);
+        let json = safe_json_string(serde_json::to_value(&plan).unwrap_or(Value::Null));
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
+/// Starts a run and returns its id as a decimal string, "0" when a run is already in flight
+/// (overlapping discoveries are refused). Every later call carries the id; `nativeMdnsEnd` frees it.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeMdnsBegin(
+    mut env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    jni_guard(&mut env, "0", |env| {
+        env.new_string(discovery::mdns::begin().to_string()).unwrap().into_raw()
+    })
+}
+
+/// One announcement: its index if it is new, "-1" if the same service was already announced.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeMdnsOffer(
+    mut env: JNIEnv,
+    _class: JClass,
+    run_id: jlong,
+    service_name: JString,
+    service_type: JString,
+) -> jstring {
+    jni_guard(&mut env, "-1", |env| {
+        let name = to_rust_string(env, service_name);
+        let kind = to_rust_string(env, service_type);
+        let index = discovery::mdns::offer(run_id, &name, &kind);
+        env.new_string(index.to_string()).unwrap().into_raw()
+    })
+}
+
+/// How many distinct announcements this run has seen.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeMdnsFoundCount(
+    mut env: JNIEnv,
+    _class: JClass,
+    run_id: jlong,
+) -> jstring {
+    jni_guard(&mut env, "0", |env| {
+        env.new_string(discovery::mdns::found_count(run_id).to_string()).unwrap().into_raw()
+    })
+}
+
+/// The next announcement to resolve, in found order, or "-1" when none is waiting.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeMdnsNextToResolve(
+    mut env: JNIEnv,
+    _class: JClass,
+    run_id: jlong,
+) -> jstring {
+    jni_guard(&mut env, "-1", |env| {
+        env.new_string(discovery::mdns::next_to_resolve(run_id).to_string()).unwrap().into_raw()
+    })
+}
+
+/// One resolved service, as a JSON object. A body that does not parse is dropped, as an
+/// unreadable resolve result was before.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeMdnsResolved(
+    mut env: JNIEnv,
+    _class: JClass,
+    run_id: jlong,
+    service_json: JString,
+) -> jstring {
+    jni_guard(&mut env, "{}", |env| {
+        let body = to_rust_string(env, service_json);
+        if let Ok(service) = serde_json::from_str::<discovery::mdns::ResolvedService>(&body) {
+            discovery::mdns::record_resolved(run_id, service);
+        }
+        env.new_string("{}").unwrap().into_raw()
+    })
+}
+
+/// Frees a run by id. Safe to call twice and with a stale id.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeMdnsEnd(
+    mut env: JNIEnv,
+    _class: JClass,
+    run_id: jlong,
+) -> jstring {
+    jni_guard(&mut env, "{}", |env| {
+        discovery::mdns::end(run_id);
+        env.new_string("{}").unwrap().into_raw()
+    })
+}
+
+/// Ends the run: merged and interpreted services that have a host, as a JSON array.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeMdnsFinish(
+    mut env: JNIEnv,
+    _class: JClass,
+    run_id: jlong,
+) -> jstring {
+    jni_guard(&mut env, "[]", |env| {
+        let results = discovery::mdns::finish(run_id);
+        let json = safe_json_string(serde_json::to_value(&results).unwrap_or(Value::Array(vec![])));
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
 #[cfg(test)]
 mod adoption_stamp_tests {
     use super::*;
@@ -1661,6 +1892,429 @@ fn capability_query_reply(printer: PrinterDevice) -> Value {
         })
     };
     response
+}
+
+
+// ===========================================================================
+// Spec §51: the classification decisions, answered by the engine.
+//
+// One entry per Kotlin function. The Kotlin keeps its signature and its data
+// classes and hands over what it observed; every rule - the weights, the two
+// thresholds, the contradiction penalty, the single-layer cap, the band, the
+// listing, the user's correction, the stored shapes - is decided here.
+// An entry that cannot read its request answers with "" (or "null" for a
+// verdict), which the Kotlin side reports as the engine failing rather than
+// as an empty result.
+// ===========================================================================
+
+/// §51.5/§51.6/§51.9/§51.10: the signal set for one probe, from what the probe observed.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintSignalsFromProbe(
+    mut env: JNIEnv,
+    _class: JClass,
+    request: JString,
+) -> jstring {
+    jni_guard(&mut env, "", |env| {
+        let request = to_rust_string(env, request);
+        env.new_string(discovery::fingerprint_bridge::signals_from_probe(&request))
+            .unwrap()
+            .into_raw()
+    })
+}
+
+/// §51.29/§51.10: the signal set for an announced print service.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintSignalsFromAnnouncement(
+    mut env: JNIEnv,
+    _class: JClass,
+    request: JString,
+) -> jstring {
+    jni_guard(&mut env, "", |env| {
+        let request = to_rust_string(env, request);
+        env.new_string(discovery::fingerprint_bridge::signals_from_announcement(&request))
+            .unwrap()
+            .into_raw()
+    })
+}
+
+/// §51.2/§51.13: the verdict for a signal set.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintEvaluate(
+    mut env: JNIEnv,
+    _class: JClass,
+    request: JString,
+) -> jstring {
+    jni_guard(&mut env, "", |env| {
+        let request = to_rust_string(env, request);
+        env.new_string(discovery::fingerprint_bridge::evaluate(&request))
+            .unwrap()
+            .into_raw()
+    })
+}
+
+/// 51.12: the vendor a hostname names, or "".
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintVendorFromHostname(
+    mut env: JNIEnv,
+    _class: JClass,
+    hostname: JString,
+) -> jstring {
+    jni_guard(&mut env, "", |env| {
+        let hostname = to_rust_string(env, hostname);
+        env.new_string(discovery::fingerprint_bridge::vendor_from_hostname(&hostname))
+            .unwrap()
+            .into_raw()
+    })
+}
+
+/// §51.22: the verdict a stored row carries, or "null" when it carries none.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintStoredVerdict(
+    mut env: JNIEnv,
+    _class: JClass,
+    stored: JString,
+) -> jstring {
+    jni_guard(&mut env, "null", |env| {
+        let stored = to_rust_string(env, stored);
+        env.new_string(discovery::fingerprint_bridge::stored_verdict(&stored))
+            .unwrap()
+            .into_raw()
+    })
+}
+
+/// §51.14-§51.16: the band a stored row carries, or "".
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintBandOf(
+    mut env: JNIEnv,
+    _class: JClass,
+    stored: JString,
+) -> jstring {
+    jni_guard(&mut env, "", |env| {
+        let stored = to_rust_string(env, stored);
+        env.new_string(discovery::fingerprint_bridge::band_of(&stored))
+            .unwrap()
+            .into_raw()
+    })
+}
+
+/// §51.3/§51.22: the stored text in the shape the Kotlin writer wrote.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintEvidenceJson(
+    mut env: JNIEnv,
+    _class: JClass,
+    request: JString,
+) -> jstring {
+    jni_guard(&mut env, "", |env| {
+        let request = to_rust_string(env, request);
+        env.new_string(discovery::fingerprint_bridge::evidence_json(&request))
+            .unwrap()
+            .into_raw()
+    })
+}
+
+/// §51.3/§51.22: the stored text with the format version named.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintStoredVerdictJson(
+    mut env: JNIEnv,
+    _class: JClass,
+    request: JString,
+) -> jstring {
+    jni_guard(&mut env, "", |env| {
+        let request = to_rust_string(env, request);
+        env.new_string(discovery::fingerprint_bridge::stored_verdict_json(&request))
+            .unwrap()
+            .into_raw()
+    })
+}
+
+/// 51.24: the user's correction applied to a verdict.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintApplyUserCorrection(
+    mut env: JNIEnv,
+    _class: JClass,
+    request: JString,
+    kind_label: JString,
+    corrected_at_ms: jlong,
+) -> jstring {
+    jni_guard(&mut env, "", |env| {
+        let request = to_rust_string(env, request);
+        let kind_label = to_rust_string(env, kind_label);
+        env.new_string(discovery::fingerprint_bridge::apply_user_correction(
+            &request,
+            &kind_label,
+            corrected_at_ms,
+        ))
+        .unwrap()
+        .into_raw()
+    })
+}
+
+/// 51.24: the band a kind label names, or "".
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintCorrectionBand(
+    mut env: JNIEnv,
+    _class: JClass,
+    kind_label: JString,
+) -> jstring {
+    jni_guard(&mut env, "", |env| {
+        let kind_label = to_rust_string(env, kind_label);
+        env.new_string(discovery::fingerprint_bridge::correction_band(&kind_label))
+            .unwrap()
+            .into_raw()
+    })
+}
+
+/// 51.24: the stored correction as "BAND|atMs", or "".
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintStoredCorrection(
+    mut env: JNIEnv,
+    _class: JClass,
+    kind_label: JString,
+    corrected_at_ms: jlong,
+) -> jstring {
+    jni_guard(&mut env, "", |env| {
+        let kind_label = to_rust_string(env, kind_label);
+        env.new_string(discovery::fingerprint_bridge::stored_correction(
+            &kind_label,
+            corrected_at_ms,
+        ))
+        .unwrap()
+        .into_raw()
+    })
+}
+
+/// 51.24: the card line for a correction, or "".
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintCorrectionSummaryLine(
+    mut env: JNIEnv,
+    _class: JClass,
+    kind_label: JString,
+    corrected_at_ms: jlong,
+    date_text: JString,
+) -> jstring {
+    jni_guard(&mut env, "", |env| {
+        let kind_label = to_rust_string(env, kind_label);
+        let date_text = to_rust_string(env, date_text);
+        env.new_string(discovery::fingerprint_bridge::correction_summary_line(
+            &kind_label,
+            corrected_at_ms,
+            &date_text,
+        ))
+        .unwrap()
+        .into_raw()
+    })
+}
+
+/// 51.24/§51.22: the card line for a corrected row.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintCorrectedSummaryLine(
+    mut env: JNIEnv,
+    _class: JClass,
+    kind_label: JString,
+    corrected_at_ms: jlong,
+    date_text: JString,
+) -> jstring {
+    jni_guard(&mut env, "", |env| {
+        let kind_label = to_rust_string(env, kind_label);
+        let date_text = to_rust_string(env, date_text);
+        env.new_string(discovery::fingerprint_bridge::corrected_summary_line(
+            &kind_label,
+            corrected_at_ms,
+            &date_text,
+        ))
+        .unwrap()
+        .into_raw()
+    })
+}
+
+/// §51.21: the band a row is shown with, or "".
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintBandForRow(
+    mut env: JNIEnv,
+    _class: JClass,
+    kind_label: JString,
+    corrected_at_ms: jlong,
+    stored: JString,
+) -> jstring {
+    jni_guard(&mut env, "", |env| {
+        let kind_label = to_rust_string(env, kind_label);
+        let stored = to_rust_string(env, stored);
+        env.new_string(discovery::fingerprint_bridge::band_for_row(
+            &kind_label,
+            corrected_at_ms,
+            &stored,
+        ))
+        .unwrap()
+        .into_raw()
+    })
+}
+
+/// §51.29: whether and how a host appears in the device list.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintListingFor(
+    mut env: JNIEnv,
+    _class: JClass,
+    request: JString,
+    has_sign_of_life: jboolean,
+) -> jstring {
+    jni_guard(&mut env, "", |env| {
+        let request = to_rust_string(env, request);
+        env.new_string(discovery::fingerprint_bridge::listing_for(
+            &request,
+            has_sign_of_life != 0,
+        ))
+        .unwrap()
+        .into_raw()
+    })
+}
+
+/// §51.14: the label for a verdict's band.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintBandLabel(
+    mut env: JNIEnv,
+    _class: JClass,
+    request: JString,
+) -> jstring {
+    jni_guard(&mut env, "", |env| {
+        let request = to_rust_string(env, request);
+        env.new_string(discovery::fingerprint_bridge::band_label(&request))
+            .unwrap()
+            .into_raw()
+    })
+}
+
+/// §51.21: the one-line card summary.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintSummaryLine(
+    mut env: JNIEnv,
+    _class: JClass,
+    request: JString,
+) -> jstring {
+    jni_guard(&mut env, "", |env| {
+        let request = to_rust_string(env, request);
+        env.new_string(discovery::fingerprint_bridge::summary_line(&request))
+            .unwrap()
+            .into_raw()
+    })
+}
+
+/// §51.20: the stored text with this attempt's probe records appended.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintWithProbeRecords(
+    mut env: JNIEnv,
+    _class: JClass,
+    stored: JString,
+    records: JString,
+) -> jstring {
+    jni_guard(&mut env, "", |env| {
+        let stored = to_rust_string(env, stored);
+        let records = to_rust_string(env, records);
+        env.new_string(discovery::fingerprint_bridge::with_probe_records(
+            &stored, &records,
+        ))
+        .unwrap()
+        .into_raw()
+    })
+}
+
+/// §51.3: a stored row whose read times are carried forward from the previous one.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintCarryForwardJson(
+    mut env: JNIEnv,
+    _class: JClass,
+    previous: JString,
+    fresh: JString,
+) -> jstring {
+    jni_guard(&mut env, "", |env| {
+        let previous = to_rust_string(env, previous);
+        let fresh = to_rust_string(env, fresh);
+        env.new_string(discovery::fingerprint_bridge::carry_forward_json(
+            &previous, &fresh,
+        ))
+        .unwrap()
+        .into_raw()
+    })
+}
+
+/// §51.22: the "why did this show up" list.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintExplainClassification(
+    mut env: JNIEnv,
+    _class: JClass,
+    request: JString,
+) -> jstring {
+    jni_guard(&mut env, "", |env| {
+        let request = to_rust_string(env, request);
+        env.new_string(discovery::fingerprint_bridge::explain_classification(&request))
+            .unwrap()
+            .into_raw()
+    })
+}
+
+/// §51.15: the stored text after an active verification.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintApplyVerification(
+    mut env: JNIEnv,
+    _class: JClass,
+    stored: JString,
+    answer: JString,
+    observed_at_ms: jlong,
+) -> jstring {
+    jni_guard(&mut env, "", |env| {
+        let stored = to_rust_string(env, stored);
+        let answer = to_rust_string(env, answer);
+        env.new_string(discovery::fingerprint_bridge::apply_verification(
+            &stored,
+            &answer,
+            observed_at_ms,
+        ))
+        .unwrap()
+        .into_raw()
+    })
+}
+
+/// §51.15/§51.3: the stored text after a scan, keeping an earlier verification.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintMergeScanKeepingVerification(
+    mut env: JNIEnv,
+    _class: JClass,
+    previous: JString,
+    fresh: JString,
+) -> jstring {
+    jni_guard(&mut env, "", |env| {
+        let previous = to_rust_string(env, previous);
+        let fresh = to_rust_string(env, fresh);
+        env.new_string(discovery::fingerprint_bridge::merge_scan_keeping_verification(
+            &previous, &fresh,
+        ))
+        .unwrap()
+        .into_raw()
+    })
+}
+
+
+/// Doc 12 step 3: opens the classification scan. Each probe answer decoded while it is open is
+/// noted in Rust, keyed by host and port, so the §51 entry points can read it without the answer
+/// crossing to Kotlin. Returns the run's generation, or "0" when a scan is already open.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintAnswersBegin(
+    mut env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    jni_guard(&mut env, "0", |env| {
+        env.new_string(discovery::fingerprint_answers::begin().to_string())
+            .unwrap()
+            .into_raw()
+    })
+}
+
+/// Closes the classification scan and drops what it noted.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintAnswersEnd(
+    mut _env: JNIEnv,
+    _class: JClass,
+) {
+    discovery::fingerprint_answers::end();
 }
 
 #[cfg(test)]

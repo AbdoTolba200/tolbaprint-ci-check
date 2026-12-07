@@ -29,6 +29,7 @@ import com.mtolba.printerhubpro.model.PrintQuality
 import com.mtolba.printerhubpro.model.PrinterDevice
 import com.mtolba.printerhubpro.model.PrinterHealthResult
 import com.mtolba.printerhubpro.nativecore.PrinterAdoption
+import com.mtolba.printerhubpro.nativecore.DiscoveryChannelUnavailable
 import com.mtolba.printerhubpro.nativecore.RustNetBridge
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -539,6 +540,25 @@ object PrinterNetworkTools {
             "LAN sweep: ${reachable.size} reachable host(s) of ${sweep.hostsDiscovered} answered"
         )
         // Bounds Kotlin's own probing work; the sweep's pacing is the engine's (ScanLimits per profile).
+        // Spec 42.4 / D6: ONE SSDP search for this scan, not one per host. The engine owns the
+        // socket and the parse; its answers are fanned out here so each host reads only its own
+        // answer. A host that did not answer is simply absent from the map and probes as before,
+        // which is why this changes how many M-SEARCHes go out and nothing about the result.
+        // A search that could not run must not read as "nobody answered": the sweep keeps its own
+        // results and the list gets an SSDP notice row saying the search did not run.
+        var ssdpNotice: PrinterDevice? = null
+        val ssdpByHost = try {
+            RustNetBridge.ssdpSearch(settings.timeoutMs.coerceIn(400, 1200))
+                .filter { it.host.isNotBlank() }
+                .associateBy { it.host }
+        } catch (error: DiscoveryChannelUnavailable) {
+            ssdpNotice = AndroidDiscoveryTools.discoveryNotice(
+                channel = "SSDP",
+                title = "SSDP discovery notice",
+                details = error.message.orEmpty()
+            )
+            emptyMap()
+        }
         val probeGate = kotlinx.coroutines.sync.Semaphore(PROBE_CONCURRENCY)
         val probed = reachable.map { host ->
             async(Dispatchers.IO) {
@@ -551,7 +571,8 @@ object PrinterNetworkTools {
                             snmpEnabled = settings.snmpEnabled,
                             snmpCommunity = settings.snmpCommunity,
                             aggressiveWebFingerprint = settings.advancedWebFingerprint,
-                            snmpV3 = snmpV3From(settings)
+                            snmpV3 = snmpV3From(settings),
+                            ssdpByHost = ssdpByHost
                         )
                     }.onFailure { error ->
                         android.util.Log.w("PrinterNetworkTools", "Probe error at ${host.ip}: ${error.message}")
@@ -563,296 +584,18 @@ object PrinterNetworkTools {
         }.awaitAll().filterNotNull()
         android.util.Log.d("PrinterNetworkTools", "LAN scan found ${probed.size} candidates")
 
-        val mdnsHints = if (settings.mdnsEnabled) {
-            discoverMdns(settings.timeoutMs)
-        } else {
-            emptyList()
-        }
-
         val byIp = linkedMapOf<String, PrinterDevice>()
         probed.forEach { byIp[it.ip] = it }
-
-        mdnsHints.forEach { hint ->
-            val ip = hint.ip.ifBlank { return@forEach }
-            val current = byIp[ip]
-            if (current == null) {
-                val probedHint = probe(
-                    ip = ip,
-                    timeoutMs = settings.timeoutMs,
-                    snmpEnabled = settings.snmpEnabled,
-                    snmpCommunity = settings.snmpCommunity,
-                    aggressiveWebFingerprint = settings.advancedWebFingerprint,
-                    mdnsHint = hint,
-                    snmpV3 = snmpV3From(settings)
-                )
-                if (probedHint != null) {
-                    byIp[ip] = enrichWithMdns(probedHint, hint)
-                } else if (hint.serviceType.contains("ipp", true) || hint.serviceType.contains("pdl-datastream", true)) {
-                    // §51.29: an announced service is a sign of life, so this candidate is decided
-                    // by the one listing rule inside createMdnsCandidate and is only dropped when
-                    // that rule says nothing was observed to list.
-                    createMdnsCandidate(ip, hint)?.let { byIp[ip] = it }
-                }
-            } else {
-                byIp[ip] = enrichWithMdns(current, hint)
-            }
-        }
 
         LanSweep(
             devices = byIp.values
                 .map { it.copy(deviceKind = classifyDeviceKind(it), serviceSummary = classifyServiceSummary(it)) }
-                .sortedBy { it.ip },
+                .sortedBy { it.ip } + listOfNotNull(ssdpNotice),
             truncated = sweep.truncated,
             hostsInRange = sweep.hostsInRange,
             hostsNotReached = sweep.hostsNotReached,
             coverage = coverage
         )
-    }
-
-    private fun enrichWithMdns(printer: PrinterDevice, hint: MdnsServiceResult): PrinterDevice = runCatching {
-        val inferredRaw = printer.rawSupported || hint.serviceType.contains("pdl-datastream", true)
-        val inferredIpp = printer.ippSupported || hint.serviceType.contains("ipp", true)
-        val inferredWeb = printer.webSupported || hint.txtRecords.any { it.contains("adminurl", true) }
-        val name = listOf(printer.name, hint.instanceName, hint.hostName).firstOrNull { it.isNotBlank() && it != "Network Printer" } ?: printer.name
-
-        val protocolGuess = parseMdnsProtocolGuess(hint.serviceType).takeUnless { it == "UNKNOWN" }
-            ?: printer.endpointProtocolGuess.ifBlank {
-                when {
-                    inferredIpp -> "IPP"
-                    inferredRaw -> "RAW"
-                    else -> "UNKNOWN"
-                }
-            }
-        val endpointHost = hint.hostName.trim().trimEnd('.')
-            .ifBlank { printer.endpointHost.trim().trimEnd('.') }
-            .ifBlank { printer.hostName.trim().trimEnd('.') }
-            .ifBlank { printer.ip }
-        val endpointPort = when {
-            hint.port > 0 -> hint.port
-            printer.endpointPort > 0 -> printer.endpointPort
-            protocolGuess == "RAW" -> printer.rawPort
-            protocolGuess == "LPD" -> printer.lpdPort
-            inferredIpp -> printer.ippPort
-            else -> 0
-        }
-        val endpointPath = extractMdnsPath(hint.txtRecords).ifBlank { printer.endpointPath }
-        val customPortAnswer = if (hint.port > 0 && printer.ip != "0.0.0.0") {
-            isPortOpenAnswer(printer.ip, hint.port, 300)
-        } else {
-            PortAnswer.Closed
-        }
-        val customPortOpen = customPortAnswer is PortAnswer.Open
-        val customPortAskFailure = (customPortAnswer as? PortAnswer.EngineFailed)?.reason.orEmpty()
-        val hasOpenPrintPorts = printer.lastOpenPorts
-            .split(',')
-            .mapNotNull { it.trim().toIntOrNull() }
-            .any { it == 9100 || it == 631 || it == 515 }
-        val endpointConfirmed = (endpointPort in setOf(9100, 631, 515) && hasOpenPrintPorts) || customPortOpen
-        val (classification, reason) = classifyEndpoint(
-            protocolGuess = protocolGuess,
-            serviceType = hint.serviceType,
-            endpointPort = endpointPort,
-            endpointPath = endpointPath,
-            pingOk = printer.lastPingOk,
-            endpointConfirmed = endpointConfirmed,
-            hasOpenPrintPort = hasOpenPrintPorts
-        )
-        val endpointReachability = when {
-            endpointConfirmed || printer.lastPingOk -> "Reachable"
-            hint.serviceType.isNotBlank() || hint.port > 0 -> "Unverified"
-            else -> "Unknown"
-        }
-        val mergedServiceType = listOf(printer.endpointServiceType, hint.serviceType)
-            .filter { it.isNotBlank() }
-            .distinct()
-            .joinToString(" | ")
-        val endpointTxt = mergeTxtRecords(printer.endpointTxtRecords, hint.txtRecords)
-        val endpointIppUrl = if (protocolGuess == "IPP" || protocolGuess == "IPPS" || inferredIpp) {
-            buildIppEndpointUrl(
-                host = endpointHost,
-                port = endpointPort.takeIf { it > 0 } ?: printer.ippPort,
-                path = endpointPath,
-                protocolGuess = protocolGuess
-            )
-        } else {
-            printer.ippUrl
-        }
-        val endpointDetails = buildString {
-            append("Endpoint host=${endpointHost.ifBlank { "-" }}")
-            append(" service=${mergedServiceType.ifBlank { "-" }}")
-            append(" port=${if (endpointPort > 0) endpointPort else "-"}")
-            append(" path=${endpointPath.ifBlank { "-" }}")
-            append(" protocol=$protocolGuess")
-            append(" reachability=$endpointReachability")
-            append(" class=$classification")
-            append(" reason=$reason")
-        }
-        printer.copy(
-            name = name,
-            mdnsName = hint.instanceName.ifBlank { printer.mdnsName },
-            hostName = hint.hostName.ifBlank { printer.hostName },
-            discoveryChannels = listOf(printer.discoveryChannels, "MDNS")
-                .flatMap { it.split(',') }
-                .map { it.trim() }
-                .filter { it.isNotBlank() }
-                .distinct()
-                .joinToString(","),
-            rawSupported = inferredRaw,
-            ippSupported = inferredIpp,
-            webSupported = inferredWeb,
-            ippPort = if (inferredIpp) endpointPort.takeIf { it > 0 } ?: printer.ippPort else printer.ippPort,
-            ippUrl = endpointIppUrl,
-            webUrl = printer.webUrl.ifBlank {
-                hint.txtRecords.firstOrNull { it.startsWith("adminurl=", true) }?.substringAfter('=') ?: printer.webUrl
-            },
-            endpointHost = endpointHost,
-            endpointPort = endpointPort,
-            endpointPath = endpointPath,
-            endpointServiceType = mergedServiceType,
-            endpointProtocolGuess = protocolGuess,
-            endpointReachability = endpointReachability,
-            endpointClassification = classification,
-            endpointReason = reason,
-            endpointTxtRecords = endpointTxt,
-            connectionAddress = printer.connectionAddress.ifBlank {
-                if (endpointPort > 0) "${endpointHost.ifBlank { printer.ip }}:$endpointPort${endpointPath.ifBlank { "" }}"
-                else printer.connectionAddress
-            },
-            healthSummary = listOf(printer.healthSummary, "mDNS endpoint hint").filter { it.isNotBlank() }.distinct().joinToString(" | "),
-            lastStatusDetails = listOf(
-                printer.lastStatusDetails,
-                "mDNS: ${hint.serviceType} ${hint.instanceName}",
-                if (customPortAskFailure.isNotBlank()) "mDNS: could not ask about port ${hint.port} ($customPortAskFailure)" else "",
-                endpointDetails
-            )
-                .filter { it.isNotBlank() }
-                .joinToString("\n")
-        )
-    }.getOrDefault(printer)
-
-    private fun createMdnsCandidate(ip: String, hint: MdnsServiceResult): PrinterDevice? = runCatching {
-        val raw = hint.serviceType.contains("pdl-datastream", true)
-        val ipp = hint.serviceType.contains("ipp", true)
-        val pingAnswer = pingAnswer(ip, 400)
-        val pingOk = pingAnswer is PortAnswer.Open
-        val pingAskFailure = (pingAnswer as? PortAnswer.EngineFailed)?.reason.orEmpty()
-        val protocolGuess = parseMdnsProtocolGuess(hint.serviceType).takeUnless { it == "UNKNOWN" }
-            ?: when {
-                ipp -> "IPP"
-                raw -> "RAW"
-                else -> "UNKNOWN"
-            }
-        val endpointHost = hint.hostName.trim().trimEnd('.').ifBlank { ip }
-        val endpointPort = when {
-            hint.port > 0 -> hint.port
-            protocolGuess == "RAW" -> 9100
-            protocolGuess == "LPD" -> 515
-            ipp -> 631
-            else -> 0
-        }
-        val endpointPath = extractMdnsPath(hint.txtRecords)
-        val endpointAnswer = if (endpointPort > 0) isPortOpenAnswer(ip, endpointPort, 350) else PortAnswer.Closed
-        val endpointConfirmed = endpointAnswer is PortAnswer.Open
-        val askFailure = pingAskFailure.ifBlank { (endpointAnswer as? PortAnswer.EngineFailed)?.reason.orEmpty() }
-        val (classification, reason) = classifyEndpoint(
-            protocolGuess = protocolGuess,
-            serviceType = hint.serviceType,
-            endpointPort = endpointPort,
-            endpointPath = endpointPath,
-            pingOk = pingOk,
-            endpointConfirmed = endpointConfirmed,
-            hasOpenPrintPort = endpointConfirmed && endpointPort in setOf(9100, 631, 515)
-        )
-        val endpointReachability = when {
-            endpointConfirmed || pingOk -> "Reachable"
-            hint.serviceType.isNotBlank() || endpointPort > 0 -> "Unverified"
-            else -> "Unknown"
-        }
-        val ippUrl = if (protocolGuess == "IPP" || protocolGuess == "IPPS" || ipp) {
-            buildIppEndpointUrl(
-                host = endpointHost,
-                port = endpointPort.takeIf { it > 0 } ?: 631,
-                path = endpointPath,
-                protocolGuess = protocolGuess
-            )
-        } else {
-            ""
-        }
-        // §51.29/§51.21: the candidate's own verdict, from what the announcement named and
-        // what this scan observed at its address. Without it the row carried no band at all,
-        // and the card read a missing band as a proven printing service.
-        val verdict = DiscoveryFingerprint.evaluate(
-            DiscoveryFingerprint.signalsFromAnnouncement(
-                ip = ip,
-                observedAtMs = System.currentTimeMillis(),
-                serviceType = hint.serviceType,
-                txtRecords = hint.txtRecords,
-                advertisedPort = endpointPort,
-                advertisedPortOpen = endpointConfirmed
-            )
-        )
-        // §51.29: the listing rule is the only decision, here as in probe(). The announcement
-        // is the sign of life, so what decides the state is the evidence it and this scan made.
-        if (DiscoveryFingerprint.listingFor(verdict, hasSignOfLife = true) == DeviceListing.HIDDEN) {
-            return@runCatching null
-        }
-        val detailText = buildString {
-            appendLine("mDNS: ${hint.serviceType} ${hint.instanceName}")
-            appendLine("Endpoint host: ${endpointHost.ifBlank { "-" }}")
-            appendLine("Endpoint port: ${if (endpointPort > 0) endpointPort else "-"}")
-            appendLine("Endpoint path: ${endpointPath.ifBlank { "-" }}")
-            // Spec 3.3: the guess here comes from the service the device announced, not from
-            // anything this scan proved about the protocol.
-            appendLine("Protocol guess: $protocolGuess (from the mDNS announcement, unproven)")
-            appendLine("Reachability: $endpointReachability")
-            appendLine("Classification: $classification")
-            appendLine("Reason: $reason")
-            if (askFailure.isNotBlank()) appendLine("Engine: could not ask ($askFailure)")
-        }.trim()
-        PrinterDevice(
-            id = UUID.randomUUID().toString(),
-            name = hint.instanceName.ifBlank { "mDNS Printer" },
-            ip = ip,
-            category = "Discovered",
-            connectionType = "Discovered",
-            discoveryChannels = "MDNS",
-            deviceKind = "Printer candidate",
-            serviceSummary = if (raw && ipp) "RAW + IPP (mDNS)" else if (ipp) "IPP (mDNS)" else "RAW (mDNS)",
-            mdnsName = hint.instanceName,
-            hostName = hint.hostName,
-            rawSupported = raw,
-            ippSupported = ipp,
-            ippPort = endpointPort.takeIf { it > 0 && ipp } ?: 631,
-            ippUrl = ippUrl,
-            webSupported = hint.txtRecords.any { it.contains("adminurl", true) },
-            webUrl = hint.txtRecords.firstOrNull { it.startsWith("adminurl=", true) }?.substringAfter('=') ?: "",
-            endpointHost = endpointHost,
-            endpointPort = endpointPort,
-            endpointPath = endpointPath,
-            endpointServiceType = hint.serviceType,
-            endpointProtocolGuess = protocolGuess,
-            endpointReachability = endpointReachability,
-            endpointClassification = classification,
-            endpointReason = reason,
-            endpointTxtRecords = hint.txtRecords.joinToString("\n"),
-            connectionAddress = if (endpointPort > 0) "${endpointHost.ifBlank { ip }}:$endpointPort${endpointPath.ifBlank { "" }}" else "",
-            healthSummary = when {
-                pingOk -> "Reachable with mDNS endpoint hint"
-                askFailure.isNotBlank() -> "تعذر السؤال عن الجهاز: $askFailure"
-                else -> "mDNS endpoint discovered"
-            },
-            lastStatusDetails = detailText,
-            lastSeen = System.currentTimeMillis(),
-            diagnosticsJson = DiscoveryFingerprint.evidenceJson(verdict),
-            lastPingOk = pingOk,
-            lastOpenPorts = if (endpointConfirmed) endpointPort.toString() else "",
-            responseTimeMs = 0
-        )
-    }.getOrElse { error ->
-        // §51.29: an unparseable record is not a device that was observed, so nothing is
-        // listed for it; the failure stays in the scan log instead of becoming a row.
-        android.util.Log.w("PrinterNetworkTools", "mDNS candidate error at $ip: ${error.message}")
-        null
     }
 
     private fun probe(
@@ -861,8 +604,9 @@ object PrinterNetworkTools {
         snmpEnabled: Boolean,
         snmpCommunity: String,
         aggressiveWebFingerprint: Boolean,
-        mdnsHint: MdnsServiceResult? = null,
-        snmpV3: SnmpV3Credentials = SnmpV3Credentials()
+        snmpV3: SnmpV3Credentials = SnmpV3Credentials(),
+        /** This scan's SSDP answers, keyed by host. One search for the scan, made by scanSubnet. */
+        ssdpByHost: Map<String, RustNetBridge.SsdpAnnouncement> = emptyMap()
     ): PrinterDevice? = runCatching {
         val started = System.currentTimeMillis()
         // §51.18-51.20: every read-only check below goes through the guard and is recorded here.
@@ -874,12 +618,8 @@ object PrinterNetworkTools {
         val pingOk = pingAnswer is PortAnswer.Open
         val pingFailure = (pingAnswer as? PortAnswer.EngineFailed)?.reason.orEmpty()
         val pingMs = System.currentTimeMillis() - pingStarted
-        val hintedServiceType = mdnsHint?.serviceType.orEmpty()
-        val hintedProtocol = parseMdnsProtocolGuess(hintedServiceType)
-        val hintedPort = mdnsHint?.port?.takeIf { it > 0 } ?: 0
-        val hintedPath = extractMdnsPath(mdnsHint?.txtRecords.orEmpty())
         val portsStarted = System.currentTimeMillis()
-        val portScan = detectOpenPrinterPorts(ip, timeoutMs, hintedPort)
+        val portScan = detectOpenPrinterPorts(ip, timeoutMs)
         val discoveredPorts = portScan.open
         val portsMs = System.currentTimeMillis() - portsStarted
         val raw9100 = 9100 in discoveredPorts
@@ -888,20 +628,18 @@ object PrinterNetworkTools {
         val web80 = 80 in discoveredPorts
         val web443 = 443 in discoveredPorts
         val web = web80 || web443
-        val customPortOpen = hintedPort > 0 && hintedPort in discoveredPorts && hintedPort !in listOf(9100, 631, 515, 80, 443)
-        val hasServiceHint = hintedServiceType.isNotBlank() || mdnsHint?.txtRecords?.isNotEmpty() == true
-        val portPrior = portPriorProtocol(discoveredPorts, hintedProtocol)
+        val portPrior = portPriorProtocol(discoveredPorts)
 
-        val raw = raw9100 || discoveredPorts.any { it in adaptiveRawPorts } || (customPortOpen && portPrior == "RAW")
+        val raw = raw9100 || discoveredPorts.any { it in adaptiveRawPorts }
         val ipp = ipp631 || discoveredPorts.any { it in adaptiveIppPorts } || portPrior == "IPP" || portPrior == "IPPS"
-        val lpd = lpd515 || (customPortOpen && portPrior == "LPD")
+        val lpd = lpd515
         // The third state: a sweep that could not ask keeps the row and says so, instead of
         // dropping a printer that may be working. The row claims nothing it did not observe.
         val engineCouldNotAsk = pingFailure.isNotBlank() || portScan.engineFailed
         val engineFailureReason = pingFailure.ifBlank {
             if (portScan.engineFailed) portScan.firstFailure else ""
         }
-        if (!pingOk && !raw && !ipp && !lpd && !web && !customPortOpen && !hasServiceHint && !engineCouldNotAsk) return null
+        if (!pingOk && !raw && !ipp && !lpd && !web && !engineCouldNotAsk) return null
 
         val webUrl = when {
             web443 -> "https://$ip"
@@ -928,15 +666,17 @@ object PrinterNetworkTools {
         // §51.4: ARP gives the MAC of a host that answers nothing, which is exactly the
         // case §51.1 is about. One cached read per scan, not one per host.
         val arpMac = ArpTableReader.snapshot().macFor(ip)
-        // §51.11: SSDP is asked once per scan with the standard search - a read-only
-        // discovery request, never a print command. Only this host's answer is used, and
-        // its description is read only when this host answered at all.
-        val ssdp = SsdpReader.discover(timeoutMs.coerceIn(400, 1200))
-            .firstOrNull { device -> device.host == ip }
-        val ssdpDescription = ssdp?.location?.takeIf { location -> location.isNotBlank() }
-            ?.let { location -> runCatching { fetchWebIdentity(location, aggressive = false).body }.getOrDefault("") }
-            .orEmpty()
-        val (ssdpManufacturer, ssdpModelName) = SsdpReader.identityFromDescription(ssdpDescription)
+        // §51.11: SSDP was asked ONCE for this whole scan, in scanSubnet, with the standard
+        // search - a read-only discovery request, never a print command. Only this host's
+        // answer is used here, and its description is read only when this host answered at
+        // all. Asking inside this function is what made a /24 sweep send one M-SEARCH per
+        // host; the search and the description read are the engine's now.
+        val ssdp = ssdpByHost[ip]
+        val ssdpIdentity = ssdp?.location?.takeIf { location -> location.isNotBlank() }
+            ?.let { location -> RustNetBridge.ssdpIdentity(location) }
+            ?: RustNetBridge.SsdpIdentity()
+        val ssdpManufacturer = ssdpIdentity.manufacturer
+        val ssdpModelName = ssdpIdentity.modelName
         val macAddress = snmp?.mac.orEmpty().ifBlank { arpMac }
         val macVendor = macVendorLookup(macAddress)
         val combinedIdentity = listOf(
@@ -970,7 +710,7 @@ object PrinterNetworkTools {
         // §51.5/§51.12: the whole probe result, not just the strongest report - the host-level
         // SLP answer on UDP 427 belongs to no single TCP port, and an eSCL answer is a
         // capability of the port that gave it.
-        val protocolProbe = probeProtocolReports(ip, openPorts, timeoutMs, hintedPort)
+        val protocolProbe = probeProtocolReports(ip, openPorts, timeoutMs)
         val protocolReports = protocolProbe.reports
         // Doc 08 / doc 12 step 4: the report the fingerprint is built from is the one whose
         // answer identified the device, through the one shared selector. Its confidence still
@@ -1006,8 +746,8 @@ object PrinterNetworkTools {
                 tlsOrganization = tlsIdentity.organization,
                 macAddress = macAddress,
                 macVendor = MacOuiTable.vendorName(macAddress),
-                mdnsServiceType = hintedServiceType,
-                mdnsTxtRecords = mdnsHint?.txtRecords.orEmpty(),
+                mdnsServiceType = "",
+                mdnsTxtRecords = emptyList(),
                 reverseDnsName = reverseHost,
                 pjlInfoIdModel = pjlInfoIdModel,
                 ssdpManufacturer = ssdpManufacturer,
@@ -1027,7 +767,7 @@ object PrinterNetworkTools {
             verdict,
             // A sweep that could not ask is not a host with no sign of life: it is listed as an
             // unknown device rather than hidden, because nothing here proved it absent.
-            hasSignOfLife = pingOk || openPorts.isNotEmpty() || hasServiceHint || engineCouldNotAsk
+            hasSignOfLife = pingOk || openPorts.isNotEmpty() || engineCouldNotAsk
         )
         if (listing == DeviceListing.HIDDEN) return null
         val name = when {
@@ -1035,7 +775,6 @@ object PrinterNetworkTools {
             model.isNotBlank() -> model
             brand.isNotBlank() -> "$brand Printer"
             raw || ipp || lpd -> "Network Printer"
-            hasServiceHint -> mdnsHint?.instanceName?.ifBlank { null } ?: "mDNS Printer Candidate"
             else -> reverseHost.ifBlank { "Printer Candidate" }
         }
         val responseMs = System.currentTimeMillis() - started
@@ -1054,13 +793,10 @@ object PrinterNetworkTools {
             lpd -> "LPD"
             else -> "UNKNOWN"
         }
-        val endpointHost = mdnsHint?.hostName?.trim()?.trimEnd('.')
-            .orEmpty()
-            .ifBlank { snmp?.sysName.orEmpty().trim().trimEnd('.') }
+        val endpointHost = snmp?.sysName.orEmpty().trim().trimEnd('.')
             .ifBlank { reverseHost.trim().trimEnd('.') }
             .ifBlank { ip }
         val endpointPort = when {
-            hintedPort > 0 -> hintedPort
             protocolGuess == "RAW" -> 9100
             protocolGuess == "LPD" -> 515
             protocolGuess == "IPP" || protocolGuess == "IPPS" -> 631
@@ -1074,23 +810,22 @@ object PrinterNetworkTools {
                 protocolEvidence.supportsRaw || protocolEvidence.supportsLpd)
         val (endpointClassification, endpointReason) = classifyEndpoint(
             protocolGuess = protocolGuess,
-            serviceType = hintedServiceType,
+            serviceType = "",
             endpointPort = endpointPort,
-            endpointPath = hintedPath,
+            endpointPath = "",
             pingOk = pingOk,
             endpointConfirmed = endpointConfirmed,
             hasOpenPrintPort = hasOpenPrintPort
         )
         val endpointReachability = when {
             endpointConfirmed || hasOpenPrintPort || pingOk -> "Reachable"
-            hasServiceHint -> "Unverified"
             else -> "Unknown"
         }
         val endpointIppUrl = if (protocolGuess == "IPP" || protocolGuess == "IPPS" || ipp) {
             buildIppEndpointUrl(
                 host = endpointHost,
                 port = endpointPort.takeIf { it > 0 } ?: 631,
-                path = hintedPath,
+                path = "",
                 protocolGuess = protocolGuess
             )
         } else {
@@ -1140,9 +875,9 @@ object PrinterNetworkTools {
             if (snmp?.mac?.isNotBlank() == true) appendLine("MAC: ${snmp.mac}")
             if (page.title.isNotBlank()) appendLine("Web: ${page.title}")
             appendLine("Endpoint host: ${endpointHost.ifBlank { "-" }}")
-            appendLine("Endpoint service: ${hintedServiceType.ifBlank { "-" }}")
+            appendLine("Endpoint service: -")
             appendLine("Endpoint port: ${if (endpointPort > 0) endpointPort else "-"}")
-            appendLine("Endpoint path: ${hintedPath.ifBlank { "-" }}")
+            appendLine("Endpoint path: -")
             appendLine(
                 "Protocol guess: $protocolGuess" +
                     if (protocolEvidence == null) " (port prior, unproven)" else " (probe answered)"
@@ -1184,21 +919,20 @@ object PrinterNetworkTools {
             lpdSupported = lpd,
             webSupported = web,
             snmpSupported = snmp != null,
-            rawPort = if (hintedProtocol == "RAW" && endpointPort > 0) endpointPort else 9100,
-            ippPort = if ((hintedProtocol == "IPP" || hintedProtocol == "IPPS") && endpointPort > 0) endpointPort else 631,
-            lpdPort = if (hintedProtocol == "LPD" && endpointPort > 0) endpointPort else 515,
+            rawPort = 9100,
+            ippPort = 631,
+            lpdPort = 515,
             webPort = if (web443) 443 else 80,
             webUrl = webUrl,
             ippUrl = endpointIppUrl.ifBlank { if (ipp631) "http://$ip:631/" else "" },
             endpointHost = endpointHost,
             endpointPort = endpointPort,
-            endpointPath = hintedPath,
-            endpointServiceType = hintedServiceType,
+            endpointPath = "",
+            endpointServiceType = "",
             endpointProtocolGuess = protocolGuess,
             endpointReachability = endpointReachability,
             endpointClassification = endpointClassification,
             endpointReason = endpointReason,
-            endpointTxtRecords = mdnsHint?.txtRecords?.joinToString("\n").orEmpty(),
             hostName = snmp?.sysName?.ifBlank { reverseHost } ?: reverseHost,
             locationHint = snmp?.location.orEmpty(),
             serialHint = snmp?.serial.orEmpty(),
@@ -1207,7 +941,7 @@ object PrinterNetworkTools {
             webServer = page.server,
             presetName = recommendPreset(brand, capabilities),
             capabilitiesJson = capabilities,
-            connectionAddress = if (endpointPort > 0) "${endpointHost.ifBlank { ip }}:$endpointPort${hintedPath.ifBlank { "" }}" else "",
+            connectionAddress = if (endpointPort > 0) "${endpointHost.ifBlank { ip }}:$endpointPort" else "",
             lastSeen = System.currentTimeMillis(),
             lastPingOk = pingOk,
             lastOpenPorts = openPorts.joinToString(","),
@@ -1219,45 +953,6 @@ object PrinterNetworkTools {
         )
         candidate.copy(deviceKind = classifyDeviceKind(candidate), serviceSummary = classifyServiceSummary(candidate))
     }.getOrNull()
-
-    internal fun parseMdnsProtocolGuess(serviceType: String): String {
-        val token = serviceType.lowercase(Locale.US)
-        return when {
-            token.contains("_ipps") -> "IPPS"
-            token.contains("ipp") -> "IPP"
-            token.contains("pdl-datastream") -> "RAW"
-            token.contains("_printer") -> "LEGACY"
-            else -> "UNKNOWN"
-        }
-    }
-
-    private fun extractMdnsPath(txtRecords: List<String>): String {
-        if (txtRecords.isEmpty()) return ""
-        val byKey = linkedMapOf<String, String>()
-        txtRecords.forEach { entry ->
-            val key = entry.substringBefore('=', "").trim().lowercase(Locale.US)
-            val value = entry.substringAfter('=', "").trim()
-            if (key.isNotBlank() && value.isNotBlank()) {
-                byKey[key] = value
-            }
-        }
-        val pathCandidate = listOf(
-            byKey["rp"],
-            byKey["path"],
-            byKey["printer-path"],
-            byKey["queue"],
-            byKey["resource"],
-            byKey["uri"],
-            byKey["url"]
-        ).firstOrNull { !it.isNullOrBlank() }.orEmpty()
-        if (pathCandidate.isBlank()) return ""
-        val clean = runCatching { Uri.parse(pathCandidate).path ?: pathCandidate }.getOrDefault(pathCandidate)
-            .substringBefore('?')
-            .substringBefore('#')
-            .trim()
-        if (clean.isBlank()) return ""
-        return if (clean.startsWith("/")) clean else "/$clean"
-    }
 
     private fun buildIppEndpointUrl(host: String, port: Int, path: String, protocolGuess: String): String {
         if (host.isBlank() || port <= 0) return ""
@@ -2095,128 +1790,6 @@ object PrinterNetworkTools {
         if (clean.length != 12) return value.trim()
         return clean.chunked(2).joinToString(":") { it.uppercase(Locale.US) }
     }
-
-    // Documented stub retained for the LAN channel's hint-enrichment path: real NsdManager
-    // based mDNS discovery lives in core/MdnsDiscovery.kt and runs as its own "MDNS"
-    // channel in AndroidDiscoveryTools.discoverAll (gated by settings.mdnsEnabled).
-    private fun discoverMdns(timeoutMs: Int): List<MdnsServiceResult> {
-        return emptyList()
-    }
-
-    private fun mergeMdns(existing: MdnsServiceResult?, incoming: MdnsServiceResult): MdnsServiceResult {
-        if (existing == null) return incoming
-        return MdnsServiceResult(
-            instanceName = incoming.instanceName.ifBlank { existing.instanceName },
-            hostName = incoming.hostName.ifBlank { existing.hostName },
-            ip = incoming.ip.ifBlank { existing.ip },
-            serviceType = listOf(existing.serviceType, incoming.serviceType).filter { it.isNotBlank() }.distinct().joinToString(" | "),
-            port = if (incoming.port != 0) incoming.port else existing.port,
-            txtRecords = (existing.txtRecords + incoming.txtRecords).distinct()
-        )
-    }
-
-    private fun buildMdnsQuery(service: String, id: Int): ByteArray {
-        val out = ByteArrayOutputStream()
-        out.write(byteArrayOf(0x00, id.toByte(), 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00))
-        encodeDnsName(service).forEach { out.write(it.toInt()) }
-        out.write(byteArrayOf(0x00, 0x0C, 0x00, 0x01))
-        return out.toByteArray()
-    }
-
-    private fun parseMdns(data: ByteArray): List<MdnsServiceResult> {
-        val reader = DnsReader(data)
-        if (data.size < 12) return emptyList()
-        reader.skip(4)
-        val qd = reader.readU16()
-        val an = reader.readU16()
-        val ns = reader.readU16()
-        val ar = reader.readU16()
-        repeat(qd) {
-            runCatching { reader.readName() }.getOrElse { return@repeat }
-            runCatching { reader.skip(4) }.getOrElse { return@repeat }
-        }
-        val nameToIp = mutableMapOf<String, String>()
-        val services = mutableMapOf<String, MutableMdns>()
-        val total = an + ns + ar
-        repeat(total) {
-            runCatching {
-                val name = reader.readName()
-                val type = reader.readU16()
-                reader.skip(2) // class
-                reader.skip(4) // ttl
-                val rdLength = reader.readU16()
-                when (type) {
-                    1 -> {
-                        if (rdLength >= 4) {
-                            val ip = listOf(reader.readU8(), reader.readU8(), reader.readU8(), reader.readU8()).joinToString(".")
-                            nameToIp[name.trimEnd('.')] = ip
-                        } else {
-                            reader.skip(rdLength)
-                        }
-                    }
-                    12 -> {
-                        runCatching { reader.readName() }.getOrNull()?.let { target ->
-                            val entry = services.getOrPut(target.trimEnd('.')) { MutableMdns(instanceName = target.trimEnd('.')) }
-                            entry.serviceType = name.trimEnd('.')
-                        } ?: reader.skip(rdLength)
-                    }
-                    33 -> {
-                        if (rdLength >= 6) {
-                            reader.skip(4)
-                            val port = reader.readU16()
-                            val target = reader.readName().trimEnd('.')
-                            val entry = services.getOrPut(name.trimEnd('.')) { MutableMdns(instanceName = name.trimEnd('.')) }
-                            entry.hostName = target
-                            entry.port = port
-                        } else {
-                            reader.skip(rdLength)
-                        }
-                    }
-                    16 -> {
-                        val end = reader.position + rdLength
-                        val txt = mutableListOf<String>()
-                        while (reader.position < end && reader.position + 1 <= data.size) {
-                            val len = reader.readU8()
-                            if (len <= 0) break
-                            if (reader.position + len <= data.size) {
-                                txt += String(reader.readBytes(len), Charsets.UTF_8)
-                            } else {
-                                break
-                            }
-                        }
-                        val entry = services.getOrPut(name.trimEnd('.')) { MutableMdns(instanceName = name.trimEnd('.')) }
-                        entry.txtRecords.addAll(txt)
-                        reader.position = end // Ensure we skip to end even if parsing failed
-                    }
-                    else -> reader.skip(rdLength)
-                }
-            }.getOrElse {
-                // Skip malformed records
-                runCatching { reader.skip(reader.readU16()) }
-            }
-        }
-        return services.values.map { item ->
-            val host = item.hostName.trimEnd('.')
-            MdnsServiceResult(
-                instanceName = item.instanceName,
-                hostName = item.hostName,
-                ip = nameToIp[host].orEmpty().ifBlank { resolveHostAddress(host).orEmpty() },
-                serviceType = item.serviceType,
-                port = item.port,
-                txtRecords = item.txtRecords.toList()
-            )
-        }
-    }
-
-    private fun encodeDnsName(name: String): ByteArray {
-        val out = ByteArrayOutputStream()
-        name.trim('.').split('.').forEach { label ->
-            out.write(label.length)
-            out.write(label.toByteArray(Charsets.UTF_8))
-        }
-        out.write(0)
-        return out.toByteArray()
-    }
 }
 
 data class WebIdentity(
@@ -2236,23 +1809,6 @@ data class SnmpMetadata(
     val model: String = "",
     val mac: String = "",
     val capabilities: String = ""
-)
-
-data class MdnsServiceResult(
-    val instanceName: String = "",
-    val hostName: String = "",
-    val ip: String = "",
-    val serviceType: String = "",
-    val port: Int = 0,
-    val txtRecords: List<String> = emptyList()
-)
-
-private data class MutableMdns(
-    val instanceName: String,
-    var hostName: String = "",
-    var serviceType: String = "",
-    var port: Int = 0,
-    val txtRecords: MutableList<String> = mutableListOf()
 )
 
 private class BerReader(private val data: ByteArray) {

@@ -30,10 +30,8 @@ class Row3_1DiscoveryMethodsTest {
     // because the rule runs behind JNI and the Rust library is not loaded in unit tests. A test here would pass
     // for every input, which is worse than no test.
 
-    @Test fun mdnsServiceTypesAreRecognised() {
-        assertEquals("IPP", PrinterNetworkTools.parseMdnsProtocolGuess("_ipp._tcp."))
-        assertEquals("RAW", PrinterNetworkTools.parseMdnsProtocolGuess("_pdl-datastream._tcp."))
-    }
+    // The mDNS service-type to protocol mapping is the engine's now (discovery/mdns.rs); its tests are
+    // native/printer_core/tests/mdns_wire.rs (protocol_guess_follows_type_priority).
 
     @Test fun usbAndBluetoothPrintersAreSavableOnlyWithARealTransportIdentity() {
         val usb = PrinterDevice(

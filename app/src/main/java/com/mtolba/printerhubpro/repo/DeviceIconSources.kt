@@ -1,9 +1,7 @@
 package com.mtolba.printerhubpro.repo
 
-import java.net.DatagramPacket
-import java.net.DatagramSocket
+import com.mtolba.printerhubpro.nativecore.RustNetBridge
 import java.net.HttpURLConnection
-import java.net.InetAddress
 import java.net.URI
 import java.net.URL
 import java.util.Locale
@@ -18,6 +16,10 @@ import java.util.Locale
  * Sources covered: mDNS TXT keys (representation / icon / adminurl), UPnP
  * device description iconList (found via unicast SSDP), and the printer web
  * landing page (link rel icon / apple-touch-icon / og:image / logo images).
+ *
+ * The unicast SSDP search is the engine's (`native/printer_core/src/discovery/ssdp.rs`):
+ * the datagram and the LOCATION parse moved there, and this file keeps only the URL and
+ * XML work that is not about the network.
  * WS-Discovery, SNMP and eSCL carry model STRINGS, not images; those feed the
  * catalog/online lookup through modelHint, not through this class.
  */
@@ -109,15 +111,6 @@ object DeviceIconSources {
     fun upnpUrlBase(xml: String): String =
         Regex("""<URLBase>\s*(.*?)\s*</URLBase>""", RegexOption.IGNORE_CASE).find(xml)?.groupValues?.get(1).orEmpty()
 
-    /** LOCATION header values of an SSDP reply. */
-    fun ssdpLocations(response: String): List<String> =
-        response.lineSequence()
-            .map { it.trim() }
-            .filter { it.startsWith("location:", ignoreCase = true) }
-            .map { it.substringAfter(':').trim() }
-            .filter { it.isNotBlank() }
-            .toList()
-
     /** Absolute http(s) URL for [ref] relative to [base]; null when unresolvable. */
     fun resolve(base: String, ref: String): String? {
         val r = ref.trim()
@@ -155,17 +148,11 @@ object DeviceIconSources {
         }
     }.getOrNull()
 
-    /** Unicast SSDP M-SEARCH straight at the printer; returns LOCATION URLs (empty if it does not answer). */
-    fun ssdpUnicastLocations(host: String, timeoutMs: Int): List<String> = runCatching {
-        val request = ("M-SEARCH * HTTP/1.1\r\nHOST: $host:1900\r\nMAN: \"ssdp:discover\"\r\n" +
-            "MX: 1\r\nST: upnp:rootdevice\r\n\r\n").toByteArray(Charsets.US_ASCII)
-        DatagramSocket().use { socket ->
-            socket.soTimeout = timeoutMs
-            socket.send(DatagramPacket(request, request.size, InetAddress.getByName(host), 1900))
-            val buf = ByteArray(2048)
-            val packet = DatagramPacket(buf, buf.size)
-            socket.receive(packet)
-            ssdpLocations(String(packet.data, 0, packet.length, Charsets.US_ASCII))
-        }
-    }.getOrElse { emptyList() }
+    /**
+     * Unicast SSDP straight at the printer; returns its LOCATION URLs (empty when it does not
+     * answer). The search, the socket and the header parse are the engine's, so there is no
+     * second SSDP implementation left in Kotlin.
+     */
+    fun ssdpUnicastLocations(host: String, timeoutMs: Int): List<String> =
+        RustNetBridge.ssdpUnicastLocations(host, timeoutMs)
 }

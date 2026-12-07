@@ -66,13 +66,8 @@ class Row3_3ProtocolPortsTest {
         assertEquals(picked.size, picked.distinct().size)
     }
 
-    @Test fun mdnsServiceTypesNameTheProtocolTheyAnnounce() {
-        assertEquals("IPPS", PrinterNetworkTools.parseMdnsProtocolGuess("_ipps._tcp."))
-        assertEquals("IPP", PrinterNetworkTools.parseMdnsProtocolGuess("_ipp._tcp."))
-        assertEquals("RAW", PrinterNetworkTools.parseMdnsProtocolGuess("_pdl-datastream._tcp."))
-        assertEquals("LEGACY", PrinterNetworkTools.parseMdnsProtocolGuess("_printer._tcp."))
-        assertEquals("UNKNOWN", PrinterNetworkTools.parseMdnsProtocolGuess("_http._tcp."))
-    }
+    // The mDNS service-type to protocol mapping is the engine's now (discovery/mdns.rs); its tests are
+    // native/printer_core/tests/mdns_wire.rs (protocol_guess_follows_type_priority).
 
     private fun ippBytes(operation: Int) = byteArrayOf(
         1, 1, (operation shr 8).toByte(), operation.toByte(), 0, 0, 0, 1, 3,

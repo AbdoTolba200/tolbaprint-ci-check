@@ -6,6 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume
 import org.junit.Test
 
 /**
@@ -13,6 +14,13 @@ import org.junit.Test
  * gets none. Nothing here invents a band, and the observation time is the row's own.
  */
 class StoredVerdictTest {
+
+    /**
+     * The engine answers only where libprinter_core is loaded. A JVM unit test has no such library,
+     * so an engine-backed assertion here is skipped rather than failed: the same assertion runs on a
+     * device, and the engine's own half is proven in Rust.
+     */
+    private fun engineLoaded(): Boolean = runCatching { DiscoveryFingerprint.bandOf("{}") }.isSuccess
 
     private val at = 1_764_000_000_000L
 
@@ -57,6 +65,7 @@ class StoredVerdictTest {
 
     @Test
     fun aProtocolFlagIsNotTurnedIntoProvenProtocolEvidence() {
+        Assume.assumeTrue("engine-backed: the band lookup needs libprinter_core", engineLoaded())
         // The row records that a protocol was supported, not how it answered.
         val row = PrinterDevice(
             id = "p5",

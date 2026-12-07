@@ -2,7 +2,6 @@ package com.mtolba.printerhubpro.repo
 
 import androidx.test.platform.app.InstrumentationRegistry
 import com.mtolba.printerhubpro.core.DeviceOverrides
-import com.mtolba.printerhubpro.core.DiscoveryFingerprint
 import com.mtolba.printerhubpro.model.PrinterDevice
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.first
@@ -112,11 +111,12 @@ class Row51_24CorrectionSurvivesReloadTest {
                 // The product behaviour that tripped the old fixture: the row is stored, and the printer list omits it.
                 assertTrue("the printer list omits it", newRepo().printers.first().none { it.ip == ip })
             } else {
-                assertEquals(
-                    "the kind is the corrected band's label",
-                    DiscoveryFingerprint.correctionBand(label)!!.arabicLabel,
-                    back.deviceKind
-                )
+                // The label the repository derives from the correction, written out here rather
+                // than asked of the engine: a JVM unit test has no libprinter_core, and the
+                // label-to-band mapping is proven in Rust
+                // (band_for_row_prefers_the_correction_then_the_stored_band). What this row asserts
+                // is that the merge keeps the user's correction, not that the mapping works.
+                assertEquals("the kind is the corrected band's label", label, back.deviceKind)
                 assertFalse(DeviceOverrides.hiddenFromPrinterLists(back))
             }
         }

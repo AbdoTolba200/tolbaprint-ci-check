@@ -470,7 +470,7 @@ object AndroidDiscoveryTools {
         return map.values.toList()
     }
 
-    private fun discoveryNotice(channel: String, title: String, details: String): PrinterDevice {
+    internal fun discoveryNotice(channel: String, title: String, details: String): PrinterDevice {
         return PrinterDevice(
             id = UUID.randomUUID().toString(),
             name = title,

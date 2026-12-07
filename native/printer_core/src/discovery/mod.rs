@@ -23,13 +23,16 @@ pub mod evidence_model;
 // so every item in it is unused today. Silenced here, at the one line that adds the
 // module, instead of 44 dead-code warnings that would drown the real ones. Delete this
 // attribute in the commit that gives the module a caller.
-#[allow(dead_code)]
 pub mod fingerprint;
+pub mod fingerprint_answers;
+pub mod fingerprint_bridge;
+pub mod mdns;
 pub mod network_scanner;
 pub mod network_trust;
 pub mod port_prober;
 pub mod protocol_detector;
 pub mod scan_policy;
+pub mod ssdp;
 pub mod subnet_choice;
 
 // Doc 08: the probe's decoded answer content, re-exported here so the

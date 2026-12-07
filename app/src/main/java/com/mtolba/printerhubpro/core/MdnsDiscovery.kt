@@ -4,8 +4,9 @@ import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import com.mtolba.printerhubpro.model.PrinterDevice
+import com.mtolba.printerhubpro.nativecore.DiscoveryChannelUnavailable
+import com.mtolba.printerhubpro.nativecore.RustNetBridge
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -23,9 +24,17 @@ import kotlinx.coroutines.withTimeoutOrNull
  * ANNOUNCED on the local network. Results keep reachabilityTruth=UNKNOWN and
  * onlineTruth=UNKNOWN; a later probe must confirm before anything is shown online.
  *
+ * What is left here, and why: only the NsdManager half, which is Android's. The plan (which
+ * types, how the budget splits), the dedupe, the order announcements are resolved in, the merge
+ * by instance name and what a record says are the engine's
+ * (`native/printer_core/src/discovery/mdns.rs`). This file starts and stops the listeners, holds
+ * the `NsdServiceInfo` objects the platform needs back for `resolveService`, and hands raw
+ * records to the engine.
+ *
  * NsdManager -> coroutine bridge and cancellation safety:
- * - One NsdDiscoveryListener per service type; onServiceFound only enqueues into a
- *   ConcurrentLinkedQueue (deduped by name+type), it never touches coroutines.
+ * - One NsdDiscoveryListener per service type; onServiceFound only asks the engine whether the
+ *   announcement is new and keeps the `NsdServiceInfo` under the index it answers with. It
+ *   never touches coroutines.
  * - Resolution is strictly sequential: the platform resolver historically supports a
  *   single concurrent resolveService (later calls fail with FAILURE_ALREADY_ACTIVE), so
  *   found services are resolved one at a time inside a bounded withTimeoutOrNull budget.
@@ -41,8 +50,6 @@ object MdnsDiscovery {
 
     const val DEFAULT_TIMEOUT_MS = 4000
 
-    private const val RESOLVE_ATTEMPT_MS = 1200
-
     /**
      * Discover printers via mDNS. Never throws (except coroutine cancellation, which is
      * always rethrown); any failure logs to DiagnosticsEngine and yields an empty list.
@@ -52,6 +59,10 @@ object MdnsDiscovery {
         return try {
             discoverInternal(context.applicationContext, timeoutMs, traceId)
         } catch (error: CancellationException) {
+            throw error
+        } catch (error: DiscoveryChannelUnavailable) {
+            // Not a crash and not "nothing found": the channel did not run. It goes up to the
+            // chain's safeDiscover, which shows it as a discovery notice.
             throw error
         } catch (error: Throwable) {
             DiagnosticsEngine.log(
@@ -65,54 +76,60 @@ object MdnsDiscovery {
     }
 
     private suspend fun discoverInternal(context: Context, timeoutMs: Int, traceId: String): List<PrinterDevice> {
-        val budgetMs = timeoutMs.coerceIn(2000, 8000)
+        val plan = RustNetBridge.mdnsPlan(timeoutMs)
         val nsdManager = context.getSystemService(Context.NSD_SERVICE) as? NsdManager
         if (nsdManager == null) {
             DiagnosticsEngine.log(traceId, "mdns", "NsdManager unavailable on this device")
             return emptyList()
         }
 
-        val found = ConcurrentLinkedQueue<NsdServiceInfo>()
-        val seen = ConcurrentHashMap.newKeySet<String>()
+        val runId = RustNetBridge.mdnsBegin()
+        // The platform objects, under the index the engine gave each new announcement. The lock
+        // keeps "ask the engine, then store" and "take the next index, then read" from
+        // interleaving across the platform's callback threads.
+        val infos = ConcurrentHashMap<Int, NsdServiceInfo>()
+        val lock = Any()
         val listeners = mutableListOf<Pair<String, NsdManager.DiscoveryListener>>()
 
         try {
-            val serviceTypes = MdnsParsing.PRINT_SERVICE_TYPES + MdnsParsing.INFORMATIONAL_SERVICE_TYPES
-            serviceTypes.forEach { type ->
-                val listener = startDiscovery(nsdManager, type, found, seen, traceId)
+            plan.serviceTypes.forEach { type ->
+                val listener = startDiscovery(nsdManager, type, runId, infos, lock, traceId)
                 if (listener != null) listeners += type to listener
             }
 
-            // Phase 1: collect advertisements for half the budget. Phase 2 resolves the
-            // queue within the remaining budget, keeping the overall hard deadline.
-            val discoveryWindowMs = budgetMs / 2
-            val resolveBudgetMs = budgetMs - discoveryWindowMs
-            delay(discoveryWindowMs.toLong())
+            // Phase 1: collect advertisements for the engine's discovery window. Phase 2 resolves
+            // them within the remaining budget, keeping the overall hard deadline.
+            delay(plan.discoveryWindowMs.toLong())
 
-            if (found.isEmpty()) {
-                DiagnosticsEngine.log(traceId, "mdns", "No mDNS printer services found", mapOf("types" to serviceTypes.size.toString()))
+            val foundCount = RustNetBridge.mdnsFoundCount(runId)
+            if (foundCount == 0) {
+                DiagnosticsEngine.log(traceId, "mdns", "No mDNS printer services found", mapOf("types" to plan.serviceTypes.size.toString()))
                 return emptyList()
             }
 
-            val resolved = mutableListOf<MdnsResolvedService>()
-            withTimeoutOrNull(resolveBudgetMs.toLong()) {
-                found.forEach { info ->
-                    val one = resolveService(nsdManager, info, RESOLVE_ATTEMPT_MS, traceId)
-                    if (one != null) resolved += one
+            withTimeoutOrNull(plan.resolveBudgetMs.toLong()) {
+                while (true) {
+                    val info = synchronized(lock) {
+                        val index = RustNetBridge.mdnsNextToResolve(runId)
+                        if (index < 0) null else infos[index]
+                    } ?: break
+                    resolveService(nsdManager, info, runId, plan.resolveAttemptMs, traceId)
                 }
             }
             // withTimeoutOrNull may cut the loop mid-way; everything already resolved is kept.
+            val services = RustNetBridge.mdnsFinish(runId)
             DiagnosticsEngine.log(
                 traceId,
                 "mdns",
                 "Resolved mDNS services",
-                mapOf("found" to found.size.toString(), "resolved" to resolved.size.toString())
+                mapOf("found" to foundCount.toString(), "services" to services.size.toString())
             )
-
-            return MdnsParsing.mergeByServiceName(resolved)
-                .filter { it.hostAddress.isNotBlank() }
-                .map { MdnsParsing.toPrinterDevice(it) }
+            return services.map { MdnsParsing.toPrinterDevice(it) }
         } finally {
+            // Frees the engine's run on every exit (cancellation and errors too), so the next
+            // discovery is not refused. Late callbacks from the stopped listeners carry this id
+            // and the engine ignores them once it has ended.
+            RustNetBridge.mdnsEnd(runId)
             listeners.forEach { (type, listener) ->
                 runCatching { nsdManager.stopServiceDiscovery(listener) }
                     .onFailure { error ->
@@ -130,8 +147,9 @@ object MdnsDiscovery {
     private fun startDiscovery(
         nsdManager: NsdManager,
         serviceType: String,
-        found: ConcurrentLinkedQueue<NsdServiceInfo>,
-        seen: MutableSet<String>,
+        runId: Long,
+        infos: ConcurrentHashMap<Int, NsdServiceInfo>,
+        lock: Any,
         traceId: String
     ): NsdManager.DiscoveryListener? {
         val listener = object : NsdManager.DiscoveryListener {
@@ -149,10 +167,12 @@ object MdnsDiscovery {
             }
 
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
-                val key = "${serviceInfo.serviceName}|${MdnsParsing.normalizeServiceType(serviceInfo.serviceType)}"
-                if (seen.add(key)) {
-                    found.add(serviceInfo)
-                    android.util.Log.d("MdnsDiscovery", "mDNS service found: ${serviceInfo.serviceName} ($key)")
+                synchronized(lock) {
+                    val index = RustNetBridge.mdnsOffer(runId, serviceInfo.serviceName, serviceInfo.serviceType)
+                    if (index >= 0) {
+                        infos[index] = serviceInfo
+                        android.util.Log.d("MdnsDiscovery", "mDNS service found: ${serviceInfo.serviceName} (#$index)")
+                    }
                 }
             }
 
@@ -187,9 +207,10 @@ object MdnsDiscovery {
     private suspend fun resolveService(
         nsdManager: NsdManager,
         info: NsdServiceInfo,
+        runId: Long,
         timeoutMs: Int,
         traceId: String
-    ): MdnsResolvedService? {
+    ) {
         val resolvedInfo = withTimeoutOrNull(timeoutMs.toLong()) {
             suspendCancellableCoroutine<NsdServiceInfo?> { continuation ->
                 val resolveListener = object : NsdManager.ResolveListener {
@@ -226,29 +247,30 @@ object MdnsDiscovery {
                 "mDNS resolve did not complete",
                 mapOf("service" to info.serviceName)
             )
-            return null
+            return
         }
-        return runCatching { resolvedInfo.toResolvedService() }.getOrElse { error ->
+        runCatching { resolvedInfo.handToEngine(runId) }.onFailure { error ->
             DiagnosticsEngine.log(
                 traceId,
                 "mdns",
                 "Failed to read resolved service",
                 mapOf("service" to info.serviceName, "error" to (error.message ?: error.javaClass.simpleName))
             )
-            null
         }
     }
 
-    private fun NsdServiceInfo.toResolvedService(): MdnsResolvedService {
+    /** Reads the platform's fields as they are and gives them to the engine; nothing is decided here. */
+    private fun NsdServiceInfo.handToEngine(runId: Long) {
         val host = runCatching { host?.hostAddress }.getOrNull().orEmpty()
         val attributes = runCatching { attributes }.getOrElse { emptyMap() }
-            .mapValues { (_, value) -> value?.toString(Charsets.UTF_8)?.trim().orEmpty() }
-        return MdnsResolvedService(
+            .map { (key, value) -> key to value?.toString(Charsets.UTF_8)?.trim().orEmpty() }
+        RustNetBridge.mdnsResolved(
+            runId = runId,
             serviceName = runCatching { serviceName }.getOrNull().orEmpty(),
-            serviceType = MdnsParsing.normalizeServiceType(runCatching { serviceType }.getOrNull().orEmpty()),
+            serviceType = runCatching { serviceType }.getOrNull().orEmpty(),
             hostAddress = host,
             port = runCatching { port }.getOrDefault(0),
-            txtAttributes = attributes
+            txt = attributes
         )
     }
 }

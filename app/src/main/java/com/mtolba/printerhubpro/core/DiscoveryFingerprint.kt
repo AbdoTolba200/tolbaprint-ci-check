@@ -3,6 +3,8 @@ package com.mtolba.printerhubpro.core
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.TimeZone
 
 /**
@@ -197,393 +199,32 @@ object DiscoveryFingerprint {
     /** §51.17: contradiction discount applied to the summed weight. */
     const val CONTRADICTION_PENALTY = 40
 
-    private val PRINTER_SERVICE_TYPES = listOf(
-        "_ipp", "_ipps", "_pdl-datastream", "_printer", "_scanner", "_uscan"
-    )
-
-    private val NON_PRINTER_MARKERS = listOf(
-        "camera", "ipcam", "nvr", "dvr", "router", "gateway", "access point",
-        "switch", "nas", "file server", "file-server", "smart tv", "television",
-        "speaker", "thermostat"
-    )
-
     /**
      * 51.12: the default hostname each vendor ships its printers with. A device that has not
      * answered anything can still name its maker in its own hostname, which is a real signal
      * and not a guess - every pattern below is one the vendor itself assigns.
      */
-    private val VENDOR_HOSTNAME_PATTERNS: List<Pair<String, List<String>>> = listOf(
-        "HP" to listOf("npi", "hp-", "hp_"),
-        "Brother" to listOf("brn", "brw", "brn-", "brother"),
-        "Canon" to listOf("canon", "imagerunner", "imageclass"),
-        "Epson" to listOf("epson", "epson-"),
-        "Xerox" to listOf("xrx", "xerox", "versalink"),
-        "Ricoh" to listOf("ricoh", "ricoh-"),
-        "Kyocera" to listOf("km_", "kyocera", "taskalfa"),
-        "Lexmark" to listOf("lexmark", "lex-"),
-        "Konica Minolta" to listOf("kmb", "konica", "bizhub"),
-        "Samsung" to listOf("samsung", "sec-"),
-        "Zebra" to listOf("zebra", "zt-", "zbr"),
-        "OKI" to listOf("oki", "oki-")
-    )
 
     /** 51.12: the vendor a hostname names, or "" when it names none. */
     fun vendorFromHostname(hostname: String): String {
-        val host = hostname.trim().lowercase(Locale.US).substringBefore('.')
-        if (host.isBlank()) return ""
-        return VENDOR_HOSTNAME_PATTERNS.firstOrNull { (_, markers) ->
-            markers.any { marker -> host.startsWith(marker) || host.contains("-$marker") }
-        }?.first.orEmpty()
+        return com.mtolba.printerhubpro.nativecore.RustNetBridge.fingerprintVendorFromHostname(hostname)
     }
-
-    private val PRINTER_MARKERS = listOf(
-        "printer", "print server", "laserjet", "officejet", "deskjet", "pagewide",
-        "imagerunner", "imageclass", "bizhub", "workcentre", "versalink",
-        "ecotank", "workforce", "mfc-", "hl-", "dcp-", "lbp", "pixma",
-        "laserwriter", "xerox", "kyocera", "lexmark", "ricoh", "brother",
-        "canon", "epson", "hp ", "hewlett", "samsung", "konica", "minolta",
-        "sharp", "toshiba", "oki", "zebra", "citizen", "bixolon", "godex"
-    )
 
     /**
      * §51.2/§51.13: evaluate every signal the caller observed and return the score,
      * the band, the evidence list and any contradiction.
      */
     fun evaluate(signals: FingerprintSignals): FingerprintVerdict {
-        val at = signals.observedAtMs
-        val evidence = mutableListOf<FingerprintEvidence>()
-
-        // --- §51.4 MAC OUI: strongest signal because it exists even when the device
-        // answers nothing, but on its own it never confirms a printer (§51.27).
-        if (signals.macVendor.isNotBlank()) {
-            evidence += FingerprintEvidence(
-                layer = FingerprintLayer.MAC_OUI,
-                source = "MAC OUI ${signals.macAddress.ifBlank { "(address not readable)" }}",
-                claim = "Vendor ${signals.macVendor} owns this MAC prefix (printer vendor)",
-                weight = 30,
-                observedAtMs = at
-            )
-        }
-
-        // --- §51.5 open ports and response pattern: a listening port is a prior, not proof.
-        val printPorts = signals.openPorts.filter { it in PRINT_PORTS }
-        val printPortAnswered = signals.respondingPorts.any { it in PRINT_PORTS }
-        val onlyPortPrior = printPorts.isNotEmpty() && !printPortAnswered &&
-            !signals.ippAttributesAnswered && !signals.lpdAcked && !signals.rawGreetingHasPjl
-        if (printPorts.isNotEmpty()) {
-            evidence += FingerprintEvidence(
-                layer = FingerprintLayer.PROTOCOL,
-                source = "TCP connect on ${printPorts.joinToString(",")}",
-                claim = if (printPortAnswered) {
-                    "Print-range ports accept a connection and answered"
-                } else {
-                    "Print-range ports accept a connection only (no protocol response yet)"
-                },
-                weight = if (onlyPortPrior) 25 else 30,
-                observedAtMs = at
-            )
-        }
-        if (signals.ippAttributesAnswered) {
-            evidence += FingerprintEvidence(
-                layer = FingerprintLayer.PROTOCOL,
-                source = "IPP Get-Printer-Attributes (read-only)",
-                claim = "Device answered IPP printer attributes",
-                weight = 55,
-                observedAtMs = at
-            )
-        }
-        if (signals.lpdAcked) {
-            evidence += FingerprintEvidence(
-                layer = FingerprintLayer.PROTOCOL,
-                source = "LPD status probe 0x01 (read-only)",
-                claim = "LPD answered the queue-status probe",
-                weight = 25,
-                observedAtMs = at
-            )
-        }
-
-        // --- §51.6 banner / PJL identity.
-        if (signals.rawGreetingHasPjl) {
-            evidence += FingerprintEvidence(
-                layer = FingerprintLayer.BANNER,
-                source = "Passive greeting on the raw channel",
-                claim = "Greeting carried a PJL/JetDirect marker",
-                weight = 40,
-                observedAtMs = at
-            )
-        }
-        if (signals.pjlInfoIdModel.isNotBlank()) {
-            evidence += FingerprintEvidence(
-                layer = FingerprintLayer.BANNER,
-                source = "PJL INFO ID (active verification, read-only)",
-                claim = "Device identified itself as ${signals.pjlInfoIdModel}",
-                weight = 40,
-                observedAtMs = at
-            )
-        }
-
-        // --- §51.7 HTTP identity: title, Server header, printer wording in the page.
-        val titleHasModel = containsAny(signals.httpTitle, PRINTER_MARKERS)
-        if (signals.httpTitle.isNotBlank() && titleHasModel) {
-            evidence += FingerprintEvidence(
-                layer = FingerprintLayer.HTTP,
-                source = "HTTP page title",
-                claim = "Title \"${signals.httpTitle.take(60)}\" names a printer family",
-                weight = 18,
-                observedAtMs = at
-            )
-        }
-        if (signals.httpServer.isNotBlank() && containsAny(signals.httpServer, PRINTER_MARKERS)) {
-            evidence += FingerprintEvidence(
-                layer = FingerprintLayer.HTTP,
-                source = "HTTP Server header",
-                claim = "Server header \"${signals.httpServer.take(60)}\" names a printer stack",
-                weight = 12,
-                observedAtMs = at
-            )
-        }
-        if (signals.httpBodyHasPrinterKeywords) {
-            evidence += FingerprintEvidence(
-                layer = FingerprintLayer.HTTP,
-                source = "HTTP page body",
-                claim = "Page content carries printer wording",
-                weight = 10,
-                observedAtMs = at
-            )
-        }
-        // --- §51.7 favicon hash: an additional indicator, never the only one.
-        // The vendor comes from the catalog table and the digest from the icon bytes the device
-        // served; with no catalog entry there is no match, so nothing is added and nothing shows.
-        if (signals.faviconHash.isNotBlank() && signals.faviconVendor.isNotBlank()) {
-            evidence += FingerprintEvidence(
-                layer = FingerprintLayer.FAVICON,
-                source = "Favicon hash (catalog match)",
-                claim = "Icon hash ${signals.faviconHash.take(12)} matches the ${signals.faviconVendor} icon in the catalog",
-                weight = 6,
-                observedAtMs = at
-            )
-        }
-
-        // --- §51.8 certificate subject.
-        val certText = "${signals.tlsCommonName} ${signals.tlsOrganization}".trim()
-        if (certText.isNotBlank() && containsAny(certText, PRINTER_MARKERS)) {
-            evidence += FingerprintEvidence(
-                layer = FingerprintLayer.TLS,
-                source = "TLS certificate subject",
-                claim = "Certificate CN/O \"${certText.take(60)}\" names a printer vendor or family",
-                weight = 15,
-                observedAtMs = at
-            )
-        }
-
-        // --- §51.24 the model the user typed. Listed as the user's own statement, with a small weight,
-        // and never worth a printer protocol that answered: the evidence list says who said it.
-        if (signals.manualModel.isNotBlank()) {
-            evidence += FingerprintEvidence(
-                layer = FingerprintLayer.USER_CORRECTION,
-                source = "طراز أدخله المستخدم",
-                claim = "المستخدم ذكر أن الطراز: ${signals.manualModel.take(60)}",
-                weight = 10,
-                observedAtMs = at
-            )
-        }
-
-        // --- §51.9 SNMP identity: the most precise source.
-        val snmpIdentity = listOf(
-            signals.snmpSysDescr, signals.snmpHrDeviceDescr,
-            signals.snmpPrinterName, signals.snmpModel
-        ).filter { it.isNotBlank() }
-        if (snmpIdentity.isNotEmpty()) {
-            val named = snmpIdentity.any { containsAny(it, PRINTER_MARKERS) } ||
-                signals.snmpPrinterName.isNotBlank()
-            evidence += FingerprintEvidence(
-                layer = FingerprintLayer.SNMP,
-                source = "SNMP sysDescr/hrDeviceDescr/prtGeneralPrinterName",
-                claim = if (named) {
-                    "Device reports printer identity: ${snmpIdentity.first().take(60)}"
-                } else {
-                    "Device reports SNMP identity: ${snmpIdentity.first().take(60)}"
-                },
-                weight = if (named) 30 else 12,
-                observedAtMs = at
-            )
-        }
-        if (signals.snmpModel.isNotBlank()) {
-            evidence += FingerprintEvidence(
-                layer = FingerprintLayer.SNMP,
-                source = "SNMP model field",
-                claim = "Model reported as ${signals.snmpModel.take(60)}",
-                weight = 10,
-                observedAtMs = at
-            )
-        }
-
-        // --- §51.10 mDNS service types and TXT.
-        val printingTypes = signals.mdnsServiceTypes.filter { type ->
-            PRINTER_SERVICE_TYPES.any { marker -> type.lowercase(Locale.US).contains(marker) }
-        }
-        if (printingTypes.isNotEmpty()) {
-            evidence += FingerprintEvidence(
-                layer = FingerprintLayer.MDNS,
-                source = "mDNS ${printingTypes.joinToString(",")}",
-                claim = "Device advertises printing services (${printingTypes.joinToString(", ")})",
-                weight = 25,
-                observedAtMs = at
-            )
-        }
-        if (signals.mdnsTxtPdl.isNotEmpty()) {
-            // 51.10: the device states the languages it speaks. This is its own statement,
-            // weaker than a probe that answered, so it is worth less than protocol evidence.
-            evidence += FingerprintEvidence(
-                layer = FingerprintLayer.MDNS,
-                source = "mDNS TXT record (pdl)",
-                claim = "TXT names the supported languages as ${signals.mdnsTxtPdl.joinToString(", ").take(60)}",
-                weight = 8,
-                observedAtMs = at
-            )
-        }
-        if (signals.mdnsTxtModel.isNotBlank()) {
-            evidence += FingerprintEvidence(
-                layer = FingerprintLayer.MDNS,
-                source = "mDNS TXT record",
-                claim = "TXT names the model as ${signals.mdnsTxtModel.take(60)}",
-                weight = 8,
-                observedAtMs = at
-            )
-        }
-
-        // --- §51.11 SSDP/UPnP description.
-        val ssdpType = signals.ssdpDeviceType.lowercase(Locale.US)
-        if (ssdpType.contains("printer") || ssdpType.contains("print")) {
-            // §51.11: the device declaring urn:...:device:Printer:1 is its own statement,
-            // so it reaches the candidate band on its own. It still cannot be confirmed:
-            // §51.2 caps a single layer below CONFIRMED_THRESHOLD, and §51.5 says a
-            // self-description is identity, not a printing protocol that answered.
-            evidence += FingerprintEvidence(
-                layer = FingerprintLayer.SSDP,
-                source = "SSDP device description",
-                claim = "UPnP device type ${signals.ssdpDeviceType.take(60)}",
-                weight = 50,
-                observedAtMs = at
-            )
-        }
-        val ssdpIdentity = "${signals.ssdpManufacturer} ${signals.ssdpModelName}".trim()
-        if (ssdpIdentity.isNotBlank() && containsAny(ssdpIdentity, PRINTER_MARKERS)) {
-            evidence += FingerprintEvidence(
-                layer = FingerprintLayer.SSDP,
-                source = "SSDP manufacturer/modelName",
-                claim = "UPnP description names ${ssdpIdentity.take(60)}",
-                weight = 10,
-                observedAtMs = at
-            )
-        }
-
-        // --- §51.12 naming patterns.
-        // The name source is the hostname the device answers to (reverse DNS, or the mDNS hostname
-        // the device advertises), never a DHCP lease: an app cannot read another host's DHCP
-        // leases without root, so the evidence says what it actually used.
-        if (signals.reverseDnsName.isNotBlank() && containsAny(signals.reverseDnsName, PRINTER_MARKERS)) {
-            evidence += FingerprintEvidence(
-                layer = FingerprintLayer.NAMING,
-                source = "Reverse DNS / mDNS hostname",
-                claim = "Hostname ${signals.reverseDnsName.take(60)} follows a printer naming pattern (the name the device answers to, not a DHCP lease)",
-                weight = 8,
-                observedAtMs = at
-            )
-        }
-        // 51.12: a hostname that follows one vendor's default scheme names that vendor even
-        // when the device answered nothing else.
-        val hostnameVendor = vendorFromHostname(signals.reverseDnsName)
-        if (hostnameVendor.isNotBlank()) {
-            evidence += FingerprintEvidence(
-                layer = FingerprintLayer.NAMING,
-                source = "Vendor hostname pattern",
-                claim = "Hostname ${signals.reverseDnsName.take(60)} follows the $hostnameVendor default naming scheme",
-                weight = 7,
-                observedAtMs = at
-            )
-        }
-
-        // --- §51.17 contradictions: a signal saying "something else" against printer signals.
-        val contradictions = mutableListOf<String>()
-        val contradictionHaystack = listOf(
-            signals.httpTitle, signals.httpServer, signals.snmpSysDescr,
-            signals.ssdpDeviceType, signals.reverseDnsName
-        ).joinToString(" ").lowercase(Locale.US)
-        val nonPrinterSignals = (
-            signals.nonPrinterTokens.filter { it.isNotBlank() } +
-                NON_PRINTER_MARKERS.filter { containsNonPrinterMarker(contradictionHaystack, it) }
-            ).distinct()
-
-        // 51.17: the printer side is named too, so the two signals that disagree are shown
-        // together instead of one of them silently winning.
-        val printerSide = buildList {
-            if (signals.ippAttributesAnswered) add("IPP attributes answered")
-            if (signals.lpdAcked) add("LPD acknowledged")
-            if (signals.rawGreetingHasPjl) add("PJL greeting on the raw channel")
-            if (signals.pjlInfoIdModel.isNotBlank()) add("PJL INFO ID ${signals.pjlInfoIdModel.take(40)}")
-            if (printingTypes.isNotEmpty()) add("mDNS ${printingTypes.first()}")
-            if (ssdpType.contains("printer")) add("SSDP device type ${ssdpType.take(40)}")
-            if (signals.vendorTokens.isNotEmpty()) add("vendor token \"${signals.vendorTokens.first()}\"")
-        }
-        val strongPrinterEvidence = printerSide.isNotEmpty()
-
-        nonPrinterSignals.forEach { token ->
-            contradictions += if (strongPrinterEvidence) {
-                "Contradiction: the identity text says \"$token\", but ${printerSide.first()} points the other way"
-            } else {
-                "Contradiction: the identity text says \"$token\", and nothing on the printer side answered"
-            }
-        }
-
-        val layers = evidence.map { it.layer }.distinct()
-        var score = evidence.sumOf { it.weight }
-
-        // §51.17: the contradiction is shown and the score is reduced, never silently resolved.
-        if (contradictions.isNotEmpty()) {
-            score -= CONTRADICTION_PENALTY * contradictions.size
-        }
-
-        // §51.2: one layer alone is never enough for "confirmed".
-        val cappedBySingleLayer = layers.size < 2
-        if (cappedBySingleLayer && score > MAX_SCORE_WITHOUT_CROSS_LAYER) {
-            score = MAX_SCORE_WITHOUT_CROSS_LAYER
-        }
-
-        // §51.27: a port prior plus a printer-vendor MAC is a candidate, never confirmed.
-        val cappedByPortPriorOnly = onlyPortPrior && !strongPrinterEvidence
-        if (cappedByPortPriorOnly && score > MAX_SCORE_WITHOUT_CROSS_LAYER) {
-            score = MAX_SCORE_WITHOUT_CROSS_LAYER
-        }
-
-        score = score.coerceIn(0, 100)
-
-        // §51.28: identified as something else, with nothing strong saying printer.
-        val looksLikeNonPrinter = contradictions.isNotEmpty() && !strongPrinterEvidence
-
-        val band = when {
-            score >= CONFIRMED_THRESHOLD && !looksLikeNonPrinter -> DeviceBand.CONFIRMED_PRINTER
-            score >= CANDIDATE_THRESHOLD && !looksLikeNonPrinter -> DeviceBand.PRINTER_CANDIDATE
-            else -> DeviceBand.UNKNOWN_DEVICE
-        }
-
-        return FingerprintVerdict(
-            confidence = score,
-            band = band,
-            evidence = evidence,
-            contradictions = contradictions,
-            looksLikeNonPrinter = looksLikeNonPrinter
+        return verdictFromJson(
+            com.mtolba.printerhubpro.nativecore.RustNetBridge.fingerprintEvaluate(signalsToJson(signals)),
+            "evaluate"
         )
     }
-
-    private val PRINT_PORTS = listOf(631, 9100, 9101, 9102, 9103, 9104, 9105, 9106, 9107, 515, 1515, 2515, 20515)
 
     /** Ports the LAN probe asks the adaptive probe about (§51.5 non-standard print ports). */
     val PROTOCOL_PROBE_PORTS: List<Int> = listOf(
         631, 9100, 9101, 9102, 9103, 9104, 9105, 9106, 9107, 515, 1515, 2515, 20515
     )
-
-    private val MDNS_MODEL_KEYS = listOf("ty", "product", "model", "mdl", "usb_mdl")
 
     /**
      * 51.10: the spec lists model, notes and supported protocols as the TXT fields worth
@@ -591,14 +232,6 @@ object DiscoveryFingerprint {
      * text a person typed at the printer, so it is identity text (it can name the vendor or
      * a non-printer) and never evidence by itself.
      */
-    private val MDNS_PDL_KEYS = listOf("pdl", "pdl-datastream", "document-format")
-    private val MDNS_NOTE_KEYS = listOf("note", "notes", "description")
-
-    private val HTTP_PRINTER_KEYWORDS = listOf(
-        "printer", "laserjet", "officejet", "deskjet", "pagewide", "imagerunner",
-        "imageclass", "bizhub", "workcentre", "ecotank", "workforce", "pixma",
-        "laserwriter", "kyocera", "lexmark", "xerox", "brother", "canon", "epson"
-    )
 
     /**
      * Builds the §51 signal set from what a LAN probe actually observed. Pure on
@@ -643,89 +276,42 @@ object DiscoveryFingerprint {
         /** 51.24: the model the user typed for this device, or empty. It is evidence the user gave, not something the device reported. */
         manualModel: String = ""
     ): FingerprintSignals {
-        val proto = protocol.lowercase(Locale.US)
-        val strongProtocol = protocolConfidence >= 60
-        val bodyText = httpBody.lowercase(Locale.US)
-        val txtModel = mdnsTxtRecords
-            .mapNotNull { entry ->
-                val key = entry.substringBefore('=', "").trim().lowercase(Locale.US)
-                val value = entry.substringAfter('=', "").trim()
-                if (value.isBlank() || key !in MDNS_MODEL_KEYS) null else value
-            }
-            .firstOrNull()
-            .orEmpty()
-        // 51.10: pdl is a comma-separated language list; note is free text.
-        val txtPdl = mdnsTxtRecords
-            .firstOrNull { entry ->
-                entry.substringBefore('=', "").trim().lowercase(Locale.US) in MDNS_PDL_KEYS
-            }
-            ?.substringAfter('=', "")
-            ?.split(',')
-            ?.map { it.trim() }
-            ?.filter { it.isNotBlank() }
-            .orEmpty()
-        val txtNote = mdnsTxtRecords
-            .firstOrNull { entry ->
-                entry.substringBefore('=', "").trim().lowercase(Locale.US) in MDNS_NOTE_KEYS
-            }
-            ?.substringAfter('=', "")
-            ?.trim()
-            .orEmpty()
-        val responding = buildList {
-            if (httpAnswered) {
-                if (web80) add(80)
-                if (web443) add(443)
-            }
-            if (snmpAnswered) add(161)
-        }
-        // §51.17/§51.28: the tokens that actually appeared in the text this scan read, named
-        // instead of hidden behind a boolean, so a contradiction can say which token it saw
-        // and the card can name the vendor words it matched. Only text that was read counts.
-        val identityHaystack = listOf(
-            httpTitle, httpServer, snmpSysDescr, snmpModel, snmpPrinterName, snmpHrDeviceDescr,
-            ssdpManufacturer, ssdpModelName, reverseDnsName, txtModel, txtNote, httpBody
-        ).joinToString(" ").lowercase(Locale.US)
-        val vendorTokens = PRINTER_MARKERS.filter { identityHaystack.contains(it) }.distinct()
-        val nonPrinterTokens = NON_PRINTER_MARKERS
-            .filter { containsNonPrinterMarker(identityHaystack, it) }
-            .distinct()
-        return FingerprintSignals(
-            ip = ip,
-            observedAtMs = observedAtMs,
-            macVendor = macVendor,
-            macAddress = macAddress,
-            openPorts = openPorts,
-            respondingPorts = responding,
-            ippAttributesAnswered = strongProtocol && proto.contains("ipp"),
-            rawGreetingHasPjl = strongProtocol && proto.contains("raw") &&
-                protocolBanner.lowercase(Locale.US).contains("pjl"),
-            // 51.6: the model the device reported to a read-only @PJL INFO ID query.
-            pjlInfoIdModel = pjlInfoIdModel.trim(),
-            lpdAcked = strongProtocol && proto.contains("lpd"),
-            httpTitle = httpTitle,
-            httpServer = httpServer,
-            httpBodyHasPrinterKeywords = HTTP_PRINTER_KEYWORDS.any { bodyText.contains(it) },
-            // 51.8: CN and O from the certificate the device presented.
-            tlsCommonName = tlsCommonName.trim(),
-            tlsOrganization = tlsOrganization.trim(),
-            snmpSysDescr = snmpSysDescr,
-            // 51.9: hrDeviceDescr is its own signal, not only a fallback for the model.
-            snmpHrDeviceDescr = snmpHrDeviceDescr.trim(),
-            snmpPrinterName = snmpPrinterName,
-            snmpModel = snmpModel,
-            mdnsServiceTypes = if (mdnsServiceType.isBlank()) emptyList() else listOf(mdnsServiceType),
-            mdnsTxtModel = txtModel,
-            mdnsTxtPdl = txtPdl,
-            mdnsTxtNote = txtNote,
-            reverseDnsName = reverseDnsName,
-            ssdpManufacturer = ssdpManufacturer.trim(),
-            ssdpModelName = ssdpModelName.trim(),
-            ssdpDeviceType = ssdpDeviceType.trim(),
-            faviconHash = faviconHash.trim(),
-            faviconVendor = faviconVendor.trim(),
-            manualModel = manualModel.trim().take(60),
-            vendorTokens = vendorTokens,
-            nonPrinterTokens = nonPrinterTokens
+        // The protocol word and its confidence are not part of the request: a word at a
+        // threshold is what let an open port stand in for an answer. The engine reads the
+        // answer this scan's probe actually decoded, keyed by host and port.
+        val request = JSONObject().apply {
+            put("ip", ip)
+            put("observedAtMs", observedAtMs)
+            put("openPorts", JSONArray(openPorts))
+            put("httpAnswered", httpAnswered)
+            put("web80", web80)
+            put("web443", web443)
+            put("snmpAnswered", snmpAnswered)
+            put("serviceBanner", protocolBanner)
+            put("pjlInfoIdModel", pjlInfoIdModel)
+            put("httpTitle", httpTitle)
+            put("httpServer", httpServer)
+            put("httpBody", httpBody)
+            put("snmpSysDescr", snmpSysDescr)
+            put("snmpModel", snmpModel)
+            put("snmpPrinterName", snmpPrinterName)
+            put("snmpHrDeviceDescr", snmpHrDeviceDescr)
+            put("macAddress", macAddress)
+            put("macVendor", macVendor)
+            put("mdnsServiceType", mdnsServiceType)
+            put("mdnsTxtRecords", JSONArray(mdnsTxtRecords))
+            put("reverseDnsName", reverseDnsName)
+            put("tlsCommonName", tlsCommonName)
+            put("tlsOrganization", tlsOrganization)
+            put("ssdpManufacturer", ssdpManufacturer)
+            put("ssdpModelName", ssdpModelName)
+            put("ssdpDeviceType", ssdpDeviceType)
+            put("faviconHash", faviconHash)
+            put("faviconVendor", faviconVendor)
+            put("manualModel", manualModel)
+        }.toString()
+        return signalsFromJson(
+            com.mtolba.printerhubpro.nativecore.RustNetBridge.fingerprintSignalsFromProbe(request)
         )
     }
 
@@ -743,44 +329,24 @@ object DiscoveryFingerprint {
         txtRecords: List<String>,
         advertisedPort: Int,
         advertisedPortOpen: Boolean
-    ): FingerprintSignals = signalsFromProbe(
-        ip = ip,
-        observedAtMs = observedAtMs,
-        openPorts = listOfNotNull(advertisedPort.takeIf { it > 0 && advertisedPortOpen }),
-        httpAnswered = false,
-        web80 = false,
-        web443 = false,
-        snmpAnswered = false,
-        protocol = "",
-        protocolConfidence = 0,
-        protocolBanner = "",
-        httpTitle = "",
-        httpServer = "",
-        httpBody = "",
-        snmpSysDescr = "",
-        snmpModel = "",
-        snmpPrinterName = "",
-        macAddress = "",
-        macVendor = "",
-        mdnsServiceType = serviceType,
-        mdnsTxtRecords = txtRecords,
-        reverseDnsName = ""
-    )
+    ): FingerprintSignals =
+        signalsFromJson(
+            com.mtolba.printerhubpro.nativecore.RustNetBridge.fingerprintSignalsFromAnnouncement(
+                JSONObject().apply {
+                    put("ip", ip)
+                    put("observedAtMs", observedAtMs)
+                    put("serviceType", serviceType)
+                    put("txtRecords", JSONArray(txtRecords))
+                    put("advertisedPort", advertisedPort)
+                    put("advertisedPortOpen", advertisedPortOpen)
+                }.toString()
+            )
+        )
 
     /** §51.14-§51.16 band recorded in a printer profile, or null when none was stored. */
-    fun bandOf(diagnosticsJson: String): DeviceBand? = when {
-        diagnosticsJson.contains("\"band\":\"CONFIRMED_PRINTER\"") -> DeviceBand.CONFIRMED_PRINTER
-        diagnosticsJson.contains("\"band\":\"PRINTER_CANDIDATE\"") -> DeviceBand.PRINTER_CANDIDATE
-        diagnosticsJson.contains("\"band\":\"UNKNOWN_DEVICE\"") -> DeviceBand.UNKNOWN_DEVICE
-        else -> null
-    }
-
-
-    private fun containsAny(text: String, markers: List<String>): Boolean {
-        if (text.isBlank()) return false
-        val lower = text.lowercase(Locale.US)
-        return markers.any { lower.contains(it) }
-    }
+    fun bandOf(diagnosticsJson: String): DeviceBand? =
+        com.mtolba.printerhubpro.nativecore.RustNetBridge.fingerprintBandOf(diagnosticsJson)
+            .let { name -> DeviceBand.values().firstOrNull { it.name == name } }
 
     /**
      * §51.17/§51.28: a non-printer marker counts only as a whole word.
@@ -792,25 +358,6 @@ object DiscoveryFingerprint {
      * neighbour is a letter or a digit, so "NAS", "nas-server" and "Synology NAS DS920+"
      * still match while "nashville", "switchboard" and "gatewayside" do not.
      */
-    private fun containsNonPrinterMarker(text: String, marker: String): Boolean {
-        if (text.isBlank() || marker.isBlank()) return false
-        val haystack = text.lowercase(Locale.US)
-        val needle = marker.lowercase(Locale.US)
-        var from = 0
-        while (from <= haystack.length) {
-            val index = haystack.indexOf(needle, from)
-            if (index < 0) return false
-            val before = if (index == 0) null else haystack[index - 1]
-            val afterIndex = index + needle.length
-            val after = if (afterIndex >= haystack.length) null else haystack[afterIndex]
-            if (!isWordChar(before) && !isWordChar(after)) return true
-            from = index + 1
-        }
-        return false
-    }
-
-    private fun isWordChar(character: Char?): Boolean =
-        character != null && (character.isLetterOrDigit())
 
     /**
      * §51.21: the card shows the classification in plain words. Returns the label the
@@ -818,7 +365,8 @@ object DiscoveryFingerprint {
      */
     /** 51.24: the band a stored correction names, or null when the text is not one of the three labels. */
     fun correctionBand(kindOverride: String): DeviceBand? =
-        DeviceBand.values().firstOrNull { it.arabicLabel == kindOverride.trim() }
+        com.mtolba.printerhubpro.nativecore.RustNetBridge.fingerprintCorrectionBand(kindOverride)
+            .let { name -> DeviceBand.values().firstOrNull { it.name == name } }
 
     /**
      * 51.24: the user's correction wins the band, raises the score to that band's floor and
@@ -826,41 +374,24 @@ object DiscoveryFingerprint {
      * other evidence stays exactly as it was collected.
      */
     fun applyUserCorrection(verdict: FingerprintVerdict, correction: UserCorrection): FingerprintVerdict {
-        val band = correction.band ?: return verdict
-        val floor = when (band) {
-            DeviceBand.CONFIRMED_PRINTER -> CONFIRMED_THRESHOLD
-            DeviceBand.PRINTER_CANDIDATE -> CANDIDATE_THRESHOLD
-            DeviceBand.UNKNOWN_DEVICE -> 0
-        }
-        val evidence = verdict.evidence + FingerprintEvidence(
-            layer = FingerprintLayer.USER_CORRECTION,
-            source = "تصحيح المستخدم",
-            claim = "المستخدم صنّف هذا الجهاز: ${band.arabicLabel}",
-            weight = floor,
-            observedAtMs = correction.correctedAtMs
-        )
-        // The score follows the band the user chose, so the two never disagree: a
-        // correction to "unknown" also drops the score below the candidate line.
-        val confidence = when (band) {
-            DeviceBand.CONFIRMED_PRINTER -> maxOf(verdict.confidence, CONFIRMED_THRESHOLD)
-            DeviceBand.PRINTER_CANDIDATE -> maxOf(verdict.confidence, CANDIDATE_THRESHOLD)
-                .coerceAtMost(CONFIRMED_THRESHOLD - 1)
-            DeviceBand.UNKNOWN_DEVICE -> minOf(verdict.confidence, CANDIDATE_THRESHOLD - 1)
-        }
-        return verdict.copy(
-            confidence = confidence,
-            band = band,
-            evidence = evidence,
-            looksLikeNonPrinter = if (band == DeviceBand.CONFIRMED_PRINTER) false else verdict.looksLikeNonPrinter
+        return verdictFromJson(
+            com.mtolba.printerhubpro.nativecore.RustNetBridge.fingerprintApplyUserCorrection(
+                verdictToJson(verdict),
+                correction.kindLabel,
+                correction.correctedAtMs
+            ),
+            "applyUserCorrection"
         )
     }
 
     /** 51.24: the card line that carries the correction and its date. */
     fun correctionSummaryLine(correction: UserCorrection): String {
         val band = correction.band ?: return ""
-        val date = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US)
-            .format(java.util.Date(correction.correctedAtMs))
-        return "${band.arabicLabel} — تصحيح المستخدم بتاريخ $date"
+        return com.mtolba.printerhubpro.nativecore.RustNetBridge.fingerprintCorrectionSummaryLine(
+            band.arabicLabel,
+            correction.correctedAtMs,
+            correctionDateText(correction.correctedAtMs)
+        )
     }
 
     /**
@@ -869,8 +400,7 @@ object DiscoveryFingerprint {
      * ignored rather than turned into an override the user never made.
      */
     fun storedCorrection(kindOverride: String, correctedAtMs: Long): UserCorrection? {
-        val correction = UserCorrection(kindOverride, correctedAtMs)
-        return if (correction.isValid) correction else null
+        return correctionFromEngine(kindOverride, correctedAtMs)
     }
 
     /**
@@ -879,7 +409,11 @@ object DiscoveryFingerprint {
      * the row carries no usable correction, so the caller keeps its own line.
      */
     fun correctedSummaryLine(kindOverride: String, correctedAtMs: Long): String =
-        storedCorrection(kindOverride, correctedAtMs)?.let { correctionSummaryLine(it) }.orEmpty()
+        com.mtolba.printerhubpro.nativecore.RustNetBridge.fingerprintCorrectedSummaryLine(
+            kindOverride,
+            correctedAtMs,
+            correctionDateText(correctedAtMs)
+        )
 
     /**
      * §51.21: the band a row is shown with, and the one place its label comes from. A
@@ -887,7 +421,9 @@ object DiscoveryFingerprint {
      * there is no band, and the card shows nothing rather than guessing a confidence.
      */
     fun bandForRow(kindOverride: String, correctedAtMs: Long, diagnosticsJson: String): DeviceBand? =
-        storedCorrection(kindOverride, correctedAtMs)?.band ?: bandOf(diagnosticsJson)
+        com.mtolba.printerhubpro.nativecore.RustNetBridge
+            .fingerprintBandForRow(kindOverride, correctedAtMs, diagnosticsJson)
+            .let { name -> DeviceBand.values().firstOrNull { it.name == name } }
 
 /**
      * §51.29: the listing decision, taken from observed signs of life only. A non-printer is
@@ -895,30 +431,23 @@ object DiscoveryFingerprint {
      * and an unknown host is listed as unknown with active verification available.
      */
     fun listingFor(verdict: FingerprintVerdict, hasSignOfLife: Boolean): DeviceListing {
-        if (!hasSignOfLife && verdict.evidence.isEmpty()) return DeviceListing.HIDDEN
-        if (verdict.looksLikeNonPrinter) return DeviceListing.LISTED_UNKNOWN
-        return when (verdict.band) {
-            DeviceBand.CONFIRMED_PRINTER -> DeviceListing.LISTED_CONFIRMED
-            DeviceBand.PRINTER_CANDIDATE -> DeviceListing.LISTED_CANDIDATE
-            DeviceBand.UNKNOWN_DEVICE -> DeviceListing.LISTED_UNKNOWN
-        }
+        val name = com.mtolba.printerhubpro.nativecore.RustNetBridge.fingerprintListingFor(
+            verdictToJson(verdict),
+            hasSignOfLife
+        )
+        return DeviceListing.values().firstOrNull { it.name == name }
+            ?: throw com.mtolba.printerhubpro.nativecore.DiscoveryChannelUnavailable(
+                "classification did not run: the engine answered no listing"
+            )
     }
 
     fun bandLabel(verdict: FingerprintVerdict): String {
-        if (verdict.looksLikeNonPrinter) return "ليس طابعة"
-        return verdict.band.arabicLabel
+        return com.mtolba.printerhubpro.nativecore.RustNetBridge.fingerprintBandLabel(verdictToJson(verdict))
     }
 
     /** §51.21: one short line for the device card. */
     fun summaryLine(verdict: FingerprintVerdict): String {
-        val label = bandLabel(verdict)
-        val layers = verdict.evidence.map { it.layer }.distinct().size
-        val base = "$label — ثقة ${verdict.confidence}% من $layers إشارة مستقلة"
-        return if (verdict.contradictions.isEmpty()) {
-            base
-        } else {
-            "$base (تعارض: ${verdict.contradictions.size})"
-        }
+        return com.mtolba.printerhubpro.nativecore.RustNetBridge.fingerprintSummaryLine(verdictToJson(verdict))
     }
 
     /**
@@ -926,15 +455,7 @@ object DiscoveryFingerprint {
      * time, so it can be shown on request and never re-collected blindly.
      */
     fun evidenceJson(verdict: FingerprintVerdict): String {
-        val items = verdict.evidence.joinToString(",") { item ->
-            "{\"layer\":\"${escape(item.layer.name)}\",\"specRow\":\"${escape(item.layer.specRow)}\"," +
-                "\"source\":\"${escape(item.source)}\",\"claim\":\"${escape(item.claim)}\"," +
-                "\"weight\":${item.weight},\"observedAtMs\":${item.observedAtMs}}"
-        }
-        val conflicts = verdict.contradictions.joinToString(",") { "\"${escape(it)}\"" }
-        return "{\"confidence\":${verdict.confidence},\"band\":\"${verdict.band.name}\"," +
-            "\"label\":\"${escape(bandLabel(verdict))}\",\"evidence\":[$items]," +
-            "\"contradictions\":[$conflicts]}"
+        return com.mtolba.printerhubpro.nativecore.RustNetBridge.fingerprintEvidenceJson(verdictToJson(verdict))
     }
 
     /**
@@ -942,7 +463,19 @@ object DiscoveryFingerprint {
      * evidence, as a "probes" array, so it survives a restart. Nothing is added when no probe ran.
      */
     fun withProbeRecords(json: String, records: List<com.mtolba.printerhubpro.network.ProbeRecord>): String {
-        if (records.isEmpty() || !json.endsWith("}") || json.contains("\"probes\":")) return json
+        val recordsJson = JSONArray().apply {
+            records.forEach { record ->
+                put(JSONObject().apply {
+                    put("kind", record.kind.name)
+                    put("attempt", record.attempt)
+                    put("result", record.result)
+                    put("durationMs", record.durationMs)
+                })
+            }
+        }.toString()
+        return com.mtolba.printerhubpro.nativecore.RustNetBridge
+            .fingerprintWithProbeRecords(json, recordsJson)
+    }") || json.contains("\"probes\":")) return json
         val items = records.joinToString(",") {
             "{\"kind\":\"${escape(it.kind.name)}\",\"attempt\":${it.attempt}," +
                 "\"result\":\"${escape(it.result)}\",\"durationMs\":${it.durationMs}}"
@@ -957,46 +490,16 @@ object DiscoveryFingerprint {
      * fresh scan, so a claim that changed still changes.
      */
     fun carryForwardJson(previousJson: String, freshJson: String): String {
-        if (freshJson.isBlank()) return previousJson
-        if (previousJson.isBlank()) return freshJson
-        val earlier = evidenceTimes(previousJson)
-        if (earlier.isEmpty()) return freshJson
-        var merged = freshJson
-        EVIDENCE_ITEM.findAll(freshJson).forEach { match ->
-            val key = match.groupValues[1] to match.groupValues[4]
-            val firstRead = earlier[key] ?: return@forEach
-            val freshRead = match.groupValues[6].toLongOrNull() ?: return@forEach
-            if (firstRead < freshRead) {
-                merged = merged.replaceFirst(
-                    match.value,
-                    match.value.replace("\"observedAtMs\":$freshRead", "\"observedAtMs\":$firstRead")
-                )
-            }
-        }
-        return merged
+        return com.mtolba.printerhubpro.nativecore.RustNetBridge
+            .fingerprintCarryForwardJson(previousJson, freshJson)
     }
 
     /** §51.3: the earliest time each (layer, claim) pair was read, out of a stored verdict. */
-    private fun evidenceTimes(json: String): Map<Pair<String, String>, Long> {
-        val times = mutableMapOf<Pair<String, String>, Long>()
-        EVIDENCE_ITEM.findAll(json).forEach { match ->
-            val key = match.groupValues[1] to match.groupValues[4]
-            val read = match.groupValues[6].toLongOrNull() ?: return@forEach
-            val known = times[key]
-            if (known == null || read < known) times[key] = read
-        }
-        return times
-    }
 
     /**
      * One stored evidence entry, in the exact shape [evidenceJson] writes. Escaped characters
      * are allowed inside the strings, so a claim carrying a quote still parses.
      */
-    private val EVIDENCE_ITEM = Regex(
-        "\\{\"layer\":\"((?:[^\"\\\\]|\\\\.)*)\",\"specRow\":\"((?:[^\"\\\\]|\\\\.)*)\"," +
-            "\"source\":\"((?:[^\"\\\\]|\\\\.)*)\",\"claim\":\"((?:[^\"\\\\]|\\\\.)*)\"," +
-            "\"weight\":(-?\\d+),\"observedAtMs\":(\\d+)\\}"
-    )
 
     /**
      * §51.22: one row of the "why did this show up" list - what was claimed, where it came
@@ -1027,28 +530,45 @@ object DiscoveryFingerprint {
         verdict: FingerprintVerdict,
         timeZone: TimeZone = TimeZone.getDefault()
     ): ClassificationExplanation {
-        val rows = verdict.evidence
-            .sortedWith(compareByDescending<FingerprintEvidence> { it.weight }.thenBy { it.observedAtMs })
-            .map { item ->
-                EvidenceExplanation(
-                    claim = item.claim,
-                    source = item.source,
-                    weight = item.weight,
-                    readAtMs = item.observedAtMs,
-                    readAtText = if (item.observedAtMs <= 0L) "" else formatReadAt(item.observedAtMs, timeZone)
+        val answer = JSONObject(
+            com.mtolba.printerhubpro.nativecore.RustNetBridge.fingerprintExplainClassification(
+                verdictToJson(verdict)
+            )
+        )
+        val rows = ArrayList<EvidenceExplanation>()
+        val items = answer.optJSONArray("rows")
+        if (items != null) {
+            for (index in 0 until items.length()) {
+                val row = items.optJSONObject(index) ?: continue
+                val readAtMs = row.optLong("readAtMs")
+                rows.add(
+                    EvidenceExplanation(
+                        claim = row.optString("claim"),
+                        source = row.optString("source"),
+                        weight = row.optInt("weight"),
+                        readAtMs = readAtMs,
+                        readAtText = if (readAtMs <= 0L) "" else formatReadAt(readAtMs, timeZone)
+                    )
                 )
             }
+        }
+        val contradictions = ArrayList<String>()
+        val conflicts = answer.optJSONArray("contradictions")
+        if (conflicts != null) {
+            for (index in 0 until conflicts.length()) contradictions.add(conflicts.optString(index))
+        }
         return ClassificationExplanation(
-            headline = explainHeadline(verdict),
+            headline = answer.optString("headline"),
             evidence = rows,
-            contradictions = verdict.contradictions
+            contradictions = contradictions
         )
     }
 
     /** §51.22: the line above the list, in the spec's own words. */
     fun explainHeadline(verdict: FingerprintVerdict): String {
-        val layers = verdict.evidence.map { it.layer }.distinct().size
-        return "${bandLabel(verdict)} — ظهر بسبب ${verdict.evidence.size} دليل من $layers طبقة"
+        return com.mtolba.printerhubpro.nativecore.RustNetBridge.fingerprintExplainClassification(
+            verdictToJson(verdict)
+        ).let { json -> JSONObject(json).optString("headline") }
     }
 
     private fun formatReadAt(observedAtMs: Long, timeZone: TimeZone): String {
@@ -1065,29 +585,9 @@ object DiscoveryFingerprint {
      * An evidence line whose layer this build does not know is skipped, never guessed at.
      */
     fun storedVerdict(diagnosticsJson: String): FingerprintVerdict? {
-        val band = bandOf(diagnosticsJson) ?: return null
-        val evidence = EVIDENCE_ITEM.findAll(diagnosticsJson).mapNotNull { match ->
-            val layer = FingerprintLayer.values().firstOrNull { it.name == match.groupValues[1] }
-                ?: return@mapNotNull null
-            FingerprintEvidence(
-                layer = layer,
-                source = unescapeJson(match.groupValues[3]),
-                claim = unescapeJson(match.groupValues[4]),
-                weight = match.groupValues[5].toIntOrNull() ?: return@mapNotNull null,
-                observedAtMs = match.groupValues[6].toLongOrNull() ?: return@mapNotNull null
-            )
-        }.toList()
-        val confidence = STORED_CONFIDENCE.find(diagnosticsJson)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-        val contradictions = STORED_CONTRADICTIONS.find(diagnosticsJson)?.groupValues?.get(1)?.let { body ->
-            STORED_STRING.findAll(body).map { unescapeJson(it.groupValues[1]) }.toList()
-        }.orEmpty()
-        return FingerprintVerdict(
-            confidence = confidence.coerceIn(0, 100),
-            band = band,
-            evidence = evidence,
-            contradictions = contradictions,
-            looksLikeNonPrinter = diagnosticsJson.contains("\"label\":\"ليس طابعة\"")
-        )
+        val answer = com.mtolba.printerhubpro.nativecore.RustNetBridge.fingerprintStoredVerdict(diagnosticsJson)
+        if (answer.isEmpty() || answer == "null") return null
+        return verdictFromJson(answer, "storedVerdict")
     }
 
     /**
@@ -1118,45 +618,15 @@ object DiscoveryFingerprint {
      * - Earlier read times and recorded probes are carried over (§51.3, §51.20).
      */
     fun applyVerification(storedJson: String, answer: VerificationAnswer, observedAtMs: Long): String {
-        if (!answer.proven) return storedJson
-        val base = storedVerdict(storedJson)
-        val kept = base?.evidence.orEmpty().filterNot {
-            it.layer == FingerprintLayer.PROTOCOL && it.claim.startsWith(PORT_ONLY_CLAIM_PREFIX)
-        }
-        val protocol = answer.protocol.trim().ifBlank { "printer protocol" }
-        val line = FingerprintEvidence(
-            layer = FingerprintLayer.PROTOCOL,
-            source = "Active verification: read-only adaptive probe on port ${answer.port}",
-            claim = "Device answered the verification probe as $protocol",
-            weight = when (protocol.uppercase(Locale.US)) {
-                "IPP", "IPPS" -> 55
-                "LPD" -> 25
-                else -> 30
-            },
-            observedAtMs = observedAtMs
-        )
-        val evidence = kept + line
-        val contradictions = base?.contradictions.orEmpty()
-        var score = evidence.sumOf { it.weight } - CONTRADICTION_PENALTY * contradictions.size
-        if (evidence.map { it.layer }.distinct().size < 2 && score > MAX_SCORE_WITHOUT_CROSS_LAYER) {
-            score = MAX_SCORE_WITHOUT_CROSS_LAYER
-        }
-        score = score.coerceIn(0, 100)
-        val band = when {
-            score >= CONFIRMED_THRESHOLD -> DeviceBand.CONFIRMED_PRINTER
-            score >= CANDIDATE_THRESHOLD -> DeviceBand.PRINTER_CANDIDATE
-            else -> DeviceBand.UNKNOWN_DEVICE
-        }
-        val verdict = FingerprintVerdict(
-            confidence = score,
-            band = band,
-            evidence = evidence,
-            contradictions = contradictions,
-            looksLikeNonPrinter = false
-        )
-        var json = evidenceJson(verdict)
-        val probesAt = storedJson.lastIndexOf("\"probes\":[")
-        if (probesAt >= 0 && storedJson.endsWith("}") && json.endsWith("}")) {
+        val answerJson = JSONObject().apply {
+            put("port", answer.port)
+            put("answered", answer.answered)
+            put("proven", answer.proven)
+            put("protocol", answer.protocol)
+        }.toString()
+        return com.mtolba.printerhubpro.nativecore.RustNetBridge
+            .fingerprintApplyVerification(storedJson, answerJson, observedAtMs)
+    }") && json.endsWith("}")) {
             json = json.dropLast(1) + "," + storedJson.substring(probesAt)
         }
         return carryForwardJson(storedJson, json)
@@ -1181,58 +651,171 @@ object DiscoveryFingerprint {
      * Stopgap: this classification rule moves to Rust with the rest of this file.
      */
     fun mergeScanKeepingVerification(previousJson: String, freshJson: String): String {
-        val carried = carryForwardJson(previousJson, freshJson)
-        if (freshJson.isBlank() || previousJson.isBlank()) return carried
-        val previous = storedVerdict(previousJson) ?: return carried
-        val fresh = storedVerdict(freshJson) ?: return carried
-        val verified = previous.evidence.filter { it.source.startsWith(VERIFICATION_SOURCE_PREFIX) }
-        if (verified.isEmpty()) return carried
-        val freshProvedProtocol = fresh.evidence.any {
-            it.layer == FingerprintLayer.PROTOCOL && it.source != "" &&
-                !it.source.startsWith("TCP connect") && !it.source.startsWith(VERIFICATION_SOURCE_PREFIX)
-        }
-        if (freshProvedProtocol) return carried
-        val evidence = fresh.evidence.filterNot {
-            it.layer == FingerprintLayer.PROTOCOL && it.claim.startsWith(PORT_ONLY_CLAIM_PREFIX)
-        } + verified
-        var score = evidence.sumOf { it.weight } - CONTRADICTION_PENALTY * fresh.contradictions.size
-        if (evidence.map { it.layer }.distinct().size < 2 && score > MAX_SCORE_WITHOUT_CROSS_LAYER) {
-            score = MAX_SCORE_WITHOUT_CROSS_LAYER
-        }
-        score = score.coerceIn(0, 100)
-        val verdict = FingerprintVerdict(
-            confidence = score,
-            band = when {
-                score >= CONFIRMED_THRESHOLD -> DeviceBand.CONFIRMED_PRINTER
-                score >= CANDIDATE_THRESHOLD -> DeviceBand.PRINTER_CANDIDATE
-                else -> DeviceBand.UNKNOWN_DEVICE
-            },
-            evidence = evidence,
-            contradictions = fresh.contradictions,
-            looksLikeNonPrinter = false
-        )
-        var json = evidenceJson(verdict)
-        val probesAt = freshJson.lastIndexOf("\"probes\":[")
-        if (probesAt >= 0 && freshJson.endsWith("}") && json.endsWith("}")) {
+        return com.mtolba.printerhubpro.nativecore.RustNetBridge
+            .fingerprintMergeScanKeepingVerification(previousJson, freshJson)
+    }") && json.endsWith("}")) {
             json = json.dropLast(1) + "," + freshJson.substring(probesAt)
         }
         return carryForwardJson(previousJson, json)
     }
 
-    private const val VERIFICATION_SOURCE_PREFIX = "Active verification"
+    // ------------------------------------------------------------------
+    // Spec §51: the bridge. Every rule below is the engine's; these
+    // functions hand over what was observed and read back what it decided.
+    // ------------------------------------------------------------------
 
-    private const val PORT_ONLY_CLAIM_PREFIX = "Print-range ports accept a connection only"
+    private fun signalsToJson(signals: FingerprintSignals): String = JSONObject().apply {
+        put("ip", signals.ip)
+        put("observedAtMs", signals.observedAtMs)
+        put("macVendor", signals.macVendor)
+        put("macAddress", signals.macAddress)
+        put("openPorts", JSONArray(signals.openPorts))
+        put("respondingPorts", JSONArray(signals.respondingPorts))
+        put("ippAttributesAnswered", signals.ippAttributesAnswered)
+        put("rawGreetingHasPjl", signals.rawGreetingHasPjl)
+        put("lpdAcked", signals.lpdAcked)
+        put("pjlInfoIdModel", signals.pjlInfoIdModel)
+        put("httpTitle", signals.httpTitle)
+        put("httpServer", signals.httpServer)
+        put("httpBodyHasPrinterKeywords", signals.httpBodyHasPrinterKeywords)
+        put("faviconHash", signals.faviconHash)
+        put("faviconVendor", signals.faviconVendor)
+        put("manualModel", signals.manualModel)
+        put("tlsCommonName", signals.tlsCommonName)
+        put("tlsOrganization", signals.tlsOrganization)
+        put("snmpSysDescr", signals.snmpSysDescr)
+        put("snmpHrDeviceDescr", signals.snmpHrDeviceDescr)
+        put("snmpPrinterName", signals.snmpPrinterName)
+        put("snmpModel", signals.snmpModel)
+        put("mdnsServiceTypes", JSONArray(signals.mdnsServiceTypes))
+        put("mdnsTxtModel", signals.mdnsTxtModel)
+        put("mdnsTxtPdl", JSONArray(signals.mdnsTxtPdl))
+        put("mdnsTxtNote", signals.mdnsTxtNote)
+        put("ssdpManufacturer", signals.ssdpManufacturer)
+        put("ssdpModelName", signals.ssdpModelName)
+        put("ssdpDeviceType", signals.ssdpDeviceType)
+        put("reverseDnsName", signals.reverseDnsName)
+        put("vendorTokens", JSONArray(signals.vendorTokens))
+        put("nonPrinterTokens", JSONArray(signals.nonPrinterTokens))
+    }.toString()
 
-    private val STORED_CONFIDENCE = Regex("\"confidence\":(\\d+)")
-    private val STORED_CONTRADICTIONS = Regex("\"contradictions\":\\[((?:\"(?:[^\"\\\\]|\\\\.)*\",?)*)\\]")
-    private val STORED_STRING = Regex("\"((?:[^\"\\\\]|\\\\.)*)\"")
+    private fun signalsFromJson(json: String): FingerprintSignals {
+        val root = JSONObject(json)
+        return FingerprintSignals(
+            ip = root.optString("ip"),
+            observedAtMs = root.optLong("observedAtMs"),
+            macVendor = root.optString("macVendor"),
+            macAddress = root.optString("macAddress"),
+            openPorts = ints(root, "openPorts"),
+            respondingPorts = ints(root, "respondingPorts"),
+            ippAttributesAnswered = root.optBoolean("ippAttributesAnswered"),
+            rawGreetingHasPjl = root.optBoolean("rawGreetingHasPjl"),
+            lpdAcked = root.optBoolean("lpdAcked"),
+            pjlInfoIdModel = root.optString("pjlInfoIdModel"),
+            httpTitle = root.optString("httpTitle"),
+            httpServer = root.optString("httpServer"),
+            httpBodyHasPrinterKeywords = root.optBoolean("httpBodyHasPrinterKeywords"),
+            faviconHash = root.optString("faviconHash"),
+            faviconVendor = root.optString("faviconVendor"),
+            manualModel = root.optString("manualModel"),
+            tlsCommonName = root.optString("tlsCommonName"),
+            tlsOrganization = root.optString("tlsOrganization"),
+            snmpSysDescr = root.optString("snmpSysDescr"),
+            snmpHrDeviceDescr = root.optString("snmpHrDeviceDescr"),
+            snmpPrinterName = root.optString("snmpPrinterName"),
+            snmpModel = root.optString("snmpModel"),
+            mdnsServiceTypes = strings(root, "mdnsServiceTypes"),
+            mdnsTxtModel = root.optString("mdnsTxtModel"),
+            mdnsTxtPdl = strings(root, "mdnsTxtPdl"),
+            mdnsTxtNote = root.optString("mdnsTxtNote"),
+            ssdpManufacturer = root.optString("ssdpManufacturer"),
+            ssdpModelName = root.optString("ssdpModelName"),
+            ssdpDeviceType = root.optString("ssdpDeviceType"),
+            reverseDnsName = root.optString("reverseDnsName"),
+            vendorTokens = strings(root, "vendorTokens"),
+            nonPrinterTokens = strings(root, "nonPrinterTokens")
+        )
+    }
 
-    private fun unescapeJson(value: String): String =
-        Regex("\\\\(.)").replace(value) { it.groupValues[1] }
+    private fun verdictToJson(verdict: FingerprintVerdict): String = JSONObject().apply {
+        put("confidence", verdict.confidence)
+        put("band", verdict.band.name)
+        put("looksLikeNonPrinter", verdict.looksLikeNonPrinter)
+        put("evidence", JSONArray().apply {
+            verdict.evidence.forEach { item ->
+                put(JSONObject().apply {
+                    put("layer", item.layer.name)
+                    put("source", item.source)
+                    put("claim", item.claim)
+                    put("weight", item.weight)
+                    put("observedAtMs", item.observedAtMs)
+                })
+            }
+        })
+        put("contradictions", JSONArray(verdict.contradictions))
+    }.toString()
 
-    private fun escape(value: String): String = value
-        .replace("\\", "\\\\")
-        .replace("\"", "\\\"")
-        .replace("\n", " ")
-        .replace("\r", " ")
+    private fun verdictFromJson(json: String, what: String): FingerprintVerdict {
+        val root = JSONObject(json)
+        val band = DeviceBand.values().firstOrNull { it.name == root.optString("band") }
+            ?: throw com.mtolba.printerhubpro.nativecore.DiscoveryChannelUnavailable(
+                "classification did not run: the engine answered no band for $what"
+            )
+        val evidence = ArrayList<FingerprintEvidence>()
+        val items = root.optJSONArray("evidence")
+        if (items != null) {
+            for (index in 0 until items.length()) {
+                val item = items.optJSONObject(index) ?: continue
+                val layer = FingerprintLayer.values().firstOrNull { it.name == item.optString("layer") }
+                    ?: continue
+                evidence.add(
+                    FingerprintEvidence(
+                        layer = layer,
+                        source = item.optString("source"),
+                        claim = item.optString("claim"),
+                        weight = item.optInt("weight"),
+                        observedAtMs = item.optLong("observedAtMs")
+                    )
+                )
+            }
+        }
+        return FingerprintVerdict(
+            confidence = root.optInt("confidence"),
+            band = band,
+            evidence = evidence,
+            contradictions = strings(root, "contradictions"),
+            looksLikeNonPrinter = root.optBoolean("looksLikeNonPrinter")
+        )
+    }
+
+    private fun ints(root: JSONObject, key: String): List<Int> {
+        val array = root.optJSONArray(key) ?: return emptyList()
+        val out = ArrayList<Int>(array.length())
+        for (index in 0 until array.length()) out.add(array.optInt(index))
+        return out
+    }
+
+    private fun strings(root: JSONObject, key: String): List<String> {
+        val array = root.optJSONArray(key) ?: return emptyList()
+        val out = ArrayList<String>(array.length())
+        for (index in 0 until array.length()) out.add(array.optString(index))
+        return out
+    }
+
+    /** 51.24: the correction a stored row carries, as the engine reports it. */
+    private fun correctionFromEngine(kindLabel: String, correctedAtMs: Long): UserCorrection? {
+        val answer = com.mtolba.printerhubpro.nativecore.RustNetBridge
+            .fingerprintStoredCorrection(kindLabel, correctedAtMs)
+        if (answer.isEmpty()) return null
+        val bandName = answer.substringBefore('|')
+        val band = DeviceBand.values().firstOrNull { it.name == bandName } ?: return null
+        val at = answer.substringAfter('|', "0").toLongOrNull() ?: return null
+        return UserCorrection(band.arabicLabel, at)
+    }
+
+    /** 51.24: the date the correction line shows, in the phone's own time zone. */
+    private fun correctionDateText(correctedAtMs: Long): String =
+        if (correctedAtMs <= 0L) "" else SimpleDateFormat("yyyy-MM-dd", Locale.US)
+            .format(Date(correctedAtMs))
+
 }

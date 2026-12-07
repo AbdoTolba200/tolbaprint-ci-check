@@ -46,9 +46,10 @@ class DeviceIconSourcesTest {
     }
 
     @Test
-    fun `ssdp location and url resolution`() {
-        val resp = "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=60\r\nLocation: http://10.0.0.5:5200/desc.xml\r\n\r\n"
-        assertEquals(listOf("http://10.0.0.5:5200/desc.xml"), DeviceIconSources.ssdpLocations(resp))
+    fun `url resolution against the description location`() {
+        // The LOCATION header parse moved to the engine with the search that produces it
+        // (`native/printer_core/tests/ssdp_wire.rs`, every_location_header_of_a_reply_is_
+        // returned_in_order). What stays here is URL resolution against that location.
         assertEquals("http://10.0.0.5:5200/i.png", DeviceIconSources.resolve("http://10.0.0.5:5200/desc.xml", "/i.png"))
         assertEquals("http://10.0.0.5/a/b.png", DeviceIconSources.resolve("http://10.0.0.5/a/", "b.png"))
         assertNull(DeviceIconSources.resolve("http://10.0.0.5/", "data:image/png;base64,AAAA"))

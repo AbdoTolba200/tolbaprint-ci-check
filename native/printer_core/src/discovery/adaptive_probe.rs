@@ -347,6 +347,25 @@ pub struct ProbeReport {
     pub answer: Option<AnswerContent>,
 }
 
+/// The name of the answer kind, for the report's own label. "" when nothing was decoded.
+pub fn answer_kind_name(answer: Option<&AnswerContent>) -> String {
+    match answer {
+        None => "",
+        Some(AnswerContent::PrinterAttributes(_)) => "PrinterAttributes",
+        Some(AnswerContent::IppStatusOnly(_)) => "IppStatusOnly",
+        Some(AnswerContent::IppGetMarkers) => "IppGetMarkers",
+        Some(AnswerContent::PjlInfoReply(_)) => "PjlInfoReply",
+        Some(AnswerContent::LpdQueueState(_)) => "LpdQueueState",
+        Some(AnswerContent::LpdAck(_)) => "LpdAck",
+        Some(AnswerContent::WebPageModelText(_)) => "WebPageModelText",
+        Some(AnswerContent::PdlDatastreamAnnounced) => "PdlDatastreamAnnounced",
+        Some(AnswerContent::Banner) => "Banner",
+        Some(AnswerContent::ConnectOnly) => "ConnectOnly",
+        Some(AnswerContent::Unparsed) => "Unparsed",
+    }
+    .to_string()
+}
+
 impl ProbeReport {
     /// A report for one port with nothing observed yet. `pub(crate)` so the boundary's
     /// tests can build a report the way the ladder does instead of naming every field.
@@ -923,6 +942,17 @@ pub fn adaptive_probe_many(host: &str, ports: &[i32], timeout_ms: i32) -> Vec<Pr
                 }
                 out.push(report);
             }
+        }
+    }
+    // Doc 12 step 3: while a classification scan is open, each port's answer kind is noted in
+    // Rust so the §51 entry points can read it. Nothing about the answer crosses to Kotlin.
+    if crate::discovery::fingerprint_answers::is_open() {
+        for report in &out {
+            crate::discovery::fingerprint_answers::note(
+                &host,
+                report.port,
+                &answer_kind_name(report.answer.as_ref()),
+            );
         }
     }
     out

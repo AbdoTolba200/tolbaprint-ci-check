@@ -2317,4 +2317,562 @@ object RustNetBridge {
         profile: String,
         timeoutMs: Int
     ): String
+
+    // ---------------------------------------------------------------------------------
+    // SSDP. The socket, the M-SEARCH, the response parsing, the description read, the
+    // printer filter and the dedupe are the engine's (discovery::ssdp). Kotlin holds the
+    // Android multicast lock and maps what the engine found into a device record.
+    // ---------------------------------------------------------------------------------
+
+    /** One SSDP answer as the engine read it. [deviceType] is the UPnP device type (§51.11). */
+    data class SsdpAnnouncement(
+        val host: String = "",
+        val location: String = "",
+        val server: String = "",
+        val searchTarget: String = "",
+        val uniqueServiceName: String = "",
+        val deviceType: String = ""
+    )
+
+    /** Manufacturer and model name from a UPnP description. Both empty when it was not read. */
+    data class SsdpIdentity(val manufacturer: String = "", val modelName: String = "")
+
+    /** One SSDP device with the description the engine read for it, before it becomes a record. */
+    data class SsdpDescriptionDevice(
+        val host: String = "",
+        val location: String = "",
+        val server: String = "",
+        val searchTarget: String = "",
+        val uniqueServiceName: String = "",
+        val friendlyName: String = "",
+        val manufacturer: String = "",
+        val modelName: String = "",
+        val deviceType: String = ""
+    )
+
+    /**
+     * D6: ONE M-SEARCH for the whole scan, answered as a list. The engine owns the socket and
+     * dedupes by host, so a caller cannot accidentally turn this into one search per host.
+     * An empty list is a normal answer on a network that refuses multicast, and an engine that
+     * is not loaded, or a search that failed, throws [DiscoveryChannelUnavailable] so the caller can say
+     * so; it never reads as "no printers answered".
+     */
+    fun ssdpSearch(timeoutMs: Int, limit: Int = 8): List<SsdpAnnouncement> {
+        requireEngine("SSDP")
+        // An engine call that FAILED is a search that did not run, not a network where nobody
+        // answered; an empty list from a normal search stays a normal answer.
+        return runCatching { parseSsdpAnnouncements(nativeSsdpSearch(timeoutMs, limit)) }
+            .getOrElse { error ->
+                throw DiscoveryChannelUnavailable("SSDP discovery did not run: ${error.message ?: error.javaClass.simpleName}")
+            }
+    }
+
+    internal fun parseSsdpAnnouncements(json: String): List<SsdpAnnouncement> {
+        val array = JSONArray(json)
+        return (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            SsdpAnnouncement(
+                host = item.optString("host", ""),
+                location = item.optString("location", ""),
+                server = item.optString("server", ""),
+                searchTarget = item.optString("serviceType", ""),
+                uniqueServiceName = item.optString("usn", ""),
+                deviceType = item.optString("deviceType", "")
+            )
+        }
+    }
+
+    /** §51.11: the manufacturer and model name in the description at [location]. */
+    fun ssdpIdentity(location: String): SsdpIdentity {
+        if (location.isBlank() || !isRuntimeLoaded()) return SsdpIdentity()
+        return runCatching {
+            val json = JSONObject(nativeSsdpIdentity(location))
+            SsdpIdentity(
+                manufacturer = json.optString("manufacturer", ""),
+                modelName = json.optString("modelName", "")
+            )
+        }.getOrDefault(SsdpIdentity())
+    }
+
+    /** The discovery pipeline's SSDP phase: both search targets, the description, the filter. */
+    fun ssdpDiscover(timeoutMs: Int): List<SsdpDescriptionDevice> {
+        if (!isRuntimeLoaded()) return emptyList()
+        return runCatching { parseSsdpDevices(nativeSsdpDiscover(timeoutMs)) }
+            .getOrDefault(emptyList())
+    }
+
+    internal fun parseSsdpDevices(json: String): List<SsdpDescriptionDevice> {
+        val array = JSONArray(json)
+        return (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            SsdpDescriptionDevice(
+                host = item.optString("host", ""),
+                location = item.optString("location", ""),
+                server = item.optString("server", ""),
+                searchTarget = item.optString("searchTarget", ""),
+                uniqueServiceName = item.optString("uniqueServiceName", ""),
+                friendlyName = item.optString("friendlyName", ""),
+                manufacturer = item.optString("manufacturer", ""),
+                modelName = item.optString("modelName", ""),
+                deviceType = item.optString("deviceType", "")
+            )
+        }
+    }
+
+    /**
+     * Asks a running [ssdpDiscover] to stop. The engine checks the flag about every 50 ms, so
+     * a stop returns promptly instead of after the search budget. Safe to call when nothing
+     * is running or when the engine is not loaded.
+     */
+    fun ssdpCancel() {
+        if (!isRuntimeLoaded()) return
+        runCatching { nativeSsdpCancel() }
+    }
+
+    private external fun nativeSsdpCancel(): String
+
+    private external fun nativeSsdpSearch(timeoutMs: Int, limit: Int): String
+
+    private external fun nativeSsdpIdentity(location: String): String
+
+    private external fun nativeSsdpDiscover(timeoutMs: Int): String
+
+    /**
+     * A unicast SSDP search straight at one printer, answered with its LOCATION headers
+     * (spec 5.1: the printer's own device description, for its icon). The socket and the
+     * response parse are the engine's; an empty list means the printer did not answer, which
+     * is not an error.
+     */
+    fun ssdpUnicastLocations(host: String, timeoutMs: Int): List<String> {
+        if (host.isBlank() || !isRuntimeLoaded()) return emptyList()
+        return runCatching { parseStringArray(nativeSsdpUnicastLocations(host, timeoutMs)) }
+            .getOrDefault(emptyList())
+    }
+
+    internal fun parseStringArray(json: String): List<String> {
+        val array = JSONArray(json)
+        return (0 until array.length()).mapNotNull { index ->
+            array.optString(index, "").takeIf { it.isNotBlank() }
+        }
+    }
+
+    private external fun nativeSsdpUnicastLocations(host: String, timeoutMs: Int): String
+
+    // ---------------------------------------------------------------------------------
+    // mDNS. NsdManager (find and resolve) is Android's and stays in core/MdnsDiscovery.kt. The
+    // plan, the dedupe, the resolve order, the merge and what a record says are the engine's
+    // (discovery::mdns). Every call is a no-op or an empty answer when the engine is not loaded.
+    // ---------------------------------------------------------------------------------
+
+    /** How one mDNS run is laid out, as the engine decided it. */
+    data class MdnsPlan(
+        val budgetMs: Int = 0,
+        val discoveryWindowMs: Int = 0,
+        val resolveBudgetMs: Int = 0,
+        val resolveAttemptMs: Int = 0,
+        val serviceTypes: List<String> = emptyList()
+    )
+
+    /** One merged mDNS service with everything the engine concluded about it. */
+    data class MdnsService(
+        val serviceName: String = "",
+        val hostAddress: String = "",
+        val port: Int = 0,
+        val serviceTypes: List<String> = emptyList(),
+        val ipp: Boolean = false,
+        val raw: Boolean = false,
+        val lpd: Boolean = false,
+        val web: Boolean = false,
+        val printsDocuments: Boolean = false,
+        val protocolGuess: String = "",
+        val endpointPath: String = "",
+        val txtRecords: String = "",
+        val summary: String = "",
+        val deviceKind: String = ""
+    )
+
+    /** Throws [DiscoveryChannelUnavailable] when the engine is not loaded or gave no plan. */
+    fun mdnsPlan(timeoutMs: Int): MdnsPlan {
+        requireEngine("mDNS")
+        return runCatching { parseMdnsPlan(nativeMdnsPlan(timeoutMs)) }.getOrNull()
+            ?: throw DiscoveryChannelUnavailable("mDNS discovery did not run: the native engine gave no plan")
+    }
+
+    internal fun parseMdnsPlan(json: String): MdnsPlan {
+        val item = JSONObject(json)
+        val types = item.optJSONArray("serviceTypes")
+        return MdnsPlan(
+            budgetMs = item.optInt("budgetMs", 0),
+            discoveryWindowMs = item.optInt("discoveryWindowMs", 0),
+            resolveBudgetMs = item.optInt("resolveBudgetMs", 0),
+            resolveAttemptMs = item.optInt("resolveAttemptMs", 0),
+            serviceTypes = if (types == null) emptyList() else parseStringArray(types.toString())
+        )
+    }
+
+    /**
+     * Throws [DiscoveryChannelUnavailable] when the engine is not loaded. A channel that cannot
+     * run says so; it does not return an empty list that reads as "no printers on this network".
+     */
+    internal fun requireEngine(channel: String) {
+        if (!isRuntimeLoaded()) {
+            throw DiscoveryChannelUnavailable("$channel discovery did not run: the native engine is not loaded")
+        }
+    }
+
+    /**
+     * Starts a run and returns its id. Throws [DiscoveryChannelUnavailable] when the engine is
+     * not loaded or when another mDNS run is still in flight (overlapping runs are refused, not
+     * merged). Every other mdns call carries this id and [mdnsEnd] frees it.
+     */
+    fun mdnsBegin(): Long {
+        requireEngine("mDNS")
+        val id = runCatching { nativeMdnsBegin().trim().toLong() }.getOrDefault(0L)
+        if (id <= 0L) {
+            throw DiscoveryChannelUnavailable("mDNS discovery did not run: another mDNS discovery is still running")
+        }
+        return id
+    }
+
+    /** Frees the run. Safe to call after [mdnsFinish], twice, or with a stale id. */
+    fun mdnsEnd(runId: Long) {
+        if (!isRuntimeLoaded()) return
+        runCatching { nativeMdnsEnd(runId) }
+    }
+
+    /** The index of a new announcement, or -1 when it was already announced (or on failure). */
+    fun mdnsOffer(runId: Long, serviceName: String, serviceType: String): Int {
+        if (!isRuntimeLoaded()) return -1
+        return runCatching { nativeMdnsOffer(runId, serviceName, serviceType).trim().toInt() }.getOrDefault(-1)
+    }
+
+    fun mdnsFoundCount(runId: Long): Int {
+        if (!isRuntimeLoaded()) return 0
+        return runCatching { nativeMdnsFoundCount(runId).trim().toInt() }.getOrDefault(0)
+    }
+
+    /** The next announcement index to resolve, in found order, or -1 when none is waiting. */
+    fun mdnsNextToResolve(runId: Long): Int {
+        if (!isRuntimeLoaded()) return -1
+        return runCatching { nativeMdnsNextToResolve(runId).trim().toInt() }.getOrDefault(-1)
+    }
+
+    /** Hands the engine one resolved service. [txt] keeps the platform's attribute order. */
+    fun mdnsResolved(runId: Long, serviceName: String, serviceType: String, hostAddress: String, port: Int, txt: List<Pair<String, String>>) {
+        if (!isRuntimeLoaded()) return
+        runCatching { nativeMdnsResolved(runId, mdnsResolvedJson(serviceName, serviceType, hostAddress, port, txt)) }
+    }
+
+    internal fun mdnsResolvedJson(serviceName: String, serviceType: String, hostAddress: String, port: Int, txt: List<Pair<String, String>>): String {
+        val pairs = JSONArray()
+        txt.forEach { (key, value) -> pairs.put(JSONArray().put(key).put(value)) }
+        return JSONObject()
+            .put("serviceName", serviceName)
+            .put("serviceType", serviceType)
+            .put("hostAddress", hostAddress)
+            .put("port", port)
+            .put("txt", pairs)
+            .toString()
+    }
+
+    /** Ends the run: the merged services that have a host. */
+    fun mdnsFinish(runId: Long): List<MdnsService> {
+        if (!isRuntimeLoaded()) return emptyList()
+        return runCatching { parseMdnsServices(nativeMdnsFinish(runId)) }.getOrDefault(emptyList())
+    }
+
+    internal fun parseMdnsServices(json: String): List<MdnsService> {
+        val array = JSONArray(json)
+        return (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            MdnsService(
+                serviceName = item.optString("serviceName", ""),
+                hostAddress = item.optString("hostAddress", ""),
+                port = item.optInt("port", 0),
+                serviceTypes = item.optJSONArray("serviceTypes")?.let { parseStringArray(it.toString()) }.orEmpty(),
+                ipp = item.optBoolean("ipp", false),
+                raw = item.optBoolean("raw", false),
+                lpd = item.optBoolean("lpd", false),
+                web = item.optBoolean("web", false),
+                printsDocuments = item.optBoolean("printsDocuments", false),
+                protocolGuess = item.optString("protocolGuess", ""),
+                endpointPath = item.optString("endpointPath", ""),
+                txtRecords = item.optString("txtRecords", ""),
+                summary = item.optString("summary", ""),
+                deviceKind = item.optString("deviceKind", "")
+            )
+        }
+    }
+
+
+    // ------------------------------------------------------------------
+    // Spec §51: the classification decisions. Every rule - the weights, the
+    // two thresholds, the contradiction penalty, the single-layer cap, the
+    // band, the listing, the user's correction and the stored shapes - is
+    // answered by the engine. These functions hand over what was observed
+    // and read back what the engine decided.
+    //
+    // A call that cannot run throws [DiscoveryChannelUnavailable]. There is
+    // no Kotlin fallback: a classification that did not run must never read
+    // as "nothing was observed".
+    // ------------------------------------------------------------------
+
+    private inline fun fingerprintCall(block: () -> String): String {
+        requireEngine("classification")
+        return runCatching(block).getOrElse { error ->
+            throw DiscoveryChannelUnavailable(
+                "classification did not run: ${error.message ?: error.javaClass.simpleName}"
+            )
+        }
+    }
+
+    private fun fingerprintAnswer(value: String, what: String): String {
+        if (value.isEmpty()) {
+            throw DiscoveryChannelUnavailable(
+                "classification did not run: the engine answered nothing for $what"
+            )
+        }
+        return value
+    }
+
+    /** Doc 12 step 3: opens the scan whose probe answers the classification may read. */
+    fun fingerprintAnswersBegin(): Long =
+        fingerprintCall { nativeFingerprintAnswersBegin().trim().toLong() }
+
+    /** Closes the scan and drops what it noted. */
+    fun fingerprintAnswersEnd() {
+        requireEngine("classification")
+        runCatching { nativeFingerprintAnswersEnd() }
+    }
+
+    /** §51.5/§51.6/§51.9/§51.10: the signal set for one probe. */
+    fun fingerprintSignalsFromProbe(requestJson: String): String =
+        fingerprintAnswer(
+            fingerprintCall { nativeFingerprintSignalsFromProbe(requestJson) },
+            "signalsFromProbe"
+        )
+
+    /** §51.29/§51.10: the signal set for an announced print service. */
+    fun fingerprintSignalsFromAnnouncement(requestJson: String): String =
+        fingerprintAnswer(
+            fingerprintCall { nativeFingerprintSignalsFromAnnouncement(requestJson) },
+            "signalsFromAnnouncement"
+        )
+
+    /** §51.2/§51.13: the verdict for a signal set. */
+    fun fingerprintEvaluate(signalsJson: String): String =
+        fingerprintAnswer(
+            fingerprintCall { nativeFingerprintEvaluate(signalsJson) },
+            "evaluate"
+        )
+
+    /** 51.12: the vendor a hostname names, or "". */
+    fun fingerprintVendorFromHostname(hostname: String): String =
+        fingerprintCall { nativeFingerprintVendorFromHostname(hostname) }
+
+    /** §51.22: the verdict a stored row carries, or "null" when it carries none. */
+    fun fingerprintStoredVerdict(stored: String): String =
+        fingerprintCall { nativeFingerprintStoredVerdict(stored) }
+
+    /** §51.14-§51.16: the band a stored row carries, or "". */
+    fun fingerprintBandOf(stored: String): String =
+        fingerprintCall { nativeFingerprintBandOf(stored) }
+
+    /** §51.3/§51.22: the stored text in the shape the profiles already carry. */
+    fun fingerprintEvidenceJson(verdictJson: String): String =
+        fingerprintAnswer(
+            fingerprintCall { nativeFingerprintEvidenceJson(verdictJson) },
+            "evidenceJson"
+        )
+
+    /** §51.3/§51.22: the stored text with the format version named. */
+    fun fingerprintStoredVerdictJson(verdictJson: String): String =
+        fingerprintAnswer(
+            fingerprintCall { nativeFingerprintStoredVerdictJson(verdictJson) },
+            "storedVerdictJson"
+        )
+
+    /** 51.24: the user's correction applied to a verdict. */
+    fun fingerprintApplyUserCorrection(
+        verdictJson: String,
+        kindLabel: String,
+        correctedAtMs: Long
+    ): String =
+        fingerprintAnswer(
+            fingerprintCall {
+                nativeFingerprintApplyUserCorrection(verdictJson, kindLabel, correctedAtMs)
+            },
+            "applyUserCorrection"
+        )
+
+    /** 51.24: the band a kind label names, or "". */
+    fun fingerprintCorrectionBand(kindLabel: String): String =
+        fingerprintCall { nativeFingerprintCorrectionBand(kindLabel) }
+
+    /** 51.24: the stored correction as "BAND|atMs", or "" when nothing usable was saved. */
+    fun fingerprintStoredCorrection(kindLabel: String, correctedAtMs: Long): String =
+        fingerprintCall { nativeFingerprintStoredCorrection(kindLabel, correctedAtMs) }
+
+    /** 51.24: the card line for a correction, or "". */
+    fun fingerprintCorrectionSummaryLine(
+        kindLabel: String,
+        correctedAtMs: Long,
+        dateText: String
+    ): String =
+        fingerprintCall {
+            nativeFingerprintCorrectionSummaryLine(kindLabel, correctedAtMs, dateText)
+        }
+
+    /** 51.24/§51.22: the card line for a corrected row. */
+    fun fingerprintCorrectedSummaryLine(
+        kindLabel: String,
+        correctedAtMs: Long,
+        dateText: String
+    ): String =
+        fingerprintCall {
+            nativeFingerprintCorrectedSummaryLine(kindLabel, correctedAtMs, dateText)
+        }
+
+    /** §51.21: the band a row is shown with, or "". */
+    fun fingerprintBandForRow(kindLabel: String, correctedAtMs: Long, stored: String): String =
+        fingerprintCall { nativeFingerprintBandForRow(kindLabel, correctedAtMs, stored) }
+
+    /** §51.29: whether and how a host appears in the device list. */
+    fun fingerprintListingFor(verdictJson: String, hasSignOfLife: Boolean): String =
+        fingerprintAnswer(
+            fingerprintCall { nativeFingerprintListingFor(verdictJson, hasSignOfLife) },
+            "listingFor"
+        )
+
+    /** §51.14: the label for a verdict's band. */
+    fun fingerprintBandLabel(verdictJson: String): String =
+        fingerprintCall { nativeFingerprintBandLabel(verdictJson) }
+
+    /** §51.21: the one-line card summary. */
+    fun fingerprintSummaryLine(verdictJson: String): String =
+        fingerprintCall { nativeFingerprintSummaryLine(verdictJson) }
+
+    /** §51.20: the stored text with this attempt's probe records appended. */
+    fun fingerprintWithProbeRecords(stored: String, recordsJson: String): String =
+        fingerprintCall { nativeFingerprintWithProbeRecords(stored, recordsJson) }
+
+    /** §51.3: a stored row whose read times are carried forward from the previous one. */
+    fun fingerprintCarryForwardJson(previous: String, fresh: String): String =
+        fingerprintCall { nativeFingerprintCarryForwardJson(previous, fresh) }
+
+    /** §51.22: the "why did this show up" list. */
+    fun fingerprintExplainClassification(verdictJson: String): String =
+        fingerprintAnswer(
+            fingerprintCall { nativeFingerprintExplainClassification(verdictJson) },
+            "explainClassification"
+        )
+
+    /** §51.15: the stored text after an active verification. */
+    fun fingerprintApplyVerification(stored: String, answerJson: String, observedAtMs: Long): String =
+        fingerprintCall { nativeFingerprintApplyVerification(stored, answerJson, observedAtMs) }
+
+    /** §51.15/§51.3: the stored text after a scan, keeping an earlier verification. */
+    fun fingerprintMergeScanKeepingVerification(previous: String, fresh: String): String =
+        fingerprintCall { nativeFingerprintMergeScanKeepingVerification(previous, fresh) }
+
+    private external fun nativeFingerprintAnswersBegin(): String
+
+    private external fun nativeFingerprintAnswersEnd()
+
+    private external fun nativeFingerprintSignalsFromProbe(requestJson: String): String
+
+    private external fun nativeFingerprintSignalsFromAnnouncement(requestJson: String): String
+
+    private external fun nativeFingerprintEvaluate(signalsJson: String): String
+
+    private external fun nativeFingerprintVendorFromHostname(hostname: String): String
+
+    private external fun nativeFingerprintStoredVerdict(stored: String): String
+
+    private external fun nativeFingerprintBandOf(stored: String): String
+
+    private external fun nativeFingerprintEvidenceJson(verdictJson: String): String
+
+    private external fun nativeFingerprintStoredVerdictJson(verdictJson: String): String
+
+    private external fun nativeFingerprintApplyUserCorrection(
+        verdictJson: String,
+        kindLabel: String,
+        correctedAtMs: Long
+    ): String
+
+    private external fun nativeFingerprintCorrectionBand(kindLabel: String): String
+
+    private external fun nativeFingerprintStoredCorrection(
+        kindLabel: String,
+        correctedAtMs: Long
+    ): String
+
+    private external fun nativeFingerprintCorrectionSummaryLine(
+        kindLabel: String,
+        correctedAtMs: Long,
+        dateText: String
+    ): String
+
+    private external fun nativeFingerprintCorrectedSummaryLine(
+        kindLabel: String,
+        correctedAtMs: Long,
+        dateText: String
+    ): String
+
+    private external fun nativeFingerprintBandForRow(
+        kindLabel: String,
+        correctedAtMs: Long,
+        stored: String
+    ): String
+
+    private external fun nativeFingerprintListingFor(
+        verdictJson: String,
+        hasSignOfLife: Boolean
+    ): String
+
+    private external fun nativeFingerprintBandLabel(verdictJson: String): String
+
+    private external fun nativeFingerprintSummaryLine(verdictJson: String): String
+
+    private external fun nativeFingerprintWithProbeRecords(stored: String, recordsJson: String): String
+
+    private external fun nativeFingerprintCarryForwardJson(previous: String, fresh: String): String
+
+    private external fun nativeFingerprintExplainClassification(verdictJson: String): String
+
+    private external fun nativeFingerprintApplyVerification(
+        stored: String,
+        answerJson: String,
+        observedAtMs: Long
+    ): String
+
+    private external fun nativeFingerprintMergeScanKeepingVerification(
+        previous: String,
+        fresh: String
+    ): String
+
+    private external fun nativeMdnsPlan(timeoutMs: Int): String
+
+    private external fun nativeMdnsBegin(): String
+
+    private external fun nativeMdnsEnd(runId: Long): String
+
+    private external fun nativeMdnsOffer(runId: Long, serviceName: String, serviceType: String): String
+
+    private external fun nativeMdnsFoundCount(runId: Long): String
+
+    private external fun nativeMdnsNextToResolve(runId: Long): String
+
+    private external fun nativeMdnsResolved(runId: Long, serviceJson: String): String
+
+    private external fun nativeMdnsFinish(runId: Long): String
 }
+
+/**
+ * A discovery channel that could not run (engine not loaded, or an overlapping run refused).
+ * Thrown on purpose and never turned into an empty list: the discovery chain's `safeDiscover`
+ * turns it into a visible "discovery notice" row for the channel, so the user sees that the
+ * channel did not run instead of reading an empty list as a fact about the network.
+ */
+class DiscoveryChannelUnavailable(message: String) : IllegalStateException(message)

@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume
 import org.junit.Test
 
 /**
@@ -12,6 +13,13 @@ import org.junit.Test
  * rather than stored, and the ignore flag is the row's own flag - nothing else is touched.
  */
 class PrinterStateEditsTest {
+
+    /**
+     * The engine answers only where libprinter_core is loaded. A JVM unit test has no such library,
+     * so an engine-backed assertion here is skipped rather than failed: the same assertion runs on a
+     * device, and the engine's own half is proven in Rust.
+     */
+    private fun engineLoaded(): Boolean = runCatching { DiscoveryFingerprint.bandOf("{}") }.isSuccess
 
     private fun device() = PrinterDevice(name = "Printer", ip = "192.168.1.9")
 
@@ -35,6 +43,7 @@ class PrinterStateEditsTest {
 
     @Test
     fun aCorrectionStoresTheBandLabelAndItsTime() {
+        Assume.assumeTrue("engine-backed: the band lookup needs libprinter_core", engineLoaded())
         val corrected = PrinterStateEdits.withCorrection(
             device(),
             kindLabel = "طابعة مؤكدة",
@@ -67,6 +76,7 @@ class PrinterStateEditsTest {
 
     @Test
     fun clearingACorrectionReturnsTheRowToItsOwnEvidence() {
+        Assume.assumeTrue("engine-backed: the band lookup needs libprinter_core", engineLoaded())
         val corrected = PrinterStateEdits.withCorrection(device(), "جهاز غير معروف", 1_700_000_000_000L)!!
         val cleared = PrinterStateEdits.withoutCorrection(corrected)
         assertEquals("", cleared.kindOverride)

@@ -3248,6 +3248,49 @@ mod tests {
 
     use super::*;
 
+    // §42.5, the approval half: the user approved the certificate the dialog showed, so the pin
+    // goes into force for every address the engine may dial, and a self-signed connection on that
+    // host may then carry credentials. The refusal half - a changed certificate logged once and
+    // refused - is pinned by the mismatch tests above; this is the half nothing asserted.
+    #[test]
+    fn row_42_5_an_approval_puts_the_pin_in_force_for_the_host_and_every_alias() {
+        // Catches an approval that stores the pin on one address only: one unpinned alias is
+        // enough for the next handshake to accept any certificate.
+        let approved = cert_sha256_hex(b"row425-approved-cert");
+        for host in ["row425-approved.test", "row425-alias.test"] {
+            assert!(set_tls_pin(host, 631, &approved), "the approval must store {host}");
+            assert_eq!(lookup_tls_pin(host, 631), Some(approved.clone()));
+        }
+        // The engine now treats this host as trusted for credentials over a self-signed
+        // connection; before the approval it refused to send them.
+        assert!(!credentials_policy("https", true, false), "no pin: self-signed may not carry credentials");
+        assert!(credentials_policy("https", true, lookup_tls_pin("row425-approved.test", 631).is_some()));
+        // A plain-HTTP connection stays refused whatever the pin registry says: there is no
+        // handshake for a pin to apply to.
+        assert!(!credentials_policy("http", true, true));
+    }
+
+    #[test]
+    fn row_42_5_a_pin_the_engine_did_not_take_leaves_no_pin_and_no_refusal() {
+        // The caller stores the pin in the profile, tells the engine, and the engine refuses the
+        // value. What the engine must report is "not taken" - not a mismatch - because a mismatch
+        // means the printer presented a different certificate, which is a different event with a
+        // different line in the log. Catches an engine that answers a bad pin with a refusal.
+        let bad = "not-a-fingerprint";
+        assert!(!set_tls_pin("row425-not-taken.test", 631, bad));
+        assert_eq!(lookup_tls_pin("row425-not-taken.test", 631), None, "no pin in force");
+        assert_eq!(
+            last_tls_pin_mismatch("row425-not-taken.test", 631),
+            None,
+            "a pin the engine did not take is not a refusal"
+        );
+        let status: serde_json::Value =
+            serde_json::from_str(&last_tls_status_json("row425-not-taken.test", 631)).expect("json");
+        assert_eq!(status["pinned"], serde_json::json!(false));
+        assert_eq!(status["pinMismatch"], serde_json::json!(false));
+        assert_eq!(status["code"], serde_json::json!(""));
+    }
+
     #[test]
     fn base64_encode_matches_rfc4648_vectors() {
         assert_eq!(base64_encode(b""), "");

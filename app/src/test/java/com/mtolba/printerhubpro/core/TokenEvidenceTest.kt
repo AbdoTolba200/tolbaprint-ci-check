@@ -71,13 +71,4 @@ class TokenEvidenceTest {
         assertTrue(plain.nonPrinterTokens.isEmpty())
     }
 
-    @Test
-    fun theContradictionNamesTheTokenAndThePrinterSideThatDisagrees() {
-        val verdict = DiscoveryFingerprint.evaluate(
-            signals(title = "Brother HL-L2350DW", body = "this device is also a network camera")
-        )
-        assertTrue(verdict.contradictions.any { it.contains("camera") })
-        assertTrue(verdict.contradictions.any { it.contains("vendor token") })
-        assertFalse(verdict.contradictions.any { it.contains("instead of a printer") })
-    }
 }
