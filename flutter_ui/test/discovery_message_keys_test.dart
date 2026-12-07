@@ -73,7 +73,14 @@ void main() {
       expect(banner.message, l10n.discMsgScanFailed);
       expect(banner.message, isNot(contains('SocketException')));
       expect(find.text(isolateBidiRuns('${l10n.discMsgScanFailed} SocketException: boom')), findsNothing);
-      // The raw text is not deleted: it is in the diagnostics timeline card, one item.
+      // The raw text is not deleted: it is in the diagnostics timeline card, one item. The card sits
+      // below the stages in a lazily built ListView, so in a language whose sentences are longer it
+      // is not built until it is scrolled to - which is why this only failed in English.
+      await t.dragUntilVisible(
+        find.textContaining('SocketException: boom'),
+        find.byType(ListView).first,
+        const Offset(0, -200),
+      );
       expect(find.textContaining('SocketException: boom'), findsOneWidget);
       expect(t.takeException(), isNull);
       await done(t, b);

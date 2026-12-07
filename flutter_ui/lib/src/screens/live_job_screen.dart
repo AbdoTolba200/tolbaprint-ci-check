@@ -795,6 +795,10 @@ class _StatusTimeline extends StatelessWidget {
 
   static const _happyPath = ['queued', 'submitted', 'processing', 'printing', 'completed'];
 
+  /// The steps drawn for this job: the whole happy path only while it can still reach the end.
+  List<String> _stepsFor(bool failed) =>
+      failed ? _happyPath.sublist(0, _happyPath.length - 1) : _happyPath;
+
   final JobVm active;
   final int timelineIndex;
   final Color statusColor;
@@ -841,7 +845,12 @@ class _StatusTimeline extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 16),
-          ...List.generate(_happyPath.length, (i) {
+          // A failed or cancelled job has no 'completed' step. The happy path stops at printing for
+          // it and the failure node below carries the real last step; drawing 'completed' as a
+          // pending node put «اكتملت الطباعة بنجاح» at the end of a failed job's timeline, which is
+          // the worst single line this screen can print.
+          ...List.generate(_stepsFor(failed).length, (i) {
+            final steps = _stepsFor(failed);
             final isCurrentHappy = !failed && i == timelineIndex;
             // failed/cancelled jobs only PROVE the queued step happened; the
             // rest stay pending rather than being inferred.
@@ -850,9 +859,9 @@ class _StatusTimeline extends StatelessWidget {
                 ? statusColor
                 : (isDone ? TolbaColors.success : muted.withValues(alpha: 0.5));
             return _TimelineNode(
-              isLast: i == _happyPath.length - 1 && !failed,
+              isLast: i == steps.length - 1 && !failed,
               color: color,
-              label: stepLabel(_happyPath[i]),
+              label: stepLabel(steps[i]),
               state: isCurrentHappy
                   ? _NodeState.current
                   : (isDone ? _NodeState.done : _NodeState.pending),

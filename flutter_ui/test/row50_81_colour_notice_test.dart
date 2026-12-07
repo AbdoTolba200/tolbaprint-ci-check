@@ -46,10 +46,10 @@ void main() {
   });
 
   test('a printer that never reported colour cannot be called mono', () {
-    expect(
-      ColourNotice.shouldWarn(jobWantsColour: true, capabilities: caps('unsupported')),
-      isFalse,
-    );
+    // `unsupported` is not silence: the state is the printer's own answer that it does not support
+    // colour, and a printer that does not support colour prints in black and white. That case is
+    // asserted on its own below, where it belongs.
+    expect(ColourNotice.shouldWarn(jobWantsColour: true, capabilities: caps('unsupported')), isTrue);
     expect(ColourNotice.shouldWarn(jobWantsColour: true, capabilities: caps('unknown')), isFalse);
     expect(
       ColourNotice.shouldWarn(jobWantsColour: true, capabilities: const CapabilitySummary([])),

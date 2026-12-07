@@ -31,7 +31,10 @@ void main() {
       expect(light.colorScheme.primary, TolbaColors.primary);
       expect(dark.colorScheme.primary, TolbaColors.primary);
       expect(light.colorScheme.secondary, TolbaColors.accent);
-      expect(dark.colorScheme.error, TolbaColors.error);
+      // The dark scheme takes the dark error token; errorOnDark exists for exactly this, and this
+      // assertion predates it.
+      expect(dark.colorScheme.error, TolbaColors.errorOnDark);
+      expect(light.colorScheme.error, TolbaColors.error);
       expect(light.colorScheme.brightness, Brightness.light);
       expect(dark.colorScheme.brightness, Brightness.dark);
       // The extra scheme travels with the theme, so a widget can read it from context.

@@ -162,7 +162,10 @@ void main() {
     );
     await openCopy(tester);
     await capturePage(tester);
-    expect(find.byKey(const Key('copy-banner')), findsOneWidget);
+    // A failed first capture leaves no pages, so the screen is on its empty layout, which draws the
+    // same sentence under 'copy-error' rather than through the pages banner. The claim is unchanged:
+    // the sentence, never the code.
+    expect(find.byKey(const Key('copy-error')), findsOneWidget);
     expect(find.textContaining('camera_in_progress'), findsNothing);
     expect(find.textContaining(cameraText('en', 'failBusy')), findsOneWidget);
     bridge.dispose();

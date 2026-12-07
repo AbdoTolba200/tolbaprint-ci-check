@@ -1270,7 +1270,15 @@ void main() {
       expect(tester.widget<SwitchListTile>(tile('طلب الاقتران/الجلسة')).onChanged, isNull);
       expect(tester.widget<TextField>(find.byKey(const Key('web-port-field'))).enabled, isFalse);
       expect(tester.widget<FilledButton>(find.byKey(const Key('web-port-apply'))).onPressed, isNull);
-      expect(find.textContaining('لا يُبلِغ عن هذا الإعداد'), findsNWidgets(2));
+      // Counted from the screen, not written as a literal: the number of switches that say "not
+      // reported" is however many the host did not report, and a literal goes stale the moment a
+      // switch is added - which is how this one went stale when thirteen joined them.
+      final locked = tester
+          .widgetList<SwitchListTile>(find.byType(SwitchListTile))
+          .where((s) => s.onChanged == null)
+          .length;
+      expect(locked, greaterThan(0));
+      expect(find.textContaining('لا يُبلِغ عن هذا الإعداد'), findsNWidgets(locked));
       expect(calls.containsKey('saveAppSettings'), isFalse);
       bridge.dispose();
     });

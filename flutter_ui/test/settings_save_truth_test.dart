@@ -30,10 +30,11 @@ void main() {
 
   test('a refused save leaves the bridge on the old value', () async {
     final bridge = TolbaBridge();
-    expect(bridge.settings.suggestionsEnabled, isTrue, reason: 'the default');
+    expect(bridge.settings.suggestionsEnabled, isNull,
+        reason: 'nothing has reported it yet');
     await bridge.saveAppSettings({'suggestionsEnabled': false});
-    expect(bridge.settings.suggestionsEnabled, isTrue,
-        reason: 'the host refused: the bridge must not claim the new value');
+    expect(bridge.settings.suggestionsEnabled, isNull,
+        reason: 'the host refused, and nothing has reported it yet: the bridge must not claim a value');
   });
 
   test('a host that answers nothing leaves the bridge on the old value',
@@ -42,8 +43,8 @@ void main() {
         .setMockMethodCallHandler(channel, (call) async => null);
     final bridge = TolbaBridge();
     await bridge.saveAppSettings({'suggestionsEnabled': false});
-    expect(bridge.settings.suggestionsEnabled, isTrue,
-        reason: 'no answer is not a confirmation');
+    expect(bridge.settings.suggestionsEnabled, isNull,
+        reason: 'no answer is not a confirmation, and nothing has reported it yet');
   });
 
   test('a confirmed save is taken from the host answer', () async {

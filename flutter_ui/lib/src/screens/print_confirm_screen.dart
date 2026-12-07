@@ -16,6 +16,7 @@ import '../models/undo_hold.dart';
 import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
 import '../widgets/a11y_labels.dart';
+import '../widgets/colour_notice_banner.dart';
 import '../widgets/banner.dart';
 import '../widgets/printer_state_alert.dart';
 import '../widgets/interrupted_send_dialog.dart';
@@ -1633,6 +1634,13 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                   SectionHeader(
                     title: l10n.confirmTitle,
                     subtitle: l10n.confirmSubtitle,
+                  ),
+                  // Row 50.81: the same sentence the setup screen carries, at the place the user
+                  // actually commits. A line and not a dialog: the choice is already made, and what
+                  // the user needs here is to be told, not stopped.
+                  ColourNoticeBanner(
+                    bridge: widget.bridge,
+                    locale: l10n.localeName,
                   ),
                   const SizedBox(height: 24),
                   // Printer identity card — the explicitly selected device.

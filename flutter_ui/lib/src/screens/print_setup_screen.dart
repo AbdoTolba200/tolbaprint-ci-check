@@ -29,6 +29,7 @@ import '../widgets/print_presets_panel.dart';
 import '../widgets/professional_options_block.dart';
 import '../widgets/bidi_text.dart';
 import '../widgets/margin_field.dart';
+import '../widgets/colour_notice_banner.dart';
 import '../widgets/doc_facts_line.dart';
 
 /// Step 3 of the print journey: configure the job.
@@ -91,6 +92,11 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
   // Collation has no field here any more: it is not sent to the printer at all
   // (see _applySavedPreset), so there is nothing here to hold for it.
   int? _pagesPerSheet;
+  /// The collation answer the draft carries, if any. It is validated against the printer and it is
+  /// never put on the wire by this app, so the screen says so in words rather than dropping it
+  /// silently: a value the user set that vanishes without a word is the substitution this app
+  /// refuses everywhere else.
+  bool? _collate;
   // Empty means "this printer did not report it". These fields must never
   // hold a default: absence is shown as not reported and is omitted from the
   // payload, never replaced with A4 / NORMAL / AUTO.
@@ -229,8 +235,10 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
       printerId,
       copies: _copies,
       pagesPerSheet: _pagesPerSheet,
-      // No collate: nothing is sent to the printer for it, so there is nothing to validate. The bridge
-      // still takes the argument for the day a collation word reaches the wire.
+      // The draft may carry a collation answer. It is checked against the printer like every other
+      // draft value, and the screen says in words that the app does not put it on the wire - checking
+      // it is not a claim that it travels.
+      collate: _collate,
     );
     if (!mounted) return;
     setState(() => _validating = false);
@@ -530,8 +538,9 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
     if (unlistedPagesPerSheet) {
       widget.bridge.updatePrintDraftValue('pagesPerSheet', null);
     }
-    // A draft that still carries 'collate' from an older build is ignored on purpose: nothing sends it,
-    // so there is nothing to seed from it and nothing that could show it as applied.
+    // A draft that carries 'collate' keeps it: it is validated with the rest and the screen says in
+    // words that this app does not put collation on the wire.
+    _collate = draft['collate'] is bool ? draft['collate'] as bool : null;
     _orientation = _defaultOrFirst(draft['orientation']?.toString(), setup.orientations);
     _paperSize =
         _defaultOrPrinterChoice(draft['paperSize']?.toString(), setup.paperSizes, 'UNKNOWN');
@@ -1130,6 +1139,13 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                             _colorMode = v;
                             widget.bridge.updatePrintDraftValue('colorMode', v);
                           },
+                        ),
+                        // Row 50.81: the sentence that tells the user a colour job will come out
+                        // without colour on this printer, where the colour choice is made. It draws
+                        // nothing until the document's need and the printer's answer are both in.
+                        ColourNoticeBanner(
+                          bridge: widget.bridge,
+                          locale: Localizations.localeOf(context).languageCode,
                         ),
                         _optionDropdown(
                           label: l10n.setupDuplex,
