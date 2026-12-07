@@ -133,12 +133,12 @@ jobs:
           if ! command -v cargo >/dev/null 2>&1; then
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
             export PATH="$HOME/.cargo/bin:$PATH"
-            echo "$HOME/.cargo/bin" >> $GITHUB_PATH
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           fi
           rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
           cargo install cargo-ndk --locked
           if [ -d "$ANDROID_HOME/ndk" ]; then
-            echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$(ls "$ANDROID_HOME/ndk" | sort -V | tail -1)" >> $GITHUB_ENV
+            echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)" >> "$GITHUB_ENV"
           fi
 
       - name: Build debug APK
@@ -297,7 +297,7 @@ jobs:
           # app is ever launched. cmd_serve prints "Manifest: <path>" only after the harness has
           # started and written its manifest, so that line is the start signal.
           started=no
-          for attempt in $(seq 1 60); do
+          for _ in $(seq 1 60); do
             if ! kill -0 "$pid" 2>/dev/null; then
               echo "::error::the simulator exited before it came up (scenario: $SIM_SCENARIO)"
               echo "--- simulator.out ---"; cat "$GITHUB_WORKSPACE/sim-logs/simulator.out" || true

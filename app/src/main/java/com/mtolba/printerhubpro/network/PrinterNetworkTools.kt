@@ -190,6 +190,17 @@ fun sweepSentenceSuffix(report: LanSweep?): String {
 
 
 object PrinterNetworkTools {
+
+    /**
+     * 51.21/6.20: the one sentence for the state "nothing about this device was confirmed".
+     *
+     * It was three strings before: this sentence in classifyServiceSummary, and "Unknown device" as the
+     * final else of both classifyServiceSummary and legacyDeviceKind. Two of those said "unknown device",
+     * which reads as a finding about the device when the truth is that nothing was observed. The state is
+     * one state, so it gets one sentence, and the sentence is the one the app already used for it.
+     * Deliberately not a fourth DeviceBand: not knowing is not a kind of device.
+     */
+    internal const val NO_CONFIRMED_PROTOCOL_LABEL = "لا بروتوكول طباعة مؤكد"
     private val bluetoothSppUuid: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
     private val adaptivePrinterPorts: List<Int> = listOf(
         631, 9100, 9101, 9102, 9103, 515, 80, 443, 8631, 10631, 18631
@@ -1109,10 +1120,19 @@ object PrinterNetworkTools {
         return printer.snmpSupported && keywords.any { it in text }
     }
 
-    private fun classifyServiceSummary(printer: PrinterDevice): String {
+    private fun classifyServiceSummary(printer: PrinterDevice): String =
+        serviceSummaryFor(printer, DiscoveryFingerprint.bandOf(printer.diagnosticsJson))
+
+    /**
+     * 6.20: the service line for a device, given the band already read for it. Split out so the sentence
+     * for "nothing confirmed" can be asserted without the classification channel: reading the band needs
+     * the engine, and a test that needs the engine cannot say what the card shows when the engine is what
+     * went missing. Behaviour is unchanged - the caller passes exactly what bandOf returned.
+     */
+    internal fun serviceSummaryFor(printer: PrinterDevice, band: DeviceBand?): String {
         // §51.16/§51.21: an unknown device never shows a printing service it has not proven.
-        if (DiscoveryFingerprint.bandOf(printer.diagnosticsJson) == DeviceBand.UNKNOWN_DEVICE) {
-            return "لا بروتوكول طباعة مؤكد"
+        if (band == DeviceBand.UNKNOWN_DEVICE) {
+            return NO_CONFIRMED_PROTOCOL_LABEL
         }
         return when {
         printer.rawSupported || printer.ippSupported || printer.lpdSupported -> listOfNotNull(
@@ -1123,7 +1143,7 @@ object PrinterNetworkTools {
             if (printer.snmpSupported) "SNMP" else null,
         ).joinToString(" + ")
         looksLikeManagedPrinter(printer) -> "Managed printer"
-        else -> "Unknown device"
+        else -> NO_CONFIRMED_PROTOCOL_LABEL
         }
     }
 
@@ -1147,12 +1167,12 @@ object PrinterNetworkTools {
             ?: DiscoveryFingerprint.bandOf(printer.diagnosticsJson)?.arabicLabel
             ?: legacyDeviceKind(printer)
 
-    private fun legacyDeviceKind(printer: PrinterDevice): String = when {
+    internal fun legacyDeviceKind(printer: PrinterDevice): String = when {
         printer.rawSupported || printer.ippSupported || printer.lpdSupported -> {
             if (printer.webSupported && (printer.lastStatusDetails.contains("scan", true) || printer.webTitle.contains("scan", true))) "Multi-function printer" else "Network printer"
         }
         looksLikeManagedPrinter(printer) -> "Managed printer"
-        else -> "Unknown device"
+        else -> NO_CONFIRMED_PROTOCOL_LABEL
     }
 
     fun sendRawText(ip: String, port: Int, text: String, payload: PrintPayload, onProgress: ((Long, Long) -> Unit)? = null) {

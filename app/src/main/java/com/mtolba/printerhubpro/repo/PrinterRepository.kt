@@ -8465,7 +8465,7 @@ class PrinterRepository(
             hasPrint && hasWeb -> "Network printer"
             hasPrint -> "Print only"
             hasWeb -> "Web only"
-            else -> "Unknown device"
+            else -> PrinterNetworkTools.NO_CONFIRMED_PROTOCOL_LABEL
         }
     }
 
@@ -8831,7 +8831,7 @@ class PrinterRepository(
             tag = optString("tag", ""),
             connectionType = optString("connectionType", "Manual"),
             status = optString("status", "UNKNOWN"),
-            deviceKind = optString("deviceKind", "Unknown device"),
+            deviceKind = optString("deviceKind", PrinterNetworkTools.NO_CONFIRMED_PROTOCOL_LABEL),
             kindOverride = optString("kindOverride", ""),
             kindOverrideAt = optLong("kindOverrideAt", 0L),
             serviceSummary = optString("serviceSummary", ""),

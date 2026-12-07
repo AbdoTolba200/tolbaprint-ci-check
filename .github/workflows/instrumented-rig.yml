@@ -92,11 +92,13 @@ jobs:
           mkdir -p "$CAPTURE_DIR" "$HARNESS_LOG_DIR" "$ARTIFACTS"
           chmod -R 0777 "$CAPTURE_DIR" "$HARNESS_LOG_DIR"
           cd "$SIM_DIR"
-          sudo -E env "PATH=$PATH" python3 -m tolbaprint_sim.cli serve \
+          # The redirect has to happen as root, and exec keeps $! on the harness itself rather
+          # than on a shell in between: the pid written below is the one "Stop the harness" kills.
+          sudo -E env "PATH=$PATH" sh -c "exec python3 -m tolbaprint_sim.cli serve \
             --scenario healthy \
-            --capture-dir "$CAPTURE_DIR" \
+            --capture-dir '$CAPTURE_DIR' \
             --escl-port 8080 \
-            --log-dir "$HARNESS_LOG_DIR" > "$HARNESS_OUT" 2>&1 &
+            --log-dir '$HARNESS_LOG_DIR' > '$HARNESS_OUT' 2>&1" &
           echo $! | sudo tee /var/run/tolba-harness.pid > /dev/null
 
       - name: Verify the ports are bound, not assumed
@@ -105,7 +107,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$SIM_DIR"
-          for attempt in $(seq 1 20); do
+          for _ in $(seq 1 20); do
             if python3 -m tolbaprint_sim.rig_preflight --check-ports; then
               echo "harness ports are up"
               cat "$HARNESS_OUT"
@@ -200,7 +202,7 @@ jobs:
           PYTHONPATH="$SIM_DIR${PYTHONPATH:+:$PYTHONPATH}" \
             python3 -m tolbaprint_sim.instrumented_report \
             --results app/build/outputs/androidTest-results/connected \
-            --run-log "$(ls "$HARNESS_LOG_DIR"/*.jsonl 2>/dev/null | head -1)" \
+            --run-log "$(find "$HARNESS_LOG_DIR" -maxdepth 1 -name '*.jsonl' | sort | head -1)" \
             --capture "$CAPTURE_DIR" > "$ARTIFACTS/instrumented-report.txt" 2>&1 || true
           cat "$ARTIFACTS/instrumented-report.txt" || true
 

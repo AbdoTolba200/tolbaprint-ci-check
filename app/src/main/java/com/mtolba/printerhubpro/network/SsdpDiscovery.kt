@@ -175,7 +175,7 @@ object SsdpDiscovery {
             discoveryChannels = "SSDP",
             deviceKind = DiscoveryFingerprint.bandLabel(verdict),
             serviceSummary = if (DiscoveryFingerprint.bandOf(DiscoveryFingerprint.evidenceJson(verdict)) == DeviceBand.UNKNOWN_DEVICE) {
-                "لا بروتوكول طباعة مؤكد"
+                PrinterNetworkTools.NO_CONFIRMED_PROTOCOL_LABEL
             } else {
                 "UPnP"
             },

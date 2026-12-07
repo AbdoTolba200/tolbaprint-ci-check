@@ -870,6 +870,21 @@ pub fn adaptive_probe(host: &str, port: i32, timeout_ms: i32) -> ProbeReport {
     // Priors last: they boost the already-computed confidence.
     apply_priors(&mut report, port_u16);
     finalize_report(&mut report, hints);
+    // Doc 12 step 3: while a classification scan is open, the answer kind is noted in Rust so the
+    // §51 entry points can read it. Nothing about the answer crosses to Kotlin.
+    //
+    // This is the only place in the crate that notes an answer. It used to live in the loop inside
+    // adaptive_probe_many, which meant the single-port entry answered the same question and recorded
+    // nothing - so a caller that reached for the obvious function got a report with no evidence in
+    // it and a band of UNKNOWN_DEVICE that looked like the device's fault. Both entries now note,
+    // under the same guard, with the same value.
+    if crate::discovery::fingerprint_answers::is_open() {
+        crate::discovery::fingerprint_answers::note(
+            host,
+            report.port,
+            &answer_kind_name(report.answer.as_ref()),
+        );
+    }
     report
 }
 
@@ -942,17 +957,6 @@ pub fn adaptive_probe_many(host: &str, ports: &[i32], timeout_ms: i32) -> Vec<Pr
                 }
                 out.push(report);
             }
-        }
-    }
-    // Doc 12 step 3: while a classification scan is open, each port's answer kind is noted in
-    // Rust so the §51 entry points can read it. Nothing about the answer crosses to Kotlin.
-    if crate::discovery::fingerprint_answers::is_open() {
-        for report in &out {
-            crate::discovery::fingerprint_answers::note(
-                &host,
-                report.port,
-                &answer_kind_name(report.answer.as_ref()),
-            );
         }
     }
     out
