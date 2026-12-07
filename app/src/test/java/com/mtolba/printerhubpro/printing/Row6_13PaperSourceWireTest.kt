@@ -60,13 +60,12 @@ class Row6_13PaperSourceWireTest {
     )
 
     @Test
-    fun `choosing multipurpose sends the multipurpose keyword, not manual`() {
+    fun `choosing multipurpose sends the registered by-pass-tray keyword, not manual`() {
         // The defect this fixes: the transport mapped MP to the word "manual", which is a different
-        // physical feed on every device that has both.
-        // The keyword the plan sends for MP is the engine's now (ipp.rs
-        // `the_media_source_keyword_is_multipurpose_and_a_reported_wire_value_wins`); what this
-        // test still owns is the catalog's own mapping.
-        assertEquals("multipurpose", PaperSourceCatalog.wire(PaperSource.MP))
+        // physical feed on every device that has both. The second defect, fixed later: it sent the
+        // word "multipurpose", which is not a registered PWG media-source value at all.
+        // What this test owns is the catalog's own mapping, not the engine's plan.
+        assertEquals("by-pass-tray", PaperSourceCatalog.wire(PaperSource.MP))
     }
 
     @Test
@@ -125,7 +124,7 @@ class Row6_13PaperSourceWireTest {
 
     @Test
     fun `an enum name from an older draft resolves to its keyword`() {
-        assertEquals("multipurpose", PaperSourceCatalog.resolve("MP", "", "")?.wire)
+        assertEquals("by-pass-tray", PaperSourceCatalog.resolve("MP", "", "")?.wire)
         assertEquals("tray-2", PaperSourceCatalog.resolve("TRAY2", "", "")?.wire)
         // No choice is no choice: an automatic source sends nothing and never a keyword.
         assertNull(PaperSourceCatalog.resolve("AUTO", "", ""))
@@ -146,6 +145,6 @@ class Row6_13PaperSourceWireTest {
     @Test
     fun `the stored list is resolved through the same keyword mapping`() {
         assertEquals("tray-1", PaperSourceCatalog.resolve("tray-1", "", "TRAY1,MP")?.wire)
-        assertEquals("multipurpose", PaperSourceCatalog.resolve("MP", "", "TRAY1,MP")?.wire)
+        assertEquals("by-pass-tray", PaperSourceCatalog.resolve("MP", "", "TRAY1,MP")?.wire)
     }
 }

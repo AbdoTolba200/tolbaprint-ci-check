@@ -49,20 +49,45 @@ object PaperSourceCatalog {
     const val AUTO_WIRE = ""
 
     /**
-     * The one place a [PaperSource] becomes a media-source keyword.
+     * The registered PWG media-source keyword for the multipurpose tray.
+     *
+     * "multipurpose" is not a registered media-source value at all; "by-pass-tray" is. The app used
+     * to send the unregistered word, and because the engine gives a non-empty wire value priority
+     * over its own keyword, that word reached the printer and the engine's corrected fallback never
+     * ran. The value below is the registry's, not this app's word for the tray.
+     */
+    const val MP_IPP_KEYWORD = "by-pass-tray"
+
+    /**
+     * The token the PJL and PCL paths use for the same tray. It is this app's own token, mapped to
+     * "MPTRAY" (PJL) and ESC&l5H (PCL) inside PrinterNetworkTools, and it is not an IPP value. It
+     * keeps the old spelling on purpose: those two commands are selected by it.
+     */
+    const val MP_PJL_TOKEN = "multipurpose"
+
+    /**
+     * The one place a [PaperSource] becomes an IPP media-source keyword.
      *
      * It exists for the paths that have no printer report to read - a preset, a reprint of an older
      * job, a text job - and it is the same mapping the catalog uses, so there is one answer rather
-     * than two. Note MP: the multipurpose tray is "multipurpose" on the wire. The transport used to
-     * send "manual" for it, which is a different feed on every device that has both.
+     * than two. Every value here is a registered media-source; see [MP_IPP_KEYWORD] for the one that
+     * used to be wrong. The PJL and PCL paths do not call this - they call [pjlToken], because their
+     * commands are not IPP values.
      */
     fun wire(source: PaperSource): String = when (source) {
         PaperSource.AUTO -> AUTO_WIRE
         PaperSource.TRAY1 -> "tray-1"
         PaperSource.TRAY2 -> "tray-2"
-        PaperSource.MP -> "multipurpose"
+        PaperSource.MP -> MP_IPP_KEYWORD
         PaperSource.MANUAL -> "manual"
     }
+
+    /**
+     * The same tray as the token the PJL and PCL paths map to their own commands. Identical to
+     * [wire] for every source except the multipurpose tray.
+     */
+    fun pjlToken(source: PaperSource): String =
+        if (source == PaperSource.MP) MP_PJL_TOKEN else wire(source)
 
     /**
      * The choices for [printer], automatic first.
@@ -100,7 +125,7 @@ object PaperSourceCatalog {
 
     private fun keywordForKind(kind: String): String? = when {
         kind == "manual" -> "manual"
-        kind == "multipurpose" -> "multipurpose"
+        kind == "multipurpose" -> MP_IPP_KEYWORD
         kind == "roll" -> "roll"
         kind == "envelope" -> "envelope"
         kind == "output" -> null // an output bin is not a paper source
@@ -141,7 +166,7 @@ object PaperSourceCatalog {
     fun sourceFor(wire: String): PaperSource = when (wire.trim().lowercase(Locale.US)) {
         "tray-1" -> PaperSource.TRAY1
         "tray-2" -> PaperSource.TRAY2
-        "multipurpose" -> PaperSource.MP
+        "multipurpose", MP_IPP_KEYWORD -> PaperSource.MP
         "manual" -> PaperSource.MANUAL
         else -> PaperSource.AUTO
     }

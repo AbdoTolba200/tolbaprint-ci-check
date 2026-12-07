@@ -62,8 +62,9 @@ class Row4b1IppJobAttributePlanSeamTest {
         assertEquals(3, plan.copies)
         assertEquals("2-3", plan.pageRange)
         assertEquals("iso_a4_210x297mm", plan.media)
-        // MP is multipurpose on the wire, never manual.
-        assertEquals("multipurpose", plan.mediaSource)
+        // MP is by-pass-tray on the wire - the registered PWG media-source - never manual, and
+        // never "multipurpose", which is not a registered value.
+        assertEquals("by-pass-tray", plan.mediaSource)
         // The printer reported sides and did not list this one: dropped, never sent anyway.
         assertEquals("", plan.sides)
         assertEquals("color", plan.printColorMode)
@@ -78,7 +79,7 @@ class Row4b1IppJobAttributePlanSeamTest {
         assertEquals(
             listOf(
                 AttributeCheck("media", "iso_a4_210x297mm", AttributeCheckStatus.SILENCE),
-                AttributeCheck("mediaSource", "multipurpose", AttributeCheckStatus.SILENCE),
+                AttributeCheck("mediaSource", "by-pass-tray", AttributeCheckStatus.SILENCE),
                 AttributeCheck("sides", "two-sided-long-edge", AttributeCheckStatus.NOT_IN_REPORT),
                 AttributeCheck("printColorMode", "color", AttributeCheckStatus.SILENCE),
                 AttributeCheck("printQuality", "5", AttributeCheckStatus.MATCHED),

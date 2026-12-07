@@ -80,7 +80,7 @@ class PaperSourceCatalogTest {
         // This test records that the app keeps that decision instead of re-splitting it here.
         val choices = PaperSourceCatalog.choices(json(tray("bypass-tray", "multipurpose")), "")
         assertTrue(choices.any { it.kind == "multipurpose" })
-        assertEquals("multipurpose", choices.first { it.kind == "multipurpose" }.wire)
+        assertEquals(PaperSourceCatalog.MP_IPP_KEYWORD, choices.first { it.kind == "multipurpose" }.wire)
     }
 
     @Test
@@ -104,7 +104,7 @@ class PaperSourceCatalogTest {
         // The automatic choice's wire value is the empty string, not the word "auto": the automatic
         // choice is the absence of a media-source attribute. This assertion used to say "auto",
         // which is the choice's kind; that was this test's own mistake, not the catalog's.
-        assertEquals(listOf("", "tray-1", "multipurpose"), choices.map { it.wire })
+        assertEquals(listOf("", "tray-1", PaperSourceCatalog.MP_IPP_KEYWORD), choices.map { it.wire })
         // A token that names no source produces no choice.
         assertEquals(listOf(""), PaperSourceCatalog.choices("", "AUTO").map { it.wire })
         assertEquals(listOf(""), PaperSourceCatalog.choices("", "nonsense").map { it.wire })
@@ -114,7 +114,15 @@ class PaperSourceCatalogTest {
     fun `the multipurpose tray is not sent as the word manual`() {
         // The transport mapped MP to "manual", which is a different physical feed on any device that
         // has both. This is the one place that mapping now lives.
-        assertEquals("multipurpose", PaperSourceCatalog.wire(PaperSource.MP))
+        // The registered PWG media-source value, not this app's own word for the tray.
+        assertEquals("by-pass-tray", PaperSourceCatalog.wire(PaperSource.MP))
+        // The PJL/PCL token is a different thing, keeps its old value, and selects MPTRAY and
+        // ESC&l5H in PrinterNetworkTools.
+        assertEquals("multipurpose", PaperSourceCatalog.pjlToken(PaperSource.MP))
+        assertEquals("tray-1", PaperSourceCatalog.pjlToken(PaperSource.TRAY1))
+        // An older stored draft holds the unregistered word and must still resolve to this tray.
+        assertEquals(PaperSource.MP, PaperSourceCatalog.sourceFor("multipurpose"))
+        assertEquals(PaperSource.MP, PaperSourceCatalog.sourceFor("by-pass-tray"))
         assertEquals("tray-1", PaperSourceCatalog.wire(PaperSource.TRAY1))
         assertEquals("tray-2", PaperSourceCatalog.wire(PaperSource.TRAY2))
         assertEquals("", PaperSourceCatalog.wire(PaperSource.AUTO))

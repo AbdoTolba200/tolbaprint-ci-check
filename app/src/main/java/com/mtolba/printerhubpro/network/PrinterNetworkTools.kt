@@ -1739,12 +1739,14 @@ object PrinterNetworkTools {
         // preset or an older record sending exactly what it sent before.
         val tray = when (
             payload.paperSourceWire.trim().ifEmpty {
-                com.mtolba.printerhubpro.printing.PaperSourceCatalog.wire(payload.paperSource)
+                com.mtolba.printerhubpro.printing.PaperSourceCatalog.pjlToken(payload.paperSource)
             }
         ) {
             "tray-1" -> "TRAY1"
             "tray-2" -> "TRAY2"
-            "multipurpose" -> "MPTRAY"
+            // The stored token is "multipurpose"; the keyword a user's choice now carries is
+            // "by-pass-tray". Both select the same PJL command.
+            "multipurpose", "by-pass-tray" -> "MPTRAY"
             "manual" -> "MANUAL"
             "tray-3" -> "TRAY3"
             "roll" -> "ROLL"
@@ -1840,12 +1842,12 @@ object PrinterNetworkTools {
      */
     private fun pclTrayPrefix(payload: PrintPayload): String {
         val wire = payload.paperSourceWire.trim().ifEmpty {
-            com.mtolba.printerhubpro.printing.PaperSourceCatalog.wire(payload.paperSource)
+            com.mtolba.printerhubpro.printing.PaperSourceCatalog.pjlToken(payload.paperSource)
         }
         return when (wire) {
             "tray-1" -> "\u001B&l1H"
             "tray-2" -> "\u001B&l4H"
-            "multipurpose" -> "\u001B&l5H"
+            "multipurpose", "by-pass-tray" -> "\u001B&l5H"
             "manual" -> "\u001B&l2H"
             else -> ""
         }

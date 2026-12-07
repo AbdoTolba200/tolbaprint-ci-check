@@ -1361,9 +1361,13 @@ class _SupportMark extends StatelessWidget {
 }
 
 /// 6.13-6.18: the tray options are keyed by the media-source keyword the printer itself uses
-/// ("tray-1", "manual", "multipurpose", "tray-3", ...). A draft or a saved preset written before
+/// ("tray-1", "manual", "by-pass-tray", "tray-3", ...). A draft or a saved preset written before
 /// that change holds the enum name, so it is translated here instead of being dropped as an
 /// unknown option. A keyword that is already a keyword comes back unchanged.
+///
+/// MP is "by-pass-tray", the registered PWG media-source value. It used to be "multipurpose",
+/// which is not registered at all; the host still resolves that old word to the same tray, so a
+/// draft saved before this change keeps working and is passed through untouched here.
 String paperSourceId(String raw) {
   switch (raw.trim().toUpperCase()) {
     case 'AUTO':
@@ -1374,7 +1378,7 @@ String paperSourceId(String raw) {
     case 'TRAY2':
       return 'tray-2';
     case 'MP':
-      return 'multipurpose';
+      return 'by-pass-tray';
   }
   return raw.trim();
 }

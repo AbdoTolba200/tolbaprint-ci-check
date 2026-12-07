@@ -61,7 +61,7 @@ class Row6_16ManualFeedIsItsOwnSourceTest {
     // "ولا خيار باسم التغذية اليدوية في القائمة" - no option named the manual feed.
     @Test fun `the enum can name a manual feed and no other value claims its keyword`() {
         assertEquals("manual", PaperSourceCatalog.wire(PaperSource.MANUAL))
-        assertEquals("multipurpose", PaperSourceCatalog.wire(PaperSource.MP))
+        assertEquals("by-pass-tray", PaperSourceCatalog.wire(PaperSource.MP))
         assertEquals(PaperSource.MANUAL, PaperSourceCatalog.sourceFor("manual"))
         val others = PaperSource.entries.filter { it != PaperSource.MANUAL }
         assertTrue(
