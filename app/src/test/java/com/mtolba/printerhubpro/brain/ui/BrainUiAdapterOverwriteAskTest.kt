@@ -253,6 +253,11 @@ class BrainUiAdapterOverwriteAskTest {
             )
         }
 
+        // The purge a cold start runs, run here once and awaited, so everything below is asserted after it has
+        // definitely happened. Before this seam existed the same Kotlin was green on one run and red on the
+        // next: init's purge and the fixture's own write raced, and whichever lost decided the result.
+        lastRepo!!.runUnconfirmedCapabilityPurgeForTest()
+
         val row = lastRepo!!.printers.first().first { it.id == printerId }
         assertEquals(
             "capabilityTruth on the row the adapter reads",
@@ -331,5 +336,37 @@ class BrainUiAdapterOverwriteAskTest {
             view.refusalCode
         )
         assertNull(view.answer)
+    }
+
+    /**
+     * The purge the seam runs, held to what it is for. The test above says a confirmed row keeps its option
+     * lists; this says the purge still clears a row whose capabilities were never confirmed. Without it, a
+     * seam that did nothing at all would leave the other test green - a check only ever seen passing.
+     */
+    @Test
+    fun theColdStartPurgeClearsTheRowWhoseCapabilitiesWereNeverConfirmed() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val repo = PrinterRepository(context)
+        repo.upsertPrinterRaw(printer())
+        repo.upsertPrinterRaw(printerWithoutConfirmedCapabilities().copy(id = "p-ask-unconfirmed"))
+        assertEquals(
+            "test precondition: the unconfirmed row carries its lists before the purge",
+            "MONO,COLOR",
+            repo.printers.first().first { it.id == "p-ask-unconfirmed" }.supportedColorModes
+        )
+
+        repo.runUnconfirmedCapabilityPurgeForTest()
+
+        val rows = repo.printers.first()
+        assertEquals(
+            "a confirmed row keeps the colour list it was given",
+            "MONO,COLOR",
+            rows.first { it.id == printerId }.supportedColorModes
+        )
+        assertEquals(
+            "a row whose capabilities were never confirmed keeps nothing",
+            "",
+            rows.first { it.id == "p-ask-unconfirmed" }.supportedColorModes
+        )
     }
 }

@@ -1268,9 +1268,13 @@ class PrinterRepository(
     private fun hasTrustedCapabilitySnapshot(printer: PrinterDevice?): Boolean {
         if (!hasConfirmedCapabilityTruth(printer)) return false
         if (printer == null) return false
-        if (printer.capabilitiesJson.isNotBlank()) return true
-        val hasOptionSnapshot = hasAnyCapabilityData(printer)
-        return hasOptionSnapshot && printer.lastCapabilitiesSync > 0L
+        // Trust is the confirmed truth plus some data to trust. lastCapabilitiesSync is deliberately not
+        // read here. It records when a live read happened, not whether the truth above was confirmed, and
+        // requiring it made this function clear the lists of a row whose truth it had just called confirmed -
+        // the opposite of what its name says, and the reason a probed printer could lose its colour list on a
+        // cold start. An empty list is "not read", never "none", and a row that carries option data under a
+        // confirmed truth is exactly the state production holds after a probe.
+        return hasAnyCapabilityData(printer)
     }
 
     private fun hasAnyCapabilityData(printer: PrinterDevice): Boolean {
@@ -1429,6 +1433,15 @@ class PrinterRepository(
             lastCapabilitiesSync = 0L
         )
     }
+
+    /**
+     * Test seam, and the only caller of the purge outside [init]. The cold-start purge runs on [initScope] a
+     * moment after construction, so a test can otherwise only observe it by waiting and hoping - a test that
+     * reports which coroutine won instead of what the code does. This runs the purge once and returns when it
+     * has finished. Production code never calls it; the init coroutine calls
+     * [purgeUnconfirmedCapabilitySnapshots] directly.
+     */
+    internal suspend fun runUnconfirmedCapabilityPurgeForTest() = purgeUnconfirmedCapabilitySnapshots()
 
     private suspend fun purgeUnconfirmedCapabilitySnapshots() {
         val allPrinters = printerDao.getAllOnce()
