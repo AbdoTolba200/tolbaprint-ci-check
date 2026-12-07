@@ -2116,8 +2116,10 @@ fn plan_requested_scaling(scaling_mode: &str) -> String {
 ///
 /// A printer that reported nothing has said neither yes nor no, so the keyword goes out as it
 /// always did and the table records SILENCE. A printer that reported a list and does not list
-/// the keyword has said no, so the attribute is omitted - never a keyword the device never
-/// claimed. A blank keyword is NOT_CHOSEN and sends nothing.
+/// the keyword is recorded as NOT_IN_REPORT, and the keyword is still sent: the choice is the
+/// user's, the answer is the device's, and a device that will not honour it says so in the job's
+/// own answer instead of silently printing with its default. Dropping it here would make the
+/// job read as if the user had never asked. A blank keyword is NOT_CHOSEN and sends nothing.
 fn resolve_plan_keyword(
     field: &str,
     keyword: &str,
@@ -2151,7 +2153,7 @@ fn resolve_plan_keyword(
         return keyword.to_string();
     }
     checks.push(check(keyword, "NOT_IN_REPORT"));
-    String::new()
+    keyword.to_string()
 }
 
 /// Builds the IPP job-template attribute plan from a normalized payload.
@@ -2207,9 +2209,9 @@ pub fn build_job_attribute_plan(input: &JobAttributePlanInput) -> JobAttributePl
         )
     } else {
         (
-            String::new(),
+            requested_scaling.clone(),
             format!(
-                "print-scaling: the printer reports {} and none of them matches {}; no print-scaling attribute sent.",
+                "print-scaling: the printer reports {} and none of them matches {}; the user's choice is sent anyway and the device answers for it.",
                 reported_scalings.iter().cloned().collect::<Vec<_>>().join(","),
                 requested_scaling
             ),
@@ -4172,10 +4174,12 @@ mod tests {
     }
 
     #[test]
-    fn a_keyword_the_printer_did_not_report_is_dropped_and_never_sent() {
-        // Catches a plan that sends the user's keyword anyway: the device then prints with a
-        // setting it never claimed, and the job reads as if it had been honoured.
-        // (AttributeCheckTableTest `a keyword the printer did not report is dropped, never sent anyway`.)
+    fn a_keyword_the_printer_did_not_report_is_sent_and_recorded() {
+        // Catches a plan that quietly drops the user's choice because the device's list did not
+        // mention it: the job then prints with the printer's default and reads as if the user had
+        // never asked. The choice goes out; NOT_IN_REPORT is the note that says the device's own
+        // list did not offer it, so a refusal is visible rather than silent.
+        // (was AttributeCheckTableTest `a keyword the printer did not report is dropped, never sent anyway`.)
         let mut input = plan_input();
         input.duplex_mode = "DUPLEX_LONG".to_string();
         input.media_type = "Plain".to_string();
@@ -4185,9 +4189,9 @@ mod tests {
             ..Default::default()
         });
         let plan = build_job_attribute_plan(&input);
-        assert_eq!(plan.sides, "");
+        assert_eq!(plan.sides, "two-sided-long-edge");
         assert_eq!(plan_status(&plan, "sides"), "NOT_IN_REPORT");
-        assert_eq!(plan.media_type, "");
+        assert_eq!(plan.media_type, "stationery");
         assert_eq!(plan_status(&plan, "mediaType"), "NOT_IN_REPORT");
     }
 
@@ -4209,7 +4213,7 @@ mod tests {
             ..Default::default()
         });
         let dropped = build_job_attribute_plan(&dropped_input);
-        assert_eq!(dropped.print_quality, 0);
+        assert_eq!(dropped.print_quality, 4);
         assert_eq!(plan_status(&dropped, "printQuality"), "NOT_IN_REPORT");
     }
 
