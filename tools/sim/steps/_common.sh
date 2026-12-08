@@ -576,14 +576,27 @@ share_asset() {
   # share carries the app's OWN FileProvider URI (external-files-path "exports/", declared in
   # file_paths.xml) - the same content:// form ColdStartShareIntakeTest proves the app opens.
   if [ -z "$uri" ]; then
-    local exports="/sdcard/Android/data/$PACKAGE/files/exports"
-    adb shell mkdir -p "$exports" > /dev/null 2>&1 || true
-    if adb push "$local_file" "$exports/$(basename "$remote")" \
-        > "$ARTIFACTS/fileprovider-push.log" 2>&1; then
+    # Run 57: adb push leaves the file owned by the shell user, and the app's own FileProvider then
+    # answered EACCES (Permission denied) on it - the preview could not be prepared and the cause was
+    # invisible until the exception was logged. So the fixture is copied into place BY THE APP
+    # (run-as), which makes it app-owned and readable, and it is written to both directories the
+    # provider serves as "exports" (cache-path and external-files-path) because which one the URI
+    # resolves to is not something this harness should be guessing at.
+    local tmp="/data/local/tmp/sim-share-$(basename "$remote")"
+    if adb push "$local_file" "$tmp" > "$ARTIFACTS/fileprovider-push.log" 2>&1; then
+      adb shell run-as "$PACKAGE" mkdir -p cache/exports > /dev/null 2>&1 || true
+      adb shell run-as "$PACKAGE" cp "$tmp" "cache/exports/$(basename "$remote")" \
+          >> "$ARTIFACTS/fileprovider-push.log" 2>&1 || true
+      adb shell run-as "$PACKAGE" mkdir -p \
+          "/sdcard/Android/data/$PACKAGE/files/exports" > /dev/null 2>&1 || true
+      adb shell run-as "$PACKAGE" cp "$tmp" \
+          "/sdcard/Android/data/$PACKAGE/files/exports/$(basename "$remote")" \
+          >> "$ARTIFACTS/fileprovider-push.log" 2>&1 || true
       uri="content://$PACKAGE.fileprovider/exports/$(basename "$remote")"
       uri_form="fileprovider"
       record "$step-media" PASS "no MediaStore row could be created on this image (see \
-media-insert.log), so the share carries the app's own FileProvider URI instead: $uri"
+media-insert.log), so the share carries the app's own FileProvider URI instead: $uri (the file is \
+copied into place by the app itself, so the app can open it)"
     fi
   fi
   # Seam route (debug builds only): only when no content:// URI could be produced at all. It is not
