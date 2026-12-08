@@ -491,6 +491,14 @@ def run_scenario(emulator, bundle_root, scenario, out_dir, ports, mode, address,
                            "ipps_device_port": ports["device_ipps"]},
                           args.step_timeout)
         verdict["steps"] = steps
+        # The run's own summary has to say whether the walk even had a file. The share step records
+        # "shared <path> as <uri>", and that line is the difference between "the app could not print"
+        # and "the app was handed something it was not allowed to open" - which is what every run
+        # before sim 45 was actually measuring.
+        verdict["share"] = next(
+            (s.get("detail", "") for s in steps
+             if str(s.get("detail", "")).startswith("shared ")),
+            "no share step ran")
 
         logcat = os.path.join(artifacts, "logcat.txt")
         rc, output = emulator.adb("logcat", "-d", timeout=120)
@@ -523,7 +531,7 @@ def run_scenario(emulator, bundle_root, scenario, out_dir, ports, mode, address,
     with open(os.path.join(artifacts, "verdict.json"), "w", encoding="utf-8") as handle:
         json.dump(verdict, handle, indent=2)
     with open(os.path.join(artifacts, "verdict.txt"), "w", encoding="utf-8") as handle:
-        handle.write("%s %s\n" % (verdict["status"], scenario))
+        handle.write("%s %s | %s\n" % (verdict["status"], scenario, verdict.get("share", "")))
         for step in verdict.get("steps", []):
             handle.write("  %-8s %-28s %s\n" % (step.get("status"), step.get("name"),
                                                 step.get("detail", "")))
@@ -665,6 +673,7 @@ def main(argv=None):
     print("-" * 50)
     for verdict in verdicts:
         print("%-28s %s" % (verdict["scenario"], verdict["status"]))
+        print("    share: %s" % (verdict.get("share") or "no share step ran"))
     failures = [v for v in verdicts if v["status"] == "FAIL"]
     blocked = [v for v in verdicts if v["status"] == "BLOCKED"]
     print("\n%d scenarios: %d pass, %d fail, %d blocked"

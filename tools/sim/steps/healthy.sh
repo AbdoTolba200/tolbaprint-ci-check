@@ -23,6 +23,9 @@ FIXTURE_PDF="${FIXTURE_PDF:-$HERE/../fixtures/tolba-test.pdf}"
 # and offers the device's own A4; the job reaches completed and the screen says the
 # state came from the printer rather than estimating it.
 preflight
+# One measured line about the app's own accessibility, before anything else: see
+# assert_labeltext_is_exposed. It records a PASS or a FAIL row and leaves the walk on the Printers tab.
+assert_labeltext_is_exposed healthy
 
 add_printer healthy "$SIM_HOST" "$SIM_PORT" IPP
 if ! test_connection healthy; then

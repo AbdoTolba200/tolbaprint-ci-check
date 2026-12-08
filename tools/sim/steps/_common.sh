@@ -251,6 +251,40 @@ by field order (editable node $index)"
   pass "$step" "protocol = $proto"
 }
 
+assert_labeltext_is_exposed() {
+  # assert_labeltext_is_exposed <step>
+  #
+  # One question, measured instead of argued: does InputDecoration.labelText reach the
+  # accessibility tree on its own? The Network scan card on Settings is the clean case - four fields
+  # (scan_settings_card.dart, deco()), each named only by labelText, with no Semantics wrapper
+  # anywhere near them. If "Subnet" is in the dump, every unwrapped field in the app is named and
+  # the question is closed with evidence. If it is not, that is a larger defect than the five
+  # wrappers on the Manual add screen and the row says so.
+  local step="$1" i
+  tap_label "$step" "الإعدادات" "Settings" "the Settings tab"
+  sleep 1
+  for i in 1 2 3 4 5 6; do
+    if has_text "فحص الشبكة" > /dev/null 2>&1 || has_text "Network scan" > /dev/null 2>&1; then
+      break
+    fi
+    swipe_up_in_sheet 1 || true
+  done
+  ui dump --save "$ARTIFACTS/ui-labeltext.xml" \
+      --selectors "$ARTIFACTS/ui-labeltext.selectors.txt" \
+      > "$ARTIFACTS/screen-labeltext.txt" 2>&1 || true
+  if has_text "الشبكة الفرعية" > /dev/null 2>&1 || has_text "Subnet" > /dev/null 2>&1; then
+    pass "$step" "labelText reaches the accessibility tree: the Network scan card's Subnet field \
+is named in the tree"
+  else
+    record "$step-labeltext" FAIL "InputDecoration.labelText does not reach the accessibility tree: \
+the Network scan card's fields are named only by labelText and the Subnet label is not in the dump \
+($ARTIFACTS/screen-labeltext.txt). Every field in the app that relies on labelText alone is unnamed \
+to a screen reader"
+  fi
+  tap_label "$step" "الطابعات" "Printers" "back to the Printers tab"
+  sleep 1
+}
+
 add_printer() {
   # add_printer <step> <host> <port> <protocol>
   local step="$1" host="$2" port="$3" proto="$4"
