@@ -754,22 +754,58 @@ seed_printer_without_the_form() {
   # a debug-only entry point (SeedPrinterReceiver), so the printer exists exactly as if it had been
   # typed in. The add form keeps its own row in the journey scenario; this scenario stops claiming
   # that row rather than losing it.
-  local step="$1" host="$2" port="$3" proto="$4" name="$5" i
-  adb shell am broadcast -a com.mtolba.printerhubpro.SEED_PRINTER \
-      --es host "$host" --ei port "$port" --es protocol "$proto" --es name "$name" \
-      > /dev/null 2>&1 || true
+  #
+  # An explicit component, not an implicit broadcast. Gate run 48139591635 sent `am broadcast -a ...`
+  # with no component: since Android 8 a manifest-declared receiver does not receive an implicit
+  # broadcast, on API 34 the drop is silent, logcat held no record of the action, and the step failed
+  # with the Printers screen still saying "No printers found yet". The component also makes this
+  # independent of the intent-filter.
+  #
+  # The broadcast's own answer is recorded either way, because swallowing it is what hid that defect
+  # for a whole cycle: `> /dev/null 2>&1 || true` threw away the one line that said it did not go.
+  local step="$1" host="$2" port="$3" proto="$4" name="$5" i out seedlog
+  out=$(adb shell am broadcast -n com.mtolba.printerhubpro/.dev.SeedPrinterReceiver \
+      -a com.mtolba.printerhubpro.SEED_PRINTER \
+      --es host "$host" --ei port "$port" --es protocol "$proto" --es name "$name" 2>&1 || true)
+  printf '%s\n' "am broadcast: $(printf '%s' "$out" | tr '\n' ' ')" > "$ARTIFACTS/seed-broadcast.txt"
+  case "$out" in
+    *"Broadcast completed"*) ;;
+    *)
+      fail "$step" "the debug seed broadcast did not complete: am broadcast said \"$(printf '%s' "$out" | tr '\n' ' ')\""
+      return 1
+      ;;
+  esac
   sleep 3
+  seedlog=$(adb logcat -d -s SeedPrinter:V 2>/dev/null | tail -5 | tr -d '\r')
+  printf '%s\n' "SeedPrinter logcat:" >> "$ARTIFACTS/seed-broadcast.txt"
+  printf '%s\n' "$seedlog" >> "$ARTIFACTS/seed-broadcast.txt"
+  # The receiver's own line is asserted here, before the Printers screen is looked at. Main, 21:46: a
+  # broadcast that never arrives has to fail at the broadcast, not at the screen three steps later
+  # where it reads as "the app does not show the printer" - which is what the last run said about an
+  # app that was working the whole time.
+  case "$seedlog" in
+    *"seed printer: saved"*) ;;
+    *"seed printer"*)
+      fail "$step" "the seed receiver ran and refused: $(printf '%s' "$seedlog" | tail -1 | cut -c1-300)"
+      return 1
+      ;;
+    *)
+      fail "$step" "the broadcast completed but the receiver logged nothing: logcat has no SeedPrinter \
+line, so the app never handled the broadcast. am broadcast said: $(printf '%s' "$out" | tr '\n' ' ')"
+      return 1
+      ;;
+  esac
   for i in $(seq 1 6); do
     open_printers
     if has_text "$host" > /dev/null 2>&1; then
-      pass "$step" "the printer $host was created through the app's own repository call and is on \
-the Printers screen; no form was typed into"
+      pass "$step" "the printer $host was created through the app's own repository call and is on the \
+Printers screen; no form was typed into. The receiver logged: $(printf '%s' "$seedlog" | tail -1 | cut -c1-200)"
       return 0
     fi
     sleep 2
   done
-  fail "$step" "the printer $host never appeared on the Printers screen after the debug seed \
-broadcast: the app's own add path ran without the form and the app still does not show the printer"
+  fail "$step" "the printer $host never appeared on the Printers screen after the debug seed broadcast. \
+am broadcast said: $(printf '%s' "$out" | tr '\n' ' '). The receiver logged: $(printf '%s' "$seedlog" | tr '\n' ' ' | cut -c1-300)"
 }
 
 add_printer() {
