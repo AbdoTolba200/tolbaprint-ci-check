@@ -1091,7 +1091,7 @@ nor the print-source screen appeared: the app accepts the share and shows nothin
         "المتابعة للطباعة" "Continue to print"; do
       if ui tap-desc "$label" > /dev/null 2>&1; then
         tapped=0
-        pass "$step" "took the preview's way forward ($label)"
+        pass "$step" "took the preview's way forward ($label). Scroll: ${PREVIEW_SCROLL_HOW}"
         break 2
       fi
     done
@@ -1103,40 +1103,87 @@ nor the print-source screen appeared: the app accepts the share and shows nothin
     # several hundred pixels below the fold. One swipe per look, from the second look on: the list
     # clamps at its end, so swiping past the button cannot lose it.
     if [ "$i" -ge 2 ]; then
-      _scroll_preview
-      swipes=$((swipes + 1))
+      if _scroll_preview; then
+        swipes=$((swipes + 1))
+      fi
     fi
     sleep 2
   done
   if [ "$tapped" -ne 0 ]; then
     fail "$step" "the preview screen has no way forward: neither the printer button nor Continue to \
-print is on screen by text or by description after ${swipes} swipes inside the page, so either the \
-control sits below the fold on this 320x640 screen or the app does not draw it at this height"
+print is on screen by text or by description after ${swipes} scrolls inside the page, so either the \
+control sits below the fold on this $(screen_size | tr ' ' 'x') screen or the app does not draw it at this height. Scroll attempts: ${PREVIEW_SCROLL_HOW}"
   fi
 }
 
 _scroll_preview() {
-  # A swipe that starts below the page image and above the tab bar.
+  # Scroll the preview's own ListView, and prove the list moved.
   #
-  # The old body was _scroll_content 55 - a swipe from 55% of the height - and on the phone window that
-  # lands on the page viewer, whose own pinch/pan gesture takes the drag: nine swipes moved nothing and
-  # the step reported "the preview has no way forward" about a control it never reached (gate run
-  # 48173072327). The tab bar's own node gives the bottom edge to stop at, so the gesture starts just
-  # above it and stays inside the list.
-  local dump="${ARTIFACTS:-$PWD}/ui-preview-scroll.selectors.txt" w h x y_from y_to tabbar_y
+  # The old body was _scroll_content 55, and on the phone window nine of those swipes moved the list
+  # not at all: gate run 48173072327's dump afterwards is the top of the screen - stepper at y=420,
+  # the file card at 830, the page viewer card 1200-1710, the tab bar from 1710 - and the step
+  # reported "the preview has no way forward" about a control it never reached. Two things can eat
+  # that drag here, and this function checks both: the swipe can start inside the page viewer, whose
+  # own pinch/pan gesture claims the drag, and `input swipe` can arrive as a flick the list never
+  # turns into a scroll. So the start point comes from the dump (just above the page viewer's top
+  # edge), the drag is slow, the page viewer's position is compared before and after, and a drag that
+  # moved nothing is not counted as a scroll. The last attempt is a raw down/move/up with no fling.
+  local dump="$ARTIFACTS/ui-preview-scroll.selectors.txt" w h x y_from y_to y_before y_after i
+  PREVIEW_SCROLL_HOW="no scroll attempted"
   read -r w h <<< "$(screen_size)"
   [ -n "${w:-}" ] && [ -n "${h:-}" ] || return 1
+  x=$((w / 2))
   _selectors_snapshot "$dump" || true
-  tabbar_y=$(sed -n "s/.*desc='Home\\nTab 1 of 6'.*bounds=\[[0-9]*,\([0-9]*\)\].*/\1/p" "$dump" 2>/dev/null | head -1)
-  if [ -n "${tabbar_y:-}" ] && [ "$tabbar_y" -gt $((h / 2)) ] 2>/dev/null; then
-    y_from=$((tabbar_y - 40))
+  y_before=$(_preview_page_y "$dump")
+  if [ -n "${y_before:-}" ] && [ "$y_before" -gt $((h * 30 / 100)) ] 2>/dev/null; then
+    y_from=$((y_before - 35))
   else
-    y_from=$((h * 80 / 100))
+    y_from=$((h * 55 / 100))
+    y_before=""
   fi
   y_to=$((y_from - h * 35 / 100))
   [ "$y_to" -ge 0 ] || y_to=0
-  x=$((w / 2))
-  adb shell input swipe "$x" "$y_from" "$x" "$y_to" 320 > /dev/null 2>&1 || true
+  adb shell input swipe "$x" "$y_from" "$x" "$y_to" 900 > /dev/null 2>&1 || true
+  sleep 1
+  _selectors_snapshot "$dump" || true
+  y_after=$(_preview_page_y "$dump")
+  if _preview_moved "$y_before" "$y_after"; then
+    PREVIEW_SCROLL_HOW="input swipe ${y_from}->${y_to}, the page viewer moved ${y_before}->${y_after}"
+    return 0
+  fi
+  # A slow swipe moved nothing. Send the drag as raw motion events: no fling, no velocity, just a
+  # finger held down and walked up the screen.
+  adb shell input motionevent DOWN "$x" "$y_from" > /dev/null 2>&1 || true
+  for i in 1 2 3 4 5; do
+    adb shell input motionevent MOVE "$x" "$((y_from - (y_from - y_to) * i / 5))" > /dev/null 2>&1 || true
+    sleep 0.15
+  done
+  adb shell input motionevent UP "$x" "$y_to" > /dev/null 2>&1 || true
+  sleep 1
+  _selectors_snapshot "$dump" || true
+  y_after=$(_preview_page_y "$dump")
+  if _preview_moved "$y_before" "$y_after"; then
+    PREVIEW_SCROLL_HOW="motionevent ${y_from}->${y_to}, the page viewer moved ${y_before}->${y_after}"
+    return 0
+  fi
+  PREVIEW_SCROLL_HOW="neither input swipe nor a raw down/move/up from y=${y_from} to y=${y_to} moved \
+the page viewer (it stayed at y=${y_after:-not found}); the dumps are $dump"
+  return 1
+}
+
+_preview_page_y() {
+  # The page viewer card's top edge, from the dump's own bounds: the first node whose description
+  # starts "Page N of M" - the node that owns the pinch/pan gesture.
+  sed -n "s/.*desc='Page [0-9][0-9]* of [0-9][0-9]*\\\\n.*bounds=\\[[0-9]*,\\([0-9]*\\)\\].*/\\1/p" \
+    "$1" 2>/dev/null | head -1
+}
+
+_preview_moved() {
+  # True when the page viewer's top edge moved by at least 40px, i.e. the list really scrolled.
+  local before="${1:-}" after="${2:-}" d
+  [ -n "$before" ] && [ -n "$after" ] || return 1
+  d=$((before - after))
+  [ "$d" -ge 40 ] || [ "$d" -le -40 ]
 }
 
 goto_setup() {
