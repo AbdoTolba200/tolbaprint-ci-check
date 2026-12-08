@@ -23,9 +23,6 @@ FIXTURE_PDF="${FIXTURE_PDF:-$HERE/../fixtures/tolba-test.pdf}"
 # and offers the device's own A4; the job reaches completed and the screen says the
 # state came from the printer rather than estimating it.
 preflight
-# One measured line about the app's own accessibility, before anything else: see
-# assert_labeltext_is_exposed. It records a PASS or a FAIL row and leaves the walk on the Printers tab.
-assert_labeltext_is_exposed healthy
 
 # Before the printer is named: the probe must run on a form that has no name yet (Main, 08:00).
 probe_without_a_name healthy
@@ -72,4 +69,11 @@ fi
 pass healthy "the completed state is labelled as confirmed by the printer"
 assert_no_text healthy "$JOB_FAILED_AR" "a completed job must not also show a failure line" \
   "$JOB_CONFIRMED_AR" "$JOB_CONFIRMED_EN"
+
+# Measurements that are not on the print path go here, after the print. Main, 16:15: the labeltext
+# row sat in front of the print path, so every run died measuring accessibility and the send was
+# never reached - run 64 spent its whole thirty-minute budget before the printer was even saved.
+# A FAIL row still fails the run, but it can no longer come before the thing the run exists to show.
+# One measured line about the app's own accessibility: does labelText reach the tree on its own?
+assert_labeltext_is_exposed healthy
 echo "PASS healthy"

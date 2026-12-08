@@ -188,7 +188,10 @@ jobs:
   scenarios:
     needs: [prepare, wire, emulator-smoke]
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # 60, not 45: the drive ceiling above is 2700s and the job also installs the APK, boots the
+    # emulator and captures logcat after it. A job timeout below the drive ceiling would kill the
+    # job before the drive could report what it was doing.
+    timeout-minutes: 60
     name: sim / ${{ matrix.scenario }}
     strategy:
       fail-fast: false
@@ -361,11 +364,14 @@ jobs:
             # A ceiling on the whole drive. Without one, a wedged adb turns a failed run into
             # a hung one, and the artifacts below never get written.
             #
-            # 1800s, not 900: run 38 spent 13 of its 15 minutes before the share - cold start,
-            # onboarding, a 60s discovery wait, manual add, a 60s save watch - and was killed
-            # four minutes into a 60s preview wait. The ceiling ended that run, not the app, and
-            # a budget that small turns every slow-but-working path into a red with no cause.
-            timeout 1800 bash tools/sim/drive-app.sh ${{ matrix.scenario }} artifacts 2>&1
+            # 2700s, not 1800: run 64 used all 1800 and died inside the manual-add form, with the
+            # printer not yet saved and the print never reached. Its own logcat puts the app's first
+            # focused text field at 13:51:22, fourteen minutes after launch at 13:36:39 - the drive,
+            # not the app, is what was slow (the All sections sheet, eight swipes, a dump per swipe,
+            # and the add form opened twice). The ceiling is a guard against a wedged adb, not a
+            # statement about how long the app may take; the previous step from 900 to 1800 was
+            # made for the same reason (run 38).
+            timeout 2700 bash tools/sim/drive-app.sh ${{ matrix.scenario }} artifacts 2>&1
             drive_rc=$?
             echo "$drive_rc" > artifacts/drive-exit.txt
             if [ "$drive_rc" -eq 124 ]; then
