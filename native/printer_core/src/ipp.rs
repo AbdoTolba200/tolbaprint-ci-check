@@ -1552,6 +1552,13 @@ fn execute_ipp_operation(
 
     if is_ipp_success(parsed.status_code) {
         result.ok = true;
+        // The printer accepted the operation, so the outcome is success and has to say so. Until
+        // this line the field kept the constructor's "failed", which meant an accepted Print-Job
+        // returned ok=true with outcome="failed": the engine's own contract said a job the printer
+        // took had failed, PullPrintBridgeTest asserted "success" from a stub the engine could never
+        // produce, and every reader of the result JSON - a diagnostic dump, a lane proof, a screen
+        // added later - was told the wrong thing about a job that printed.
+        result.outcome = "success".to_string();
         if operation == "Print-Job" && parsed.job_id > 0 {
             result.reason = format!(
                 "Print-Job accepted (IPP status {} - {}), job-id={}.",
@@ -1578,6 +1585,9 @@ fn execute_ipp_operation(
     } else {
         result.ok = false;
         result.classification = "Limited".to_string();
+        // Named in the branch rather than inherited from the constructor: the printer answered and
+        // refused, which is a definitive failure, not an unknown one.
+        result.outcome = "failed".to_string();
         result.reason = format!(
             "{operation} failed with IPP status {} ({}).",
             parsed.status_code, result.ipp_status_text

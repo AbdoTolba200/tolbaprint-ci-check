@@ -57,9 +57,11 @@ fn print_job_success_returns_job_id_and_is_definitive() {
     );
     assert_eq!(result.job_id, 42);
     assert_eq!(result.job_state, 9);
-    // The outcome field only matters on failure paths; a definitive success
-    // keeps the base default.
-    assert_eq!(result.outcome, "failed");
+    // The outcome field said "failed" here until the defect it hid was found: the constructor's
+    // default was never overwritten on the accepted branch, so an accepted job reported a failed
+    // outcome to every reader of the result JSON. This assertion is the one that fails against
+    // that tree.
+    assert_eq!(result.outcome, "success");
     assert_eq!(result.ipp_status_code, 0);
     assert_eq!(result.ipp_status_text, "successful-ok");
     assert_eq!(result.http_status, 200);
@@ -241,7 +243,8 @@ fn get_job_attributes_reads_job_state() {
     assert_eq!(result.operation, "Get-Job-Attributes");
     assert_eq!(result.job_state, 9);
     assert_eq!(result.job_id, 42);
-    assert_eq!(result.outcome, "failed"); // default; outcome only matters on failure
+    // Same field, same branch: an accepted Get-Job-Attributes is a success, not a leftover default.
+    assert_eq!(result.outcome, "success");
 
     let request = server.request(0).expect("request recorded");
     assert_eq!(
