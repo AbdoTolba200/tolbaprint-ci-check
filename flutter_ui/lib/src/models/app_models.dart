@@ -1229,6 +1229,7 @@ class AppSettingsVm {
     this.usbDiscoveryEnabled,
     this.vendorFallbackEnabled,
     this.askBeforePrinting = false,
+    this.previewBeforePrint = true,
     this.suggestionsEnabled,
     this.useLastSettings = true,
     this.saveRecentFiles,
@@ -1286,6 +1287,12 @@ class AppSettingsVm {
   final bool? usbDiscoveryEnabled;
   final bool? vendorFallbackEnabled;
   final bool askBeforePrinting;
+
+  /// Spec 1103 and 524: the full path is document, preview, page selection, settings, send. When
+  /// this is off the preview stop is skipped and the path goes from the document straight to the
+  /// settings. The share card's own Print is not affected: 50.3 and 50.7 make that card the ask for
+  /// the share path, in two steps.
+  final bool previewBeforePrint;
 
   /// Row 42: whether the app may show its own suggestions. Off means the queue
   /// panel says nothing about moving a job, and the choice is the host's.
@@ -1377,6 +1384,7 @@ class AppSettingsVm {
       usbDiscoveryEnabled: _hostSwitch(map, 'usbDiscoveryEnabled', previous?.usbDiscoveryEnabled),
       vendorFallbackEnabled: _hostSwitch(map, 'vendorFallbackEnabled', previous?.vendorFallbackEnabled),
       askBeforePrinting: map['askBeforePrinting'] == true,
+      previewBeforePrint: map['previewBeforePrint'] != false,
       suggestionsEnabled: _hostSwitch(map, 'suggestionsEnabled', previous?.suggestionsEnabled),
       useLastSettings: map['useLastSettings'] != false,
       saveRecentFiles: _hostSwitch(map, 'saveRecentFiles', previous?.saveRecentFiles),
@@ -1437,6 +1445,7 @@ class AppSettingsVm {
     bool? usbDiscoveryEnabled,
     bool? vendorFallbackEnabled,
     bool? askBeforePrinting,
+    bool? previewBeforePrint,
     bool? suggestionsEnabled,
     bool? useLastSettings,
     bool? saveRecentFiles,
@@ -1482,6 +1491,7 @@ class AppSettingsVm {
       usbDiscoveryEnabled: usbDiscoveryEnabled ?? this.usbDiscoveryEnabled,
       vendorFallbackEnabled: vendorFallbackEnabled ?? this.vendorFallbackEnabled,
       askBeforePrinting: askBeforePrinting ?? this.askBeforePrinting,
+      previewBeforePrint: previewBeforePrint ?? this.previewBeforePrint,
       suggestionsEnabled: suggestionsEnabled ?? this.suggestionsEnabled,
       useLastSettings: useLastSettings ?? this.useLastSettings,
       saveRecentFiles: saveRecentFiles ?? this.saveRecentFiles,

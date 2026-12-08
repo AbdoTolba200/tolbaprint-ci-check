@@ -34,6 +34,13 @@ class PrintSourceScreen extends StatefulWidget {
 class _PrintSourceScreenState extends State<PrintSourceScreen> {
   bool _picking = false;
 
+  /// Spec 1103/524 with the previewBeforePrint setting: the full path is document, preview, page
+  /// selection, settings, send. Off means the preview stop is skipped and the document goes straight
+  /// to the settings. The share card's one-press Print is the spec's ask for the share path (50.3,
+  /// 50.7) and does not go through here.
+  AppSection get _previewOrSetup =>
+      widget.bridge.settings.previewBeforePrint ? AppSection.preview : AppSection.printSetup;
+
   /// 8.30: the file the host's Office route note was last asked for.
   String _notedFile = '';
 
@@ -55,7 +62,7 @@ class _PrintSourceScreenState extends State<PrintSourceScreen> {
     }
     if (!mounted) return;
     if (r.ok) {
-      widget.setSection(AppSection.preview);
+      widget.setSection(_previewOrSetup);
     } else {
       messenger?.showSnackBar(SnackBar(
         content: Text(lastDocumentFailureText(
@@ -93,7 +100,7 @@ class _PrintSourceScreenState extends State<PrintSourceScreen> {
           .timeout(const Duration(seconds: 20), onTimeout: () => false);
       if (!mounted) return;
       if (picked) {
-        widget.setSection(AppSection.preview);
+        widget.setSection(_previewOrSetup);
       }
     } catch (_) {
       // pickPrintSource degrades to false internally; a watchdog trip or an
@@ -293,7 +300,7 @@ class _PrintSourceScreenState extends State<PrintSourceScreen> {
                           ],
                           const SizedBox(height: 16),
                           PremiumButton(
-                            onPressed: blocked ? null : () => widget.setSection(AppSection.preview),
+                            onPressed: blocked ? null : () => widget.setSection(_previewOrSetup),
                             label: l10n.sourceContinuePreview,
                             icon: Icons.arrow_forward_rounded,
                           ),
@@ -382,7 +389,7 @@ class _PrintSourceScreenState extends State<PrintSourceScreen> {
               fetch: widget.bridge.fetchUrlForPrint,
               useFile: widget.bridge.useScannedFile,
               onReady: () {
-                if (mounted) widget.setSection(AppSection.preview);
+                if (mounted) widget.setSection(_previewOrSetup);
               },
             ),
           ),
@@ -394,7 +401,7 @@ class _PrintSourceScreenState extends State<PrintSourceScreen> {
               render: widget.bridge.renderArticlePdf,
               useFile: widget.bridge.useScannedFile,
               onReady: () {
-                if (mounted) widget.setSection(AppSection.preview);
+                if (mounted) widget.setSection(_previewOrSetup);
               },
             ),
           ),
