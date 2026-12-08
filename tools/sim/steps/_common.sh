@@ -350,9 +350,24 @@ assert_labeltext_is_exposed() {
     fi
     sleep 1
   done
+  # The card is behind a collapsed section: run 52's dump showed "Discovery / Network scan" as one
+  # collapsed tile with no fields under it at all, and the step below went on to call Subnet missing.
+  # Open it first, and take the card's own Apply control as proof the fields are really rendered.
+  tap_any "Network scan" > /dev/null 2>&1 || tap_any "فحص الشبكة" > /dev/null 2>&1 || true
+  sleep 1
   ui dump --save "$ARTIFACTS/ui-labeltext.xml" \
       --selectors "$ARTIFACTS/ui-labeltext.selectors.txt" \
       > "$ARTIFACTS/screen-labeltext.txt" 2>&1 || true
+  if ! has_text "تطبيق" > /dev/null 2>&1 && ! has_text "Apply" > /dev/null 2>&1; then
+    # No Apply control means the card's fields were never drawn, so nothing here can be called
+    # unnamed. The previous wording asserted a defect from a screen the step had not opened.
+    record "$step-labeltext" FAIL "could not measure whether labelText reaches the tree: the Network \
+scan card is still collapsed - no Apply control and no fields on the screen - so this is a failure to \
+measure, not a measured defect ($ARTIFACTS/screen-labeltext.txt)"
+    tap_label "$step" "الطابعات" "Printers" "back to the Printers tab"
+    sleep 1
+    return
+  fi
   if has_text "الشبكة الفرعية" > /dev/null 2>&1 || has_text "Subnet" > /dev/null 2>&1; then
     pass "$step" "labelText reaches the accessibility tree: the Network scan card's Subnet field \
 is named in the tree"
