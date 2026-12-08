@@ -236,6 +236,17 @@ focus it by field order (editable node $index)"
     fail "$step" "typed \"$value\" into \"$ar\" ($how) but it is not on screen, so the field \
 did not take it (wrong focus target, or the field rejects that input)"
   fi
+  # Main's rule (05:36): a name that exists only while the field is empty is worse than no name,
+  # because the first dump looks fine. So the name is checked again now that the field holds text,
+  # and the check asks for the exact label, so the screen's subtitle ("Enter an IP or hostname...")
+  # cannot answer for the field.
+  if has_text_exact "$ar" > /dev/null 2>&1 || has_text_exact "$en" > /dev/null 2>&1; then
+    record "$step-label-after-typing" PASS "the field's own name is in the tree while the field holds text"
+  else
+    record "$step-label-after-typing" FAIL "the field's own name is not in the tree once it holds \
+text: a screen reader announces an unnamed edit box after the first keystroke, even though the empty \
+field may have looked named"
+  fi
   pass "$step" "$ar = $value, focused $how"
 }
 

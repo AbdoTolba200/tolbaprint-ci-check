@@ -266,6 +266,11 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
                   // field. The comment above each of these says the name was set here for
                   // accessibility; this is what makes it actually appear.
                   container: true,
+                  // explicitChildNodes, because without it the wrapper merges the field into itself and
+                  // the label is lost: printer-sim run 45 dumped this screen and found no node carrying
+                  // any field name at all. With it, the label stays its own node and the editable node
+                  // keeps its own identity, so the name is still there after the user has typed.
+                  explicitChildNodes: true,
                   label: l10n.friendlyNameLabel,
                   child: TextFormField(
                     controller: _nameController,
@@ -284,6 +289,11 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
                   // field. The comment above each of these says the name was set here for
                   // accessibility; this is what makes it actually appear.
                   container: true,
+                  // explicitChildNodes, because without it the wrapper merges the field into itself and
+                  // the label is lost: printer-sim run 45 dumped this screen and found no node carrying
+                  // any field name at all. With it, the label stays its own node and the editable node
+                  // keeps its own identity, so the name is still there after the user has typed.
+                  explicitChildNodes: true,
                   label: l10n.hostLabel,
                   child: TextFormField(
                     controller: _hostController,
@@ -303,6 +313,11 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
                   // field. The comment above each of these says the name was set here for
                   // accessibility; this is what makes it actually appear.
                   container: true,
+                  // explicitChildNodes, because without it the wrapper merges the field into itself and
+                  // the label is lost: printer-sim run 45 dumped this screen and found no node carrying
+                  // any field name at all. With it, the label stays its own node and the editable node
+                  // keeps its own identity, so the name is still there after the user has typed.
+                  explicitChildNodes: true,
                   label: l10n.protocolLabel,
                   child: TextFormField(
                     controller: _protocolController,
@@ -324,6 +339,11 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
                   // field. The comment above each of these says the name was set here for
                   // accessibility; this is what makes it actually appear.
                   container: true,
+                  // explicitChildNodes, because without it the wrapper merges the field into itself and
+                  // the label is lost: printer-sim run 45 dumped this screen and found no node carrying
+                  // any field name at all. With it, the label stays its own node and the editable node
+                  // keeps its own identity, so the name is still there after the user has typed.
+                  explicitChildNodes: true,
                   label: l10n.portLabel,
                   child: TextFormField(
                     controller: _portController,
@@ -346,6 +366,11 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
                   // field. The comment above each of these says the name was set here for
                   // accessibility; this is what makes it actually appear.
                   container: true,
+                  // explicitChildNodes, because without it the wrapper merges the field into itself and
+                  // the label is lost: printer-sim run 45 dumped this screen and found no node carrying
+                  // any field name at all. With it, the label stays its own node and the editable node
+                  // keeps its own identity, so the name is still there after the user has typed.
+                  explicitChildNodes: true,
                   label: PrintersClusterStrings.of(context, 'notesLabel'),
                   child: TextFormField(
                     controller: _notesController,

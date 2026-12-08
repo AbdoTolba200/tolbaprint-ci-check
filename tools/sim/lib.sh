@@ -84,6 +84,9 @@ tap_desc() { ui tap-desc "$1"; }
 tap_id()   { ui tap-id "$1"; }
 wait_text() { ui wait-text "$1" --timeout "${2:-20}"; }
 has_text() { ui has-text "$1"; }
+# Exact-match variant: the screen subtitle "Enter an IP or hostname, protocol and port" contains the
+# words of the field label, so a substring check cannot tell a named field from a mention of it.
+has_text_exact() { ui has-text "$1" --exact; }
 tap_xy()   { ui tap-xy "$1" "$2"; }
 tap_class() { ui tap-class "$1" --index "${2:-0}"; }
 has_class() { ui has-class "$1" --index "${2:-0}"; }
