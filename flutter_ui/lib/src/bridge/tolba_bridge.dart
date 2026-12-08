@@ -58,6 +58,10 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   static const _eventSharedFile = 'shared_file';
   static const _eventOpenSection = 'open_section';
   static const _eventCatalogRefresh = 'catalog_refresh';
+  // 52f: a link download's progress. This one arrives flat - type, token, bytes and total at the top
+  // of the map - not wrapped in 'data' like the others, so it is read from raw and not from data.
+  // A listener that looked under 'data' would hear the event and see nothing.
+  static const _eventUrlFetchProgress = 'url_fetch_progress';
 
   /// Spec 42.4/H9: what the last `startDiscovery` sweep did. Null until a scan
   /// asked, and cleared at the start of every scan so a stale truncation can
@@ -95,6 +99,11 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
 
   /// The last NFC tag read while listening (row 3.1). Null until a tag is tapped.
   final ValueNotifier<NfcTagVm?> nfcTag = ValueNotifier<NfcTagVm?>(null);
+
+  /// 52f: the last progress line of a link download: {token, bytes, total}. [total] is null when the
+  /// server did not say - never 0, because "0 of 0" reads as a finished download and a server that
+  /// sends no length is not that. Null here means no download has reported yet.
+  final ValueNotifier<Map<String, dynamic>?> urlFetchProgress = ValueNotifier(null);
 
   /// True while a print submit is in flight. The shared-link intake reads it so
   /// it never opens a sheet on top of a submit; the confirm screen is the only
@@ -475,6 +484,15 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
           // The event carries no counts, no hash and no date: it only says a
           // check landed or failed. The card re-reads the facts.
           catalogRefreshTick.value++;
+          _setEventsHealth(true);
+          break;
+        case _eventUrlFetchProgress:
+          // Flat payload (see the constant): the token, bytes and total are at the top of the map.
+          urlFetchProgress.value = <String, dynamic>{
+            'token': raw['token']?.toString() ?? '',
+            'bytes': raw['bytes'],
+            'total': raw['total'],
+          };
           _setEventsHealth(true);
           break;
         case _eventMonitoringSnapshot:
@@ -1303,20 +1321,44 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Spec 52: downloads one http(s) PDF/JPEG/PNG into the app cache. Keys: ok,
   /// reason (DOWNLOADED | URL_* | HTTP_* | FILE_TOO_LARGE | UNSUPPORTED_FILE_TYPE
-  /// | REDIRECT_DOWNGRADES_TO_HTTP ...), outputPath, bytes, finalUrl, insecure
+  /// | REDIRECT_DOWNGRADES_TO_HTTP | CANCELLED ...), outputPath, bytes, finalUrl, insecure
   /// (true = plain http; warn the user). Then pass outputPath to useScannedFile.
-  Future<Map<String, dynamic>> fetchUrlForPrint(String url) async {
+  ///
+  /// 52f: [token] is what makes a long download visible and stoppable. Without one the host answers
+  /// exactly as before - no progress events, nothing to cancel - which is why every caller that can
+  /// run for minutes passes one. The host polls its cancel flag while the bytes arrive and answers
+  /// reason CANCELLED when it trips, so a cancelled fetch is a fetch with no outputPath.
+  Future<Map<String, dynamic>> fetchUrlForPrint(String url, {String? token}) async {
     if (url.trim().isEmpty || kIsWeb) {
       return const {'ok': false, 'reason': 'URL_INVALID'};
     }
     try {
       final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
         'fetchUrlForPrint',
-        {'url': url.trim()},
+        <String, dynamic>{
+          'url': url.trim(),
+          if (token != null && token.isNotEmpty) 'token': token,
+        },
       );
       return raw?.cast<String, dynamic>() ?? const {'ok': false, 'reason': 'NO_RESPONSE'};
     } catch (e) {
       return {'ok': false, 'reason': e.toString()};
+    }
+  }
+
+  /// 52f: stop the download started with [token]. True when the host still held that token, which
+  /// is the only answer that means the flag was set; false means the download had already finished
+  /// (or never started), and the caller must not report a cancel that did not happen.
+  Future<bool> cancelUrlFetch(String token) async {
+    if (kIsWeb || token.isEmpty) return false;
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'cancelUrlFetch',
+        <String, dynamic>{'token': token},
+      );
+      return raw?['found'] == true;
+    } catch (_) {
+      return false;
     }
   }
 
