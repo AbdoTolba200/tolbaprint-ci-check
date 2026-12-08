@@ -74,20 +74,6 @@ class _ScanSettingsCardState extends State<ScanSettingsCard> {
     if (_busy) return;
     var bad = false;
     void onBad() => bad = true;
-    // printer-sim run 48 measured this card: it is on screen, and "الشبكة الفرعية" / "Subnet" is not
-    // in the accessibility tree. These four fields are named only by InputDecoration.labelText, which
-    // does not reach the tree, so a screen reader announces an empty edit box and no label selector
-    // can find the field - the same defect the Manual add form had, found the same way.
-    //
-    // container and explicitChildNodes both, for the reasons measured there: container alone leaves
-    // the name off the editable node, and without explicitChildNodes the wrapper merges the field
-    // into itself and the name disappears again.
-    Widget named(String label, Widget field) => Semantics(
-          container: true,
-          explicitChildNodes: true,
-          label: label,
-          child: field,
-        );
     final s = widget.settings;
     final subnetText = _subnet.text.trim();
     final subnet = subnetText.isEmpty || subnetText == s.defaultSubnet ? null : subnetText;
@@ -150,6 +136,20 @@ class _ScanSettingsCardState extends State<ScanSettingsCard> {
           labelText: label,
           // A value the host did not report is shown as exactly that, never as a default.
           hintText: reported ? null : _s('notReported'),
+        );
+    // printer-sim run 48 measured this card: it is on screen, and "الشبكة الفرعية" / "Subnet" is not
+    // in the accessibility tree. These four fields are named only by InputDecoration.labelText, which
+    // does not reach the tree, so a screen reader announces an empty edit box and no label selector
+    // can find the field - the same defect the Manual add form had, found the same way.
+    //
+    // container and explicitChildNodes both, for the reasons measured there: container alone leaves
+    // the name off the editable node, and without explicitChildNodes the wrapper merges the field
+    // into itself and the name disappears again.
+    Widget named(String label, Widget field) => Semantics(
+          container: true,
+          explicitChildNodes: true,
+          label: label,
+          child: field,
         );
     final s = widget.settings;
     final message = _badNumber
