@@ -2446,6 +2446,28 @@ class PrinterRepository(
     }
 
     /**
+     * The one answer to "which printer is default": a save adopts the default when nothing is default
+     * yet, and only then. A printer can arrive two ways - typed in, or found by a scan - and a person
+     * who scanned their only printer and then shares a file is in the same position as the one who
+     * typed it, so both paths ask this same question.
+     *
+     * A scan calls this ONCE after it has written all of its rows, never per row: otherwise a scan
+     * that finds four printers would make the default depend on which one answered last. The
+     * preferred ids are the printers this scan actually persisted, in discovery order, so the winner
+     * is the first printer found rather than whichever row happened to land last.
+     *
+     * Returns the id it adopted, or null when a default already existed or there was nothing to adopt.
+     */
+    suspend fun adoptDefaultIfNone(preferredIds: List<String> = emptyList()): String? {
+        val stored = printerDao.getAllOnce()
+        if (stored.isEmpty() || stored.any { it.isDefault }) return null
+        val target = preferredIds.firstOrNull { id -> stored.any { it.id == id } }
+            ?: stored.first().id
+        setDefaultPrinter(target)
+        return target
+    }
+
+    /**
      * I-4 (spec §15): rename a saved printer. Updates `name` for every saved row;
      * when `customName` is blank it is also set to the new name so the user's name
      * survives the discovery merge/dedup (customName is what re-discovery merges

@@ -538,6 +538,7 @@ class FlutterFrontendActivity : FlutterActivity() {
                 // counts what was actually persisted and reports the skipped rows.
                 var savedCount = 0
                 var skippedNotices = 0
+                val idsBeforeScan = repo.printers.first().map { it.id }.toSet()
                 discovered.forEach { candidate ->
                     if (repo.saveDiscoveredPrinter(candidate)) {
                         savedCount += 1
@@ -545,11 +546,17 @@ class FlutterFrontendActivity : FlutterActivity() {
                         skippedNotices += 1
                     }
                 }
+                // Which printer is default is one answer for both ways a printer arrives. It is asked
+                // here, after the scan has written every row, and never inside the loop: a scan that
+                // finds four printers must not leave whichever one answered last as the default.
+                val savedIds = repo.printers.first().map { it.id }.filter { it !in idsBeforeScan }
+                val adoptedDefault = if (savedCount > 0) repo.adoptDefaultIfNone(savedIds) else null
                 discoveryStageRecords = finalizeDiscoveryStages(settings, discovered, scanFailed)
                 val sweep = repo.lastSweepReport
                 mapOf(
                     "savedCount" to savedCount,
                     "skippedNotices" to skippedNotices,
+                    "defaultPrinterId" to adoptedDefault,
                     "scanFailed" to scanFailed,
                     // 42.4/H9: the sweep's own answer, so the UI never shows an empty network when the
                     // search was refused or stopped early.

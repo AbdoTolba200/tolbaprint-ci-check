@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -82,6 +84,68 @@ class FrontendChannelFirstPrinterDefaultTest {
             "a later save took the default away from the printer the user chose",
             listOf("p-chosen"),
             stored.filter { it.isDefault }.map { it.id }
+        )
+    }
+
+    private fun scanned(id: String, name: String, host: String): String = runBlocking {
+        val printer = PrinterDevice(
+            id = id,
+            name = name,
+            ip = host,
+            connectionType = "LAN",
+            status = "IDLE"
+        )
+        assertTrue("the scan's own save rejected $id", harness.repo.saveDiscoveredPrinter(printer))
+        id
+    }
+
+    @Test
+    fun `a scan that finds four printers adopts the first one it saved, not the last to answer`() {
+        val ids = listOf(
+            scanned("p-scan-1", "Scanned one", "10.0.1.1"),
+            scanned("p-scan-2", "Scanned two", "10.0.1.2"),
+            scanned("p-scan-3", "Scanned three", "10.0.1.3"),
+            scanned("p-scan-4", "Scanned four", "10.0.1.4")
+        )
+
+        val adopted = runBlocking { harness.repo.adoptDefaultIfNone(ids) }
+
+        assertEquals("the scan saved printers but adopted no default", ids.first(), adopted)
+        val stored = printers()
+        assertEquals(4, stored.size)
+        assertEquals(
+            "the default went to whichever printer answered last instead of the first one found",
+            listOf(ids.first()),
+            stored.filter { it.isDefault }.map { it.id }
+        )
+    }
+
+    @Test
+    fun `a scan does not take the default away from the printer the user chose`() {
+        runBlocking {
+            harness.repo.upsertPrinterRaw(
+                PrinterDevice(
+                    id = "p-chosen",
+                    name = "Mine",
+                    ip = "10.0.0.9",
+                    connectionType = "LAN",
+                    status = "IDLE",
+                    isDefault = true
+                )
+            )
+        }
+        val ids = listOf(
+            scanned("p-scan-1", "Scanned one", "10.0.2.1"),
+            scanned("p-scan-2", "Scanned two", "10.0.2.2")
+        )
+
+        val adopted = runBlocking { harness.repo.adoptDefaultIfNone(ids) }
+
+        assertNull("a scan adopted a default when one was already chosen", adopted)
+        assertEquals(
+            "a scan took the default away from the printer the user chose",
+            listOf("p-chosen"),
+            printers().filter { it.isDefault }.map { it.id }
         )
     }
 }
