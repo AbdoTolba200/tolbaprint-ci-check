@@ -1,6 +1,7 @@
 ﻿package com.mtolba.printerhubpro.util
 
 import android.content.Context
+import android.util.Log
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfDocument
 import android.graphics.pdf.PdfRenderer
@@ -12,6 +13,7 @@ import java.util.Locale
 import kotlin.math.max
 
 object PrintDocumentHelper {
+    private const val TAG = "PrintDocumentHelper"
 
     data class FileMeta(
         val displayName: String,
@@ -51,10 +53,17 @@ object PrintDocumentHelper {
 
     fun getPdfPageCount(context: Context, uri: Uri): Int? {
         val descriptor = openPdfDescriptor(context, uri) ?: return null
-        descriptor.use { pfd ->
-            PdfRenderer(pfd).use { renderer ->
-                return renderer.pageCount
-            }
+        // A renderer that cannot read the file is a different failure from a descriptor that never
+        // opened, and the two look identical on screen. Both now say which one happened.
+        return try {
+            descriptor.use { pfd -> PdfRenderer(pfd).use { renderer -> renderer.pageCount } }
+        } catch (e: Exception) {
+            Log.e(
+                TAG,
+                "opened $uri but PdfRenderer could not read it: ${e.javaClass.simpleName}: ${e.message}",
+                e
+            )
+            null
         }
     }
 
@@ -269,7 +278,19 @@ object PrintDocumentHelper {
     fun isImage(meta: FileMeta): Boolean = meta.mimeType.startsWith("image/") || meta.displayName.lowercase(Locale.US).matches(Regex(".*\\.(png|jpg|jpeg|webp)$"))
 
     private fun openPdfDescriptor(context: Context, uri: Uri): ParcelFileDescriptor? {
-        return runCatching { context.contentResolver.openFileDescriptor(uri, "r") }.getOrNull()
+        // This used to swallow the reason entirely, and printer-sim 56 paid for it: the preview said
+        // "Couldn't prepare the preview" and nothing anywhere said why the file could not be opened.
+        // The message is now in the log, and the caller still gets null exactly as before.
+        return try {
+            context.contentResolver.openFileDescriptor(uri, "r")
+        } catch (e: Exception) {
+            Log.e(
+                TAG,
+                "could not open $uri for reading as a PDF: ${e.javaClass.simpleName}: ${e.message}",
+                e
+            )
+            null
+        }
     }
 
     private fun guessMimeType(name: String): String {
