@@ -361,10 +361,21 @@ assert_labeltext_is_exposed() {
   # "Local network discovery / Scan the network range and verify devices directly", bounds
   # [41,387][279,494] on the 320x640 profile. The header above it reads "Discovery / Network scan" and
   # cannot be tapped. Runs 55-60 all tapped text, and none of these nodes has any text at all.
+  local opened=1
   for cand in "اكتشاف الشبكة المحلية" "Local network discovery"; do
     ui tap-desc "$cand" > /dev/null 2>&1 || true
-    sleep 1
-    if has_text "تطبيق" > /dev/null 2>&1 || has_text "Apply" > /dev/null 2>&1; then
+    for _ in 1 2 3 4 5; do
+      sleep 1
+      # Apply may be a text or a content description - the controls on this screen are descriptions -
+      # so read the selector list, which carries both, rather than has_text, which carries one.
+      ui dump --selectors "$ARTIFACTS/ui-scan-open.txt" > /dev/null 2>&1 || true
+      if grep -q "تطبيق" "$ARTIFACTS/ui-scan-open.txt" 2>/dev/null \
+          || grep -q "Apply" "$ARTIFACTS/ui-scan-open.txt" 2>/dev/null; then
+        opened=0
+        break
+      fi
+    done
+    if [ "$opened" -eq 0 ]; then
       break
     fi
   done
@@ -686,14 +697,19 @@ nor the print-source screen appeared: the app accepts the share and shows nothin
   # The preview's way forward is published as a CONTENT DESCRIPTION, not as text: the dump carries
   # desc='Choose a printer now' with an empty text, which is why every text matcher missed it and the
   # step spent two runs blaming the fold. Same for "Continue to print" in the unavailable state.
-  local label tapped=1
-  for label in "اختيار الطابعة الآن" "Choose a printer now" \
-      "المتابعة للطباعة" "Continue to print"; do
-    if ui tap-desc "$label" > /dev/null 2>&1; then
-      tapped=0
-      pass "$step" "took the preview's way forward ($label)"
-      break
-    fi
+  # The control is laid out only once the page image has settled - run 60 had it, run 61 dumped the
+  # same screen a moment earlier and it was not there yet. So this waits for it instead of looking once.
+  local label tapped=1 i
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    for label in "اختيار الطابعة الآن" "Choose a printer now" \
+        "المتابعة للطباعة" "Continue to print"; do
+      if ui tap-desc "$label" > /dev/null 2>&1; then
+        tapped=0
+        pass "$step" "took the preview's way forward ($label)"
+        break 2
+      fi
+    done
+    sleep 2
   done
   if [ "$tapped" -ne 0 ]; then
     fail "$step" "the preview screen has no way forward: neither the printer button nor Continue to \
