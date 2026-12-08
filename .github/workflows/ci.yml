@@ -791,6 +791,16 @@ jobs:
         run: |
           echo "This job proves each cited file and line exists. It does not prove a note is true."
           python3 tools/sim/check-claims.py
+      # Four runs were lost to one class of defect: a step waiting for a string the app never draws,
+      # or typing into a node that cannot take a tap. The second half of that class is a runtime
+      # question and stays one; the first half is static, so it is checked here with the same
+      # standard as the citations above - and the job prints how many strings it checked, how many
+      # resolved, and how many it could not check, instead of a tick.
+      - name: Every selector string in the simulator step files is one the app can render
+        run: |
+          echo "This job proves each selector string appears in the app's own strings."
+          echo "It does not prove the node takes a tap, or that the step's route reaches the screen."
+          python3 tools/sim/check-step-strings.py
 
   # Spec 48.1 and 48.2. Section 48 of the spec corrects items 1 and 28: the run stays one connected
   # run with no stop and no approval prompt, and it ends in a verification gate. Every workstream in
