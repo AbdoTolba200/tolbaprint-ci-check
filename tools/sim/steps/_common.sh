@@ -1116,9 +1116,27 @@ control sits below the fold on this 320x640 screen or the app does not draw it a
 }
 
 _scroll_preview() {
-  # _scroll_preview: one swipe up inside the preview's content area, starting on the file card rather
-  # than on the page image. See _scroll_content.
-  _scroll_content 55
+  # A swipe that starts below the page image and above the tab bar.
+  #
+  # The old body was _scroll_content 55 - a swipe from 55% of the height - and on the phone window that
+  # lands on the page viewer, whose own pinch/pan gesture takes the drag: nine swipes moved nothing and
+  # the step reported "the preview has no way forward" about a control it never reached (gate run
+  # 48173072327). The tab bar's own node gives the bottom edge to stop at, so the gesture starts just
+  # above it and stays inside the list.
+  local dump="${ARTIFACTS:-$PWD}/ui-preview-scroll.selectors.txt" w h x y_from y_to tabbar_y
+  read -r w h <<< "$(screen_size)"
+  [ -n "${w:-}" ] && [ -n "${h:-}" ] || return 1
+  _selectors_snapshot "$dump" || true
+  tabbar_y=$(sed -n "s/.*desc='Home\\nTab 1 of 6'.*bounds=\[[0-9]*,\([0-9]*\)\].*/\1/p" "$dump" 2>/dev/null | head -1)
+  if [ -n "${tabbar_y:-}" ] && [ "$tabbar_y" -gt $((h / 2)) ] 2>/dev/null; then
+    y_from=$((tabbar_y - 40))
+  else
+    y_from=$((h * 80 / 100))
+  fi
+  y_to=$((y_from - h * 35 / 100))
+  [ "$y_to" -ge 0 ] || y_to=0
+  x=$((w / 2))
+  adb shell input swipe "$x" "$y_from" "$x" "$y_to" 320 > /dev/null 2>&1 || true
 }
 
 goto_setup() {
