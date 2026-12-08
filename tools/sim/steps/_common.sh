@@ -353,8 +353,17 @@ assert_labeltext_is_exposed() {
   # The card is behind a collapsed section: run 52's dump showed "Discovery / Network scan" as one
   # collapsed tile with no fields under it at all, and the step below went on to call Subnet missing.
   # Open it first, and take the card's own Apply control as proof the fields are really rendered.
-  tap_any "Network scan" > /dev/null 2>&1 || tap_any "فحص الشبكة" > /dev/null 2>&1 || true
-  sleep 1
+  # Run 55: the tile's own accessible label is the WHOLE row ("Discovery\nNetwork scan"), so the
+  # substring tap was refused and the card stayed shut. Try the row's labels in order - the full
+  # label first, then the halves - and stop as soon as the card's Apply control proves it opened.
+  local cand
+  for cand in "Discovery" "Network scan" "فحص الشبكة" "الاكتشاف"; do
+    tap_any "$cand" > /dev/null 2>&1 || true
+    sleep 1
+    if has_text "تطبيق" > /dev/null 2>&1 || has_text "Apply" > /dev/null 2>&1; then
+      break
+    fi
+  done
   ui dump --save "$ARTIFACTS/ui-labeltext.xml" \
       --selectors "$ARTIFACTS/ui-labeltext.selectors.txt" \
       > "$ARTIFACTS/screen-labeltext.txt" 2>&1 || true
