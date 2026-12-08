@@ -639,10 +639,18 @@ enter_print_flow() {
   if wait_text "معاينة المستند" 20 > /dev/null 2>&1 || wait_text "Document preview" 20 > /dev/null 2>&1; then
     pass "$step" "the shared PDF landed on the preview screen"
   elif wait_text "$name" 60 > /dev/null 2>&1; then
-    pass "$step" "the shared PDF reached the share confirm card"
-    tap_label "$step" "تعديل" "Edit" "the card's Edit control"
-    require_text "$step" "معاينة المستند" "Document preview" "the preview screen after Edit"
-    pass "$step" "the card's Edit opened the document preview"
+    # The file's own name is on the preview screen as well as on the card, so matching it is not proof
+    # of which screen this is. Run 56 matched the name on the PREVIEW screen, then failed looking for an
+    # Edit control that had never been there - and reported a missing control instead of the route it
+    # actually took. Ask which screen is up before naming it.
+    if has_text "معاينة المستند" > /dev/null 2>&1 || has_text "Document preview" > /dev/null 2>&1; then
+      pass "$step" "the shared PDF landed on the preview screen: preview before printing is on, so the confirm card is skipped"
+    else
+      pass "$step" "the shared PDF reached the share confirm card"
+      tap_label "$step" "تعديل" "Edit" "the card's Edit control"
+      require_text "$step" "معاينة المستند" "Document preview" "the preview screen after Edit"
+      pass "$step" "the card's Edit opened the document preview"
+    fi
   elif wait_text "الخطوة 1: اختيار الملف" 15 > /dev/null 2>&1 || wait_text "Step 1: choose a file" 15 > /dev/null 2>&1; then
     pass "$step" "the shared PDF landed on the print-source screen"
     if ! has_text "المستند المحدد" > /dev/null 2>&1 && ! has_text "Selected document" > /dev/null 2>&1; then
