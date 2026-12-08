@@ -86,6 +86,37 @@ wait_text() { ui wait-text "$1" --timeout "${2:-20}"; }
 has_text() { ui has-text "$1"; }
 tap_xy()   { ui tap-xy "$1" "$2"; }
 
+screen_size() {
+  # screen_size: "<width> <height>" from the device's own report, or nothing.
+  adb shell wm size 2>/dev/null \
+    | sed -n 's/.*Physical size: \([0-9]*x[0-9]*\).*/\1/p' | tr 'x' ' '
+}
+
+swipe_up_in_sheet() {
+  # swipe_up_in_sheet <times>: bring rows below the fold of a bottom sheet into view.
+  #
+  # This is the one gesture in the harness that uses coordinates, and it has to: the
+  # accessibility tree only ever shows what is on screen, so a row scrolled out of view has no
+  # node to select and there is no scroll action to name. Run 42 measured the cost of not
+  # having it - the All sections sheet opened, showed six of its fourteen rows, and Manual add
+  # is the eleventh, so the step failed looking for a row that was one swipe away.
+  #
+  # The numbers are fractions of the size the device reports, inside the lower part of the
+  # screen where a modal bottom sheet sits, so the same step works on any profile the rig runs.
+  # Returns 1 (and swipes nothing) if the device does not report a size.
+  local times="${1:-1}" w h x y_from y_to i
+  read -r w h <<< "$(screen_size)"
+  if [ -z "${w:-}" ] || [ -z "${h:-}" ]; then return 1; fi
+  x=$((w / 2))
+  y_from=$((h * 88 / 100))
+  y_to=$((h * 40 / 100))
+  for ((i = 0; i < times; i++)); do
+    adb shell input swipe "$x" "$y_from" "$x" "$y_to" 260 > /dev/null 2>&1 || true
+    sleep 1
+  done
+  return 0
+}
+
 step() {
   # step <label> <command...>: screenshot, run with a timeout, screenshot, record.
   local label="$1"; shift

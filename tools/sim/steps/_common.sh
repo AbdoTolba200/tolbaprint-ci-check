@@ -153,22 +153,41 @@ the Printers screen"
 open_manual_add() {
   # The Manual add destination is a secondary one: it is not drawn on the Printers screen at all.
   # app_destinations.dart puts it in group 'secondary', and app_shell.dart draws that group only in
-  # the sheet the compact bar's "More" tab opens. This used to look for it on the Printers screen and
-  # then behind a sheet labelled "Advanced sections", which is a label nothing in the app draws - it
-  # was a guess. Run 41 is what that guess cost: the app sat on the Printers screen with its own
-  # "Advanced discovery" label, the step looked for a different word, and the scenario failed with a
-  # message that blamed the Printers screen for a destination that was never on it.
+  # the sheet the compact bar's "More" tab opens, under the l10n title sectionsSheetTitle ("All
+  # sections"). Two runs were spent learning that shape, one defect each time:
+  #
+  #   run 41 looked for the row on the Printers screen and then behind a sheet called "Advanced
+  #   sections" - a label nothing in the app draws, so it could never have matched;
+  #   run 42 opened the sheet and still failed, because the sheet is a ListView that shows six of
+  #   its fourteen rows on this screen: Manual add is the eleventh, one swipe below the fold.
+  #
+  # So: open the sheet, prove it opened, then scroll until the row is really on screen, and only
+  # then tap it. A tap that matched a word somewhere else is what run 40 was.
   if tap_any "إضافة يدويًا" || tap_any "Manual add"; then
     sleep 1; return 0
   fi
-  if tap_any "المزيد" || tap_any "More"; then
-    sleep 1
+  if ! { tap_any "المزيد" || tap_any "More"; }; then
+    fail open-manual-add "neither the More tab nor an All sections sheet could be opened, so the \
+secondary destinations are unreachable from the screen the walk is on"
+  fi
+  sleep 1
+  if ! has_text "كل الأقسام" > /dev/null 2>&1 && ! has_text "All sections" > /dev/null 2>&1; then
+    fail open-manual-add "tapped the More tab but the All sections sheet did not open, so Manual add \
+has no row to tap"
+  fi
+  local i
+  for i in 1 2 3 4 5 6 7 8; do
     if tap_any "إضافة يدويًا" || tap_any "Manual add"; then
       sleep 1; return 0
     fi
-  fi
-  fail open-manual-add "the Manual add destination could not be opened: it is a secondary \
-destination behind the More tab's sheet, and neither that tab nor its row matched"
+    if ! swipe_up_in_sheet 1; then
+      fail open-manual-add "the All sections sheet is open but the device did not report a screen \
+size, so the list could not be scrolled to Manual add"
+    fi
+  done
+  fail open-manual-add "the All sections sheet opened and was scrolled eight times, and Manual add \
+was never on screen: the row exists in the sheet's list, so either it sits below what the sheet can \
+scroll to or its label changed"
 }
 
 fill_field() {
