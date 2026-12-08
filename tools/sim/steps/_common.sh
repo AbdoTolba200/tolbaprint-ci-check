@@ -151,19 +151,24 @@ the Printers screen"
 }
 
 open_manual_add() {
-  # The Manual add destination sits either on the Printers screen or behind the
-  # "Advanced sections" sheet, depending on how the shell groups destinations.
+  # The Manual add destination is a secondary one: it is not drawn on the Printers screen at all.
+  # app_destinations.dart puts it in group 'secondary', and app_shell.dart draws that group only in
+  # the sheet the compact bar's "More" tab opens. This used to look for it on the Printers screen and
+  # then behind a sheet labelled "Advanced sections", which is a label nothing in the app draws - it
+  # was a guess. Run 41 is what that guess cost: the app sat on the Printers screen with its own
+  # "Advanced discovery" label, the step looked for a different word, and the scenario failed with a
+  # message that blamed the Printers screen for a destination that was never on it.
   if tap_any "إضافة يدويًا" || tap_any "Manual add"; then
     sleep 1; return 0
   fi
-  if tap_any "أقسام متقدمة" || tap_any "Advanced sections"; then
+  if tap_any "المزيد" || tap_any "More"; then
     sleep 1
     if tap_any "إضافة يدويًا" || tap_any "Manual add"; then
       sleep 1; return 0
     fi
   fi
-  fail open-manual-add "neither the Manual add entry nor the Advanced sections sheet \
-could be opened from the Printers screen"
+  fail open-manual-add "the Manual add destination could not be opened: it is a secondary \
+destination behind the More tab's sheet, and neither that tab nor its row matched"
 }
 
 fill_field() {
