@@ -1607,10 +1607,19 @@ class FlutterFrontendActivity : FlutterActivity() {
                 repo.saveDiscoveredPrinter(printer)
                 val saved = repo.printers.first().firstOrNull { it.ip == host }
                     ?: error("PRINTER_SAVE_FAILED")
+                // A person who adds their only printer and then shares a file has already said which
+                // printer they mean; asking again on the share card is the app being pedantic at the
+                // moment they want to print. So a save makes its printer the default ONLY when nothing
+                // is default yet: a default the user chose stays default, and a second save never
+                // steals it.
+                if (repo.printers.first().none { it.isDefault }) {
+                    repo.setDefaultPrinter(saved.id)
+                }
+                val stored = repo.printers.first().firstOrNull { it.id == saved.id } ?: saved
                 mapOf(
                     "ok" to true,
-                    "printer" to FlutterUiBridgeMapper.printerSummary(saved).toMutableMap().apply {
-                        put("hotspots", repo.visualHotspots(saved))
+                    "printer" to FlutterUiBridgeMapper.printerSummary(stored).toMutableMap().apply {
+                        put("hotspots", repo.visualHotspots(stored))
                     }
                 )
             }
