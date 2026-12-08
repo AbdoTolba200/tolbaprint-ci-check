@@ -400,21 +400,32 @@ share_asset() {
   # count could not be read." Every print path in every scenario depends on this being a content://
   # URI, so this is not a harness detail, it is the difference between testing the app and testing
   # a permission denial.
-  adb shell content insert --uri content://media/external/file \
-      --bind _data:s:"$remote" \
+  # Run 45 measured that this insert never produced a row: _data is not settable from the shell on
+  # API 29+, so the query found nothing and every scenario silently fell back to file:// - a URI the
+  # app cannot open, which is the permission denial this whole fix exists to remove. The row is now
+  # created with relative_path and display_name, the bytes are written through the provider, and the
+  # URI is only used when the bytes read back. A fallback to file:// is recorded as a FAIL, not a
+  # PASS: a scenario whose file the app cannot open is not a measurement of the app.
+  local uri ins bytes
+  ins=$(adb shell content insert --uri content://media/external/file \
+      --bind relative_path:s:Download/ \
       --bind _display_name:s:"$(basename "$remote")" \
-      --bind mime_type:s:"$mime" > "$ARTIFACTS/media-scan.log" 2>&1 || true
-  sleep 2
-  local uri id
-  id=$(adb shell content query --uri content://media/external/file \
-        --projection _id --where "_data='$remote'" 2>/dev/null \
-        | sed -n 's/.*_id=\([0-9]*\).*/\1/p' | head -1 | tr -d '\r')
-  if [ -n "$id" ]; then
-    uri="content://media/external/file/$id"
-    pass "$step" "shared $remote as $uri"
+      --bind mime_type:s:"$mime" 2>&1)
+  printf '%s\n' "$ins" > "$ARTIFACTS/media-insert.log"
+  uri=$(printf '%s' "$ins" | sed -n 's/.*\(content:\/\/media[^ ]*\).*/\1/p' | head -1 | tr -d '\r')
+  if [ -n "$uri" ]; then
+    adb shell content write --uri "$uri" < "$local_file" > "$ARTIFACTS/media-write.log" 2>&1 || true
+    sleep 1
+    bytes=$(adb shell content read --uri "$uri" 2>/dev/null | wc -c | tr -d ' \r')
+    if [ "${bytes:-0}" -gt 100 ]; then
+      pass "$step" "shared $remote as $uri (MediaStore row, $bytes bytes read back through it)"
+    else
+      record "$step-media" FAIL "the MediaStore row $uri does not read back (${bytes:-0} bytes), so the app cannot open the file it is handed; falling back to file:// and every later step in this scenario is measuring a permission denial, not the app"
+      uri="file://$remote"
+    fi
   else
+    record "$step-media" FAIL "no MediaStore row was created for $remote (see media-insert.log), so the app is handed file:// and cannot open it; every later step in this scenario is measuring a permission denial, not the app"
     uri="file://$remote"
-    pass "$step" "shared $remote as $uri (MediaStore had no row, so this is the file:// fallback)"
   fi
   adb shell am force-stop "$PACKAGE" > /dev/null 2>&1 || true
   sleep 1
