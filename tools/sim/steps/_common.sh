@@ -54,9 +54,18 @@ tap_exact() {
 }
 
 tap_any() {
-  # tap_any <text>: exact match first, substring only if nothing matched exactly.
-  _tap_reporting "$1" --exact && return 0
-  _tap_reporting "$1"
+  # tap_any <text>: waits for the label to exist - as text or as a content description - then taps it.
+  # Nothing here looks once. A screen that has not laid out yet is not a screen without the control,
+  # and five runs tonight failed on that confusion. The wait is bounded and the bound is named in the
+  # failure the caller writes.
+  local label="$1" i
+  for i in $(seq 1 "${TAP_WAIT_SECONDS:-10}"); do
+    _tap_reporting "$label" --exact > /dev/null 2>&1 && return 0
+    _tap_reporting "$label" > /dev/null 2>&1 && return 0
+    ui tap-desc "$label" > /dev/null 2>&1 && return 0
+    sleep 1
+  done
+  return 1
 }
 
 _tap_reporting() {
@@ -79,7 +88,11 @@ fail() {
   shot "failed-$step" || true
   ui dump --save "$ARTIFACTS/ui-$step.xml" --selectors "$ARTIFACTS/ui-$step.selectors.txt" \
       > "$ARTIFACTS/screen-$step.txt" 2>&1 || true
-  record "$step" FAIL "$message"
+  # The row itself carries what was on screen. Main's rule, after five harness defects in one night:
+  # the next report answers "app or driver" in one look instead of costing another forty-minute run.
+  local nodes
+  nodes=$(sed -n '2,26p' "$ARTIFACTS/ui-$step.selectors.txt" 2>/dev/null | tr '\n' ' ')
+  record "$step" FAIL "$message -- nodes on screen: ${nodes:-unavailable}"
   echo "FAIL [$step]: $message" >&2
   echo "  screen: $ARTIFACTS/screen-$step.txt" >&2
   echo "  selectors on screen: $ARTIFACTS/ui-$step.selectors.txt" >&2
@@ -134,19 +147,26 @@ screen the app has not reached, so nothing after this would be measuring the app
 }
 
 require_text() {
-  # require_text <step> <ar> <en> <what it is>
-  local step="$1" ar="$2" en="$3" what="$4"
-  if wait_text "$ar" "$WAIT" > /dev/null 2>&1; then return 0; fi
-  if [ -n "$en" ] && wait_text "$en" "$WAIT" > /dev/null 2>&1; then return 0; fi
-  fail "$step" "expected $what and it never appeared (looked for \"$ar\" and \"$en\")"
+  # require_text <step> <ar> <en> <what it is>: waits, and looks at descriptions as well as text -
+  # every control that failed tonight carried its label as a content description.
+  local step="$1" ar="$2" en="$3" what="$4" i
+  for i in $(seq 1 "${WAIT:-15}"); do
+    ui dump --selectors "$ARTIFACTS/ui-require.txt" > /dev/null 2>&1 || true
+    if grep -qF "$ar" "$ARTIFACTS/ui-require.txt" 2>/dev/null; then return 0; fi
+    if [ -n "$en" ] && grep -qF "$en" "$ARTIFACTS/ui-require.txt" 2>/dev/null; then return 0; fi
+    sleep 1
+  done
+  fail "$step" "expected $what and it never appeared within ${WAIT}s (looked for \"$ar\" and \"$en\", \
+as text and as content description)"
 }
 
 tap_label() {
-  # tap_label <step> <ar> <en> <what it is>
+  # tap_label <step> <ar> <en> <what it is>: waits for the control, then taps it.
   local step="$1" ar="$2" en="$3" what="$4"
   if tap_any "$ar"; then pass "$step" "tapped $what"; return 0; fi
   if [ -n "$en" ] && tap_any "$en"; then pass "$step" "tapped $what"; return 0; fi
-  fail "$step" "could not tap $what: neither \"$ar\" nor \"$en\" is on screen"
+  fail "$step" "could not tap $what within ${TAP_WAIT_SECONDS:-10}s each: neither \"$ar\" nor \"$en\" \
+is on screen, as text or as a content description"
 }
 
 open_printers() {
