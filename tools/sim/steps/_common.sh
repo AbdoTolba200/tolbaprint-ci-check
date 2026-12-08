@@ -407,10 +407,22 @@ share_pdf() {
 }
 
 enter_print_flow() {
-  # enter_print_flow <step>: after the SEND intent, get to the setup screen.
+  # enter_print_flow <step>: after the SEND intent, get to the preview screen.
+  #
+  # The share does not land on the preview. It lands on the share confirm card, whose Edit control is
+  # the shipped route into it (share_confirm_screen._edit opens the file and then sets the preview
+  # section). Run 42 measured that for the file-preview step - 25 seconds waiting for "Document
+  # preview" while the card sat on the screen - and this function carried the same premise, so every
+  # scenario would have stopped here one step after the walk stopped there.
   local step="$1"
+  local name="${PDF_REMOTE##*/}"
   if wait_text "معاينة المستند" 20 > /dev/null 2>&1 || wait_text "Document preview" 20 > /dev/null 2>&1; then
     pass "$step" "the shared PDF landed on the preview screen"
+  elif wait_text "$name" 60 > /dev/null 2>&1; then
+    pass "$step" "the shared PDF reached the share confirm card"
+    tap_label "$step" "تعديل" "Edit" "the card's Edit control"
+    require_text "$step" "معاينة المستند" "Document preview" "the preview screen after Edit"
+    pass "$step" "the card's Edit opened the document preview"
   elif wait_text "الخطوة 1: اختيار الملف" 15 > /dev/null 2>&1 || wait_text "Step 1: choose a file" 15 > /dev/null 2>&1; then
     pass "$step" "the shared PDF landed on the print-source screen"
     if ! has_text "المستند المحدد" > /dev/null 2>&1 && ! has_text "Selected document" > /dev/null 2>&1; then
@@ -420,8 +432,8 @@ PDF was not picked up: the SEND intent was accepted and then dropped"
     tap_label "$step" "متابعة إلى المعاينة" "Continue to preview" "Continue to preview"
     require_text "$step" "معاينة المستند" "Document preview" "the preview screen"
   else
-    fail "$step" "the SEND intent started the app but neither the preview nor the \
-print-source screen appeared: the app accepts the share and shows nothing"
+    fail "$step" "the SEND intent started the app but neither the share card, the preview \
+nor the print-source screen appeared: the app accepts the share and shows nothing"
   fi
   tap_label "$step" "المتابعة للطباعة" "Continue to print" "Continue to print"
 }
