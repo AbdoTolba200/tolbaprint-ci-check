@@ -51,7 +51,8 @@ sleep 5
 dismiss_onboarding
 open_jobs
 require_text recovery-after-kill "سجل العمليات" "Job history" "the job history after the kill"
-assert_no_text recovery-after-kill "لا توجد مهام في السجل" "a job was submitted before the kill, so an empty history means it was lost"
+assert_no_text recovery-after-kill "لا توجد مهام في السجل" "a job was submitted before the kill, so an empty history means it was lost" \
+  "سجل العمليات" "Job history"
 
 rows=$(count_text "tolba-test.pdf")
 if [ "$rows" -eq 0 ]; then

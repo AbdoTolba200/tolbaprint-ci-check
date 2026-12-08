@@ -240,8 +240,20 @@ fill_field() {
   local how="by its label"
   if ! tap_any "$ar" && ! tap_any "$en"; then
     if ! tap_class "android.widget.EditText" "$index"; then
+      # The window size and the number of editable nodes it could see, in the row itself: run 47's
+      # failure read as a missing field when the truth was a viewport shrunk by the keyboard, and
+      # those two numbers would have said so at a glance.
+      local win edits
+      win=$(screen_size 2>/dev/null | tr ' ' 'x')
+      ui dump --save "$ARTIFACTS/ui-editable-$step.xml" \
+          --selectors "$ARTIFACTS/ui-editable-$step.selectors.txt" \
+          > "$ARTIFACTS/screen-editable-$step.txt" 2>&1 || true
+      edits=$(grep -o 'class="android.widget.EditText"' "$ARTIFACTS/ui-editable-$step.xml" 2>/dev/null \
+          | wc -l | tr -d ' ')
       fail "$step" "could not focus the field \"$ar\" / \"$en\": its label is not in the \
-accessibility tree and there is no editable node at index $index either"
+accessibility tree and there is no editable node at index $index either. The window is \
+${win:-unknown} and the tree held ${edits:-0} editable nodes, so a viewport that lost the field and a \
+field the app never published look different in this row"
     fi
     how="by field order (editable node $index), because its label is not in the tree"
     # A defect reported, never a pass earned. sim_runner fails a scenario that has any FAIL row,
@@ -279,7 +291,15 @@ set_protocol() {
   if ! tap_any "البروتوكول" && ! tap_any "Protocol"; then
     # Same reason as fill_field, and the same rule: the walk goes on, the defect is recorded.
     tap_class "android.widget.EditText" "$index" || \
-      fail "$step" "could not focus the protocol field: no label and no editable node at index $index"
+      local pwin pedits
+      pwin=$(screen_size 2>/dev/null | tr ' ' 'x')
+      ui dump --save "$ARTIFACTS/ui-protocol-$step.xml" \
+          --selectors "$ARTIFACTS/ui-protocol-$step.selectors.txt" \
+          > "$ARTIFACTS/screen-protocol-$step.txt" 2>&1 || true
+      pedits=$(grep -o 'class="android.widget.EditText"' "$ARTIFACTS/ui-protocol-$step.xml" 2>/dev/null \
+          | wc -l | tr -d ' ')
+      fail "$step" "could not focus the protocol field: no label and no editable node at index \
+$index. The window is ${pwin:-unknown} and the tree held ${pedits:-0} editable nodes"
     record "$step-field-label" FAIL "the app publishes no accessibility label for the protocol \
 field: its node is an EditText with empty text and empty content-desc, so the step had to focus it \
 by field order (editable node $index)"
@@ -618,13 +638,42 @@ wait_job_outcome() {
 }
 
 assert_no_text() {
-  # assert_no_text <step> <text> <why it must not be there>
-  local step="$1" text="$2" why="$3" f
+  # assert_no_text <step> <text> <why it must not be there> [marker that proves the screen...]
+  #
+  # Main's rule, 07:22: an absence is never reported from a screen the step did not reach. "Could
+  # not measure" and "measured, and it is missing" are different results, and only the second is a
+  # defect claim. Run 47 is why - a step recorded "labelText does not reach the accessibility tree"
+  # about a card that had never been on screen, because it dumped the top of a page that never
+  # scrolled.
+  #
+  # Two guards. The tree must carry at least three nodes with a text, description or id, which no
+  # blank screen, dialog or other app does; and when the caller passes markers, one of them must be
+  # on the screen, because that is the caller naming the screen the absence is about.
+  local step="$1" text="$2" why="$3" f count m ok proof=""
+  shift 3
   f=$(dump_screen "absent-$step")
+  count=$(sed -n '1s/.*, \([0-9][0-9]*\) with a text.*/\1/p' "$ARTIFACTS/screen-absent-$step.txt" 2>/dev/null)
+  count="${count:-0}"
+  if [ "$count" -lt 3 ]; then
+    fail "$step" "could not measure whether \"$text\" is absent: the accessibility tree read here \
+carried $count nodes with a text, description or id, so no real screen was on it. Absence is never \
+reported from a screen the step did not reach"
+  fi
+  if [ "$#" -gt 0 ]; then
+    ok=0
+    for m in "$@"; do
+      if grep -qF -- "$m" "$f" 2>/dev/null; then ok=1; proof="$m"; break; fi
+    done
+    if [ "$ok" -ne 1 ]; then
+      fail "$step" "could not measure whether \"$text\" is absent: none of the markers that prove \
+the screen this check is about is on it ($*). Absence is never reported from a screen the step did \
+not reach"
+    fi
+  fi
   if grep -qF -- "$text" "$f" 2>/dev/null; then
     fail "$step" "$why (found \"$text\" on screen)"
   fi
-  pass "$step" "no \"$text\" on screen"
+  pass "$step" "no \"$text\" on screen, in a tree of $count nodes with a text, description or id$([ -n "$proof" ] && printf ', on the screen proved by \"%s\"' "$proof")"
 }
 
 text_counts() {

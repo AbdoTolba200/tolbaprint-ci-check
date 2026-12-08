@@ -40,7 +40,10 @@ if [ "$outcome" != failed ]; then
 المهمة\"), got \"$outcome\". A device that answered 0x0406 did not fail to be reached"
 fi
 pass refuses-job "the refusal is reported as a failed job"
-assert_no_text refuses-job "$JOB_COMPLETED_AR" "a refused job must never be shown as completed"
-assert_no_text refuses-job "$JOB_UNREACHABLE_AR" "the device answered, so the app must not report it as unreachable"
-assert_no_text refuses-job "$JOB_UNREACHABLE_EN" "the device answered, so the app must not report it as unreachable"
+assert_no_text refuses-job "$JOB_COMPLETED_AR" "a refused job must never be shown as completed" \
+  "$JOB_FAILED_AR" "$JOB_FAILED_EN"
+assert_no_text refuses-job "$JOB_UNREACHABLE_AR" "the device answered, so the app must not report it as unreachable" \
+  "$JOB_FAILED_AR" "$JOB_FAILED_EN"
+assert_no_text refuses-job "$JOB_UNREACHABLE_EN" "the device answered, so the app must not report it as unreachable" \
+  "$JOB_FAILED_AR" "$JOB_FAILED_EN"
 echo "PASS refuses-job"

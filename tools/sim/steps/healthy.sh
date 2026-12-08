@@ -68,5 +68,6 @@ printer (no \"مؤكدة من الطابعة\" / \"Confirmed by printer\"), so a
 printer-confirmed result from an estimate"
 fi
 pass healthy "the completed state is labelled as confirmed by the printer"
-assert_no_text healthy "$JOB_FAILED_AR" "a completed job must not also show a failure line"
+assert_no_text healthy "$JOB_FAILED_AR" "a completed job must not also show a failure line" \
+  "$JOB_CONFIRMED_AR" "$JOB_CONFIRMED_EN"
 echo "PASS healthy"
