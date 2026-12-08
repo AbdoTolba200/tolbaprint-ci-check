@@ -14,6 +14,73 @@ use crate::duplicate_suppression::{duplicate_suppression_for, DuplicateSuppressi
 const IPP_VERSION_MAJOR: u8 = 0x01;
 const IPP_VERSION_MINOR: u8 = 0x01;
 
+/// ipp-versions-supported, remembered per printer as the two bytes every request carries.
+///
+/// 1.1 is the floor and the default: every printer that speaks IPP accepts it, so a printer that
+/// never advertises 2.0 must not see a failed request before the working one. The value is keyed by
+/// the printer's host rather than held in one global, because one printer advertising 2.0 says
+/// nothing about the printer in the next room.
+fn version_registry() -> &'static Mutex<HashMap<String, [u8; 2]>> {
+    static REGISTRY: OnceLock<Mutex<HashMap<String, [u8; 2]>>> = OnceLock::new();
+    REGISTRY.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// The host part of an ipp(s) URI, lowercased and without the port: the key a printer is remembered by.
+fn version_host_key(printer_uri: &str) -> String {
+    let after_scheme = printer_uri
+        .split_once("://")
+        .map(|(_, rest)| rest)
+        .unwrap_or(printer_uri);
+    let authority = after_scheme.split('/').next().unwrap_or(after_scheme);
+    let host = match authority.rsplit_once(':') {
+        Some((host, port)) if !host.is_empty() && port.chars().all(|c| c.is_ascii_digit()) => host,
+        _ => authority,
+    };
+    host.to_ascii_lowercase()
+}
+
+/// The version bytes for a request to this printer: what it advertised, or 1.1 when it never did.
+fn request_version_bytes(printer_uri: &str) -> [u8; 2] {
+    version_registry()
+        .lock()
+        .ok()
+        .and_then(|registry| registry.get(&version_host_key(printer_uri)).copied())
+        .unwrap_or([IPP_VERSION_MAJOR, IPP_VERSION_MINOR])
+}
+
+/// Remembers the highest IPP version both sides speak, read from a Get-Printer-Attributes answer.
+///
+/// Silent by design: an absent, unreadable or unrecognised value leaves 1.1 in place instead of
+/// failing the probe, because 1.1 is what the app has always sent and it works everywhere.
+fn adopt_ipp_version(printer_uri: &str, attributes: &[IppAttributeEntry]) {
+    let mut highest = (IPP_VERSION_MAJOR, IPP_VERSION_MINOR);
+    for entry in attributes {
+        if !entry.name.eq_ignore_ascii_case("ipp-versions-supported") {
+            continue;
+        }
+        for token in entry.value.split(|c: char| c == ',' || c.is_whitespace()) {
+            let mut parts = token.trim().split('.');
+            let (Some(major), Some(minor)) = (parts.next(), parts.next()) else {
+                continue;
+            };
+            let (Ok(major), Ok(minor)) = (major.parse::<u8>(), minor.parse::<u8>()) else {
+                continue;
+            };
+            if (major, minor) > highest {
+                highest = (major, minor);
+            }
+        }
+    }
+    // Only a version this engine actually speaks is adopted. 2.0 is the one that exists today; a
+    // printer offering 3.0 does not make 3.0 safe to send.
+    if highest != (2, 0) {
+        return;
+    }
+    if let Ok(mut registry) = version_registry().lock() {
+        registry.insert(version_host_key(printer_uri), [2, 0]);
+    }
+}
+
 const OP_PRINT_JOB: u16 = 0x0002;
 const OP_GET_PRINTER_ATTRIBUTES: u16 = 0x000B;
 const OP_GET_JOB_ATTRIBUTES: u16 = 0x0009;
@@ -1461,6 +1528,11 @@ fn execute_ipp_operation(
         }
     };
 
+    if operation == "Get-Printer-Attributes" {
+        // The answer to this request is where a printer says which IPP versions it speaks, and every
+        // later request to this printer carries the result. The probe itself always goes out at 1.1.
+        adopt_ipp_version(&normalized.printer_uri, &parsed.attributes);
+    }
     apply_parsed_response(&mut result, &parsed);
     let copies_supported_values = extract_attribute_values(&result.attributes, "copies-supported");
     result.copies_supported_reported = !copies_supported_values.is_empty();
@@ -1782,6 +1854,10 @@ fn build_get_printer_attributes_request_with(
         "printer-state-reasons",
         "printer-is-accepting-jobs",
         "printer-make-and-model",
+        // Which IPP versions the printer speaks. The probe asks at 1.1 and the answer decides the
+        // two version bytes of every later request to this printer; a filtered reply omits any
+        // attribute not named here, so without this line the negotiation could never happen.
+        "ipp-versions-supported",
         "copies-supported",
         "document-format-supported",
         "media-supported",
@@ -1850,8 +1926,9 @@ fn build_get_printer_attributes_request_with(
 
 fn build_get_job_attributes_request(printer_uri: &str, job_id: i32, request_id: u32) -> Vec<u8> {
     let mut out = Vec::new();
-    out.push(IPP_VERSION_MAJOR);
-    out.push(IPP_VERSION_MINOR);
+    let [version_major, version_minor] = request_version_bytes(printer_uri);
+    out.push(version_major);
+    out.push(version_minor);
     write_u16(&mut out, OP_GET_JOB_ATTRIBUTES);
     write_u32(&mut out, request_id);
 
@@ -1895,8 +1972,9 @@ fn build_get_job_attributes_request(printer_uri: &str, job_id: i32, request_id: 
 /// app shows. No job-id: this asks about every job on the printer.
 fn build_get_jobs_request(printer_uri: &str, request_id: u32) -> Vec<u8> {
     let mut out = Vec::new();
-    out.push(IPP_VERSION_MAJOR);
-    out.push(IPP_VERSION_MINOR);
+    let [version_major, version_minor] = request_version_bytes(printer_uri);
+    out.push(version_major);
+    out.push(version_minor);
     write_u16(&mut out, OP_GET_JOBS);
     write_u32(&mut out, request_id);
 
@@ -1945,8 +2023,9 @@ fn build_release_job_request(
     request_id: u32,
 ) -> Vec<u8> {
     let mut out = Vec::new();
-    out.push(IPP_VERSION_MAJOR);
-    out.push(IPP_VERSION_MINOR);
+    let [version_major, version_minor] = request_version_bytes(printer_uri);
+    out.push(version_major);
+    out.push(version_minor);
     write_u16(&mut out, OP_RELEASE_JOB);
     write_u32(&mut out, request_id);
 
@@ -2844,8 +2923,9 @@ fn build_cancel_job_request(
     request_id: u32,
 ) -> Vec<u8> {
     let mut out = Vec::new();
-    out.push(IPP_VERSION_MAJOR);
-    out.push(IPP_VERSION_MINOR);
+    let [version_major, version_minor] = request_version_bytes(printer_uri);
+    out.push(version_major);
+    out.push(version_minor);
     write_u16(&mut out, OP_CANCEL_JOB);
     write_u32(&mut out, request_id);
 
@@ -2890,8 +2970,9 @@ fn build_print_job_request(
 ) -> (Vec<u8>, IppRequestDiagnostics) {
     let mut out = Vec::new();
     let mut diag = IppRequestDiagnostics::default();
-    out.push(IPP_VERSION_MAJOR);
-    out.push(IPP_VERSION_MINOR);
+    let [version_major, version_minor] = request_version_bytes(printer_uri);
+    out.push(version_major);
+    out.push(version_minor);
     write_u16(&mut out, OP_PRINT_JOB);
     write_u32(&mut out, request_id);
 
@@ -6993,5 +7074,84 @@ mod malformed_reply_tests {
         assert_eq!(decode_ipp_value(TAG_ENUM, &[]), "");
         // A real value is unchanged.
         assert_eq!(decode_ipp_value(TAG_ENUM, &5i32.to_be_bytes()), "5");
+    }
+
+    fn version_entry(value: &str) -> IppAttributeEntry {
+        IppAttributeEntry {
+            group: "printer-attributes".to_string(),
+            name: "ipp-versions-supported".to_string(),
+            value: value.to_string(),
+            value_tag: "keyword".to_string(),
+        }
+    }
+
+    fn print_request_head(uri: &str) -> [u8; 2] {
+        let (request, _) = build_print_job_request(
+            uri,
+            7,
+            "doc",
+            "application/pdf",
+            b"%PDF-1.4\n",
+            1,
+            &IppJobOptions::default(),
+        );
+        [request[0], request[1]]
+    }
+
+    /// The defect this closes: the app posted 1.1 to a printer that advertises 1.1 and 2.0, and no
+    /// code anywhere read ipp-versions-supported. Now the answer decides the two bytes of the next
+    /// request, while the probe that asked the question still goes out at 1.1.
+    #[test]
+    fn row_ipp_version_a_printer_listing_2_0_gets_2_0_after_the_probe() {
+        let uri = "ipp://10.90.1.1:631/ipp/print";
+        assert_eq!(request_version_bytes(uri), [0x01, 0x01]);
+        adopt_ipp_version(uri, &[version_entry("1.1,2.0")]);
+        assert_eq!(print_request_head(uri), [0x02, 0x00]);
+        assert_eq!(&build_get_printer_attributes_request(uri, 8)[0..2], &[0x01, 0x01]);
+    }
+
+    /// A printer that lists only 1.1 must never see a 2.0 request: the fallback is silent, and it is
+    /// the same two bytes the app has always sent.
+    #[test]
+    fn row_ipp_version_a_printer_listing_only_1_1_keeps_1_1() {
+        let uri = "ipp://10.90.1.2:631/ipp/print";
+        adopt_ipp_version(uri, &[version_entry("1.1")]);
+        assert_eq!(print_request_head(uri), [0x01, 0x01]);
+    }
+
+    /// Absent, unreadable, and versions this engine does not speak all leave 1.1 in place. 3.0 is
+    /// listed here because adopting it would be worse than the defect: the app would post a version
+    /// no builder was written for.
+    #[test]
+    fn row_ipp_version_an_absent_unreadable_or_unknown_answer_keeps_1_1() {
+        let uri = "ipp://10.90.1.3:631/ipp/print";
+        adopt_ipp_version(uri, &[]);
+        assert_eq!(request_version_bytes(uri), [0x01, 0x01]);
+        adopt_ipp_version(uri, &[version_entry("two point zero")]);
+        assert_eq!(request_version_bytes(uri), [0x01, 0x01]);
+        adopt_ipp_version(uri, &[version_entry("3.0")]);
+        assert_eq!(request_version_bytes(uri), [0x01, 0x01]);
+    }
+
+    /// One printer advertising 2.0 says nothing about the printer in the next room, so the answer is
+    /// remembered per host and not in one global.
+    #[test]
+    fn row_ipp_version_one_printers_2_0_does_not_move_another_printer() {
+        adopt_ipp_version("ipp://10.90.1.4:631/ipp/print", &[version_entry("1.1,2.0")]);
+        assert_eq!(request_version_bytes("ipp://10.90.1.4/ipp/print"), [0x02, 0x00]);
+        assert_eq!(request_version_bytes("ipp://10.90.1.5:631/ipp/print"), [0x01, 0x01]);
+    }
+
+    /// A filtered reply carries only the attributes named in the request, so the probe has to ask for
+    /// the one it negotiates on or the answer could never arrive.
+    #[test]
+    fn row_ipp_version_the_probe_asks_for_the_attribute_it_negotiates_on() {
+        let request = build_get_printer_attributes_request("ipp://10.90.1.6:631/ipp/print", 9);
+        let text = String::from_utf8_lossy(&request);
+        assert!(
+            text.contains("ipp-versions-supported"),
+            "the Get-Printer-Attributes request does not name ipp-versions-supported, so a filtered \
+reply can never carry it"
+        );
     }
 }
