@@ -673,7 +673,19 @@ not reach"
   if grep -qF -- "$text" "$f" 2>/dev/null; then
     fail "$step" "$why (found \"$text\" on screen)"
   fi
-  pass "$step" "no \"$text\" on screen, in a tree of $count nodes with a text, description or id$([ -n "$proof" ] && printf ', on the screen proved by \"%s\"' "$proof")"
+  # Main, 07:22: the markers for the checks that have none come from the run's own dumps, not from
+  # the code. So a check without markers prints the first four texts it read, which is a by-product
+  # of the dump it had to take anyway, and the next commit sets those markers from what this printed.
+  local texts=""
+  if [ -z "$proof" ]; then
+    texts=$(grep -oE "(text|desc)='[^']+'" "$ARTIFACTS/screen-absent-$step.txt" 2>/dev/null \
+        | sed -e "s/^[a-z]*='//" -e "s/'$//" | head -4 | paste -sd'|' - | sed -e 's/|/ | /g')
+  fi
+  if [ -n "$proof" ]; then
+    pass "$step" "no \"$text\" on screen, in a tree of $count nodes with a text, description or id, on the screen proved by \"$proof\""
+  else
+    pass "$step" "no \"$text\" on screen, in a tree of $count nodes with a text, description or id. This check names no marker yet, so here is what the screen it read actually said: $texts"
+  fi
 }
 
 text_counts() {
