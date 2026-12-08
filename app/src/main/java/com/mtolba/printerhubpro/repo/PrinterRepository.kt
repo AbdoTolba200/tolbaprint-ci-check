@@ -9416,10 +9416,7 @@ class PrinterRepository(
             put("securityLockEnabled", securityLockEnabled)
             put("privacyLogEnabled", privacyLogEnabled)
             put("foregroundFriendlyTasks", foregroundFriendlyTasks)
-            put("showDynamicCapabilities", showDynamicCapabilities)
-            put("autoRotate", autoRotate)
             put("previewBeforePrint", previewBeforePrint)
-            put("printFrameworkEnabled", printFrameworkEnabled)
             put("localWebServiceEnabled", localWebServiceEnabled)
             put("localWebServicePort", localWebServicePort)
             put("localWebServicePairingRequired", localWebServicePairingRequired)
@@ -9631,10 +9628,7 @@ class PrinterRepository(
             securityLockEnabled = optBoolean("securityLockEnabled", false),
             privacyLogEnabled = optBoolean("privacyLogEnabled", true),
             foregroundFriendlyTasks = optBoolean("foregroundFriendlyTasks", true),
-            showDynamicCapabilities = optBoolean("showDynamicCapabilities", true),
-            autoRotate = optBoolean("autoRotate", true),
             previewBeforePrint = optBoolean("previewBeforePrint", true),
-            printFrameworkEnabled = optBoolean("printFrameworkEnabled", false),
             localWebServiceEnabled = optBoolean("localWebServiceEnabled", false),
             localWebServicePort = optInt("localWebServicePort", 18737),
             localWebServicePairingRequired = optBoolean("localWebServicePairingRequired", true),

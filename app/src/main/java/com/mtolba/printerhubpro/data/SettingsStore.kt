@@ -134,10 +134,7 @@ class SettingsStore(private val context: Context) {
         val securityLockEnabled = booleanPreferencesKey("securityLockEnabled")
         val privacyLogEnabled = booleanPreferencesKey("privacyLogEnabled")
         val foregroundFriendlyTasks = booleanPreferencesKey("foregroundFriendlyTasks")
-        val showDynamicCapabilities = booleanPreferencesKey("showDynamicCapabilities")
-        val autoRotate = booleanPreferencesKey("autoRotate")
         val previewBeforePrint = booleanPreferencesKey("previewBeforePrint")
-        val printFrameworkEnabled = booleanPreferencesKey("printFrameworkEnabled")
         val localWebServiceEnabled = booleanPreferencesKey("localWebServiceEnabled")
         val localWebServicePort = intPreferencesKey("localWebServicePort")
         val localWebServicePairingRequired = booleanPreferencesKey("localWebServicePairingRequired")
@@ -330,10 +327,7 @@ class SettingsStore(private val context: Context) {
         prefs[Keys.securityLockEnabled] = settings.securityLockEnabled
         prefs[Keys.privacyLogEnabled] = settings.privacyLogEnabled
         prefs[Keys.foregroundFriendlyTasks] = settings.foregroundFriendlyTasks
-        prefs[Keys.showDynamicCapabilities] = settings.showDynamicCapabilities
-        prefs[Keys.autoRotate] = settings.autoRotate
         prefs[Keys.previewBeforePrint] = settings.previewBeforePrint
-        prefs[Keys.printFrameworkEnabled] = settings.printFrameworkEnabled
         prefs[Keys.localWebServiceEnabled] = settings.localWebServiceEnabled
         prefs[Keys.localWebServicePort] = settings.localWebServicePort
         prefs[Keys.localWebServicePairingRequired] = settings.localWebServicePairingRequired
@@ -399,10 +393,7 @@ class SettingsStore(private val context: Context) {
             securityLockEnabled = this[Keys.securityLockEnabled] ?: false,
             privacyLogEnabled = this[Keys.privacyLogEnabled] ?: true,
             foregroundFriendlyTasks = this[Keys.foregroundFriendlyTasks] ?: true,
-            showDynamicCapabilities = this[Keys.showDynamicCapabilities] ?: true,
-            autoRotate = this[Keys.autoRotate] ?: true,
             previewBeforePrint = this[Keys.previewBeforePrint] ?: true,
-            printFrameworkEnabled = this[Keys.printFrameworkEnabled] ?: false,
             localWebServiceEnabled = this[Keys.localWebServiceEnabled] ?: false,
             localWebServicePort = this[Keys.localWebServicePort] ?: 18737,
             localWebServicePairingRequired = this[Keys.localWebServicePairingRequired] ?: true,

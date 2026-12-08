@@ -916,11 +916,6 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
         child: PillSelector<ThemeMode>(
           items: [
             PillSelectorItem(
-              value: ThemeMode.system,
-              label: l10n.settingsThemeAuto,
-              icon: Icons.settings_suggest_rounded,
-            ),
-            PillSelectorItem(
               value: ThemeMode.light,
               label: l10n.settingsThemeLight,
               icon: Icons.light_mode_rounded,

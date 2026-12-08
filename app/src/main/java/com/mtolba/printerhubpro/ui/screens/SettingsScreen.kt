@@ -92,11 +92,8 @@ fun SettingsScreen(
     val securityLock = remember(settings.securityLockEnabled) { mutableStateOf(settings.securityLockEnabled) }
     val privacyLog = remember(settings.privacyLogEnabled) { mutableStateOf(settings.privacyLogEnabled) }
     val foreground = remember(settings.foregroundFriendlyTasks) { mutableStateOf(settings.foregroundFriendlyTasks) }
-    val dynamicCaps = remember(settings.showDynamicCapabilities) { mutableStateOf(settings.showDynamicCapabilities) }
     val preferredVendor = remember(settings.preferredVendorFilter) { mutableStateOf(settings.preferredVendorFilter) }
-    val autoRotate = remember(settings.autoRotate) { mutableStateOf(settings.autoRotate) }
     val previewBeforePrint = remember(settings.previewBeforePrint) { mutableStateOf(settings.previewBeforePrint) }
-    val frameworkEnabled = remember(settings.printFrameworkEnabled) { mutableStateOf(settings.printFrameworkEnabled) }
     val pdfPreset = remember(settings.pdfPresetName) { mutableStateOf(settings.pdfPresetName) }
     val imagePreset = remember(settings.imagePresetName) { mutableStateOf(settings.imagePresetName) }
     val textPreset = remember(settings.textPresetName) { mutableStateOf(settings.textPresetName) }
@@ -138,10 +135,7 @@ fun SettingsScreen(
             securityLockEnabled = securityLock.value,
             privacyLogEnabled = privacyLog.value,
             foregroundFriendlyTasks = foreground.value,
-            showDynamicCapabilities = dynamicCaps.value,
-            autoRotate = autoRotate.value,
             previewBeforePrint = previewBeforePrint.value,
-            printFrameworkEnabled = frameworkEnabled.value,
             localWebServiceEnabled = localWebEnabled.value,
             localWebServicePort = localWebPort.value.toIntOrNull()?.coerceIn(1025, 65535) ?: 18737,
             localWebServicePairingRequired = localWebPairing.value,
@@ -204,8 +198,6 @@ fun SettingsScreen(
                     SettingsToggleRow("طلب تأكيد قبل الطباعة", "يتطلب تأكيدًا قبل إرسال المهمة", askBeforePrint.value) { askBeforePrint.value = it }
                     SettingsToggleRow("إعادة استخدام آخر إعدادات", "ابدأ بآخر بروتوكول وخيارات ورق مستخدمة", useLastSettings.value) { useLastSettings.value = it }
                     SettingsToggleRow("حفظ الملفات الأخيرة", "الاحتفاظ بقائمة محلية للملفات الأخيرة", saveRecentFiles.value) { saveRecentFiles.value = it }
-                    SettingsToggleRow("إطار طباعة أندرويد", "السماح بمسار إطار النظام عند التوافق", frameworkEnabled.value) { frameworkEnabled.value = it }
-                    SettingsToggleRow("تدوير تلقائي", "ضبط الاتجاه الافتراضي تلقائيًا", autoRotate.value) { autoRotate.value = it }
                     SettingsToggleRow("متابعة مهام IPP", "متابعة حالة المهمة مباشرة من الطابعة عبر IPP بدل التقدير الزمني", ippPolling.value) { ippPolling.value = it }
                 }
 
@@ -276,7 +268,6 @@ fun SettingsScreen(
                     SettingsToggleRow("SNMP", "تفعيل قراءة القدرات والحالة عبر SNMP", snmp.value) { snmp.value = it }
                     SettingsToggleRow("بروفايلات الشركات البديلة", "تطبيق بروفايلات معروفة للأجهزة المحدودة", vendorFallback.value) { vendorFallback.value = it }
                     SettingsToggleRow("بصمة متقدمة", "تحليل أعمق لنقاط الاتصال", webFingerprint.value) { webFingerprint.value = it }
-                    SettingsToggleRow("قدرات ديناميكية", "عرض القدرات المستنتجة من البروتوكول في الواجهة", dynamicCaps.value) { dynamicCaps.value = it }
                 }
             }
 

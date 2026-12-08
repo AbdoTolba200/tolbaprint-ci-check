@@ -11,6 +11,7 @@ import 'package:tolbaprint_flutter_ui/src/screens/diagnostics_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/settings_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/banner.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/info_tile.dart';
+import 'package:tolbaprint_flutter_ui/src/widgets/pill_selector.dart';
 
 /// Settings-cluster acceptance tests (S5: settings / diagnostics / AI).
 ///
@@ -194,14 +195,14 @@ void main() {
       expect(bridge.settings.themeMode, ThemeMode.light);
       expect(calls['saveAppSettings']!['darkMode'], false);
 
-      await tester.tap(find.text('تلقائي'));
-      await tester.pump(const Duration(milliseconds: 800));
-      // The bridge keeps what the user picked: "system" stays system in memory,
-      // and only the stored value is the backend's darkMode boolean (false here).
-      // A relaunch cannot restore "system" from that boolean and comes back
-      // light — a real wart, on the page, not this test's to paper over.
-      expect(bridge.settings.themeMode, ThemeMode.system);
-      expect(calls['saveAppSettings']!['darkMode'], false);
+      // The Automatic pill is gone. This test used to tap it and then record, in its own words, that
+      // a relaunch could not restore "system" from the backend's darkMode boolean and came back
+      // light - a control that could not keep the choice it offered. The appearance control now
+      // offers exactly the two states the host can store, and no third.
+      final appearance =
+          tester.widget<PillSelector<ThemeMode>>(find.byType(PillSelector<ThemeMode>));
+      expect(appearance.items.map((i) => i.value), [ThemeMode.light, ThemeMode.dark]);
+      expect(find.text('تلقائي'), findsNothing);
 
       bridge.dispose();
     });

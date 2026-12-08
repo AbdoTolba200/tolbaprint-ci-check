@@ -445,7 +445,7 @@ private fun buildDiagnosticReport(
         appendLine("${res.getString(R.string.lab_no_extra_details_body)}:")
         appendLine(printer.lastStatusDetails.ifBlank { "-" })
         appendLine("${res.getString(R.string.report_label_jobs)}: الإجمالي=${relatedJobs.size}، الناجح=$successCount، الفاشل=$failCount")
-        appendLine("${res.getString(R.string.report_label_settings)}: المهلة=${settings.timeoutMs}م.ث، SNMP=${settings.snmpEnabled}، البديل=${settings.vendorFallbackEnabled}، إطار النظام=${settings.printFrameworkEnabled}")
+        appendLine("${res.getString(R.string.report_label_settings)}: المهلة=${settings.timeoutMs}م.ث، SNMP=${settings.snmpEnabled}، البديل=${settings.vendorFallbackEnabled}")
         appendLine("${res.getString(R.string.report_label_app)}: ${appFingerprint.applicationId} ${appFingerprint.versionName} / ${appFingerprint.buildType}")
         appendLine("${res.getString(R.string.report_label_device)}: ${appFingerprint.deviceName} / أندرويد ${appFingerprint.androidVersion}")
     }
