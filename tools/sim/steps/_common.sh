@@ -117,11 +117,23 @@ def tall(n):
     return (n[6] - n[4]) >= min_h and (n[5] - n[3]) >= 1
 def matches(n):
     return any(w in n[0] or w in n[1] for w in wants)
-def tap(n):
+def tap(n, why=''):
     x, y = (n[3] + n[5]) // 2, (n[4] + n[6]) // 2
     rc = subprocess.run([os.environ.get('ADB', 'adb'), 'shell', 'input', 'tap', str(x), str(y)]).returncode
     if rc == 0:
-        print("tapped %r at %d,%d" % ((n[1] or n[0]).split(chr(10))[0], x, y))
+        print("tapped %r at %d,%d%s" % ((n[1] or n[0]).split(chr(10))[0], x, y, why))
+    return 0 if rc == 0 else 1
+def tap_own_box(n):
+    # The label of a form field is its own semantics node in Flutter, sitting in the same box as the
+    # EditText, and nothing clickable holds it - so the walk-up below finds no holder and the field is
+    # never focused. Run 67 typed the host into the Protocol control and the port into Notes because
+    # of it. The box is at least TAPPABLE_MIN_HEIGHT tall, so the tap lands on the field; it is placed
+    # low in the box, where the input line and its hint are, not on the floating label above it.
+    x, y = (n[3] + n[5]) // 2, n[6] - 4
+    rc = subprocess.run([os.environ.get('ADB', 'adb'), 'shell', 'input', 'tap', str(x), str(y)]).returncode
+    if rc == 0:
+        print("tapped %r at %d,%d (its own box: no clickable node holds it)"
+              % ((n[1] or n[0]).split(chr(10))[0], x, y))
     return 0 if rc == 0 else 1
 for n in nodes:
     if n[2] and tall(n) and matches(n):
@@ -133,6 +145,9 @@ for n in nodes:
                    if h[2] and tall(h) and h[3] <= cx <= h[5] and h[4] <= cy <= h[6]]
         if holders:
             sys.exit(tap(min(holders, key=lambda h: (h[5] - h[3]) * (h[6] - h[4]))))
+for n in nodes:
+    if tall(n) and matches(n):
+        sys.exit(tap_own_box(n))
 sys.exit(1)
 PY
 }
@@ -473,13 +488,15 @@ accessibility tree and there is no editable node at index $index either. The win
 ${win:-unknown} and the tree held ${edits:-0} editable nodes, so a viewport that lost the field and a \
 field the app never published look different in this row"
     fi
-    how="by field order (editable node $index), because its label is not in the tree"
+    how="by field order (editable node $index), because no tappable node carries its label"
     # A defect reported, never a pass earned. sim_runner fails a scenario that has any FAIL row,
     # so the walk continues to the printer and the job still goes red naming the field: a screen
-    # reader on this screen says "edit box" and nothing else.
-    record "$step-field-label" FAIL "the app publishes no accessibility label for the \"$ar\" / \
-\"$en\" field: its node is an EditText with empty text and empty content-desc, so the step had to \
-focus it by field order (editable node $index)"
+    # reader on this screen says "edit box" and nothing else. Run 67 showed the wording matters:
+    # it claimed the app published no label at all while the dump held "IP or hostname" as its own
+    # node, and the truth was that the harness refused to tap a label nothing clickable held.
+    record "$step-field-label" FAIL "no node the step can tap carries the label \"$ar\" / \"$en\" \
+for this field (it is absent from the tree, or present as a sliver under ${TAPPABLE_MIN_HEIGHT:-24}px), \
+so the step focused it by field order (editable node $index)"
   fi
   sleep 1
   # A space in the value is the one thing `adb shell input text` cannot carry: the shell splits it into
