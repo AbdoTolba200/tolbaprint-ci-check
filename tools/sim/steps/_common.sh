@@ -179,6 +179,26 @@ _page_swipe() {
   adb shell input swipe "$x" "$y_from" "$x" "$y_to" 300 > /dev/null 2>&1 || true
 }
 
+_scroll_back() {
+  # _scroll_back: one swipe DOWN inside the page, to bring what is above the fold back into view.
+  local w h
+  read -r w h <<< "$(screen_size)"
+  [ -n "${w:-}" ] && [ -n "${h:-}" ] || return 1
+  adb shell input swipe "$((w / 2))" "$((h * 30 / 100))" "$((w / 2))" "$((h * 70 / 100))" 300 \
+    > /dev/null 2>&1 || true
+}
+
+scroll_to_top() {
+  # scroll_to_top: back to the top of a scrolling form before looking for a field. The keyboard goes
+  # first - a swipe across it types into the focused field (run 70) - and the list clamps at its end,
+  # so three swipes cannot overshoot.
+  hide_keyboard
+  local i
+  for i in 1 2 3; do
+    _scroll_back
+  done
+}
+
 _scroll_content() {
   # _scroll_content [start-percent]: one swipe up inside the page's content area. The keyboard is
   # dismissed first for the same reason as _page_swipe: a swipe across it types into the focused
@@ -487,8 +507,22 @@ fill_field() {
   # its own detail, because a field label missing from the tree is a defect that must not disappear
   # inside a green step.
   local step="$1" ar="$2" en="$3" value="$4" index="${5:-0}"
-  local how="by its label"
-  if ! tap_any "$ar" && ! tap_any "$en"; then
+  local how="by its label" looked=0
+  if tap_any "$ar" || tap_any "$en"; then
+    looked=1
+  fi
+  if [ "$looked" = 0 ]; then
+    # The form scrolls: the probe result card is drawn under the buttons, so a label that the app
+    # publishes can be off-screen and absent from the tree at the moment this step looks. Run 71 fell
+    # back to editable node 0 there and typed the printer's name into Notes; Save then refused for a
+    # missing name, and the row said "the printer was not added" - three steps away from the cause.
+    # Look again from the top of the form before giving up on the label.
+    scroll_to_top
+    if tap_scrolling "$ar" "$en"; then
+      looked=1
+    fi
+  fi
+  if [ "$looked" = 0 ]; then
     if ! tap_class "android.widget.EditText" "$index"; then
       # The window size and the number of editable nodes it could see, in the row itself: run 47's
       # failure read as a missing field when the truth was a viewport shrunk by the keyboard, and
@@ -734,6 +768,17 @@ test_connection() {
     fi
     if grep -qE "الفحص اليدوي غير متاح|Manual connection testing is not available" "$f" 2>/dev/null; then
       pass "$step" "probe unavailable on this build"; return 2
+    fi
+    # A form that refuses before it sends is an answer, and it names its reason in the field's own
+    # error slot. Run 70's dump held "Protocol must be AUTO, IPP, RAW, LPD or empty" and this loop
+    # reported thirty seconds of nothing, which read as the app doing nothing when it had in fact
+    # refused - and sent the report chasing an app defect that was not there. The refusal is a
+    # failure of the probe step (the form was supposed to be valid by now) and the reason goes in
+    # the row, so nobody has to guess which side refused.
+    local refusal
+    refusal=$(grep -oE "Protocol must be [^']*|Hostname must be [^']*|Port must be [^']*|Host( ?name)? is required|Port is required" "$f" 2>/dev/null | head -1)
+    if [ -n "${refusal:-}" ]; then
+      fail "$step" "the form refused to probe before sending anything, and says why: \"$refusal\""
     fi
     # The verdict card is drawn below the form, so a probe that answered can still be out of view.
     # Run 52 tapped Test connection, the probe answered, and this loop called it absent because the

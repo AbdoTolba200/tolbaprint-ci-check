@@ -44,3 +44,21 @@ self-test
   "enabled, not disabled" assertion is proven to fail on its own sentence.
 
   Passing the self-test proves the harness, not the app. The app has not run these.
+
+## Rules a step must not break
+
+**A text field is asserted from its own value, never from the page text.** An assertion may not be
+satisfied by a hint, a helper line, or any other text that is on screen anyway. Read the field's own
+node and compare exactly; `has_text` is a substring search over the whole screen and will pass on a
+form whose field is empty, because the app's hint under that field names the same words. printer-sim
+run 70 recorded "protocol = IPP" while the field held "by by by by by by by by by by", and the
+substring was satisfied by "Protocol must be AUTO, IPP, RAW, LPD or empty" - the hint. Use
+`has_text_exact`, or the field's own node, and put what the field actually holds in the failure row.
+
+**A refusal is an answer; silence is not.** When a screen can refuse (a validation error, a disabled
+control, a "not available" note), the step has to recognise the refusal and quote its reason, or the
+report will say the app did nothing when it said exactly why.
+
+**A swipe never crosses the keyboard.** A gesture over the on-screen keyboard types into the focused
+field: run 70's page swipes wrote ten words into the Protocol box. Call `hide_keyboard` first;
+`_page_swipe` and `_scroll_content` already do.
