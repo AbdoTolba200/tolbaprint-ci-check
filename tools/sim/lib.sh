@@ -92,9 +92,21 @@ tap_class() { ui tap-class "$1" --index "${2:-0}"; }
 has_class() { ui has-class "$1" --index "${2:-0}"; }
 
 screen_size() {
-  # screen_size: "<width> <height>" from the device's own report, or nothing.
-  adb shell wm size 2>/dev/null \
-    | sed -n 's/.*Physical size: \([0-9]*x[0-9]*\).*/\1/p' | tr 'x' ' '
+  # screen_size: "<width> <height>" of the display as it is now.
+  #
+  # `wm size` prints the panel's own size and, when the rig has resized the display, a second
+  # "Override size:" line - and the override is what the app renders in and what uiautomator reports.
+  # This read the physical line only, so on the phone window (use_phone_window sets 1080x1920) every
+  # percentage-based swipe in the harness was computed against the panel's 320x640: three times too
+  # short, and in the wrong part of the screen. That is why nine swipes on the preview moved nothing
+  # (gate run 48173072327) while the step blamed the fold, and why its failure line said "this
+  # 320x640 screen" about a 1080x1920 window.
+  local out override physical
+  out=$(adb shell wm size 2>/dev/null | tr -d '\r')
+  override=$(printf '%s\n' "$out" | sed -n 's/.*Override size: \([0-9]*x[0-9]*\).*/\1/p' | head -1)
+  physical=$(printf '%s\n' "$out" | sed -n 's/.*Physical size: \([0-9]*x[0-9]*\).*/\1/p' | head -1)
+  [ -n "${override:-}" ] || override="$physical"
+  printf '%s' "$override" | tr 'x' ' '
 }
 
 swipe_up_in_sheet() {

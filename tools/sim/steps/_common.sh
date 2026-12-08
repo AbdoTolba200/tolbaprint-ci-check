@@ -1119,36 +1119,36 @@ control sits below the fold on this $(screen_size | tr ' ' 'x') screen or the ap
 _scroll_preview() {
   # Scroll the preview's own ListView, and prove the list moved.
   #
-  # The old body was _scroll_content 55, and on the phone window nine of those swipes moved the list
-  # not at all: gate run 48173072327's dump afterwards is the top of the screen - stepper at y=420,
-  # the file card at 830, the page viewer card 1200-1710, the tab bar from 1710 - and the step
-  # reported "the preview has no way forward" about a control it never reached. Two things can eat
-  # that drag here, and this function checks both: the swipe can start inside the page viewer, whose
-  # own pinch/pan gesture claims the drag, and `input swipe` can arrive as a flick the list never
-  # turns into a scroll. So the start point comes from the dump (just above the page viewer's top
-  # edge), the drag is slow, the page viewer's position is compared before and after, and a drag that
-  # moved nothing is not counted as a scroll. The last attempt is a raw down/move/up with no fling.
-  local dump="$ARTIFACTS/ui-preview-scroll.selectors.txt" w h x y_from y_to y_before y_after i
+  # The old body was _scroll_content 55, and nine of those moved the list not at all: gate run
+  # 48173072327's dump afterwards was still the top of the screen. Two things were wrong, and both
+  # are fixed here. The percentages were computed against the panel's 320x640 while the window is
+  # 1080x1920 (screen_size now reads the override), and the start point could land inside the page
+  # viewer, whose pinch/pan gesture claims the drag. So the start comes from the dump - 35px above
+  # the page viewer's own top edge - the drag is slow, and movement is judged by the whole tree
+  # changing, because once the viewer scrolls out of the tree a position comparison cannot see that
+  # the list moved. A drag that changed nothing is not counted as a scroll, and the second attempt
+  # sends raw down/move/up motion events instead of `input swipe`.
+  local dump="$ARTIFACTS/ui-preview-scroll.selectors.txt" w h x y_from y_to y_page before after i
   PREVIEW_SCROLL_HOW="no scroll attempted"
   read -r w h <<< "$(screen_size)"
   [ -n "${w:-}" ] && [ -n "${h:-}" ] || return 1
   x=$((w / 2))
   _selectors_snapshot "$dump" || true
-  y_before=$(_preview_page_y "$dump")
-  if [ -n "${y_before:-}" ] && [ "$y_before" -gt $((h * 30 / 100)) ] 2>/dev/null; then
-    y_from=$((y_before - 35))
+  before=$(_tree_stamp "$dump")
+  y_page=$(_preview_page_y "$dump")
+  if [ -n "${y_page:-}" ] && [ "$y_page" -gt $((h * 20 / 100)) ] 2>/dev/null; then
+    y_from=$((y_page - 35))
   else
     y_from=$((h * 55 / 100))
-    y_before=""
   fi
   y_to=$((y_from - h * 35 / 100))
   [ "$y_to" -ge 0 ] || y_to=0
   adb shell input swipe "$x" "$y_from" "$x" "$y_to" 900 > /dev/null 2>&1 || true
   sleep 1
   _selectors_snapshot "$dump" || true
-  y_after=$(_preview_page_y "$dump")
-  if _preview_moved "$y_before" "$y_after"; then
-    PREVIEW_SCROLL_HOW="input swipe ${y_from}->${y_to}, the page viewer moved ${y_before}->${y_after}"
+  after=$(_tree_stamp "$dump")
+  if [ "$after" != "$before" ]; then
+    PREVIEW_SCROLL_HOW="input swipe ${y_from}->${y_to} on ${w}x${h} moved the list"
     return 0
   fi
   # A slow swipe moved nothing. Send the drag as raw motion events: no fling, no velocity, just a
@@ -1161,14 +1161,26 @@ _scroll_preview() {
   adb shell input motionevent UP "$x" "$y_to" > /dev/null 2>&1 || true
   sleep 1
   _selectors_snapshot "$dump" || true
-  y_after=$(_preview_page_y "$dump")
-  if _preview_moved "$y_before" "$y_after"; then
-    PREVIEW_SCROLL_HOW="motionevent ${y_from}->${y_to}, the page viewer moved ${y_before}->${y_after}"
+  after=$(_tree_stamp "$dump")
+  if [ "$after" != "$before" ]; then
+    PREVIEW_SCROLL_HOW="a raw down/move/up ${y_from}->${y_to} on ${w}x${h} moved the list"
     return 0
   fi
-  PREVIEW_SCROLL_HOW="neither input swipe nor a raw down/move/up from y=${y_from} to y=${y_to} moved \
-the page viewer (it stayed at y=${y_after:-not found}); the dumps are $dump"
+  PREVIEW_SCROLL_HOW="neither input swipe nor a raw down/move/up from y=${y_from} to y=${y_to} on \
+${w}x${h} changed anything on screen (page viewer top at y=${y_page:-not found}); the dumps are $dump"
   return 1
+}
+
+_tree_stamp() {
+  # A fingerprint of the whole visible tree, comments aside: any real scroll changes it.
+  grep -v '^#' "$1" 2>/dev/null | cksum
+}
+
+_preview_page_y() {
+  # The page viewer card's top edge, from the dump's own bounds: the first node whose description
+  # starts "Page N of M" - the node that owns the pinch/pan gesture.
+  sed -n "s/.*desc='Page [0-9][0-9]* of [0-9][0-9]*\\\\n.*bounds=\\[[0-9]*,\\([0-9]*\\)\\].*/\\1/p" \
+    "$1" 2>/dev/null | head -1
 }
 
 _preview_page_y() {
