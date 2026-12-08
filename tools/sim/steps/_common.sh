@@ -357,13 +357,12 @@ assert_labeltext_is_exposed() {
   # substring tap was refused and the card stayed shut. Try the row's labels in order - the full
   # label first, then the halves - and stop as soon as the card's Apply control proves it opened.
   local cand
-  # The row that opens the section is the clickable one, and its own label is the description
-  # "Local network discovery / Scan the network range and verify devices directly" - not the section
-  # header above it, which reads "Discovery / Network scan" and cannot be tapped. Runs 55-58 all tried
-  # the header.
-  for cand in "Local network discovery" "اكتشاف الشبكة المحلية" "Discovery" "Network scan" \
-      "فحص الشبكة" "الاكتشاف"; do
-    tap_any "$cand" > /dev/null 2>&1 || true
+  # The row that opens the section is the clickable one and its label is a CONTENT DESCRIPTION:
+  # "Local network discovery / Scan the network range and verify devices directly", bounds
+  # [41,387][279,494] on the 320x640 profile. The header above it reads "Discovery / Network scan" and
+  # cannot be tapped. Runs 55-60 all tapped text, and none of these nodes has any text at all.
+  for cand in "اكتشاف الشبكة المحلية" "Local network discovery"; do
+    ui tap-desc "$cand" > /dev/null 2>&1 || true
     sleep 1
     if has_text "تطبيق" > /dev/null 2>&1 || has_text "Apply" > /dev/null 2>&1; then
       break
@@ -684,31 +683,22 @@ PDF was not picked up: the SEND intent was accepted and then dropped"
     fail "$step" "the SEND intent started the app but neither the share card, the preview \
 nor the print-source screen appeared: the app accepts the share and shows nothing"
   fi
-  # The preview ends with a control at the bottom of a scrolling page: "Choose a printer now"
-  # (previewChoosePrinter) when the preview drew, "Continue to print" when it could not. Run 59's dump
-  # of a drawn preview had neither, because the page had not been scrolled - the control was below the
-  # fold, and Flutter publishes only what is on screen. Scroll to it before believing it is absent.
-  local i w h x y_from y_to
-  read -r w h <<< "$(screen_size)"
-  for i in 1 2 3 4 5 6; do
-    if has_text "اختيار الطابعة الآن" > /dev/null 2>&1; then
-      tap_label "$step" "اختيار الطابعة الآن" "Choose a printer now" "the preview's way forward"
-      return 0
+  # The preview's way forward is published as a CONTENT DESCRIPTION, not as text: the dump carries
+  # desc='Choose a printer now' with an empty text, which is why every text matcher missed it and the
+  # step spent two runs blaming the fold. Same for "Continue to print" in the unavailable state.
+  local label tapped=1
+  for label in "اختيار الطابعة الآن" "Choose a printer now" \
+      "المتابعة للطباعة" "Continue to print"; do
+    if ui tap-desc "$label" > /dev/null 2>&1; then
+      tapped=0
+      pass "$step" "took the preview's way forward ($label)"
+      break
     fi
-    if has_text "المتابعة للطباعة" > /dev/null 2>&1; then
-      tap_label "$step" "المتابعة للطباعة" "Continue to print" "the preview's way forward"
-      return 0
-    fi
-    if [ -n "${w:-}" ] && [ -n "${h:-}" ]; then
-      x=$((w / 2))
-      y_from=$((h * 78 / 100))
-      y_to=$((h * 30 / 100))
-      adb shell input swipe "$x" "$y_from" "$x" "$y_to" 300 > /dev/null 2>&1 || true
-    fi
-    sleep 1
   done
-  fail "$step" "the preview screen has no way forward: neither \"اختيار الطابعة الآن\" nor \
-\"المتابعة للطباعة\" is on screen after scrolling to the bottom"
+  if [ "$tapped" -ne 0 ]; then
+    fail "$step" "the preview screen has no way forward: neither the printer button nor Continue to \
+print is on screen, by text or by description"
+  fi
 }
 
 goto_setup() {
