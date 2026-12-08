@@ -4120,13 +4120,10 @@ class FlutterFrontendActivity : FlutterActivity() {
         // inside its OWN external files dir, which it can read without a provider, so the print path
         // can still be exercised. It is not the share: a run that takes this route proves nothing
         // about the content:// intake, and the harness records the share as red when it uses it.
-        if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
-            val seamPath = incoming.getStringExtra("tolba.test.file_path")
-            if (!seamPath.isNullOrBlank()) {
-                val seamFile = java.io.File(seamPath)
-                if (seamFile.isFile) return listOf(Uri.fromFile(seamFile))
-            }
-        }
+        com.mtolba.printerhubpro.intake.ShareTestSeam.pathOrNull(
+            incoming.getStringExtra(com.mtolba.printerhubpro.intake.ShareTestSeam.EXTRA),
+            (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        )?.let { return listOf(Uri.fromFile(it)) }
         val clipUris = incoming.clipData?.let { clip ->
             (0 until clip.itemCount).mapNotNull { index -> clip.getItemAt(index).uri }
         }.orEmpty()
