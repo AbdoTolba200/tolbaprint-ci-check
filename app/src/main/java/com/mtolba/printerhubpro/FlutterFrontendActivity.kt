@@ -1618,10 +1618,9 @@ class FlutterFrontendActivity : FlutterActivity() {
                 // printer they mean; asking again on the share card is the app being pedantic at the
                 // moment they want to print. So a save makes its printer the default ONLY when nothing
                 // is default yet: a default the user chose stays default, and a second save never
-                // steals it.
-                if (repo.printers.first().none { it.isDefault }) {
-                    repo.setDefaultPrinter(saved.id)
-                }
+                // steals it. One rule for both ways a printer arrives - typed here, or found by a scan
+                // - so it lives in the repository and this is the call, not a second copy of it.
+                repo.adoptDefaultIfNone(listOf(saved.id))
                 val stored = repo.printers.first().firstOrNull { it.id == saved.id } ?: saved
                 mapOf(
                     "ok" to true,
