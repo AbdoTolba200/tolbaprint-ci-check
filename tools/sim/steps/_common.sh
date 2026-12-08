@@ -344,6 +344,17 @@ fail() {
 
 pass() { record "$1" PASS "${2:-}"; }
 
+disable_soft_keyboard() {
+  # The AVD has a hardware keyboard, so this setting keeps the soft IME from appearing at all: the
+  # text still reaches the focused field, and nothing ever covers the fields below it.
+  #
+  # This exists because dismissing a keyboard costs the whole scenario here. Run 72 lost the add form
+  # to BACK, which is a navigation on that route. Run 73 tried ESC instead, and the dump taken at the
+  # Port field shows nexuslauncher's app drawer: ESC left the app as well. Neither key is a dismissal
+  # in this app, so the keyboard is not dismissed - it is never shown.
+  adb shell settings put secure show_ime_with_hard_keyboard 0 > /dev/null 2>&1 || true
+}
+
 preflight() {
   # The tree has to be readable at all, or every selector below is a guess.
   if ! ui semantics > "$ARTIFACTS/semantics.txt" 2>&1; then
@@ -358,6 +369,7 @@ SemanticsBinding.instance.ensureSemantics() behind a debug flag."
   if [ -z "$pid" ]; then
     fail preflight "the app is not running: pidof $PACKAGE returned nothing"
   fi
+  disable_soft_keyboard
   pass preflight "semantics tree readable, $PACKAGE pid $pid"
   dismiss_onboarding
 }
@@ -480,31 +492,19 @@ scroll to or its label changed"
 }
 
 hide_keyboard() {
-  # The keyboard covers everything below the field being typed into, and Flutter stops publishing the
-  # nodes it hides: printer-sim run 47 dumped the Manual add form right after typing the host and found
-  # three EditText nodes, not five - "Port" and "Notes (optional)" were simply absent from the tree, so
-  # the next field could not be focused at all and the walk died there with "its label is not in the
-  # accessibility tree and there is no editable node at index 3 either". That message was true and it
-  # pointed at the wrong culprit: the field is named and it is there, it was under the keyboard.
+  # No key is pressed here. Both keys that dismiss a keyboard are navigations in this app: BACK closed
+  # the Manual add form in run 72, and ESC - the safer-looking of the two - left the app for the
+  # launcher in run 73, where the dump at the Port field shows the launcher's app drawer instead of
+  # the form. A wrong dismissal costs the whole scenario, so preflight stops the IME from appearing
+  # instead (disable_soft_keyboard), and this helper only says what it sees.
   #
-  # Guarded, because BACK on a screen with no keyboard is a navigation, not a dismissal: the key is
-  # pressed only when the input method says it is up.
-  #
-  # ESC before BACK. Run 72 ended up on the Home screen while the harness was looking for the form's
-  # name field: the input method still reported itself shown after the probe, this helper sent BACK,
-  # and BACK on the Manual add route is a navigation, not a dismissal - the form was gone and every
-  # later selector was looking for it on a screen that no longer held it. ESC closes the keyboard and
-  # leaves the route alone; BACK is the fallback only when ESC did not take.
+  # If a keyboard is up anyway, a field below it is something fill_field's downward search handles;
+  # that is a viewport problem, and it stays a viewport problem rather than becoming a lost route.
   _ime_up() {
     adb shell dumpsys input_method 2>/dev/null | grep -qE 'mInputShown=true|mIsInputViewShown=true'
   }
   if _ime_up; then
-    adb shell input keyevent 111 > /dev/null 2>&1 || true
-    sleep 1
-    if _ime_up; then
-      adb shell input keyevent 4 > /dev/null 2>&1 || true
-      sleep 1
-    fi
+    echo "note: the input method is up after typing; no key will be pressed to dismiss it"
   fi
 }
 
@@ -734,6 +734,43 @@ require_manual_add_screen() {
 its field labels (\"IP أو Hostname\" / \"IP or hostname\") is in the tree"
 }
 
+
+use_phone_window() {
+  # A window a person would actually use, instead of the AVD's 320x640. Main, 20:01: at 320x640 the
+  # add form slides out of the tree as soon as the probe card is drawn, and half of tonight's seed
+  # failures stop existing on a normal phone. Two other scenarios already resize this way
+  # (modern-ipps-print, arabic-mixed-capture), so the mechanism is not new.
+  adb shell wm size 1080x1920 > /dev/null 2>&1 || true
+  adb shell wm density 420 > /dev/null 2>&1 || true
+  sleep 1
+}
+
+seed_printer_without_the_form() {
+  # seed_printer_without_the_form <step> <host> <port> <protocol> <name>
+  #
+  # Main, 20:01: the job scenario has to prove the job reaching the device, not that a person can
+  # type into the add form. This creates the printer through the app's own repository call - the
+  # same PrinterRepository.saveDiscoveredPrinter and adoptDefaultIfNone the form's Save makes - from
+  # a debug-only entry point (SeedPrinterReceiver), so the printer exists exactly as if it had been
+  # typed in. The add form keeps its own row in the journey scenario; this scenario stops claiming
+  # that row rather than losing it.
+  local step="$1" host="$2" port="$3" proto="$4" name="$5" i
+  adb shell am broadcast -a com.mtolba.printerhubpro.SEED_PRINTER \
+      --es host "$host" --ei port "$port" --es protocol "$proto" --es name "$name" \
+      > /dev/null 2>&1 || true
+  sleep 3
+  for i in $(seq 1 6); do
+    open_printers
+    if has_text "$host" > /dev/null 2>&1; then
+      pass "$step" "the printer $host was created through the app's own repository call and is on \
+the Printers screen; no form was typed into"
+      return 0
+    fi
+    sleep 2
+  done
+  fail "$step" "the printer $host never appeared on the Printers screen after the debug seed \
+broadcast: the app's own add path ran without the form and the app still does not show the printer"
+}
 
 add_printer() {
   # add_printer <step> <host> <port> <protocol> [probe]

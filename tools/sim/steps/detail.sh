@@ -25,6 +25,7 @@ mkdir -p "$ARTIFACTS"
 # at the picture and the block, which is the point - a screen that shows a value the device never
 # sent is visible at a glance, and a script that judged it could be as wrong as the screen.
 preflight
+use_phone_window
 add_printer setup "$SIM_HOST" "$SIM_PORT" IPP probe
 save_printer setup
 python3 "$HERE/../printer-answers.py" "$SIM_HOST" "$SIM_PORT" "$ARTIFACTS/sim-answers.json" \

@@ -135,6 +135,9 @@ say the state came from the printer (no \"$JOB_CONFIRMED_AR\" / \"$JOB_CONFIRMED
 }
 
 preflight
+# A window a person would actually use: at the AVD's 320x640 the add form slides out of
+# the tree as soon as the probe card is drawn (runs 71 and 72).
+use_phone_window
 if ! "$ADB" shell run-as com.mtolba.printerhubpro ls files/ > /dev/null 2>&1; then
   fail job "the app's own files directory cannot be read with run-as, so this scenario has no way to \
 see the journal the app writes. Without it the only evidence would be the screen, which is the app \
@@ -142,7 +145,7 @@ reporting on itself"
 fi
 
 # Setup: the app's own form, once, unclaimed. See the note at the top.
-add_printer setup "$SIM_HOST" "$SIM_PORT" IPP probe
+seed_printer_without_the_form seed "$SIM_HOST" "$SIM_PORT" IPP "Runner printer"
 if ! test_connection setup; then
   fail setup "the probe did not report the printer as responding, so the job below could only fail \
 for a reason that is not the job"
