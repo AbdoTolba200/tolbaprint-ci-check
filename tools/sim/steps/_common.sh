@@ -50,14 +50,27 @@ tap_exact() {
   # contains another: the dashboard says both "اكتشف الطابعات" (discover) and
   # "الطابعات" (the printers section), and ui.py matches a substring, so a plain
   # tap on "الطابعات" can open discovery instead.
-  ui tap-text "$1" --exact > /dev/null 2>&1
+  _tap_reporting "$1" --exact
 }
 
 tap_any() {
   # tap_any <text>: exact match first, substring only if nothing matched exactly.
-  local text="$1"
-  if ui tap-text "$text" --exact > /dev/null 2>&1; then return 0; fi
-  ui tap-text "$text" > /dev/null 2>&1
+  _tap_reporting "$1" --exact && return 0
+  _tap_reporting "$1"
+}
+
+_tap_reporting() {
+  # ui.py refuses a tap on a node nothing clickable takes (exit 5) instead of tapping a sentence.
+  # That message has to reach the step log at the moment it happens: run 44 tapped a subtitle that
+  # happened to contain the words "IP or hostname" and the scenario spent twenty minutes finding out.
+  local err rc
+  err="$(ui tap-text "$1" ${2:-} 2>&1 >/dev/null)"; rc=$?
+  if [ "$rc" -ne 0 ]; then
+    case "$err" in
+      *"cannot be tapped"*) echo "  ui: $(echo "$err" | tr '\n' ' ')" >&2 ;;
+    esac
+  fi
+  return "$rc"
 }
 
 fail() {

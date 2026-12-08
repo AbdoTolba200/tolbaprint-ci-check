@@ -74,6 +74,52 @@ def describe(node):
     }
 
 
+def parents(root):
+    """element -> its parent element, so a tap can tell whether a clickable widget contains it."""
+    return {child: parent for parent in root.iter() for child in parent}
+
+
+def clickable_target(elem, parent_of):
+    """The element whose centre should be tapped for this match, or None if nothing can take a tap.
+
+    A tap only means something where a clickable widget receives it. Two cases are legitimate and
+    one is not:
+      * the node itself is clickable - tap it;
+      * an ancestor is clickable (a ListTile's Text, a label inside a button) - tapping the matched
+        node's own centre lands inside that widget, so it works;
+      * a clickable descendant (a Semantics container wrapping a text field) - tap the field.
+    If none of the three holds, the match is a sentence, not a control, and the caller must refuse
+    rather than tap it. Run 44 tapped a subtitle because it contained the words "IP or hostname".
+    """
+    def enabled(e):
+        return e.get("enabled", "true") != "false"
+
+    if elem.get("clickable") == "true" and enabled(elem):
+        return elem
+    parent = parent_of.get(elem)
+    while parent is not None:
+        if parent.get("clickable") == "true" and enabled(parent):
+            return elem  # its own centre is inside the clickable ancestor
+        parent = parent_of.get(parent)
+    stack = list(elem)
+    while stack:
+        child = stack.pop(0)
+        if child.get("clickable") == "true" and enabled(child):
+            return child
+        stack.extend(list(child))
+    return None
+
+
+def tree_index(root):
+    """(node_list, elem_for, parent_of) for one dump: the dicts a selector matches, and the
+    elements they came from, so a tap can ask what actually takes it."""
+    if root is None:
+        return [], {}, {}
+    elements = nodes(root)
+    node_list = [describe(e) for e in elements]
+    return node_list, {id(d): e for e, d in zip(elements, node_list)}, parents(root)
+
+
 def usable(node_list):
     """A tree with real widgets, not just the FlutterView shell."""
     return [n for n in node_list if n["text"] or n["desc"] or n["id"]]
@@ -186,7 +232,7 @@ def main(argv=None):
     if root is None and args.action != "wait-text":
         print("could not read the accessibility tree: %s" % error, file=sys.stderr)
         return 4
-    node_list = [describe(n) for n in nodes(root)] if root is not None else []
+    node_list, elem_for, parent_of = tree_index(root)
     good = usable(node_list)
 
     if args.action == "dump":
@@ -222,7 +268,13 @@ def main(argv=None):
         if args.action == "has-class":
             print("found: class=%r text=%r desc=%r" % (node["class"], node["text"], node["desc"]))
             return 0
-        point = center(node)
+        target = clickable_target(elem_for[id(node)], parent_of)
+        if target is None:
+            print("matched a node that cannot be tapped: %s #%d (%r) at %s, and nothing clickable "
+                  "inside or around it" % (node["class"], args.index, node["text"] or node["desc"],
+                                           node["bounds"]), file=sys.stderr)
+            return 5
+        point = center(describe(target))
         if not point:
             print("matched a node with no usable bounds: %s" % node, file=sys.stderr)
             return 3
@@ -258,7 +310,7 @@ def main(argv=None):
                 print("could not read the tree while waiting: %s" % error, file=sys.stderr)
                 return 4
             continue
-        node_list = [describe(n) for n in nodes(root)]
+        node_list, elem_for, parent_of = tree_index(root)
         good = usable(node_list)
 
     # A tap only means something on a node that takes taps. Run 44 tapped the subtitle
@@ -273,7 +325,14 @@ def main(argv=None):
     if args.action == "has-text":
         print("found: text=%r desc=%r" % (node["text"], node["desc"]))
         return 0
-    point = center(node)
+    target = clickable_target(elem_for[id(node)], parent_of)
+    if target is None:
+        print("matched a node that cannot be tapped: %r at %s, and nothing clickable inside or "
+              "around it. A label that sits inside a sentence is not a control - find the widget "
+              "that takes the tap, or tap it by class." % (node["text"] or node["desc"],
+                                                            node["bounds"]), file=sys.stderr)
+        return 5
+    point = center(describe(target))
     if not point:
         print("matched a node with no usable bounds: %s" % node, file=sys.stderr)
         return 3
