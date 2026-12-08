@@ -575,7 +575,7 @@ fn row_41_4_job_accepted_but_not_completed_is_reported_as_pending() {
 // Requested-attribute list on the wire (spec 6.20-6.26, 43.2, 43.4, 43.5)
 // ---------------------------------------------------------------------------
 
-const REQUESTED_ON_THE_WIRE: [&str; 11] = [
+const REQUESTED_ON_THE_WIRE: [&str; 12] = [
     "print-scaling-supported",
     "media-top-margin-supported",
     "media-bottom-margin-supported",
@@ -587,6 +587,7 @@ const REQUESTED_ON_THE_WIRE: [&str; 11] = [
     "job-hold-until-supported",
     "job-password-supported",
     "job-password-length-supported",
+    "orientation-requested-supported",
 ];
 
 fn contains_bytes(haystack: &[u8], needle: &[u8]) -> bool {
@@ -612,6 +613,55 @@ fn get_printer_attributes_request_on_the_wire_names_scaling_margins_accounting_a
         encoded.extend_from_slice(name.as_bytes());
         assert!(contains_bytes(&request.body, &encoded), "{name} is not encoded as an IPP value");
     }
+}
+
+/// RFC 8011 4.2.1: the request names orientation-requested-supported, and the printer's own answer
+/// is parsed. The app puts orientation-requested on every job it orients but never asked which
+/// values the device declares, so the control could offer an orientation the printer does not have
+/// and nothing in the reply could contradict it.
+#[test]
+fn rfc8011_4_2_1_get_printer_attributes_names_orientation_requested_supported() {
+    let name = "orientation-requested-supported";
+    // The name is in the request that really leaves the socket.
+    let body = printer_attributes_body(41);
+    let mut server = spawn_fake_http_server(1, support::HttpBehavior::Respond(http_ipp_ok(&body)));
+    let _ = support::get_printer_attributes(ipp_endpoint(server.port, 2000), TRACE);
+    server.join();
+    let request = server.request(0).expect("request recorded");
+    assert!(
+        contains_bytes(&request.body, name.as_bytes()),
+        "{name} is missing from the Get-Printer-Attributes request body"
+    );
+    let mut encoded = (name.len() as u16).to_be_bytes().to_vec();
+    encoded.extend_from_slice(name.as_bytes());
+    assert!(contains_bytes(&request.body, &encoded), "{name} is not encoded as an IPP value");
+
+    // And when the printer answers, both declared values reach the caller. The assertion reads the
+    // values rather than the encoding: one attribute with two values and two attributes of one
+    // value are both a correct answer, and the caller needs the values, not the grouping.
+    use support::{
+        attr, build_ipp_body, standard_operation_attrs, IppVal, GROUP_PRINTER_ATTRIBUTES,
+        TAG_KEYWORD,
+    };
+    let mut attrs = standard_operation_attrs();
+    attrs.push(attr(GROUP_PRINTER_ATTRIBUTES, TAG_KEYWORD, name, IppVal::Str("portrait")));
+    attrs.push(attr(GROUP_PRINTER_ATTRIBUTES, TAG_KEYWORD, name, IppVal::Str("landscape")));
+    let body = build_ipp_body(0, 41, &attrs);
+    let mut server = spawn_fake_http_server(1, support::HttpBehavior::Respond(http_ipp_ok(&body)));
+    let result = support::get_printer_attributes(ipp_endpoint(server.port, 2000), TRACE);
+    server.join();
+    assert!(result.ok, "reason={}", result.reason);
+    let joined = result
+        .attributes
+        .iter()
+        .filter(|a| a.name == name)
+        .map(|a| a.value.clone())
+        .collect::<Vec<_>>()
+        .join(",");
+    assert!(
+        joined.contains("portrait") && joined.contains("landscape"),
+        "the printer declared portrait and landscape and the caller got \"{joined}\""
+    );
 }
 
 /// A printer that returns only some of what was asked for is still a working printer:

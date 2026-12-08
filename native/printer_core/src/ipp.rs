@@ -1887,6 +1887,11 @@ fn build_get_printer_attributes_request_with(
         "printer-resolution",
         "printer-resolution-default",
         "print-quality-supported",
+        // RFC 8011 4.2.1: requested-attributes filters the reply, so a name that is not here never
+        // arrives. The app sends orientation-requested on every job it orients, and it never asked
+        // which values this printer declares - so the control offered orientations the device did
+        // not have, and a compliant agent's answer could never say so.
+        "orientation-requested-supported",
         "finishings-supported",
         "media-source-supported",
         "output-bin-supported",
