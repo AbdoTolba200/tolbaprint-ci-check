@@ -38,10 +38,34 @@ class ShareConfirmCard extends StatelessWidget {
   /// action that sets a default (or adds a printer) and it sits on this card.
   final Widget? printerAction;
 
+  /// 50.34: the page line says which of three facts it has. A count, a reason the count could not
+  /// be read, and "not known yet" are three different sentences, because they are three different
+  /// facts - run 42 caught the card saying "not known yet" about a PDF it had just been handed.
+  String _pageLine(String l) {
+    final pages = data.pages;
+    if (pages != null && pages > 0) return quickPrintText(l, 'pages', {'n': '$pages'});
+    switch (data.pagesState) {
+      case 'UNREADABLE':
+        return quickPrintText(l, 'pagesUnreadable');
+      case 'DEFERRED':
+        return quickPrintText(l, 'pagesDeferred');
+      default:
+        return quickPrintText(l, 'unknownPages');
+    }
+  }
+
+  /// 50.34: Print says what it will print when the count is known, so the button is not a blind
+  /// "Print" next to a document nobody has looked at.
+  String _printLabel(String l) {
+    final pages = data.pages;
+    return pages != null && pages > 0
+        ? quickPrintText(l, 'printPages', {'n': '$pages'})
+        : quickPrintText(l, 'print');
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = localeName;
-    final pages = data.pages;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -52,11 +76,7 @@ class ShareConfirmCard extends StatelessWidget {
                 key: const Key('share-file'),
                 style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 4),
-            Text(
-                pages != null && pages > 0
-                    ? quickPrintText(l, 'pages', {'n': '$pages'})
-                    : quickPrintText(l, 'unknownPages'),
-                key: const Key('share-pages')),
+            Text(_pageLine(l), key: const Key('share-pages')),
             const SizedBox(height: 4),
             BidiText(
                 data.printerName.isNotEmpty
@@ -95,21 +115,41 @@ class ShareConfirmCard extends StatelessWidget {
               Text(data.settingsSummary, key: const Key('share-settings')),
             ],
             const SizedBox(height: 12),
+            // 50.34: until the preview has been seen, Edit is the strongest control on the card and
+            // Print steps back one level. The card can send a job with nothing but a file name in
+            // front of the user, and which of these two is loudest is the only thing on screen that
+            // says so. Print is still a FilledButton either way, so a caller that looks the button up
+            // by its key keeps finding the same type.
             Wrap(
               spacing: 8,
               runSpacing: 8,
-              children: [
-                FilledButton(
-                  key: const Key('share-print'),
-                  onPressed: (printOverride ?? (data.canPrint && printEnabled)) ? onPrint : null,
-                  child: Text(quickPrintText(l, 'print')),
-                ),
-                OutlinedButton(
-                  key: const Key('share-edit'),
-                  onPressed: onEdit,
-                  child: Text(quickPrintText(l, 'edit')),
-                ),
-              ],
+              children: data.previewSeen
+                  ? <Widget>[
+                      FilledButton(
+                        key: const Key('share-print'),
+                        onPressed:
+                            (printOverride ?? (data.canPrint && printEnabled)) ? onPrint : null,
+                        child: Text(_printLabel(l)),
+                      ),
+                      OutlinedButton(
+                        key: const Key('share-edit'),
+                        onPressed: onEdit,
+                        child: Text(quickPrintText(l, 'edit')),
+                      ),
+                    ]
+                  : <Widget>[
+                      FilledButton(
+                        key: const Key('share-edit'),
+                        onPressed: onEdit,
+                        child: Text(quickPrintText(l, 'edit')),
+                      ),
+                      FilledButton.tonal(
+                        key: const Key('share-print'),
+                        onPressed:
+                            (printOverride ?? (data.canPrint && printEnabled)) ? onPrint : null,
+                        child: Text(_printLabel(l)),
+                      ),
+                    ],
             ),
           ],
         ),

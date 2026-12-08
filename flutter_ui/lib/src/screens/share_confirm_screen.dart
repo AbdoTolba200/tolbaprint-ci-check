@@ -135,9 +135,18 @@ class _ShareConfirmScreenState extends State<ShareConfirmScreen> {
         if ((draft[k]?.toString() ?? '').isNotEmpty) draft[k].toString(),
     ].join(' • ');
     final loaded = _fileLoaded && preview.hasSource;
+    // 50.34: before the file is opened the card still answers the page question, from the count
+    // the host read when the share landed. Run 42 measured the old answer: "Page count not known
+    // yet" for a PDF the app had just been handed.
+    final pendingPages = _pending?.pageCount ?? 0;
+    final pendingState = _pending?.pageCountStatus ?? '';
     return ShareConfirm(
       fileName: loaded ? preview.fileName : (_pending?.fileName ?? ''),
-      pages: loaded && preview.totalPages > 0 ? preview.totalPages : null,
+      pages: loaded
+          ? (preview.totalPages > 0 ? preview.totalPages : null)
+          : (pendingPages > 0 ? pendingPages : null),
+      pagesState: loaded ? '' : pendingState,
+      previewSeen: loaded,
       printerName: _defaultPrinter?.displayName ?? '',
       printer: _defaultPrinter,
       settingsSummary: summary,

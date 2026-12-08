@@ -107,6 +107,9 @@ class SharedFileVm {
     required this.label,
     required this.note,
     required this.opensFirstOnly,
+    this.pageCount = 0,
+    this.pageCountStatus = '',
+    this.pageCountNote = '',
   });
 
   final bool hasFile;
@@ -118,6 +121,15 @@ class SharedFileVm {
   final String label;
   final String note;
   final bool opensFirstOnly;
+
+  /// 50.34: the page count read at intake, on the same pass that reads the name. 0 when the host
+  /// counted nothing, and [pageCountStatus] says which of the three answers that is.
+  final int pageCount;
+  final String pageCountStatus;
+
+  /// The host's own words for why a count is missing. Not shown as prose in an English UI; the
+  /// card renders the status in the user's language and this is kept for the record.
+  final String pageCountNote;
 
   factory SharedFileVm.fromMap(Map<dynamic, dynamic> m) {
     int n(dynamic v) => v is num ? v.toInt() : 0;
@@ -132,6 +144,9 @@ class SharedFileVm {
       label: t(m['label']),
       note: t(m['note']),
       opensFirstOnly: m['opensFirstOnly'] == true,
+      pageCount: n(m['pageCount']),
+      pageCountStatus: t(m['pageCountStatus']),
+      pageCountNote: t(m['pageCountNote']),
     );
   }
 }
@@ -144,9 +159,22 @@ class ShareConfirm {
     required this.printerName,
     required this.settingsSummary,
     this.printer,
+    this.pagesState = '',
+    this.previewSeen = false,
   });
   final String fileName;
   final int? pages;
+
+  /// 50.34: which of the three answers the page line has. [pages] carries the number when the
+  /// status is COUNTED; UNREADABLE means the file could not be read at all and is a reason to
+  /// stop; DEFERRED means the count is only known once the document is laid out. Empty means
+  /// nothing was read yet, and the card says so in its own words.
+  final String pagesState;
+
+  /// 50.34: whether the user has been through the preview. Until they have, Edit is the primary
+  /// control on the card and Print is the quieter one, because the card can otherwise send a job
+  /// with nothing but a file name in front of the user.
+  final bool previewSeen;
   final String printerName;
   final String settingsSummary;
 
@@ -176,6 +204,9 @@ const Map<String, Map<String, String>> _xs = {
     'pickPrinterTitle': 'تعيين طابعة افتراضية',
     'setDefaultFailed': 'تعذر تعيين الطابعة الافتراضية',
     'unknownPages': 'عدد الصفحات غير معروف بعد',
+    'pagesUnreadable': 'تعذّرت قراءة عدد صفحات هذا الملف.',
+    'pagesDeferred': 'يُقرأ عدد الصفحات عند فتح المستند.',
+    'printPages': 'طباعة {n} صفحات',
     'dismiss': 'إلغاء',
     'openFailed': 'تعذر فتح الملف. جرّب تعديل الإعدادات أو اختر الملف من جديد.',
     'cannotNow': 'الطابعة لا تستطيع تنفيذ هذه المهمة الآن. لم يُرسل شيء.',
@@ -191,6 +222,9 @@ const Map<String, Map<String, String>> _xs = {
     'pickPrinterTitle': 'Set a default printer',
     'setDefaultFailed': 'Could not set the default printer',
     'unknownPages': 'Page count not known yet',
+    'pagesUnreadable': 'This file\'s page count could not be read.',
+    'pagesDeferred': 'The page count is read when the document is opened.',
+    'printPages': 'Print {n} pages',
     'dismiss': 'Cancel',
     'openFailed': 'Could not open the file. Try Edit, or pick the file again.',
     'cannotNow': 'The printer cannot do this job now. Nothing was sent.',

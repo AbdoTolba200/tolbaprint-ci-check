@@ -1128,9 +1128,16 @@ class FlutterFrontendActivity : FlutterActivity() {
                     try {
                         val meta = PrintDocumentHelper.readFileMeta(applicationContext, first)
                         val verdict = com.mtolba.printerhubpro.printing.SourceFormatPolicy.classify(meta.displayName, meta.mimeType)
+                        // 50.34: the page count is read here, on the pass that already reads the name,
+                        // so the confirm card has the number before the file is opened. A PDF or an
+                        // image is counted; anything whose count depends on layout says so instead.
+                        val pages = com.mtolba.printerhubpro.printing.SharedFilePages.read(
+                            applicationContext, first, meta.displayName, meta.mimeType
+                        )
                         com.mtolba.printerhubpro.flutter.SharedFilePayload.of(
                             uris.size, meta.displayName, meta.mimeType, meta.sizeBytes,
-                            verdict.status.name, verdict.label, verdict.note
+                            verdict.status.name, verdict.label, verdict.note,
+                            pages.count, pages.status, pages.note
                         )
                     } catch (error: Throwable) {
                         mapOf(

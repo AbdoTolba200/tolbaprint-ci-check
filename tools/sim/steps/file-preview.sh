@@ -18,6 +18,27 @@ FIXTURE_PNG="${FIXTURE_PNG:-$HERE/../fixtures/tolba-test.png}"
 # file-preview - the file half of the app, which the seven printer scenarios only
 # pass through. A PDF and a PNG are handed to the app through the share intake; the
 # step asserts what the preview screen does with each.
+# What the card's page line actually said, as one word, so a green run records the answer it
+# accepted instead of only that something passed. 50.34: "two pages", "could not be read", "read
+# when the document is opened" and "not known yet" are four different facts, and a run that accepts
+# one must not look like a run that accepts another.
+page_line_answer() {
+  if has_text "تعذّرت قراءة عدد صفحات" > /dev/null 2>&1 ||
+     has_text "page count could not be read" > /dev/null 2>&1; then
+    echo "unreadable"
+  elif has_text "يُقرأ عدد الصفحات" > /dev/null 2>&1 ||
+       has_text "read when the document is opened" > /dev/null 2>&1; then
+    echo "deferred"
+  elif has_text "غير معروف بعد" > /dev/null 2>&1 ||
+       has_text "not known yet" > /dev/null 2>&1; then
+    echo "not-known-yet"
+  elif has_text "صفحة" > /dev/null 2>&1 || has_text "pages" > /dev/null 2>&1; then
+    echo "counted"
+  else
+    echo "no-page-line"
+  fi
+}
+
 preflight
 
 share_pdf file-preview
@@ -30,27 +51,30 @@ if ! wait_text "tolba-sim.pdf" "$WAIT" > /dev/null 2>&1; then
   fail file-preview "a shared PDF never reached the share confirm card: the file name is not on screen"
 fi
 pass file-preview "a shared PDF reaches the share confirm card"
-if ! has_text "Page count" > /dev/null 2>&1 && ! has_text "عدد الصفحات" > /dev/null 2>&1 \
-   && ! has_text "pages" > /dev/null 2>&1 && ! has_text "صفحة" > /dev/null 2>&1; then
-  fail file-preview "the share confirm card is on screen but reports no page count at all, so the \
-user cannot tell how much will be printed"
+# 50.34: a PDF's count is read when the share lands, so the card must have the number before
+# anything is opened. Anything else - a sentence saying it could not be read, or the old "not known
+# yet" - is a red step that names which answer it got.
+pages_answer="$(page_line_answer)"
+if [ "$pages_answer" = "counted" ]; then
+  pass file-preview "the card's page line said: counted"
+else
+  fail file-preview "the card's page line said: $pages_answer. A shared PDF has a page count the \
+app can read at intake, so the card must show the number before the file is opened"
 fi
-pass file-preview "the card reports the document's page count"
 # Edit is the card's own route to the preview: share_confirm_screen._edit opens the file and then
 # sets the preview section. So the preview is still asserted below, through the path a user takes.
 tap_label file-preview "تعديل" "Edit" "the card's Edit control"
 require_text file-preview "معاينة المستند" "Document preview" "the preview screen after Edit"
 pass file-preview "Edit opens the document preview"
 if has_text "صفحة 1" > /dev/null 2>&1 || has_text "Page 1" > /dev/null 2>&1; then
-  pass file-preview "the preview reports a page position for the PDF"
+  pass file-preview "preview answer: a page position is shown"
 elif has_text "المعاينة غير متاحة" > /dev/null 2>&1 || has_text "Preview unavailable" > /dev/null 2>&1; then
-  pass file-preview "the preview says it cannot render this PDF rather than showing a blank page"
-elif has_text "تعذر تحضير المعاينة" > /dev/null 2>&1 || has_text "Couldn't prepare the preview" > /dev/null 2>&1; then
-  pass file-preview "the preview says it could not prepare this PDF and that printing can continue, \
-rather than showing a blank page"
+  pass file-preview "preview answer: preview unavailable, and the app says printing can continue"
+elif has_text "تعذر تجهيز المعاينة" > /dev/null 2>&1 || has_text "Couldn't prepare the preview" > /dev/null 2>&1; then
+  pass file-preview "preview answer: the app could not prepare the preview and says printing can continue"
 else
-  fail file-preview "the preview screen for a PDF shows neither a page position nor an \
-unavailable notice, so the user cannot tell whether the document loaded"
+  fail file-preview "preview answer: none of the three - no page position, no unavailable notice and \
+no could-not-prepare notice, so the user cannot tell whether the document loaded"
 fi
 
 # The same intake with an image. A PNG is a document type the app claims to accept
@@ -61,11 +85,12 @@ if wait_text "tolba-test.png" 20 > /dev/null 2>&1; then
   tap_label file-preview "تعديل" "Edit" "the card's Edit control for the image"
   if wait_text "معاينة المستند" 20 > /dev/null 2>&1 || wait_text "Document preview" 20 > /dev/null 2>&1; then
     pass file-preview "a shared PNG reaches the preview screen"
-    if has_text "المعاينة غير متاحة" > /dev/null 2>&1 || has_text "Preview unavailable" > /dev/null 2>&1 \
-       || has_text "تعذر تحضير المعاينة" > /dev/null 2>&1 || has_text "Couldn't prepare the preview" > /dev/null 2>&1; then
-      pass file-preview "the app says it cannot render this image rather than showing a blank page"
+    if has_text "المعاينة غير متاحة" > /dev/null 2>&1 || has_text "Preview unavailable" > /dev/null 2>&1; then
+      pass file-preview "image preview answer: preview unavailable, and the app says printing can continue"
+    elif has_text "تعذر تجهيز المعاينة" > /dev/null 2>&1 || has_text "Couldn't prepare the preview" > /dev/null 2>&1; then
+      pass file-preview "image preview answer: the app could not prepare the preview and says printing can continue"
     else
-      pass file-preview "the app renders the image preview"
+      pass file-preview "image preview answer: the image is rendered"
     fi
   else
     fail file-preview "the card's Edit did not open a preview for the shared PNG, so the image \

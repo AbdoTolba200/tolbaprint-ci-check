@@ -50,6 +50,64 @@ void main() {
     expect(edited, 1);
   });
 
+  // Row 50.34: printer-sim run 42 caught the card saying "Page count not known yet" for a PDF it
+  // had just been handed. The page line has three sentences because there are three facts, and the
+  // card leads with Edit until the preview has been seen.
+  testWidgets('row 50.34: an unreadable page count says so instead of "not known yet"', (t) async {
+    await t.pumpWidget(h(
+        const ShareConfirm(
+            fileName: 'a.pdf',
+            pages: null,
+            printerName: 'HP',
+            settingsSummary: '',
+            pagesState: 'UNREADABLE'),
+        () {},
+        () {}));
+    expect(find.text('تعذّرت قراءة عدد صفحات هذا الملف.'), findsOneWidget);
+    expect(find.text('عدد الصفحات غير معروف بعد'), findsNothing);
+  });
+
+  testWidgets('row 50.34: a deferred page count says when the number arrives', (t) async {
+    await t.pumpWidget(h(
+        const ShareConfirm(
+            fileName: 'a.docx',
+            pages: null,
+            printerName: 'HP',
+            settingsSummary: '',
+            pagesState: 'DEFERRED'),
+        () {},
+        () {}));
+    expect(find.text('يُقرأ عدد الصفحات عند فتح المستند.'), findsOneWidget);
+    expect(find.text('عدد الصفحات غير معروف بعد'), findsNothing);
+  });
+
+  testWidgets('row 50.34: Edit leads the card until the preview has been seen', (t) async {
+    var printed = 0, edited = 0;
+    await t.pumpWidget(h(
+        const ShareConfirm(fileName: 'a.pdf', pages: 4, printerName: 'HP', settingsSummary: ''),
+        () => printed++,
+        () => edited++));
+    expect(t.widget<FilledButton>(find.byKey(const Key('share-edit'))), isA<FilledButton>());
+    expect(find.text('طباعة 4 صفحات'), findsOneWidget);
+    await t.tap(find.byKey(const Key('share-edit')));
+    expect(edited, 1);
+    expect(printed, 0);
+  });
+
+  testWidgets('row 50.34: once the preview has been seen Print leads again', (t) async {
+    await t.pumpWidget(h(
+        const ShareConfirm(
+            fileName: 'a.pdf',
+            pages: 4,
+            printerName: 'HP',
+            settingsSummary: '',
+            previewSeen: true),
+        () {},
+        () {}));
+    expect(t.widget<OutlinedButton>(find.byKey(const Key('share-edit'))), isA<OutlinedButton>());
+    expect(t.widget<FilledButton>(find.byKey(const Key('share-print'))), isA<FilledButton>());
+  });
+
   testWidgets('row 3: no default printer disables Print and says why', (t) async {
     var printed = 0;
     await t.pumpWidget(h(
