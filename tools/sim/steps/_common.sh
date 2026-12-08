@@ -860,7 +860,7 @@ nor the print-source screen appeared: the app accepts the share and shows nothin
   # step spent two runs blaming the fold. Same for "Continue to print" in the unavailable state.
   # The control is laid out only once the page image has settled - run 60 had it, run 61 dumped the
   # same screen a moment earlier and it was not there yet. So this waits for it instead of looking once.
-  local label tapped=1 i
+  local label tapped=1 i swipes=0
   for i in 1 2 3 4 5 6 7 8 9 10; do
     for label in "اختيار الطابعة الآن" "Choose a printer now" \
         "المتابعة للطباعة" "Continue to print"; do
@@ -870,12 +870,36 @@ nor the print-source screen appeared: the app accepts the share and shows nothin
         break 2
       fi
     done
+    # Run 66's dump ends the page card at y=560 on a 320x640 screen, exactly where the tab bar
+    # starts, and neither label is anywhere in the tree - so the control is either below the fold
+    # or not drawn at this height. Swipe and look again before saying it does not exist.
+    # The forward control is the last row of the preview's ListView (preview_screen.dart: the Row
+    # holding previewChoosePrinter), below the page viewer and the page gallery, so at 320x640 it is
+    # several hundred pixels below the fold. One swipe per look, from the second look on: the list
+    # clamps at its end, so swiping past the button cannot lose it.
+    if [ "$i" -ge 2 ]; then
+      _scroll_preview
+      swipes=$((swipes + 1))
+    fi
     sleep 2
   done
   if [ "$tapped" -ne 0 ]; then
     fail "$step" "the preview screen has no way forward: neither the printer button nor Continue to \
-print is on screen, by text or by description"
+print is on screen by text or by description after ${swipes} swipes inside the page, so either the \
+control sits below the fold on this 320x640 screen or the app does not draw it at this height"
   fi
+}
+
+_scroll_preview() {
+  # _scroll_preview: one swipe up inside the preview's content area. It starts at 55% of the height,
+  # which is the file card, not the page image: the image's own label offers "Pinch or double-tap to
+  # see details", so a swipe that starts on it belongs to the image viewer and would never scroll
+  # the page.
+  local w h
+  read -r w h <<< "$(screen_size)"
+  [ -n "${w:-}" ] && [ -n "${h:-}" ] || return 1
+  adb shell input swipe "$((w / 2))" "$((h * 55 / 100))" "$((w / 2))" "$((h * 25 / 100))" 300 \
+    > /dev/null 2>&1 || true
 }
 
 goto_setup() {
