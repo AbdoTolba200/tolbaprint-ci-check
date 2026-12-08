@@ -40,6 +40,8 @@ class ManualAddPrinterScreen extends StatefulWidget {
 
 class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+  /// Anchors the probe's verdict card so it can be scrolled into view when it appears.
+  final GlobalKey _probeCardKey = GlobalKey();
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _hostController = TextEditingController();
   final TextEditingController _protocolController = TextEditingController();
@@ -175,6 +177,16 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
     setState(() {
       _probing = false;
       _probeResult = result;
+    });
+    // The verdict card is drawn below the form and its buttons, so on a phone it lands off-screen and
+    // the tap reads as "nothing happened". printer-sim run 52 pressed Test connection, the probe
+    // answered, and the dump held no verdict at all because the card was below the fold. Bring it
+    // into view so the answer to the question the user asked is where they are looking.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _probeCardKey.currentContext;
+      if (ctx != null && mounted) {
+        Scrollable.ensureVisible(ctx, duration: const Duration(milliseconds: 250), alignment: 0.1);
+      }
     });
     if (!result.available) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -452,7 +464,7 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
 
           if (probe != null) ...[
             const SizedBox(height: 16),
-            _ProbeResultCard(result: probe),
+            _ProbeResultCard(key: _probeCardKey, result: probe),
           ],
           const SizedBox(height: 40),
         ],
@@ -464,7 +476,7 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
 /// Probe result card — reachable/protocol/fingerprint fields rendered as
 /// InfoTiles. Unknown/absent values stay "unknown"; nothing is invented.
 class _ProbeResultCard extends StatelessWidget {
-  const _ProbeResultCard({required this.result});
+  const _ProbeResultCard({super.key, required this.result});
 
   final HostProbeResult result;
 

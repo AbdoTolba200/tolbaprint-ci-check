@@ -449,6 +449,17 @@ test_connection() {
     if grep -qE "الفحص اليدوي غير متاح|Manual connection testing is not available" "$f" 2>/dev/null; then
       pass "$step" "probe unavailable on this build"; return 2
     fi
+    # The verdict card is drawn below the form, so a probe that answered can still be out of view.
+    # Run 52 tapped Test connection, the probe answered, and this loop called it absent because the
+    # card was below the fold. Scroll the page once, twice, before believing the screen.
+    if [ "$i" = "8" ] || [ "$i" = "16" ]; then
+      local sw sh sx
+      read -r sw sh <<< "$(screen_size)"
+      if [ -n "${sw:-}" ] && [ -n "${sh:-}" ]; then
+        sx=$((sw / 2))
+        adb shell input swipe "$sx" $((sh * 72 / 100)) "$sx" $((sh * 22 / 100)) 300 > /dev/null 2>&1 || true
+      fi
+    fi
     sleep 1
   done
   fail "$step" "the Test connection button produced no verdict within 30s: the probe \
