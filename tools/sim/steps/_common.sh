@@ -587,12 +587,11 @@ share_asset() {
       adb shell run-as "$PACKAGE" mkdir -p cache/exports > /dev/null 2>&1 || true
       adb shell run-as "$PACKAGE" cp "$tmp" "cache/exports/$(basename "$remote")" \
           >> "$ARTIFACTS/fileprovider-push.log" 2>&1 || true
-      adb shell run-as "$PACKAGE" mkdir -p \
-          "/sdcard/Android/data/$PACKAGE/files/exports" > /dev/null 2>&1 || true
-      adb shell run-as "$PACKAGE" cp "$tmp" \
-          "/sdcard/Android/data/$PACKAGE/files/exports/$(basename "$remote")" \
-          >> "$ARTIFACTS/fileprovider-push.log" 2>&1 || true
-      uri="content://$PACKAGE.fileprovider/exports/$(basename "$remote")"
+      # file_paths.xml gives the cache directory a name of its own: cache-path "exports/" is served
+      # as "cache_exports", and the plain name "exports" is the EXTERNAL files directory. Run 58 used
+      # the plain name, the provider resolved it to files/exports, and the app got ENOENT because that
+      # is not where the file was. The name in the URI is the name in the XML.
+      uri="content://$PACKAGE.fileprovider/cache_exports/$(basename "$remote")"
       uri_form="fileprovider"
       record "$step-media" PASS "no MediaStore row could be created on this image (see \
 media-insert.log), so the share carries the app's own FileProvider URI instead: $uri (the file is \
@@ -656,8 +655,10 @@ enter_print_flow() {
     # of which screen this is. Run 56 matched the name on the PREVIEW screen, then failed looking for an
     # Edit control that had never been there - and reported a missing control instead of the route it
     # actually took. Ask which screen is up before naming it.
-    if has_text "معاينة المستند" > /dev/null 2>&1 || has_text "Document preview" > /dev/null 2>&1; then
-      pass "$step" "the shared PDF landed on the preview screen: preview before printing is on, so the confirm card is skipped"
+    # "Document preview" is a header the share card carries too, so it cannot tell the two screens
+    # apart. The step indicator is on the preview screen only.
+    if has_text "الخطوة 2: المعاينة" > /dev/null 2>&1 || has_text "Step 2 of 5" > /dev/null 2>&1; then
+      pass "$step" "the shared PDF landed on the preview screen"
     else
       pass "$step" "the shared PDF reached the share confirm card"
       tap_label "$step" "تعديل" "Edit" "the card's Edit control"
