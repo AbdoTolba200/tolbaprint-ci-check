@@ -20,8 +20,8 @@ const MethodChannel _channel =
 Map<String, dynamic> _mono() => <String, dynamic>{
       'attributes': <dynamic>[
         <String, dynamic>{
-          'id': 'color',
-          'name': 'color',
+          'key': 'color',
+          'label': 'color',
           'state': 'supported',
           'value': 'Mono',
         },
@@ -31,14 +31,14 @@ Map<String, dynamic> _mono() => <String, dynamic>{
 Map<String, dynamic> _colorDuplex() => <String, dynamic>{
       'attributes': <dynamic>[
         <String, dynamic>{
-          'id': 'color',
-          'name': 'color',
+          'key': 'color',
+          'label': 'color',
           'state': 'supported',
           'value': 'Color',
         },
         <String, dynamic>{
-          'id': 'duplex',
-          'name': 'duplex',
+          'key': 'duplex',
+          'label': 'duplex',
           'state': 'supported',
           'value': '',
         },

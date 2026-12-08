@@ -1,0 +1,78 @@
+{
+  "printerId": "p1",
+  "capabilityTruth": "AVAILABLE",
+  "supportedPaperSources": "Tray 1",
+  "supportedPaperSizes": "A4,A5",
+  "supportedQualities": "Normal,High",
+  "supportedColorModes": "MONOCHROME",
+  "supportedDuplexModes": "NONE",
+  "supportedMediaTypes": "Plain",
+  "supportedResolutions": "600dpi",
+  "capabilitiesJson": "{\"media-supported\":[\"iso_a4_210x297mm\",\"iso_a5_148x210mm\"]}",
+  "attributes": [
+    {
+      "key": "supportedPaperSources",
+      "label": "مصادر الورق",
+      "value": "Tray 1",
+      "state": "SUPPORTED",
+      "source": "استعلام مباشر",
+      "lastVerifiedAt": 1764800000000,
+      "confidence": "CONFIRMED"
+    },
+    {
+      "key": "supportedPaperSizes",
+      "label": "أحجام الورق",
+      "value": "A4,A5",
+      "state": "SUPPORTED",
+      "source": "استعلام مباشر",
+      "lastVerifiedAt": 1764800000000,
+      "confidence": "CONFIRMED"
+    },
+    {
+      "key": "supportedQualities",
+      "label": "جودات الطباعة",
+      "value": "Normal,High",
+      "state": "SUPPORTED",
+      "source": "استعلام مباشر",
+      "lastVerifiedAt": 1764800000000,
+      "confidence": "CONFIRMED"
+    },
+    {
+      "key": "supportedColorModes",
+      "label": "أوضاع الألوان",
+      "value": "MONOCHROME",
+      "state": "SUPPORTED",
+      "source": "استعلام مباشر",
+      "lastVerifiedAt": 1764800000000,
+      "confidence": "CONFIRMED"
+    },
+    {
+      "key": "supportedDuplexModes",
+      "label": "الطباعة على الوجهين",
+      "value": "NONE",
+      "state": "SUPPORTED",
+      "source": "استعلام مباشر",
+      "lastVerifiedAt": 1764800000000,
+      "confidence": "CONFIRMED"
+    },
+    {
+      "key": "supportedResolutions",
+      "label": "الدقة",
+      "value": "600dpi",
+      "state": "SUPPORTED",
+      "source": "استعلام مباشر",
+      "lastVerifiedAt": 1764800000000,
+      "confidence": "CONFIRMED"
+    },
+    {
+      "key": "supportedMediaTypes",
+      "label": "أنواع الورق",
+      "value": "Plain",
+      "state": "SUPPORTED",
+      "source": "استعلام مباشر",
+      "lastVerifiedAt": 1764800000000,
+      "confidence": "CONFIRMED"
+    }
+  ],
+  "confidenceSummary": "7 خاصية مؤكدة، 0 مبلَّغة، 0 غير معروفة"
+}

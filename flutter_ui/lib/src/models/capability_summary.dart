@@ -65,10 +65,24 @@ bool _confirmedYes(String s) => const {'supported', 'confirmed', 'ok', 'true'}.c
 bool _confirmedNo(String s) => const {'unsupported', 'notsupported', 'disabled', 'false'}.contains(s);
 
 CapabilityFact? _factOf(Map a) {
-  final id = '${a['id'] ?? ''} ${a['name'] ?? ''}'.toLowerCase();
+  // The host's own keys first: FlutterUiBridgeMapper.printerCapabilities sends
+  // key/label/value/state/source/lastVerifiedAt/confidence, and a reader that only knew id/name
+  // dropped every attribute the app actually sent - the card showed nothing while the tests passed
+  // on a map the host has never produced. id/name stay as the fallback for a payload stored by an
+  // older build.
+  final id =
+      '${a['key'] ?? a['id'] ?? a['name'] ?? ''} ${a['label'] ?? ''}'.toLowerCase();
   if (id.contains('duplex') || id.contains('وجهين') || id.contains('sides')) return CapabilityFact.duplex;
   if (id.contains('color') || id.contains('colour') || id.contains('لون')) return CapabilityFact.color;
-  if (id.contains('tray') || id.contains('input') || id.contains('درج')) return CapabilityFact.tray;
+  // supportedPaperSources is the tray list, so "source" has to be read before "paper" - the host's
+  // key for it is supportedPaperSources, which would otherwise land in the paper fact.
+  if (id.contains('tray') ||
+      id.contains('source') ||
+      id.contains('input') ||
+      id.contains('درج') ||
+      id.contains('مصادر')) {
+    return CapabilityFact.tray;
+  }
   if (id.contains('paper') || id.contains('media') || id.contains('ورق')) return CapabilityFact.paper;
   return null;
 }
@@ -99,13 +113,14 @@ CapabilitySummary buildCapabilitySummary(Map<String, dynamic>? capabilities, {Da
   SummaryPart part(CapabilityFact f, Map a, String key, [Map<String, String> args = const {}]) =>
       SummaryPart(
         fact: f,
-        attributeId: '${a['id'] ?? a['name'] ?? ''}',
+        attributeId: '${a['key'] ?? a['id'] ?? a['name'] ?? ''}',
         key: key,
         args: args,
         source: (a['source'] ?? a['capabilitySource'] ?? '').toString().isEmpty
             ? null
             : (a['source'] ?? a['capabilitySource']).toString(),
-        verifiedAt: _time(a['verifiedAt'] ?? a['lastVerified'] ?? a['checkedAt']),
+        verifiedAt: _time(
+            a['lastVerifiedAt'] ?? a['verifiedAt'] ?? a['lastVerified'] ?? a['checkedAt']),
       );
 
   final color = byFact[CapabilityFact.color];
@@ -145,7 +160,23 @@ CapabilitySummary buildCapabilitySummary(Map<String, dynamic>? capabilities, {Da
 
   final duplex = byFact[CapabilityFact.duplex];
   if (duplex != null) {
-    parts.add(part(CapabilityFact.duplex, duplex, _confirmedYes(_state(duplex)) ? 'duplex' : 'simplex'));
+    // The host's state says the attribute has a value, not what the value means: a printer whose
+    // supportedDuplexModes is "NONE" arrives as state SUPPORTED, and reading the state alone made
+    // the card claim two-sided printing for a one-sided device. The value decides, and a state with
+    // no readable value says nothing - the same rule colour already follows.
+    final vals = _values(duplex['value']).map((e) => e.toLowerCase()).toList();
+    final saysDuplex = vals.any((v) =>
+        v.contains('duplex') || v.contains('two-sided') || v.contains('وجهين'));
+    final saysSimplex = vals.any((v) =>
+        v == 'none' ||
+        v.contains('simplex') ||
+        v.contains('one-sided') ||
+        v.contains('single'));
+    if (saysDuplex) {
+      parts.add(part(CapabilityFact.duplex, duplex, 'duplex'));
+    } else if (saysSimplex || _confirmedNo(_state(duplex))) {
+      parts.add(part(CapabilityFact.duplex, duplex, 'simplex'));
+    }
   }
 
   DateTime? oldest;

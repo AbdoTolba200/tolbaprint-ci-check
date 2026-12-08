@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,8 +12,22 @@ import 'package:tolbaprint_flutter_ui/src/theme/app_theme.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/capability_summary_card.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/printer_card.dart';
 
-Map<String, dynamic> a(String id, String state, [String value = '', Map<String, dynamic> extra = const {}]) =>
-    {'id': id, 'name': id, 'state': state, 'value': value, ...extra};
+// The host's shape, not the reader's: FlutterUiBridgeMapper.printerCapabilities sends
+// key/label/value/state/source/lastVerifiedAt/confidence. The old helper here invented id/name and
+// verifiedAt, so every test in this file passed while the reader dropped every attribute the app
+// actually sent. Source and time are blank unless a test sets them, which is the "engine said
+// nothing" case the trace rules are about.
+Map<String, dynamic> a(String key, String state, [String value = '', Map<String, dynamic> extra = const {}]) =>
+    {
+      'key': key,
+      'label': key,
+      'value': value,
+      'state': state,
+      'source': '',
+      'lastVerifiedAt': 0,
+      'confidence': 'CONFIRMED',
+      ...extra,
+    };
 
 void main() {
   final now = DateTime.utc(2026, 12, 4);
@@ -48,7 +65,7 @@ void main() {
   test('row 18/19: verification time, staleness and per-part trace', () {
     final s = buildCapabilitySummary({
       'attributes': [
-        a('color', 'supported', 'Color', {'source': 'IPP', 'verifiedAt': fresh}),
+        a('color', 'supported', 'Color', {'source': 'IPP', 'lastVerifiedAt': fresh}),
         a('duplex', 'supported', 'duplex'),
       ]
     }, now: now);
@@ -57,7 +74,7 @@ void main() {
     expect(s.stale, isFalse);
     final old = now.subtract(const Duration(days: 30)).millisecondsSinceEpoch;
     final s2 = buildCapabilitySummary({
-      'attributes': [a('color', 'supported', 'Color', {'source': 'IPP', 'verifiedAt': old})]
+      'attributes': [a('color', 'supported', 'Color', {'source': 'IPP', 'lastVerifiedAt': old})]
     }, now: now);
     expect(s2.stale, isTrue);
   });
@@ -65,6 +82,32 @@ void main() {
   test('row 14: nothing confirmed gives an empty summary', () {
     expect(buildCapabilitySummary(null).isEmpty, isTrue);
     expect(buildCapabilitySummary({'attributes': []}).isEmpty, isTrue);
+  });
+
+  // The payload the host really sends. This file is FlutterUiBridgeMapper.printerCapabilities' own
+  // output for one printer - key/label/value/state/source/lastVerifiedAt/confidence inside
+  // attributes, and confidenceSummary beside it - not a map written by hand to fit the reader. The
+  // reader's old id/name keys turned it into an empty summary while every other test here passed.
+  //
+  // Its duplex attribute is the second half: the host sends state SUPPORTED with the value "NONE",
+  // because SUPPORTED means "this attribute has a value", not "this printer does it". Reading the
+  // state alone made the card claim two-sided printing for a one-sided printer.
+  test('row 15: the host\'s own payload becomes the sentence', () {
+    final caps = jsonDecode(
+        File('test/fixtures/host_printer_capabilities.json').readAsStringSync()) as Map<String, dynamic>;
+    final s = buildCapabilitySummary(caps, now: DateTime.utc(2025, 12, 5));
+    expect(summarySentence('ar', s),
+        'أبيض وأسود فقط، ورق A4 وA5، درج واحد، طباعة على وجه واحد');
+    expect(s.parts.map((p) => p.attributeId).toList(), [
+      'supportedColorModes',
+      'supportedPaperSizes',
+      'supportedPaperSources',
+      'supportedDuplexModes',
+    ]);
+    expect(s.parts.every((p) => p.traceable), isTrue,
+        reason: "every part must carry the host's source and its lastVerifiedAt, which is the key "
+            'the host actually sends');
+    expect(s.stale, isFalse);
   });
 
   Widget host(String loc, Map<String, dynamic>? caps, {VoidCallback? open}) => MaterialApp(
@@ -85,7 +128,7 @@ void main() {
   testWidgets('row 17: card shows the sentence, last verified, and opens details', (t) async {
     var opened = 0;
     await t.pumpWidget(host('ar', {
-      'attributes': [a('color', 'supported', 'Mono', {'source': 'IPP', 'verifiedAt': fresh})]
+      'attributes': [a('color', 'supported', 'Mono', {'source': 'IPP', 'lastVerifiedAt': fresh})]
     }, open: () => opened++));
     await t.pumpAndSettle();
     expect(find.byKey(const Key('capsum-sentence')), findsOneWidget);
