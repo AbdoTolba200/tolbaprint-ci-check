@@ -264,7 +264,11 @@ field the app never published look different in this row"
 focus it by field order (editable node $index)"
   fi
   sleep 1
-  adb shell input text "$value" > /dev/null 2>&1 || true
+  # A space in the value is the one thing `adb shell input text` cannot carry: the shell splits it into
+  # two arguments and the field receives the first word only. Run 50 typed "Runner printer" into the
+  # printer's name and the field held neither word, so the step reported a focus problem that was really
+  # a quoting problem. %s is the input command's own escape for a space.
+  adb shell input text "${value// /%s}" > /dev/null 2>&1 || true
   sleep 1
   if ! has_text "$value" > /dev/null 2>&1; then
     fail "$step" "typed \"$value\" into \"$ar\" ($how) but it is not on screen, so the field \
