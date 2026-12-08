@@ -30,6 +30,19 @@ records `wm size`, `wm density`, the SDK level and the device name in every
   before it boots anything and stops with that message rather than failing at
   `adb install`.
 
+## A file handed to the app must be one the app can open
+
+Three reds have now read like app defects and were not. Run 53 handed the app a bare path with no URI.
+Run 55 handed it an image MediaStore would not make a row for. Run 57 planted a file with `adb push`,
+which leaves it owned by the shell user, so the app's own FileProvider answered
+`FileNotFoundException: open failed: EACCES (Permission denied)` and the preview screen said it could not
+prepare the document.
+
+So any step that hands the app a file proves the app's uid can open it *before* it judges the screen.
+The way that works here: copy the file into place with `run-as "$PACKAGE"` so it is app-owned, then read
+it back through the same URI form the step passes to the app. A step that cannot do that records a
+failure to measure, not a defect.
+
 ## The command
 
 ```

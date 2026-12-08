@@ -306,9 +306,16 @@ class _PreviewScreenState extends State<PreviewScreen> {
                     message: rendersDirectly
                         ? l10n.previewNotRenderedBody
                         : l10n.previewUnavailableBody,
-                    actionLabel: preview.canSubmit ? l10n.previewContinueToPrint : null,
-                    onAction:
-                        preview.canSubmit ? () => widget.setSection(AppSection.discoveryResults) : null,
+                    // A person who lands here has a file and no preview. Whatever the gate says, the
+                    // screen owes them a next step: send it anyway when the job can be submitted, and
+                    // otherwise the way back to choose a different file. Run 57's dump of this screen
+                    // had neither control in the tree, which is a dead end, not a state.
+                    actionLabel: preview.canSubmit
+                        ? l10n.previewContinueToPrint
+                        : l10n.previewChooseFile,
+                    onAction: preview.canSubmit
+                        ? () => widget.setSection(AppSection.discoveryResults)
+                        : () => widget.setSection(AppSection.printSource),
                   ),
                 )
               else ...[
