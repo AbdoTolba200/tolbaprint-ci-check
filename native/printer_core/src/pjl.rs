@@ -266,12 +266,14 @@ pub fn probe(host: &str, port: i32, timeout_ms: i32, trace_id: &str) -> PjlProbe
         lines.truncate(40);
     }
 
-    let identity = lines
-        .iter()
-        .find(|line| line.to_ascii_uppercase().contains("ID"))
-        .cloned()
-        .or_else(|| lines.first().cloned())
-        .unwrap_or_default();
+    // 51.6: the identity is the device's answer, never the command it echoed back. Every real device
+    // echoes the query before answering it, and the old line took the first line containing "ID" -
+    // which is the echo "@PJL INFO ID". So the probe reported the question as the model name, and a
+    // printer that answered nothing at all looked like it had answered "@PJL INFO ID".
+    // pjl_model_from_reply is the parser that already knows the difference (a model only follows the
+    // query; a bare echo, a status number and garbage are not models), and it is what
+    // probe_identity_id has used all along - one rule for identity, in both reads.
+    let identity = pjl_model_from_reply(&raw);
 
     let has_pjl_mark = raw.to_ascii_uppercase().contains("@PJL") || !identity.is_empty();
     let (ok, classification, reason, error) = if has_pjl_mark {
@@ -367,6 +369,46 @@ mod tests {
         let model = probe_identity_id("127.0.0.1", port as i32, 300);
         assert_eq!(model, "", "a silent device must yield no identity");
         drop(handle);
+    }
+
+    /// Catches: the probe reporting the command it sent as the device's model. A real device echoes
+    /// the query before it answers, so the first line containing "ID" is the echo - the old code made
+    /// "@PJL INFO ID" the identity of every printer that answered at all.
+    #[test]
+    fn pjl_identity_is_the_devices_answer_not_the_echoed_command() {
+        use std::io::{Read, Write};
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("a free port");
+        let port = listener.local_addr().expect("a bound address").port();
+        let handle = thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0u8; 256];
+                let _ = stream.read(&mut buf);
+                let _ = stream.write_all(
+                    b"@PJL INFO ID\r\nHP LaserJet M404dn\r\n@PJL INFO STATUS\r\nCODE=10001\r\n",
+                );
+                let _ = stream.flush();
+            }
+        });
+        let result = probe("127.0.0.1", port as i32, 500, "t-identity");
+        drop(handle);
+        assert!(result.ok, "reason={} error={}", result.reason, result.error);
+        assert_eq!(
+            result.identity, "HP LaserJet M404dn",
+            "the identity is the device's answer, not the echoed command; answer_lines={:?}",
+            result.answer_lines
+        );
+        assert!(
+            !result.identity.to_ascii_uppercase().contains("@PJL"),
+            "a command line came back as the identity: {:?}",
+            result.identity
+        );
+        // The answer lines stay a record of the whole exchange, echo included: the echo is evidence,
+        // it is just not an identity.
+        assert!(
+            result.answer_lines.iter().any(|line| line.contains("@PJL INFO ID")),
+            "the echoed query must stay in the answer lines: {:?}",
+            result.answer_lines
+        );
     }
 
     /// Catches: silence, an empty reply or a closed port turning into a model name, and a real reply
