@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+: "${LIB:=$HERE/../lib.sh}"
+: "${UI:=$HERE/../ui.py}"
+: "${ARTIFACTS:=$PWD}"
+: "${ADB:=adb}"
+: "${SIM_HOST:=127.0.0.1}"
+: "${SIM_PORT:=631}"
+: "${SERIAL:=$("$ADB" get-serialno 2>/dev/null | tr -d '\r\n')}"
+export ARTIFACTS UI ADB SERIAL
+mkdir -p "$ARTIFACTS"
+. "$LIB"
+. "$HERE/_common.sh"
+# job - the short scenario: the job state, not the form.
+#
+# Why it exists (Main, 17:51): three runs in a row died on the add-printer form before reaching the
+# send, and the thing being waited for is the job state. The journey scenario keeps proving the form
+# and the probe; this one has to reach the send quickly and then say what the app wrote and what the
+# printer answered, side by side, at every poll.
+#
+# The printer is added through the app's own manual form, once, and every row it records here is
+# named "setup". That is a seed, not a proof: no row of this scenario claims the add form works, and
+# the journey scenario still owns that claim. Nothing is written into the app's database behind its
+# back - a seeded row would make a green that proves the wrong thing.
+#
+# The app side is the journal the app itself writes (files/job_checkpoints.json, the file store behind
+# JobCheckpointJournal), read with run-as; the device side is the printer's own answer to
+# Get-Job-Attributes for the job id the journal recorded. A journal that says PRINTING while the
+# device has never heard of the job is the defect this scenario is built to make visible.
+
+journal_json() {
+  "$ADB" shell run-as com.mtolba.printerhubpro cat files/job_checkpoints.json 2>/dev/null \
+    | tr -d '\r'
+}
+
+# One adb call and one parse per poll: "stage|jobId|the line a person reads".
+journal_snapshot() {
+  journal_json | python3 -c '
+import json, sys
+raw = sys.stdin.read().strip()
+if not raw:
+    print("none||no journal file yet")
+    raise SystemExit
+try:
+    rows = json.loads(raw)
+except Exception:
+    print("unreadable||the journal file is not JSON")
+    raise SystemExit
+if not rows:
+    print("none||the journal file holds no records")
+    raise SystemExit
+newest = max(rows, key=lambda r: r.get("updatedAtMs", 0))
+job = ""
+for reply in (newest.get("acceptanceReplies") or []):
+    if reply.get("printerJobId"):
+        job = reply["printerJobId"]
+progress = newest.get("progress") or {}
+pages = (progress.get("copies") or 0) * (progress.get("pagesPerCopy") or 0)
+print("%s|%s|stage=%s job=%s evidence=%s submitted=%s units=%s/%s detail=%s" % (
+    newest.get("stage", ""), job, newest.get("stage", ""), job or "-",
+    newest.get("evidenceSource") or "-", "yes" if newest.get("submittedAtMs") else "no",
+    progress.get("lastConfirmedUnit", 0), pages or "-", (newest.get("detail") or "-")[:70]))
+'
+}
+
+# poll_job_states <step> <seconds>: the journal beside the device, one line per poll.
+#
+# Every line goes to artifacts/job-states.txt; the CI log gets the line whenever either side changes,
+# so the timeline is complete in the artifact and readable in the log. A milestone is a row: the
+# device first holding the job, the journal first saying PRINTING, and the terminal state on both
+# sides.
+poll_job_states() {
+  local step="$1" seconds="${2:-300}" i stage jid appline dev line last=""
+  local saw=0 printing=0 polls=0
+  local out="$ARTIFACTS/job-states.txt"
+  : > "$out"
+  for i in $(seq 1 "$seconds"); do
+    IFS='|' read -r stage jid appline <<< "$(journal_snapshot)"
+    dev=$(python3 "$HERE/../device-state.py" "$SIM_HOST" "$SIM_PORT" "$jid" 2>&1) || true
+    line="t=${i} journal[$appline] device[$dev]"
+    polls=$((polls + 1))
+    printf '%s\n' "$line" >> "$out"
+    if [ "$line" != "$last" ]; then
+      printf '%s\n' "$line"
+      last="$line"
+    fi
+    # The device first holding the app's job: the moment the two sides agree.
+    if [ "$saw" -eq 0 ] && [ -n "$jid" ] && printf '%s' "$dev" | grep -q "job=$jid:"; then
+      saw=1
+      record "$step-device-saw-the-job" PASS "the printer holds the app's job $jid at t=${i}s: \
+$dev (the journal said: $appline)"
+    fi
+    # The journal's first PRINTING, beside what the device said at that instant. Main, 17:51: an app
+    # that writes PRINTING locally before the printer says anything has to be visible here, not
+    # hidden by the line that follows it.
+    if [ "$printing" -eq 0 ] && [ "$stage" = "PRINTING" ]; then
+      printing=1
+      if printf '%s' "$dev" | grep -q "job=$jid:absent"; then
+        fail "$step-printing-before-the-device" "the journal said PRINTING at t=${i}s while the \
+device held no job $jid at all ($dev): the app is reporting a state the printer never gave it"
+      else
+        record "$step-printing-before-the-device" PASS "the journal's first PRINTING at t=${i}s \
+came with the device answering $dev"
+      fi
+    fi
+    case "$stage" in
+      COMPLETED|FAILED) break ;;
+    esac
+    sleep 2
+  done
+  record "$step-states" PASS "recorded $polls poll lines over t=${i}s in artifacts/job-states.txt, \
+the journal and the device side by side on every one"
+  if [ "$stage" = "COMPLETED" ]; then
+    if printf '%s' "$dev" | grep -q "job=$jid:completed"; then
+      pass "$step" "the job completed on both sides: the journal says COMPLETED and the device \
+answers job=$jid:completed (last line: $line)"
+    else
+      fail "$step" "the journal says COMPLETED but the device does not answer completed for job \
+$jid: $dev - a completion the printer never confirmed is the state this app must not write"
+    fi
+  elif [ "$stage" = "FAILED" ]; then
+    fail "$step" "the job failed: $appline (device: $dev). The last lines are in \
+artifacts/job-states.txt"
+  else
+    fail "$step" "the job reached no terminal state in ${seconds} polls of 2s: $appline (device: \
+$dev). The last lines are in artifacts/job-states.txt"
+  fi
+  if ! has_text "$JOB_CONFIRMED_AR" > /dev/null 2>&1 && ! has_text "$JOB_CONFIRMED_EN" > /dev/null 2>&1; then
+    fail "$step-screen" "the journal and the device agree the job finished, but the screen does not \
+say the state came from the printer (no \"$JOB_CONFIRMED_AR\" / \"$JOB_CONFIRMED_EN\")"
+  else
+    pass "$step-screen" "the screen labels the finished job as confirmed by the printer"
+  fi
+}
+
+preflight
+if ! "$ADB" shell run-as com.mtolba.printerhubpro ls files/ > /dev/null 2>&1; then
+  fail job "the app's own files directory cannot be read with run-as, so this scenario has no way to \
+see the journal the app writes. Without it the only evidence would be the screen, which is the app \
+reporting on itself"
+fi
+
+# Setup: the app's own form, once, unclaimed. See the note at the top.
+add_printer setup "$SIM_HOST" "$SIM_PORT" IPP probe
+if ! test_connection setup; then
+  fail setup "the probe did not report the printer as responding, so the job below could only fail \
+for a reason that is not the job"
+fi
+save_printer setup
+share_pdf setup
+enter_print_flow setup
+if ! goto_setup setup; then
+  fail setup "the app could not load print settings from the printer: setupLoadFailed was shown for a \
+device that answers IPP on $SIM_HOST:$SIM_PORT"
+fi
+pass setup "the printer was added through the app's own form and probed, and the print settings \
+loaded: setup for this scenario, proof of nothing - the journey scenario owns the add-form row"
+confirm_and_start setup
+poll_job_states job 150
+echo "PASS job"

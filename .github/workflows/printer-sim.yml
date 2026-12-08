@@ -48,7 +48,7 @@ jobs:
           if [ -n "${{ github.event.inputs.scenarios }}" ]; then
             echo "scenarios=$(python3 -c "import json; print(json.dumps([s.strip() for s in '${{ github.event.inputs.scenarios }}'.split(',') if s.strip()]))")" >> "$GITHUB_OUTPUT"
           else
-            echo 'scenarios=["healthy","no-media","refuses-job","offline","self-signed-tls","out-of-range-values","answers-nothing","file-preview","print-options","queue-duplicate","recovery-after-kill","settings-export","language-locale"]' >> "$GITHUB_OUTPUT"
+            echo 'scenarios=["healthy","job","no-media","refuses-job","offline","self-signed-tls","out-of-range-values","answers-nothing","file-preview","print-options","queue-duplicate","recovery-after-kill","settings-export","language-locale"]' >> "$GITHUB_OUTPUT"
           fi
 
   wire:
