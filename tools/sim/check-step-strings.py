@@ -41,7 +41,11 @@ STEP_DIR = os.path.join("tools", "sim", "steps")
 # A selector is one of these calls, with the argument that becomes a text match. The two-argument
 # helpers take an Arabic string and an English one.
 ONE_ARG = re.compile(r'\b(wait_text|has_text|tap_any|tap_exact)\s+"([^"$]+)"')
-TWO_ARG = re.compile(r'\b(require_text|tap_label)\s+\S+\s+"([^"$]+)"\s+"([^"$]+)"')
+TWO_ARG = re.compile(r'\b(require_text|tap_label|tap_label_scrolling)\s+\S+\s+"([^"$]+)"\s+"([^"$]+)"')
+# tap_scrolling takes the Arabic and the English label in one call, so every literal on the line is
+# a selector. Without this the second one would go unchecked, which is how six strings dropped out of
+# the count when the setup and preview controls started being scrolled to.
+VARARG = re.compile(r'\b(tap_scrolling)\s+((?:"[^"$]+"\s*)+)')
 RAW_TAP = re.compile(r'\bui\s+tap-(?:text|desc)\s+"([^"$]+)"')
 
 DART_LITERAL = re.compile(r"'([^'\\\n]{1,300})'|\"([^\"\\\n]{1,300})\"")
@@ -127,6 +131,9 @@ def selectors(path: str) -> list[tuple[int, str, str]]:
             for call, arabic, english in TWO_ARG.findall(line):
                 found.append((number, call, arabic))
                 found.append((number, call, english))
+            for call, blob in VARARG.findall(line):
+                for text in re.findall(r'"([^"$]+)"', blob):
+                    found.append((number, call, text))
             for text in RAW_TAP.findall(line):
                 found.append((number, "ui tap", text))
     return found

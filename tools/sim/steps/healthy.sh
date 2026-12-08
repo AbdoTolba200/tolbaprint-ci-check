@@ -43,7 +43,7 @@ setupLoadFailed was shown for a device that answers IPP on $SIM_HOST:$SIM_PORT"
 fi
 
 # The paper size control has to be live and carry the device's own label.
-if ! tap_any "حجم الورق" && ! tap_any "Paper size"; then
+if ! tap_scrolling "حجم الورق" "Paper size"; then
   fail healthy "the paper size control is not tappable on a healthy printer, so it is \
 disabled for a device that reported A4 ready"
 fi

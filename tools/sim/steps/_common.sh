@@ -149,6 +149,55 @@ _page_swipe() {
   adb shell input swipe "$x" "$y_from" "$x" "$y_to" 300 > /dev/null 2>&1 || true
 }
 
+_scroll_content() {
+  # _scroll_content [start-percent]: one swipe up inside the page's content area. It starts at 55% of
+  # the height by default: on the preview that is the file card, not the page image (the image's own
+  # label offers pinch and double-tap, so a swipe starting on it belongs to the image viewer), and on
+  # setup it is plain list content. It never starts at 72% or below, which on the 320x640 profile is
+  # the tab bar - run 47 swiped from the tab bar and the page never moved.
+  local pct="${1:-55}" w h
+  read -r w h <<< "$(screen_size)"
+  [ -n "${w:-}" ] && [ -n "${h:-}" ] || return 1
+  adb shell input swipe "$((w / 2))" "$((h * pct / 100))" "$((w / 2))" "$((h * (pct - 30) / 100))" 300 \
+    > /dev/null 2>&1 || true
+}
+
+tap_scrolling() {
+  # tap_scrolling <label>...: tap a control that may be below the fold.
+  #
+  # Preview and setup both put their forward control in the last row of a ListView - the
+  # previewChoosePrinter row in preview_screen.dart and the setupConfirmPrint row in
+  # print_setup_screen.dart - so on a 320x640 display both are several hundred pixels below the fold
+  # and a step that only looks finds nothing. Look, and if the label is not on the screen, swipe the
+  # page and look again: one dump per look, and the list clamps at its end, so swiping past the
+  # control cannot lose it.
+  local dump="${ARTIFACTS:-$PWD}/ui-scrolltap.selectors.txt" i
+  for i in $(seq 1 "${SCROLL_LOOKS:-8}"); do
+    if _selectors_snapshot "$dump"; then
+      tap_in_dump "$dump" "$@" && return 0
+    fi
+    _scroll_content
+    sleep 1
+  done
+  if _selectors_snapshot "$dump"; then
+    tap_in_dump "$dump" "$@" && return 0
+  fi
+  return 1
+}
+
+tap_label_scrolling() {
+  # tap_label_scrolling <step> <ar> <en> <what it is>: waits for the control, scrolling the page when
+  # it is below the fold, then taps it.
+  local step="$1" ar="$2" en="$3" what="$4" looks="${SCROLL_LOOKS:-8}"
+  if [ -n "$en" ]; then
+    if tap_scrolling "$ar" "$en"; then pass "$step" "tapped $what"; return 0; fi
+  else
+    if tap_scrolling "$ar"; then pass "$step" "tapped $what"; return 0; fi
+  fi
+  fail "$step" "could not tap $what in ${looks} looks with a swipe between them: neither \"$ar\" nor \
+\"$en\" is on screen, as text or as a content description"
+}
+
 _selectors_snapshot() {
   # _selectors_snapshot <file>: a fresh selector list for the screen as it is now. The selector dump
   # carries text, content description, clickable and bounds together, which is what "on screen and
@@ -891,15 +940,9 @@ control sits below the fold on this 320x640 screen or the app does not draw it a
 }
 
 _scroll_preview() {
-  # _scroll_preview: one swipe up inside the preview's content area. It starts at 55% of the height,
-  # which is the file card, not the page image: the image's own label offers "Pinch or double-tap to
-  # see details", so a swipe that starts on it belongs to the image viewer and would never scroll
-  # the page.
-  local w h
-  read -r w h <<< "$(screen_size)"
-  [ -n "${w:-}" ] && [ -n "${h:-}" ] || return 1
-  adb shell input swipe "$((w / 2))" "$((h * 55 / 100))" "$((w / 2))" "$((h * 25 / 100))" 300 \
-    > /dev/null 2>&1 || true
+  # _scroll_preview: one swipe up inside the preview's content area, starting on the file card rather
+  # than on the page image. See _scroll_content.
+  _scroll_content 55
 }
 
 goto_setup() {
@@ -924,14 +967,16 @@ nor a load-failure message"
 confirm_and_start() {
   # confirm_and_start <step>: setup -> confirm -> submit.
   local step="$1"
-  tap_label "$step" "تأكيد الطباعة" "Confirm printing" "Confirm printing"
+  # Both of these are the last row of a ListView on their screen, so on this display they are below
+  # the fold and have to be scrolled to (print_setup_screen.dart's setupConfirmPrint row).
+  tap_label_scrolling "$step" "تأكيد الطباعة" "Confirm printing" "Confirm printing"
   require_text "$step" "الخطوة 5" "Step 5" "the confirmation screen"
   pass "$step" "the confirmation screen opened"
   if has_text "جارٍ التواصل مع الطابعة" > /dev/null 2>&1 \
      || has_text "Talking to the printer" > /dev/null 2>&1; then
     pass "$step" "the app said it was talking to the printer rather than claiming a send"
   fi
-  tap_label "$step" "ابدأ الطباعة" "Start printing" "Start printing"
+  tap_label_scrolling "$step" "ابدأ الطباعة" "Start printing" "Start printing"
 }
 
 wait_job_outcome() {
