@@ -489,9 +489,22 @@ hide_keyboard() {
   #
   # Guarded, because BACK on a screen with no keyboard is a navigation, not a dismissal: the key is
   # pressed only when the input method says it is up.
-  if adb shell dumpsys input_method 2>/dev/null | grep -qE 'mInputShown=true|mIsInputViewShown=true'; then
-    adb shell input keyevent 4 > /dev/null 2>&1 || true
+  #
+  # ESC before BACK. Run 72 ended up on the Home screen while the harness was looking for the form's
+  # name field: the input method still reported itself shown after the probe, this helper sent BACK,
+  # and BACK on the Manual add route is a navigation, not a dismissal - the form was gone and every
+  # later selector was looking for it on a screen that no longer held it. ESC closes the keyboard and
+  # leaves the route alone; BACK is the fallback only when ESC did not take.
+  _ime_up() {
+    adb shell dumpsys input_method 2>/dev/null | grep -qE 'mInputShown=true|mIsInputViewShown=true'
+  }
+  if _ime_up; then
+    adb shell input keyevent 111 > /dev/null 2>&1 || true
     sleep 1
+    if _ime_up; then
+      adb shell input keyevent 4 > /dev/null 2>&1 || true
+      sleep 1
+    fi
   fi
 }
 
