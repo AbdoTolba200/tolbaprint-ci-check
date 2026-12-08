@@ -30,4 +30,18 @@ object CatalogRefreshPolicy {
         if (nowMs - lastAttemptAt < backoff) return false
         return !installed || nowMs - fetchedAt >= REFRESH_AFTER_MS
     }
+
+    /**
+     * Whole days still to wait before the next attempt, for the card that says when the next check is.
+     *
+     * Null when nothing is being waited for: no failure, no attempt recorded, or a backoff that has already
+     * run out. Zero would be a sentence about a delay that is over, and the card would print it.
+     */
+    fun retryInDays(failures: Int, lastAttemptAt: Long, nowMs: Long): Int? {
+        if (failures <= 0 || lastAttemptAt <= 0) return null
+        val backoff = minOf(MAX_BACKOFF_MS, DAY_MS shl (failures - 1).coerceAtMost(3))
+        val remaining = lastAttemptAt + backoff - nowMs
+        if (remaining <= 0) return null
+        return ((remaining + DAY_MS - 1) / DAY_MS).toInt()
+    }
 }

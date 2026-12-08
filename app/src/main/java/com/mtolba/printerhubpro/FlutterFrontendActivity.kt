@@ -2658,6 +2658,15 @@ class FlutterFrontendActivity : FlutterActivity() {
                 )
             }
 
+            // Which catalog answers lookups on this phone, for the provenance card
+            // (flutter_ui/lib/src/models/catalog_info.dart). Facts and nulls: a count the app does not know
+            // is null, and the card says nothing rather than "0 models". Disk only, never the network.
+            "getCatalogInfo" -> respondAsync(result) {
+                com.mtolba.printerhubpro.core.catalog.CatalogInfoPayload.toMap(
+                    com.mtolba.printerhubpro.core.catalog.OpenPrintingCatalogHolder.get(applicationContext).info()
+                )
+            }
+
             // 46.2 / model from photo: the models this app's bundled catalog carries, so the label
             // matcher can look a photographed label up without a network call. A read that fails is
             // ok=false with catalog_read_failed, never an empty list: Dart has to tell "the catalog
