@@ -8,6 +8,10 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 : "${SIM_HOST:=127.0.0.1}"
 : "${SIM_PORT:=631}"
 : "${SERIAL:=$("$ADB" get-serialno 2>/dev/null | tr -d '\r\n')}"
+# The document the share hands the app. Every other scenario that shares sets this; this one did not,
+# and with `set -u` the shell died on the unbound name the moment it reached share_pdf - no row, no
+# message, just a steps file that stopped after the seed (gate run 48165348125, _common.sh line 1039).
+: "${FIXTURE_PDF:=$HERE/../fixtures/tolba-test.pdf}"
 export ARTIFACTS UI ADB SERIAL
 mkdir -p "$ARTIFACTS"
 . "$LIB"
@@ -19,10 +23,11 @@ mkdir -p "$ARTIFACTS"
 # and the probe; this one has to reach the send quickly and then say what the app wrote and what the
 # printer answered, side by side, at every poll.
 #
-# The printer is added through the app's own manual form, once, and every row it records here is
-# named "setup". That is a seed, not a proof: no row of this scenario claims the add form works, and
-# the journey scenario still owns that claim. Nothing is written into the app's database behind its
-# back - a seeded row would make a green that proves the wrong thing.
+# The printer is created through the app's own repository call by a debug-only receiver, and every row
+# it records here is named "seed". That is a seed, not a proof: no row of this scenario claims the add
+# form works, and the journey scenario still owns that claim. What it does prove is that the printer
+# exists exactly as it would if it had been typed in - same repository, same store, same default rule -
+# so the job below runs against a printer the app itself created.
 #
 # The app side is the journal the app itself writes (files/job_checkpoints.json, the file store behind
 # JobCheckpointJournal), read with run-as; the device side is the printer's own answer to
