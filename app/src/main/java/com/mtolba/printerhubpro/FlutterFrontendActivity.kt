@@ -4114,6 +4114,19 @@ class FlutterFrontendActivity : FlutterActivity() {
 
     private fun extractExternalUris(incoming: Intent?): List<Uri> {
         if (incoming == null) return emptyList()
+        // Debug-only test seam (printer-sim). The share URI is not always readable in CI: the
+        // emulator's MediaStore takes no row from the shell on API 29+, and a file:// path outside the
+        // app's own storage is not readable under scoped storage. This extra hands the activity a path
+        // inside its OWN external files dir, which it can read without a provider, so the print path
+        // can still be exercised. It is not the share: a run that takes this route proves nothing
+        // about the content:// intake, and the harness records the share as red when it uses it.
+        if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            val seamPath = incoming.getStringExtra("tolba.test.file_path")
+            if (!seamPath.isNullOrBlank()) {
+                val seamFile = java.io.File(seamPath)
+                if (seamFile.isFile) return listOf(Uri.fromFile(seamFile))
+            }
+        }
         val clipUris = incoming.clipData?.let { clip ->
             (0 until clip.itemCount).mapNotNull { index -> clip.getItemAt(index).uri }
         }.orEmpty()

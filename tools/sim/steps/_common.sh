@@ -455,12 +455,38 @@ share_asset() {
     record "$step-media" FAIL "no MediaStore row was created for $remote (see media-insert.log), so the app is handed file:// and cannot open it; every later step in this scenario is measuring a permission denial, not the app"
     uri="file://$remote"
   fi
+  # Seam route (debug builds only): when the provider route produced nothing, the app is handed a
+  # path inside its OWN external files dir through a debug-only extra. It gets the walk past the
+  # printer gate and it is not the share - the FAIL row above stays, so a scenario that takes this
+  # route is still red on the share and the print rows are read on their own.
+  local seam_path=""
+  case "$uri" in
+    file://*)
+      local seam_dir="/sdcard/Android/data/$PACKAGE/files"
+      adb shell mkdir -p "$seam_dir" > /dev/null 2>&1 || true
+      if adb push "$local_file" "$seam_dir/$(basename "$remote")" > "$ARTIFACTS/seam-push.log" 2>&1; then
+        seam_path="$seam_dir/$(basename "$remote")"
+        record "$step-seam" PASS "the app is handed $seam_path through the debug-only test seam \
+(tolba.test.file_path); this is not the share and the content:// intake is still unproven"
+      else
+        record "$step-seam" FAIL "the seam push to $seam_dir failed too (see seam-push.log), so the \
+app gets a URI it cannot open and the rest of this scenario is void"
+      fi
+      ;;
+  esac
   adb shell am force-stop "$PACKAGE" > /dev/null 2>&1 || true
   sleep 1
-  adb shell am start -a android.intent.action.SEND -t "$mime" \
-      --eu android.intent.extra.STREAM "$uri" -n "$FRONTEND" \
-      > "$ARTIFACTS/share-intent.log" 2>&1 \
-    || fail "$step" "the SEND intent for $mime was refused; see $ARTIFACTS/share-intent.log"
+  if [ -n "$seam_path" ]; then
+    adb shell am start -a android.intent.action.SEND -t "$mime" \
+        --es tolba.test.file_path "$seam_path" -n "$FRONTEND" \
+        > "$ARTIFACTS/share-intent.log" 2>&1 \
+      || fail "$step" "the SEND intent for $mime was refused; see $ARTIFACTS/share-intent.log"
+  else
+    adb shell am start -a android.intent.action.SEND -t "$mime" \
+        --eu android.intent.extra.STREAM "$uri" -n "$FRONTEND" \
+        > "$ARTIFACTS/share-intent.log" 2>&1 \
+      || fail "$step" "the SEND intent for $mime was refused; see $ARTIFACTS/share-intent.log"
+  fi
   sleep 2
 }
 
