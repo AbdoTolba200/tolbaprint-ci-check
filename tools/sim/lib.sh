@@ -85,6 +85,8 @@ tap_id()   { ui tap-id "$1"; }
 wait_text() { ui wait-text "$1" --timeout "${2:-20}"; }
 has_text() { ui has-text "$1"; }
 tap_xy()   { ui tap-xy "$1" "$2"; }
+tap_class() { ui tap-class "$1" --index "${2:-0}"; }
+has_class() { ui has-class "$1" --index "${2:-0}"; }
 
 screen_size() {
   # screen_size: "<width> <height>" from the device's own report, or nothing.

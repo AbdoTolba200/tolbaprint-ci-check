@@ -151,11 +151,14 @@ def report_tree(node_list, save=None, selectors=None):
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=("dump", "semantics", "tap-text", "tap-desc",
-                                           "tap-id", "wait-text", "has-text", "tap-xy"))
+                                           "tap-id", "wait-text", "has-text", "tap-xy",
+                                           "tap-class", "has-class"))
     parser.add_argument("value", nargs="?")
     parser.add_argument("y", nargs="?")
     parser.add_argument("--timeout", type=float, default=15.0)
     parser.add_argument("--exact", action="store_true")
+    parser.add_argument("--index", type=int, default=0,
+                        help="which matching node to use, in tree order (default 0)")
     parser.add_argument("--save", help="write the raw dump here")
     parser.add_argument("--selectors", help="write the selector list here")
     args = parser.parse_args(argv)
@@ -195,6 +198,33 @@ def main(argv=None):
               "work here." % len(node_list), file=sys.stderr)
         return 3
 
+    if args.action in ("tap-class", "has-class"):
+        # A class selector, for the widgets the app gives no label. Run 44 measured why it is
+        # needed: the manual-add form's five text fields are in the tree as
+        # android.widget.EditText with empty text and empty content-desc, so no text selector can
+        # reach them. This matches the class over the whole tree, not just the nodes that carry a
+        # text, because a field with no label is exactly the node that filter drops.
+        if not args.value:
+            print("%s needs a value" % args.action, file=sys.stderr)
+            return 4
+        hits = [n for n in node_list if args.value.lower() in n["class"].lower()]
+        if args.index >= len(hits) or args.index < 0:
+            print("no node with class matching %r at index %d; the tree has %d such nodes. %s"
+                  % (args.value, args.index, len(hits),
+                     "See the selectors file." if hits else ""), file=sys.stderr)
+            return 3
+        node = hits[args.index]
+        if args.action == "has-class":
+            print("found: class=%r text=%r desc=%r" % (node["class"], node["text"], node["desc"]))
+            return 0
+        point = center(node)
+        if not point:
+            print("matched a node with no usable bounds: %s" % node, file=sys.stderr)
+            return 3
+        rc, output = adb("shell", "input", "tap", str(point[0]), str(point[1]))
+        print("tapped %s #%d at %s,%s" % (node["class"], args.index, point[0], point[1]))
+        return rc
+
     field = {"tap-text": "text", "tap-desc": "desc", "tap-id": "id",
              "wait-text": "text", "has-text": "text"}[args.action]
     if not args.value:
@@ -223,7 +253,15 @@ def main(argv=None):
         node_list = [describe(n) for n in nodes(root)]
         good = usable(node_list)
 
-    node = hits[0]
+    # A tap only means something on a node that takes taps. Run 44 tapped the subtitle
+    # "Add a printer manually / Enter an IP or hostname, protocol and port" because it contains the
+    # words "IP or hostname", and the field it was meant to focus never got the focus - the same
+    # shape as run 40's "Printers" inside "Discover printers". A clickable match wins; the old
+    # behaviour is kept as the fallback so nothing that worked before stops working.
+    clickable = [n for n in hits if n["clickable"]]
+    if clickable:
+        hits = clickable
+    node = hits[args.index] if args.action != "has-text" and args.index < len(hits) else hits[0]
     if args.action == "has-text":
         print("found: text=%r desc=%r" % (node["text"], node["desc"]))
         return 0

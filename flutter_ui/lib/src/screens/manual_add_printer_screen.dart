@@ -259,6 +259,13 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
                 // decorator and is not exposed as the editable node's name, so
                 // the name is set here too.
                 Semantics(
+                  // container: true, because the wrapper's label does not reach the editable node
+                  // without it. printer-sim run 44 dumped this screen and found all five fields as
+                  // EditText nodes with empty text and empty content-desc - so a screen reader
+                  // announces "edit box" and nothing else, and no label-based selector can find the
+                  // field. The comment above each of these says the name was set here for
+                  // accessibility; this is what makes it actually appear.
+                  container: true,
                   label: l10n.friendlyNameLabel,
                   child: TextFormField(
                     controller: _nameController,
@@ -270,6 +277,13 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
                 ),
                 const SizedBox(height: 12),
                 Semantics(
+                  // container: true, because the wrapper's label does not reach the editable node
+                  // without it. printer-sim run 44 dumped this screen and found all five fields as
+                  // EditText nodes with empty text and empty content-desc - so a screen reader
+                  // announces "edit box" and nothing else, and no label-based selector can find the
+                  // field. The comment above each of these says the name was set here for
+                  // accessibility; this is what makes it actually appear.
+                  container: true,
                   label: l10n.hostLabel,
                   child: TextFormField(
                     controller: _hostController,
@@ -282,6 +296,13 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
                 ),
                 const SizedBox(height: 12),
                 Semantics(
+                  // container: true, because the wrapper's label does not reach the editable node
+                  // without it. printer-sim run 44 dumped this screen and found all five fields as
+                  // EditText nodes with empty text and empty content-desc - so a screen reader
+                  // announces "edit box" and nothing else, and no label-based selector can find the
+                  // field. The comment above each of these says the name was set here for
+                  // accessibility; this is what makes it actually appear.
+                  container: true,
                   label: l10n.protocolLabel,
                   child: TextFormField(
                     controller: _protocolController,
@@ -296,6 +317,13 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
                 ),
                 const SizedBox(height: 12),
                 Semantics(
+                  // container: true, because the wrapper's label does not reach the editable node
+                  // without it. printer-sim run 44 dumped this screen and found all five fields as
+                  // EditText nodes with empty text and empty content-desc - so a screen reader
+                  // announces "edit box" and nothing else, and no label-based selector can find the
+                  // field. The comment above each of these says the name was set here for
+                  // accessibility; this is what makes it actually appear.
+                  container: true,
                   label: l10n.portLabel,
                   child: TextFormField(
                     controller: _portController,
@@ -311,6 +339,13 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
                 ),
                 const SizedBox(height: 12),
                 Semantics(
+                  // container: true, because the wrapper's label does not reach the editable node
+                  // without it. printer-sim run 44 dumped this screen and found all five fields as
+                  // EditText nodes with empty text and empty content-desc - so a screen reader
+                  // announces "edit box" and nothing else, and no label-based selector can find the
+                  // field. The comment above each of these says the name was set here for
+                  // accessibility; this is what makes it actually appear.
+                  container: true,
                   label: PrintersClusterStrings.of(context, 'notesLabel'),
                   child: TextFormField(
                     controller: _notesController,

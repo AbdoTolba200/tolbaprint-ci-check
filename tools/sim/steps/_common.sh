@@ -191,26 +191,42 @@ scroll to or its label changed"
 }
 
 fill_field() {
-  # fill_field <step> <ar label> <en label> <value>: focus, type, prove it landed.
-  local step="$1" ar="$2" en="$3" value="$4"
+  # fill_field <step> <ar label> <en label> <value> [editable index]
+  #
+  # The label first, and only then the field's own node. Run 44 measured why the second route has to
+  # exist: the manual-add form's five fields are in the accessibility tree as EditText nodes with
+  # empty text and empty content-desc, so no text selector can reach them, and the words "IP or
+  # hostname" that the step was looking for exist only inside the screen's subtitle - a node that
+  # takes no taps, so the tap landed on nothing and the typing went nowhere. The step now prefers a
+  # clickable match (ui.py), and when no label matches it uses the nth editable node and says so in
+  # its own detail, because a field label missing from the tree is a defect that must not disappear
+  # inside a green step.
+  local step="$1" ar="$2" en="$3" value="$4" index="${5:-0}"
+  local how="by its label"
   if ! tap_any "$ar" && ! tap_any "$en"; then
-    fail "$step" "could not focus the field \"$ar\" / \"$en\""
+    if ! tap_class "android.widget.EditText" "$index"; then
+      fail "$step" "could not focus the field \"$ar\" / \"$en\": its label is not in the \
+accessibility tree and there is no editable node at index $index either"
+    fi
+    how="by field order (editable node $index), because its label is not in the tree"
   fi
   sleep 1
   adb shell input text "$value" > /dev/null 2>&1 || true
   sleep 1
   if ! has_text "$value" > /dev/null 2>&1; then
-    fail "$step" "typed \"$value\" into \"$ar\" but it is not on screen, so the field \
+    fail "$step" "typed \"$value\" into \"$ar\" ($how) but it is not on screen, so the field \
 did not take it (wrong focus target, or the field rejects that input)"
   fi
-  pass "$step" "$ar = $value"
+  pass "$step" "$ar = $value, focused $how"
 }
 
 set_protocol() {
-  # set_protocol <step> <protocol>: the field may be free text or a menu.
-  local step="$1" proto="$2"
+  # set_protocol <step> <protocol> [editable index]: the field may be free text or a menu.
+  local step="$1" proto="$2" index="${3:-2}"
   if ! tap_any "البروتوكول" && ! tap_any "Protocol"; then
-    fail "$step" "could not focus the protocol field"
+    # Same reason as fill_field: the label is not in the tree on this build.
+    tap_class "android.widget.EditText" "$index" || \
+      fail "$step" "could not focus the protocol field: no label and no editable node at index $index"
   fi
   sleep 1
   if has_text "$proto" > /dev/null 2>&1; then
@@ -232,9 +248,9 @@ add_printer() {
   open_printers
   open_manual_add
   require_text "$step" "إضافة طابعة يدويًا" "Add a printer manually" "the Manual add screen"
-  fill_field "$step" "IP أو Hostname" "IP or hostname" "$host"
-  fill_field "$step" "المنفذ" "Port" "$port"
-  set_protocol "$step" "$proto"
+  fill_field "$step" "IP أو Hostname" "IP or hostname" "$host" 1
+  fill_field "$step" "المنفذ" "Port" "$port" 3
+  set_protocol "$step" "$proto" 2
   adb shell input keyevent 111 > /dev/null 2>&1 || true   # ESC: close the keyboard
   sleep 1
 }
