@@ -62,14 +62,7 @@ class ColdStartShareIntakeTest {
 
     @Test
     fun aSendIntentIntoAFreshShellReachesTheShareCard() {
-        val uri = aPdfTheAppCanRead()
-        val send = Intent(Intent.ACTION_SEND).apply {
-            type = "application/pdf"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            setClassName(context, "com.mtolba.printerhubpro.FlutterFrontendActivity")
-        }
-        ActivityScenario.launch<Activity>(send).use {
+        ActivityScenario.launch<Activity>(aSendIntent()).use {
             val sawRoot = awaitRoot(timeoutMs = 45_000)
             assertTrue(
                 "no accessibility root at all after 45s: the semantics tree never came up, so this " +
@@ -95,6 +88,59 @@ class ColdStartShareIntakeTest {
                     describeScreen(),
                 sawCard != null
             )
+        }
+    }
+
+    /**
+     * The card answers the question the person is actually holding: how much paper is this.
+     *
+     * Run 42 measured the card saying "Page count not known yet" about a PDF it had just been handed,
+     * and that sentence is worse than nothing - it asks the reader to open the file and count. The
+     * fixture here is one page, so the card must say a count, and it must say it before the document
+     * is opened: the count is read at intake precisely so that the person does not have to press Edit
+     * to find out what they are about to print.
+     *
+     * This is the one thing the simulator cannot reach. A shell cannot insert into MediaStore on
+     * API 29+, so every sim run hands the app an unreadable path and the sim's own page line is a
+     * statement about the harness, not about the app. Here the app is handed a real content:// URI
+     * from its own provider and reads the count through the platform's own renderer.
+     */
+    @Test
+    fun theCardSaysHowManyPagesBeforeTheFileIsOpened() {
+        ActivityScenario.launch<Activity>(aSendIntent()).use {
+            val sawCard = awaitAnyOf(CARD_MARKERS, timeoutMs = 45_000)
+            assertTrue(
+                "the share card never appeared, so this test cannot say anything about the page line. " +
+                    "The screen was: " + describeScreen(),
+                sawCard != null
+            )
+            // A count, not a state. The wait covers the moment between the card mounting and the
+            // intake count landing; anything still uncounted after this is the defect.
+            val sawCount = awaitAnyOf(PAGE_COUNT_MARKERS, timeoutMs = 30_000)
+            val said = describeScreen()
+            assertTrue(
+                "the card is on screen but does not say how many pages it has. The fixture is a " +
+                    "one-page PDF the app can open, so the line must read \"1 pages\" (or \"1 صفحة\"). " +
+                    "The screen was: " + said,
+                sawCount != null
+            )
+            for (notACount in NOT_A_COUNT_MARKERS) {
+                assertTrue(
+                    "the card says \"" + notACount + "\" about a one-page PDF it can read. A count it " +
+                        "has is a count it must show. The screen was: " + said,
+                    !said.contains(notACount)
+                )
+            }
+        }
+    }
+
+    private fun aSendIntent(): Intent {
+        val uri = aPdfTheAppCanRead()
+        return Intent(Intent.ACTION_SEND).apply {
+            type = "application/pdf"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            setClassName(context, "com.mtolba.printerhubpro.FlutterFrontendActivity")
         }
     }
 
@@ -170,5 +216,20 @@ class ColdStartShareIntakeTest {
          * settings list, so they cannot carry this on their own.
          */
         val CARD_MARKERS = listOf("Back to Home", "عودة للرئيسية")
+
+        /**
+         * The count, as the card words it for a one-page document (quickPrintText 'pages' -> "{n} pages",
+         * and its Arabic counterpart). Deliberately the count itself: a sentence that only mentions
+         * pages would pass on "Page count not known yet" too.
+         */
+        val PAGE_COUNT_MARKERS = listOf("1 pages", "1 صفحة")
+
+        /** The three sentences the card uses when it has no count. None may appear for a readable PDF. */
+        val NOT_A_COUNT_MARKERS = listOf(
+            "Page count not known yet",
+            "عدد الصفحات غير معروف بعد",
+            "This file's page count could not be read.",
+            "The page count is read when the document is opened."
+        )
     }
 }
