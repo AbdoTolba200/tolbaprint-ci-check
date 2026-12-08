@@ -209,6 +209,22 @@ was never on screen: the row exists in the sheet's list, so either it sits below
 scroll to or its label changed"
 }
 
+hide_keyboard() {
+  # The keyboard covers everything below the field being typed into, and Flutter stops publishing the
+  # nodes it hides: printer-sim run 47 dumped the Manual add form right after typing the host and found
+  # three EditText nodes, not five - "Port" and "Notes (optional)" were simply absent from the tree, so
+  # the next field could not be focused at all and the walk died there with "its label is not in the
+  # accessibility tree and there is no editable node at index 3 either". That message was true and it
+  # pointed at the wrong culprit: the field is named and it is there, it was under the keyboard.
+  #
+  # Guarded, because BACK on a screen with no keyboard is a navigation, not a dismissal: the key is
+  # pressed only when the input method says it is up.
+  if adb shell dumpsys input_method 2>/dev/null | grep -qE 'mInputShown=true|mIsInputViewShown=true'; then
+    adb shell input keyevent 4 > /dev/null 2>&1 || true
+    sleep 1
+  fi
+}
+
 fill_field() {
   # fill_field <step> <ar label> <en label> <value> [editable index]
   #
@@ -253,6 +269,7 @@ did not take it (wrong focus target, or the field rejects that input)"
 text: a screen reader announces an unnamed edit box after the first keystroke, even though the empty \
 field may have looked named"
   fi
+  hide_keyboard
   pass "$step" "$ar = $value, focused $how"
 }
 
@@ -290,14 +307,24 @@ assert_labeltext_is_exposed() {
   # anywhere near them. If "Subnet" is in the dump, every unwrapped field in the app is named and
   # the question is closed with evidence. If it is not, that is a larger defect than the five
   # wrappers on the Manual add screen and the row says so.
-  local step="$1" i
+  local step="$1" i w h x y_from y_to
   tap_label "$step" "الإعدادات" "Settings" "the Settings tab"
   sleep 1
-  for i in 1 2 3 4 5 6; do
+  read -r w h <<< "$(screen_size)"
+  for i in 1 2 3 4 5 6 7 8; do
     if has_text "فحص الشبكة" > /dev/null 2>&1 || has_text "Network scan" > /dev/null 2>&1; then
       break
     fi
-    swipe_up_in_sheet 1 || true
+    # Inside the page, not from the bottom of the screen: run 47 swiped six times starting at 88% of
+    # the height, which on this profile is the tab bar, so the page never moved and the step went on
+    # to fail claiming the Subnet label was not in the tree when the card had never been on screen.
+    if [ -n "${w:-}" ] && [ -n "${h:-}" ]; then
+      x=$((w / 2))
+      y_from=$((h * 72 / 100))
+      y_to=$((h * 22 / 100))
+      adb shell input swipe "$x" "$y_from" "$x" "$y_to" 300 > /dev/null 2>&1 || true
+    fi
+    sleep 1
   done
   ui dump --save "$ARTIFACTS/ui-labeltext.xml" \
       --selectors "$ARTIFACTS/ui-labeltext.selectors.txt" \
@@ -305,9 +332,15 @@ assert_labeltext_is_exposed() {
   if has_text "الشبكة الفرعية" > /dev/null 2>&1 || has_text "Subnet" > /dev/null 2>&1; then
     pass "$step" "labelText reaches the accessibility tree: the Network scan card's Subnet field \
 is named in the tree"
+  elif ! has_text "فحص الشبكة" > /dev/null 2>&1 && ! has_text "Network scan" > /dev/null 2>&1; then
+    # A step that never reached the thing it measures says so. The previous wording asserted a
+    # defect this dump cannot show, and a wrong accusation costs more than a missing one.
+    record "$step-labeltext" FAIL "could not reach the Network scan card on Settings: eight swipes \
+inside the page and its own title never appeared, so this step cannot say whether labelText reaches \
+the tree. This is a failure to measure, not a measured defect ($ARTIFACTS/screen-labeltext.txt)"
   else
     record "$step-labeltext" FAIL "InputDecoration.labelText does not reach the accessibility tree: \
-the Network scan card's fields are named only by labelText and the Subnet label is not in the dump \
+the Network scan card is on screen and the Subnet label is not in the dump \
 ($ARTIFACTS/screen-labeltext.txt). Every field in the app that relies on labelText alone is unnamed \
 to a screen reader"
   fi
