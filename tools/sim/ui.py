@@ -178,10 +178,15 @@ def main(argv=None):
         return rc
 
     root, error = read_tree()
-    if root is None:
+    # A wait is allowed to start while the screen is mid-transition. Run 44 lost the share card
+    # exactly here: uiautomator refused a dump during the app's cold start, wait-text returned 4 at
+    # once, and the step reported "the file name is not on screen" eight seconds after a share the
+    # log shows landing. Only the tap and dump actions fail immediately; a wait keeps trying until
+    # its deadline.
+    if root is None and args.action != "wait-text":
         print("could not read the accessibility tree: %s" % error, file=sys.stderr)
         return 4
-    node_list = [describe(n) for n in nodes(root)]
+    node_list = [describe(n) for n in nodes(root)] if root is not None else []
     good = usable(node_list)
 
     if args.action == "dump":
@@ -248,8 +253,11 @@ def main(argv=None):
         time.sleep(1.0)
         root, error = read_tree()
         if root is None:
-            print("could not read the tree while waiting: %s" % error, file=sys.stderr)
-            return 4
+            # Still nothing to read: keep waiting, and only give up at the deadline.
+            if time.time() >= deadline:
+                print("could not read the tree while waiting: %s" % error, file=sys.stderr)
+                return 4
+            continue
         node_list = [describe(n) for n in nodes(root)]
         good = usable(node_list)
 

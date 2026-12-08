@@ -47,7 +47,7 @@ share_pdf file-preview
 # header says "50.7: the share lands on the confirm screen (step 1 is the share itself), Print is
 # step 2"). Run 42 measured the cost of the old premise: the step waited 25 seconds for "Document
 # preview" while the correct card sat on the screen, and the card was right.
-if ! wait_text "tolba-sim.pdf" "$WAIT" > /dev/null 2>&1; then
+if ! wait_text "tolba-sim.pdf" 60 > /dev/null 2>&1; then
   fail file-preview "a shared PDF never reached the share confirm card: the file name is not on screen"
 fi
 pass file-preview "a shared PDF reaches the share confirm card"

@@ -209,6 +209,12 @@ fill_field() {
 accessibility tree and there is no editable node at index $index either"
     fi
     how="by field order (editable node $index), because its label is not in the tree"
+    # A defect reported, never a pass earned. sim_runner fails a scenario that has any FAIL row,
+    # so the walk continues to the printer and the job still goes red naming the field: a screen
+    # reader on this screen says "edit box" and nothing else.
+    record "$step-field-label" FAIL "the app publishes no accessibility label for the \"$ar\" / \
+\"$en\" field: its node is an EditText with empty text and empty content-desc, so the step had to \
+focus it by field order (editable node $index)"
   fi
   sleep 1
   adb shell input text "$value" > /dev/null 2>&1 || true
@@ -224,9 +230,12 @@ set_protocol() {
   # set_protocol <step> <protocol> [editable index]: the field may be free text or a menu.
   local step="$1" proto="$2" index="${3:-2}"
   if ! tap_any "البروتوكول" && ! tap_any "Protocol"; then
-    # Same reason as fill_field: the label is not in the tree on this build.
+    # Same reason as fill_field, and the same rule: the walk goes on, the defect is recorded.
     tap_class "android.widget.EditText" "$index" || \
       fail "$step" "could not focus the protocol field: no label and no editable node at index $index"
+    record "$step-field-label" FAIL "the app publishes no accessibility label for the protocol \
+field: its node is an EditText with empty text and empty content-desc, so the step had to focus it \
+by field order (editable node $index)"
   fi
   sleep 1
   if has_text "$proto" > /dev/null 2>&1; then
@@ -326,8 +335,17 @@ share_asset() {
   fi
   adb push "$local_file" "$remote" > "$ARTIFACTS/push-$(basename "$remote").log" 2>&1 \
     || fail "$step" "could not push $local_file to $remote"
-  adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE \
-      -d "file://$remote" > "$ARTIFACTS/media-scan.log" 2>&1 || true
+  # Register the file in MediaStore, because the app has to be handed a URI it can actually open.
+  # The MEDIA_SCANNER_SCAN_FILE broadcast this used to send has been a no-op since API 29, so every
+  # share so far fell back to file:// - and under scoped storage the app cannot read that path.
+  # Run 44 is what that costs: a valid one-page PDF arrived and the card said "This file's page
+  # count could not be read." Every print path in every scenario depends on this being a content://
+  # URI, so this is not a harness detail, it is the difference between testing the app and testing
+  # a permission denial.
+  adb shell content insert --uri content://media/external/file \
+      --bind _data:s:"$remote" \
+      --bind _display_name:s:"$(basename "$remote")" \
+      --bind mime_type:s:"$mime" > "$ARTIFACTS/media-scan.log" 2>&1 || true
   sleep 2
   local uri id
   id=$(adb shell content query --uri content://media/external/file \
