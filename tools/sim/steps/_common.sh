@@ -543,7 +543,7 @@ share_asset() {
   # created with relative_path and display_name, the bytes are written through the provider, and the
   # URI is only used when the bytes read back. A fallback to file:// is recorded as a FAIL, not a
   # PASS: a scenario whose file the app cannot open is not a measurement of the app.
-  local uri ins bytes
+  local uri ins bytes uri_form=""
   ins=$(adb shell content insert --uri content://media/external/file \
       --bind relative_path:s:Download/ \
       --bind _display_name:s:"$(basename "$remote")" \
@@ -555,34 +555,44 @@ share_asset() {
     sleep 1
     bytes=$(adb shell content read --uri "$uri" 2>/dev/null | wc -c | tr -d ' \r')
     if [ "${bytes:-0}" -gt 100 ]; then
+      uri_form="mediastore"
       pass "$step" "shared $remote as $uri (MediaStore row, $bytes bytes read back through it)"
     else
-      record "$step-media" FAIL "the MediaStore row $uri does not read back (${bytes:-0} bytes), so the app cannot open the file it is handed; falling back to file:// and every later step in this scenario is measuring a permission denial, not the app"
-      uri="file://$remote"
+      uri=""
     fi
-  else
-    record "$step-media" FAIL "no MediaStore row was created for $remote (see media-insert.log), so the app is handed file:// and cannot open it; every later step in this scenario is measuring a permission denial, not the app"
-    uri="file://$remote"
   fi
-  # Seam route (debug builds only): when the provider route produced nothing, the app is handed a
-  # path inside its OWN external files dir through a debug-only extra. It gets the walk past the
-  # printer gate and it is not the share - the FAIL row above stays, so a scenario that takes this
-  # route is still red on the share and the print rows are read on their own.
+  # Run 53: the content insert printed nothing on this image, the harness fell back to file://, the
+  # app was handed a URI it cannot open, and the resulting "the app shows nothing" read as an app
+  # defect for the second time. A file:// fallback is gone. When MediaStore will not make a row, the
+  # share carries the app's OWN FileProvider URI (external-files-path "exports/", declared in
+  # file_paths.xml) - the same content:// form ColdStartShareIntakeTest proves the app opens.
+  if [ -z "$uri" ]; then
+    local exports="/sdcard/Android/data/$PACKAGE/files/exports"
+    adb shell mkdir -p "$exports" > /dev/null 2>&1 || true
+    if adb push "$local_file" "$exports/$(basename "$remote")" \
+        > "$ARTIFACTS/fileprovider-push.log" 2>&1; then
+      uri="content://$PACKAGE.fileprovider/exports/$(basename "$remote")"
+      uri_form="fileprovider"
+      record "$step-media" PASS "no MediaStore row could be created on this image (see \
+media-insert.log), so the share carries the app's own FileProvider URI instead: $uri"
+    fi
+  fi
+  # Seam route (debug builds only): only when no content:// URI could be produced at all. It is not
+  # the share, and the row says so, so a scenario that takes it is still red on the share.
   local seam_path=""
-  case "$uri" in
-    file://*)
-      local seam_dir="/sdcard/Android/data/$PACKAGE/files"
-      adb shell mkdir -p "$seam_dir" > /dev/null 2>&1 || true
-      if adb push "$local_file" "$seam_dir/$(basename "$remote")" > "$ARTIFACTS/seam-push.log" 2>&1; then
-        seam_path="$seam_dir/$(basename "$remote")"
-        record "$step-seam" PASS "the app is handed $seam_path through the debug-only test seam \
-(tolba.test.file_path); this is not the share and the content:// intake is still unproven"
-      else
-        record "$step-seam" FAIL "the seam push to $seam_dir failed too (see seam-push.log), so the \
-app gets a URI it cannot open and the rest of this scenario is void"
-      fi
-      ;;
-  esac
+  if [ -z "$uri" ]; then
+    local seam_dir="/sdcard/Android/data/$PACKAGE/files"
+    adb shell mkdir -p "$seam_dir" > /dev/null 2>&1 || true
+    if adb push "$local_file" "$seam_dir/$(basename "$remote")" > "$ARTIFACTS/seam-push.log" 2>&1; then
+      seam_path="$seam_dir/$(basename "$remote")"
+      record "$step-seam" FAIL "no content:// URI could be produced (see media-insert.log and \
+fileprovider-push.log), so the app is handed $seam_path through the debug-only test seam \
+(tolba.test.file_path); this is not the share and the content:// intake is unproven here"
+    else
+      record "$step-seam" FAIL "the seam push to $seam_dir failed too (see seam-push.log), so the \
+app gets no document at all and the rest of this scenario is void"
+    fi
+  fi
   adb shell am force-stop "$PACKAGE" > /dev/null 2>&1 || true
   sleep 1
   if [ -n "$seam_path" ]; then
@@ -591,10 +601,13 @@ app gets a URI it cannot open and the rest of this scenario is void"
         > "$ARTIFACTS/share-intent.log" 2>&1 \
       || fail "$step" "the SEND intent for $mime was refused; see $ARTIFACTS/share-intent.log"
   else
+    # --grant-read-uri-permission, and the form is recorded: run 53 cost an hour because the intent
+    # carried a path with no URI and no grant, and the red read as the app's.
     adb shell am start -a android.intent.action.SEND -t "$mime" \
-        --eu android.intent.extra.STREAM "$uri" -n "$FRONTEND" \
+        --eu android.intent.extra.STREAM "$uri" --grant-read-uri-permission -n "$FRONTEND" \
         > "$ARTIFACTS/share-intent.log" 2>&1 \
       || fail "$step" "the SEND intent for $mime was refused; see $ARTIFACTS/share-intent.log"
+    pass "$step-uri" "the share intent carried a $uri_form URI ($uri) with the read grant"
   fi
   sleep 2
 }
