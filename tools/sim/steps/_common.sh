@@ -39,6 +39,12 @@ JOB_CONFIRMED_AR="مؤكدة من الطابعة"
 JOB_CONFIRMED_EN="Confirmed by printer"
 JOB_ESTIMATED_AR="تقديري"
 JOB_ESTIMATED_EN="Estimated"
+# The Settings row that opens the network scan card (app_en.arb settingsLanDiscovery).
+LAN_DISCOVERY_AR="اكتشاف الشبكة المحلية"
+LAN_DISCOVERY_EN="Local network discovery"
+# A node shorter than this is a sliver of a control, not a control: run 64 measured the Discovery
+# row at bounds=[24,554][296,560] on a 320x640 screen - six pixels of header under the tab bar.
+TAPPABLE_MIN_HEIGHT="${TAPPABLE_MIN_HEIGHT:-32}"
 
 # A concrete paper size is anything a device could have named. Used to prove an
 # absence: if one of these is on the setup screen when the printer reported no
@@ -63,7 +69,87 @@ tap_any() {
     _tap_reporting "$label" --exact > /dev/null 2>&1 && return 0
     _tap_reporting "$label" > /dev/null 2>&1 && return 0
     ui tap-desc "$label" > /dev/null 2>&1 && return 0
+    # Being in the tree is not being on the screen. Run 64 found the Settings Discovery row in the
+    # tree at six pixels tall, clipped by the tab bar: every tap landed on the tab bar, and the step
+    # went on to call the card collapsed. When the label is there and nothing takes the tap, move
+    # the page and try again.
+    if desc_present_but_untappable "$label"; then
+      _page_swipe
+    fi
     sleep 1
+  done
+  return 1
+}
+
+_page_swipe() {
+  # _page_swipe: one swipe inside the page, never starting from the tab bar. Run 47 swiped from 88%
+  # of the height, which on the 320x640 profile is the tab bar, and the page never moved.
+  local w h x y_from y_to
+  read -r w h <<< "$(screen_size)"
+  [ -n "${w:-}" ] && [ -n "${h:-}" ] || return 1
+  x=$((w / 2))
+  y_from=$((h * 72 / 100))
+  y_to=$((h * 22 / 100))
+  adb shell input swipe "$x" "$y_from" "$x" "$y_to" 300 > /dev/null 2>&1 || true
+}
+
+_selectors_snapshot() {
+  # _selectors_snapshot <file>: a fresh selector list for the screen as it is now. The selector dump
+  # carries text, content description, clickable and bounds together, which is what "on screen and
+  # tappable" needs; has_text answers only the first of those.
+  ui dump --selectors "$1" > /dev/null 2>&1 || return 1
+  [ -s "$1" ]
+}
+
+desc_present_but_untappable() {
+  # desc_present_but_untappable <substring>: 0 when the description is in the tree and no matching
+  # node takes a tap. That is the case a scroll fixes and a wait never will.
+  local dump="${ARTIFACTS:-$PWD}/ui-inview.selectors.txt" rows
+  _selectors_snapshot "$dump" || return 1
+  rows="$(grep -F "$1" "$dump" 2>/dev/null | grep -F 'desc=' || true)"
+  [ -n "$rows" ] || return 1
+  if printf '%s\n' "$rows" | grep -q 'clickable=True'; then
+    return 1
+  fi
+  return 0
+}
+
+desc_tappable_in_view() {
+  # desc_tappable_in_view <substring> [min-height]: 0 when a node carrying this description is
+  # clickable and at least min-height pixels tall. Height is the honest test for "really on screen":
+  # a row clipped to a sliver is in the tree, is not tappable, and looks present to every text test.
+  local dump="${ARTIFACTS:-$PWD}/ui-inview.selectors.txt"
+  _selectors_snapshot "$dump" || return 1
+  python3 - "$dump" "$1" "${2:-$TAPPABLE_MIN_HEIGHT}" <<'PY'
+import re, sys
+path, want, minh = sys.argv[1], sys.argv[2], int(sys.argv[3])
+for line in open(path, encoding='utf-8', errors='replace'):
+    if 'desc=' not in line or want not in line or 'clickable=True' not in line:
+        continue
+    m = re.search(r'bounds=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]', line)
+    if not m:
+        continue
+    top, bottom = int(m.group(2)), int(m.group(4))
+    if bottom - top >= minh:
+        sys.exit(0)
+sys.exit(1)
+PY
+}
+
+scroll_to_desc() {
+  # scroll_to_desc <desc>...: swipe the page until one of these descriptions is a tappable node at
+  # least TAPPABLE_MIN_HEIGHT tall, and say so. Returns 1 after eight swipes that never got there,
+  # leaving the last dump behind for the failure row.
+  local i cand
+  for i in 1 2 3 4 5 6 7 8; do
+    for cand in "$@"; do
+      desc_tappable_in_view "$cand" && return 0
+    done
+    _page_swipe
+    sleep 1
+  done
+  for cand in "$@"; do
+    desc_tappable_in_view "$cand" && return 0
   done
   return 1
 }
@@ -351,25 +437,24 @@ assert_labeltext_is_exposed() {
   # anywhere near them. If "Subnet" is in the dump, every unwrapped field in the app is named and
   # the question is closed with evidence. If it is not, that is a larger defect than the five
   # wrappers on the Manual add screen and the row says so.
-  local step="$1" i w h x y_from y_to
+  local step="$1"
   tap_label "$step" "الإعدادات" "Settings" "the Settings tab"
   sleep 1
-  read -r w h <<< "$(screen_size)"
-  for i in 1 2 3 4 5 6 7 8; do
-    if has_text "فحص الشبكة" > /dev/null 2>&1 || has_text "Network scan" > /dev/null 2>&1; then
-      break
-    fi
-    # Inside the page, not from the bottom of the screen: run 47 swiped six times starting at 88% of
-    # the height, which on this profile is the tab bar, so the page never moved and the step went on
-    # to fail claiming the Subnet label was not in the tree when the card had never been on screen.
-    if [ -n "${w:-}" ] && [ -n "${h:-}" ]; then
-      x=$((w / 2))
-      y_from=$((h * 72 / 100))
-      y_to=$((h * 22 / 100))
-      adb shell input swipe "$x" "$y_from" "$x" "$y_to" 300 > /dev/null 2>&1 || true
-    fi
+  # Two things were wrong here and run 64 measured both. The old loop stopped as soon as the words
+  # "Network scan" were anywhere in the tree - and they were, in the section header at
+  # bounds=[24,554][296,560], six pixels tall and clipped by the tab bar - so it never scrolled, the
+  # tap landed on the tab bar, and the step called a card it had never opened "still collapsed".
+  # The row that opens the card is the clickable node whose description is the whole tile, and the
+  # only honest test for it is a fresh dump: clickable, and tall enough to be a control.
+  if ! scroll_to_desc "$LAN_DISCOVERY_AR" "$LAN_DISCOVERY_EN"; then
+    record "$step-labeltext" FAIL "could not reach the Network scan row on Settings: eight swipes \
+inside the page and the row never became a tappable node at least ${TAPPABLE_MIN_HEIGHT} px tall, so \
+this step cannot say whether labelText reaches the tree. This is a failure to measure, not a measured \
+defect ($ARTIFACTS/ui-inview.selectors.txt)"
+    tap_label "$step" "الطابعات" "Printers" "back to the Printers tab"
     sleep 1
-  done
+    return
+  fi
   # The card is behind a collapsed section: run 52's dump showed "Discovery / Network scan" as one
   # collapsed tile with no fields under it at all, and the step below went on to call Subnet missing.
   # Open it first, and take the card's own Apply control as proof the fields are really rendered.
@@ -382,8 +467,8 @@ assert_labeltext_is_exposed() {
   # [41,387][279,494] on the 320x640 profile. The header above it reads "Discovery / Network scan" and
   # cannot be tapped. Runs 55-60 all tapped text, and none of these nodes has any text at all.
   local opened=1
-  for cand in "اكتشاف الشبكة المحلية" "Local network discovery"; do
-    ui tap-desc "$cand" > /dev/null 2>&1 || true
+  for cand in "$LAN_DISCOVERY_AR" "$LAN_DISCOVERY_EN"; do
+    ui tap-desc "$cand" > /dev/null 2>&1 || continue
     for _ in 1 2 3 4 5; do
       sleep 1
       # Apply may be a text or a content description - the controls on this screen are descriptions -
