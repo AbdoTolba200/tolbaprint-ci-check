@@ -92,7 +92,16 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
     super.dispose();
   }
 
+  /// True only while the form is validated on behalf of a probe.
+  ///
+  /// A printer's name is what a person needs to keep a printer, not to find out whether an address
+  /// answers. printer-sim run 48 tapped Test connection on a form with the host, port and protocol
+  /// filled and an empty name, and got "Please enter a printer name" instead of a verdict, so the
+  /// probe never ran. Saving still requires the name; testing does not.
+  bool _validatingForProbe = false;
+
   String? _validateName(String? value) {
+    if (_validatingForProbe) return null;
     if ((value?.trim() ?? '').isEmpty) {
       return PrintersClusterStrings.of(context, 'nameRequired');
     }
@@ -135,7 +144,11 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
     // Re-entrancy guard: the buttons disable themselves only on the next
     // rebuild, so taps inside that window must not stack two calls.
     if (_probing || _saving) return;
-    if (!_formValid) return;
+    // The name is not the probe's business: validate everything else, and let Save ask for it.
+    _validatingForProbe = true;
+    final bool formValidForProbe = _formValid;
+    _validatingForProbe = false;
+    if (!formValidForProbe) return;
     final host = _hostController.text.trim();
     final port = int.tryParse(_portController.text.trim());
     setState(() {

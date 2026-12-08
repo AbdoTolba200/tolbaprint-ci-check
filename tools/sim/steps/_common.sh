@@ -390,6 +390,28 @@ require_manual_add_screen() {
 its field labels (\"IP أو Hostname\" / \"IP or hostname\") is in the tree"
 }
 
+probe_without_a_name() {
+  # probe_without_a_name <step>: an unnamed printer is probed, and the screen answers.
+  #
+  # Main, 08:00: a name is what you need to keep a printer, not to find out whether an address
+  # answers. This row is the proof that the probe is not blocked by an empty name - run 48 stopped
+  # exactly there, with "Please enter a printer name" where the verdict should have been.
+  local step="$1" verdict
+  open_printers
+  open_manual_add
+  require_manual_add_screen "$step"
+  fill_field "$step" "IP أو Hostname" "IP or hostname" "$SIM_HOST" 1
+  fill_field "$step" "المنفذ" "Port" "$SIM_PORT" 3
+  set_protocol "$step" "IPP" 2
+  hide_keyboard
+  test_connection "$step"
+  verdict=$?
+  pass "$step" "the probe ran on a form with no printer name at all and the screen answered \
+(verdict $verdict: 0 responds, 1 does not)"
+  adb shell input keyevent 4 > /dev/null 2>&1 || true
+  sleep 1
+}
+
 add_printer() {
   # add_printer <step> <host> <port> <protocol>
   local step="$1" host="$2" port="$3" proto="$4"

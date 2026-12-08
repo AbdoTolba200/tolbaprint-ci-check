@@ -27,6 +27,8 @@ preflight
 # assert_labeltext_is_exposed. It records a PASS or a FAIL row and leaves the walk on the Printers tab.
 assert_labeltext_is_exposed healthy
 
+# Before the printer is named: the probe must run on a form that has no name yet (Main, 08:00).
+probe_without_a_name healthy
 add_printer healthy "$SIM_HOST" "$SIM_PORT" IPP
 if ! test_connection healthy; then
   fail healthy "the probe did not report the printer as responding, and every other \
