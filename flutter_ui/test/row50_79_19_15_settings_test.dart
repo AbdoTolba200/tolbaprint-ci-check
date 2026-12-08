@@ -80,20 +80,21 @@ void main() {
     final host = await _start(tester);
     await _pumpSettings(tester, host.bridge, size: const Size(320, 3000), textScale: 2);
     expect(tester.takeException(), isNull);
-    expect(find.text('Automatic'), findsOneWidget);
+    // The Automatic pill is gone: the host stores only a darkMode boolean, so the appearance control
+    // offers the two states it can actually keep.
+    expect(find.text('Light'), findsOneWidget);
+    expect(find.text('Dark'), findsOneWidget);
+    expect(find.text('Automatic'), findsNothing);
   });
 
   testWidgets('row 19.15: the appearance pills do not overlap each other at 320dp and 200% text',
       (tester) async {
     final host = await _start(tester);
     await _pumpSettings(tester, host.bridge, size: const Size(320, 3000), textScale: 2);
-    final selector = find.ancestor(
-      of: find.text('Automatic'),
-      matching: find.byType(PillSelector<ThemeMode>),
-    );
+    final selector = find.byType(PillSelector<ThemeMode>);
     expect(selector, findsOneWidget);
     final pills = find.descendant(of: selector, matching: find.byType(InkWell));
-    expect(pills.evaluate().length, 3, reason: 'Automatic, Light and Dark');
+    expect(pills.evaluate().length, 2, reason: 'Light and Dark');
     final rects = [for (final e in pills.evaluate()) tester.getRect(find.byWidget(e.widget))];
     for (var i = 0; i < rects.length; i++) {
       for (var j = i + 1; j < rects.length; j++) {
