@@ -8,7 +8,10 @@ import com.mtolba.printerhubpro.BuildConfig
 import com.mtolba.printerhubpro.model.ManualProtocolChoice
 import com.mtolba.printerhubpro.model.PrinterDevice
 import com.mtolba.printerhubpro.repo.PrinterRepository
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * Debug-only seam that creates a printer through the same repository call the Manual add form makes.
@@ -43,37 +46,43 @@ class SeedPrinterReceiver : BroadcastReceiver() {
         val port = intent.getIntExtra(EXTRA_PORT, 0)
         val protocol = intent.getStringExtra(EXTRA_PROTOCOL)?.trim().orEmpty()
         val notes = intent.getStringExtra(EXTRA_NOTES).orEmpty()
+
+        // onReceive runs on the main thread with a deadline, so it returns before any work starts:
+        // goAsync keeps the process alive until finish(), and the save - a suspend call into the
+        // database - runs on this seam's own scope. Nothing is awaited on the main thread.
         val pending = goAsync()
-        Thread {
+        val appContext = context.applicationContext
+        scope.launch {
             try {
-                runBlocking {
-                    val repo = PrinterRepository(context.applicationContext)
-                    val choice = ManualProtocolChoice.fromInput(protocol)
-                    val printer = PrinterDevice(
-                        name = name,
-                        ip = host,
-                        notes = notes,
-                        connectionType = "يدوي",
-                        endpointHost = host,
-                        endpointPort = port.coerceAtLeast(0).takeIf { it > 0 } ?: choice.endpointPort,
-                        defaultProtocol = choice.defaultProtocol,
-                        endpointProtocolGuess = choice.endpointProtocolGuess
-                    )
-                    repo.saveDiscoveredPrinter(printer)
-                    val saved = repo.printers.first().firstOrNull { it.ip == host }
-                    if (saved == null) {
-                        Log.w(TAG, "seed printer: save returned but no printer holds $host")
-                    } else {
-                        repo.adoptDefaultIfNone(listOf(saved.id))
-                        Log.i(TAG, "seed printer: saved ${saved.id} \"$name\" $host:$port $protocol")
-                    }
+                val repo = PrinterRepository(appContext)
+                val choice = ManualProtocolChoice.fromInput(protocol)
+                val printer = PrinterDevice(
+                    name = name,
+                    ip = host,
+                    notes = notes,
+                    connectionType = "يدوي",
+                    endpointHost = host,
+                    endpointPort = port.coerceAtLeast(0).takeIf { it > 0 } ?: choice.endpointPort,
+                    defaultProtocol = choice.defaultProtocol,
+                    endpointProtocolGuess = choice.endpointProtocolGuess
+                )
+                // The form's Save reads the list back through the printers Flow to get the saved id.
+                // That read is coroutine-only and this seam does not need the id: adoptDefaultIfNone
+                // with no ids takes the one stored printer when nothing is default yet, which after
+                // this save is the printer just created. Same rule as the form, no second read.
+                val saved = repo.saveDiscoveredPrinter(printer)
+                if (!saved) {
+                    Log.w(TAG, "seed printer: the repository refused \"$name\" $host:$port $protocol")
+                    return@launch
                 }
+                val adopted = repo.adoptDefaultIfNone()
+                Log.i(TAG, "seed printer: saved \"$name\" $host:$port $protocol; default is now $adopted")
             } catch (t: Throwable) {
                 Log.w(TAG, "seed printer failed: ${t.message ?: t.javaClass.simpleName}")
             } finally {
                 pending.finish()
             }
-        }.start()
+        }
     }
 
     companion object {
@@ -83,5 +92,13 @@ class SeedPrinterReceiver : BroadcastReceiver() {
         private const val EXTRA_PROTOCOL = "protocol"
         private const val EXTRA_NAME = "name"
         private const val EXTRA_NOTES = "notes"
+
+        /**
+         * Process-wide, so the save outlives the receiver instance the system created for the
+         * broadcast. Debug builds only: this class is not compiled into a release build at all
+         * (src/debug is not a release source set), and the BuildConfig.DEBUG check above is the
+         * second lock rather than the only one.
+         */
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 }
