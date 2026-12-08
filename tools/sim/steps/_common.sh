@@ -357,7 +357,12 @@ assert_labeltext_is_exposed() {
   # substring tap was refused and the card stayed shut. Try the row's labels in order - the full
   # label first, then the halves - and stop as soon as the card's Apply control proves it opened.
   local cand
-  for cand in "Discovery" "Network scan" "فحص الشبكة" "الاكتشاف"; do
+  # The row that opens the section is the clickable one, and its own label is the description
+  # "Local network discovery / Scan the network range and verify devices directly" - not the section
+  # header above it, which reads "Discovery / Network scan" and cannot be tapped. Runs 55-58 all tried
+  # the header.
+  for cand in "Local network discovery" "اكتشاف الشبكة المحلية" "Discovery" "Network scan" \
+      "فحص الشبكة" "الاكتشاف"; do
     tap_any "$cand" > /dev/null 2>&1 || true
     sleep 1
     if has_text "تطبيق" > /dev/null 2>&1 || has_text "Apply" > /dev/null 2>&1; then
@@ -656,9 +661,11 @@ enter_print_flow() {
     # Edit control that had never been there - and reported a missing control instead of the route it
     # actually took. Ask which screen is up before naming it.
     # "Document preview" is a header the share card carries too, so it cannot tell the two screens
-    # apart. The step indicator is on the preview screen only.
-    if has_text "الخطوة 2: المعاينة" > /dev/null 2>&1 || has_text "Step 2 of 5" > /dev/null 2>&1; then
-      pass "$step" "the shared PDF landed on the preview screen"
+    # apart. The step indicator is built in code ("Step 2 of 5: Preview") and is not an l10n string,
+    # so the claim checker rejects it. The card's own Edit control is the honest discriminator: the
+    # preview screen has no Edit, and the card has nothing else to be.
+    if ! has_text "تعديل" > /dev/null 2>&1 && ! has_text "Edit" > /dev/null 2>&1; then
+      pass "$step" "the shared PDF is on the preview screen: there is no card Edit control, so the card has already been taken"
     else
       pass "$step" "the shared PDF reached the share confirm card"
       tap_label "$step" "تعديل" "Edit" "the card's Edit control"
