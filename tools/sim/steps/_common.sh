@@ -176,6 +176,12 @@ open_manual_add() {
   #
   # So: open the sheet, prove it opened, then scroll until the row is really on screen, and only
   # then tap it. A tap that matched a word somewhere else is what run 40 was.
+  # Already on the screen: its own field label says so, and tapping again would only match the
+  # back-bar title, which takes no tap.
+  if has_text_exact "IP أو Hostname" > /dev/null 2>&1 \
+     || has_text_exact "IP or hostname" > /dev/null 2>&1; then
+    return 0
+  fi
   if tap_any "إضافة يدويًا" || tap_any "Manual add"; then
     sleep 1; return 0
   fi
@@ -309,12 +315,34 @@ to a screen reader"
   sleep 1
 }
 
+require_manual_add_screen() {
+  # The screen is proved by its own form, not by its title. Run 46 dumped it with all five fields
+  # named - "Friendly name", "IP or hostname", "Protocol", "Port", "Notes (optional)" - and the
+  # title only inside a merged description, and the step failed to see the screen it was standing
+  # on. A field label is the stronger proof anyway: it is the thing the walk is about to type into.
+  local step="$1"
+  if has_text_exact "IP أو Hostname" > /dev/null 2>&1 \
+     || has_text_exact "IP or hostname" > /dev/null 2>&1; then
+    return 0
+  fi
+  if wait_text "إضافة طابعة يدويًا" "$WAIT" > /dev/null 2>&1 \
+     || wait_text "Add a printer manually" "$WAIT" > /dev/null 2>&1; then
+    return 0
+  fi
+  if has_text_exact "IP أو Hostname" > /dev/null 2>&1 \
+     || has_text_exact "IP or hostname" > /dev/null 2>&1; then
+    return 0
+  fi
+  fail "$step" "expected the Manual add screen and it never appeared: neither its title nor any of \
+its field labels (\"IP أو Hostname\" / \"IP or hostname\") is in the tree"
+}
+
 add_printer() {
   # add_printer <step> <host> <port> <protocol>
   local step="$1" host="$2" port="$3" proto="$4"
   open_printers
   open_manual_add
-  require_text "$step" "إضافة طابعة يدويًا" "Add a printer manually" "the Manual add screen"
+  require_manual_add_screen "$step"
   fill_field "$step" "IP أو Hostname" "IP or hostname" "$host" 1
   fill_field "$step" "المنفذ" "Port" "$port" 3
   set_protocol "$step" "$proto" 2
