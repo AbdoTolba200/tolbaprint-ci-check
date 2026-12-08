@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Debug-only declarations.
+
+  SeedPrinterReceiver is the printer-sim harness's seam: it creates a printer through the same
+  repository calls the Manual add form's Save makes, so the job scenario can prove the job reaching
+  the device without depending on form automation. It is declared here, in the debug source set, and
+  not in the main manifest, so a release build does not carry the receiver at all. The
+  BuildConfig.DEBUG guard inside the handler is the second lock, not the only one.
+  SeedPrinterReceiverDebugOnlyTest asserts both halves of that.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <receiver
+            android:name=".dev.SeedPrinterReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.mtolba.printerhubpro.SEED_PRINTER" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>
