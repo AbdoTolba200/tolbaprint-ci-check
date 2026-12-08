@@ -164,6 +164,12 @@ PY
 _page_swipe() {
   # _page_swipe: one swipe inside the page, never starting from the tab bar. Run 47 swiped from 88%
   # of the height, which on the 320x640 profile is the tab bar, and the page never moved.
+  #
+  # Never while the keyboard is up. Run 70's seed left the Protocol field focused with the keyboard
+  # open, the label it was looking for was on screen but untappable, this function swiped to look for
+  # it, and every swipe crossed the keyboard and gesture-typed a word into the field - it ended up
+  # holding "by by by by by by by by by by". A scroll is not a gesture on the keyboard.
+  hide_keyboard
   local w h x y_from y_to
   read -r w h <<< "$(screen_size)"
   [ -n "${w:-}" ] && [ -n "${h:-}" ] || return 1
@@ -174,7 +180,9 @@ _page_swipe() {
 }
 
 _scroll_content() {
-  # _scroll_content [start-percent]: one swipe up inside the page's content area. It starts at 55% of
+  # _scroll_content [start-percent]: one swipe up inside the page's content area. The keyboard is
+  # dismissed first for the same reason as _page_swipe: a swipe across it types into the focused
+  # field (run 70). It starts at 55% of
   # the height by default: on the preview that is the file card, not the page image (the image's own
   # label offers pinch and double-tap, so a swipe starting on it belongs to the image viewer), and on
   # setup it is plain list content. It never starts at 72% or below, which on the 320x640 profile is
@@ -553,17 +561,20 @@ field: its node is an EditText with empty text and empty content-desc, so the st
 by field order (editable node $index)"
   fi
   sleep 1
-  if has_text "$proto" > /dev/null 2>&1; then
-    tap_any "$proto" || true
-    sleep 1
-  else
-    adb shell input text "$proto" > /dev/null 2>&1 || true
-    sleep 1
+  hide_keyboard
+  # The field's own text, exactly, and typed rather than matched on screen. Run 70 recorded
+  # "protocol = IPP" while the field held "by by by by by by by by by by": the hint under the field
+  # reads "Protocol must be AUTO, IPP, RAW, LPD or empty", so a substring check for "IPP" is
+  # satisfied by a screen where the field is empty. The step never typed anything, the tap it took
+  # instead landed on the hint, and the probe that followed had no valid protocol to run with. A pass
+  # the field's own hint can satisfy is not a pass.
+  adb shell input text "$proto" > /dev/null 2>&1 || true
+  sleep 1
+  if ! has_text_exact "$proto" > /dev/null 2>&1; then
+    fail "$step" "the protocol field does not hold \"$proto\" exactly after typing it (a substring \
+match is not enough: the field's hint names every keyword this step can choose)"
   fi
-  if ! has_text "$proto" > /dev/null 2>&1; then
-    fail "$step" "the protocol field does not show \"$proto\" after choosing it"
-  fi
-  pass "$step" "protocol = $proto"
+  pass "$step" "protocol = $proto, and the field holds it exactly"
 }
 
 assert_labeltext_is_exposed() {
