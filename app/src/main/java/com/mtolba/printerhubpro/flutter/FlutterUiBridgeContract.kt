@@ -497,18 +497,13 @@ object FlutterUiBridgeContract {
     /** Spec 34: getRecoveryPlan(originalKey) -> {ok, plan:{...}, evidenceGaps:[String]}; ok=false + error when no plan can be built. */
     const val METHOD_GET_RECOVERY_PLAN = "getRecoveryPlan"
     /**
-     * Spec 36.4: startRecoveryPart(originalKey, approval) -> {ok:true} or {ok:false, code, message}.
-     * The host builds the plan itself (recoveryPlanFor, then partPlanFor); Dart never sends a plan.
-     * Only approval == "GRANTED" sends. The part is printed with the TARGET printer's saved defaults,
-     * not the original job's settings; the approval screen must say so.
-     */
-    const val METHOD_START_RECOVERY_PART = "startRecoveryPart"
-    /**
      * Spec 34.25: answerRecoveryPlan(originalKey, approved, expectedTargetPrinterId?) -> {ok:true} or
      * {ok:false, code, message}. The answer is recorded on the job's checkpoint; an approval continues the job on the
      * printer the screen showed and a decline sends nothing. The plan is rebuilt at answer time, so a screen holding a
-     * stale plan is refused with PLAN_CHANGED instead of acting on it. This is the answer path; startRecoveryPart stays
-     * the send-only path it is.
+     * stale plan is refused with PLAN_CHANGED instead of acting on it. This is the only path that starts a part: it
+     * records the answer on the checkpoint and then calls startRecoveryPart itself, so nothing can send a part without
+     * the user's answer in the journal. There is deliberately no separate start method on this bridge - one existed and
+     * was removed (see the commit that deleted METHOD_START_RECOVERY_PART): it sent with no recorded approval.
      */
     const val METHOD_ANSWER_RECOVERY_PLAN = "answerRecoveryPlan"
     /**

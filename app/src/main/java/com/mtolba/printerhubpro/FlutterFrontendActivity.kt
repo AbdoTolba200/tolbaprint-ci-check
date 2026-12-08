@@ -2446,21 +2446,6 @@ class FlutterFrontendActivity : FlutterActivity() {
                 repo.acknowledgeScanNotice()
             }
 
-            FlutterUiBridgeContract.METHOD_START_RECOVERY_PART -> respondAsync(result) {
-                val originalKey = call.argument<String>("originalKey") ?: error("originalKey is required")
-                val approval = call.argument<String>("approval")
-                val settings = repo.settings.first()
-                com.mtolba.printerhubpro.flutter.RecoveryPartRequest.run(
-                    approvalText = approval,
-                    planProvider = { repo.recoveryPlanFor(originalKey) },
-                    partPlanProvider = { plan -> repo.partPlanFor(originalKey, plan) },
-                    start = { plan, ap, part ->
-                        repo.startRecoveryPart(originalKey, plan, ap, part, null, settings)
-                    },
-                    refusal = { e -> (e as? com.mtolba.printerhubpro.repo.PrinterRepository.RecoveryPartRefused)?.code }
-                )
-            }
-
             FlutterUiBridgeContract.METHOD_GET_RECOVERY_PLAN -> respondAsync(result) {
                 val originalKey = call.argument<String>("originalKey") ?: error("originalKey is required")
                 // 50.45: the printer the user picked on the reroute card, when there is one. It narrows the plan to

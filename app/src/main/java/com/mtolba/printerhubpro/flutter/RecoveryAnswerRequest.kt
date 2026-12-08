@@ -11,8 +11,8 @@ import kotlin.coroutines.cancellation.CancellationException
  * moved. A decline is recorded on the checkpoint and sends nothing; an approval continues the job on the printer the
  * user was shown.
  *
- * This is the answer path, not the send path. startRecoveryPart takes the exact string "GRANTED", records no answer
- * and cannot decline, so nothing here builds on it.
+ * This is the answer path and the send path at once: the repository records the answer on the checkpoint and then
+ * starts the part itself, so a caller cannot reach a send without the user's answer in the journal.
  */
 object RecoveryAnswerRequest {
 
