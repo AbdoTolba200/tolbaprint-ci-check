@@ -145,7 +145,9 @@ reporting on itself"
 fi
 
 # Setup: the app's own form, once, unclaimed. See the note at the top.
-seed_printer_without_the_form seed "$SIM_HOST" "$SIM_PORT" IPP "Runner printer"
+# One token, no spaces: adb shell re-parses the command on the device, so a quoted name with a space
+# arrives split and "printer" becomes a stray argument (gate run 48148936995 saved it as "Runner").
+seed_printer_without_the_form seed "$SIM_HOST" "$SIM_PORT" IPP RunnerPrinter
 if ! test_connection setup; then
   fail setup "the probe did not report the printer as responding, so the job below could only fail \
 for a reason that is not the job"

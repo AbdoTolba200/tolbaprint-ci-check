@@ -795,17 +795,25 @@ line, so the app never handled the broadcast. am broadcast said: $(printf '%s' "
       return 1
       ;;
   esac
+  # The card is below the fold: on the phone window the Printers screen opens on the discovery
+  # header and the filter chips, and the saved printer sits under them (gate run 48148936995's
+  # screenshot). So the page is scrolled before it is believed, and the name is what is looked for -
+  # the card is not guaranteed to print the host at all.
+  open_printers
   for i in $(seq 1 6); do
-    open_printers
-    if has_text "$host" > /dev/null 2>&1; then
-      pass "$step" "the printer $host was created through the app's own repository call and is on the \
-Printers screen; no form was typed into. The receiver logged: $(printf '%s' "$seedlog" | tail -1 | cut -c1-200)"
+    _selectors_snapshot "$ARTIFACTS/ui-seed.selectors.txt" || true
+    if grep -qF "$name" "$ARTIFACTS/ui-seed.selectors.txt" 2>/dev/null ||
+       grep -qF "$host" "$ARTIFACTS/ui-seed.selectors.txt" 2>/dev/null; then
+      pass "$step" "the printer $name ($host) was created through the app's own repository call and is \
+on the Printers screen; no form was typed into. The receiver logged: $(printf '%s' "$seedlog" | tail -1 | cut -c1-200)"
       return 0
     fi
-    sleep 2
+    _scroll_content 60
+    sleep 1
   done
-  fail "$step" "the printer $host never appeared on the Printers screen after the debug seed broadcast. \
-am broadcast said: $(printf '%s' "$out" | tr '\n' ' '). The receiver logged: $(printf '%s' "$seedlog" | tr '\n' ' ' | cut -c1-300)"
+  fail "$step" "the printer $name ($host) was saved by the receiver but never appeared on the Printers \
+screen, scrolled six times. am broadcast said: $(printf '%s' "$out" | tr '\n' ' '). The receiver logged: \
+$(printf '%s' "$seedlog" | tr '\n' ' ' | cut -c1-300)"
 }
 
 add_printer() {
