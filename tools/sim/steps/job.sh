@@ -144,23 +144,25 @@ see the journal the app writes. Without it the only evidence would be the screen
 reporting on itself"
 fi
 
-# Setup: the app's own form, once, unclaimed. See the note at the top.
+# Setup: the printer through the app's own repository call, not through the form. See the note at the top.
 # One token, no spaces: adb shell re-parses the command on the device, so a quoted name with a space
 # arrives split and "printer" becomes a stray argument (gate run 48148936995 saved it as "Runner").
 seed_printer_without_the_form seed "$SIM_HOST" "$SIM_PORT" IPP RunnerPrinter
-if ! test_connection setup; then
-  fail setup "the probe did not report the printer as responding, so the job below could only fail \
-for a reason that is not the job"
-fi
-save_printer setup
+# The form's own two steps are gone from here: the printer exists and is the default, so probing it
+# through the form and saving it again would only re-test the form. Those rows stay where the printer
+# is typed in by hand - healthy, detail, no-media, answers-nothing - so the add path keeps its test
+# rather than losing it (gate run 48156988331: with the form steps still here, the seed passed and the
+# very next step failed looking for the form's Test connection button on a screen that no longer
+# shows a form).
 share_pdf setup
 enter_print_flow setup
 if ! goto_setup setup; then
   fail setup "the app could not load print settings from the printer: setupLoadFailed was shown for a \
 device that answers IPP on $SIM_HOST:$SIM_PORT"
 fi
-pass setup "the printer was added through the app's own form and probed, and the print settings \
-loaded: setup for this scenario, proof of nothing - the journey scenario owns the add-form row"
+pass setup "the printer was created through the app's own repository call and made the default, and \
+the print settings loaded for it: setup for this scenario, proof of nothing - the journey scenario \
+owns the add-form row"
 confirm_and_start setup
 poll_job_states job 150
 echo "PASS job"
