@@ -117,6 +117,14 @@ def tall(n):
     return (n[6] - n[4]) >= min_h and (n[5] - n[3]) >= 1
 def matches(n):
     return any(w in n[0] or w in n[1] for w in wants)
+def matches_exact(n):
+    # A field label is a whole node in Flutter, but the screen's subtitle is a whole sentence that
+    # contains the same words: "Enter an IP or hostname, protocol and port". Run 68 typed the host
+    # into "IP or hostname", the substring match found the subtitle first, the tap landed on the
+    # line above the first field, nothing was focused, and the typing went nowhere - the row that
+    # reported it was true ("not on screen") and the cause was this matcher. So an exact label is
+    # tried before any substring, and the substring round only runs when no exact label exists.
+    return any(n[0].strip() == w or n[1].strip() == w for w in wants)
 def tap(n, why=''):
     x, y = (n[3] + n[5]) // 2, (n[4] + n[6]) // 2
     rc = subprocess.run([os.environ.get('ADB', 'adb'), 'shell', 'input', 'tap', str(x), str(y)]).returncode
@@ -135,19 +143,20 @@ def tap_own_box(n):
         print("tapped %r at %d,%d (its own box: no clickable node holds it)"
               % ((n[1] or n[0]).split(chr(10))[0], x, y))
     return 0 if rc == 0 else 1
-for n in nodes:
-    if n[2] and tall(n) and matches(n):
-        sys.exit(tap(n))
-for n in nodes:
-    if tall(n) and matches(n):
-        cx, cy = (n[3] + n[5]) // 2, (n[4] + n[6]) // 2
-        holders = [h for h in nodes
-                   if h[2] and tall(h) and h[3] <= cx <= h[5] and h[4] <= cy <= h[6]]
-        if holders:
-            sys.exit(tap(min(holders, key=lambda h: (h[5] - h[3]) * (h[6] - h[4]))))
-for n in nodes:
-    if tall(n) and matches(n):
-        sys.exit(tap_own_box(n))
+for matcher in (matches_exact, matches):
+    for n in nodes:
+        if n[2] and tall(n) and matcher(n):
+            sys.exit(tap(n))
+    for n in nodes:
+        if tall(n) and matcher(n):
+            cx, cy = (n[3] + n[5]) // 2, (n[4] + n[6]) // 2
+            holders = [h for h in nodes
+                       if h[2] and tall(h) and h[3] <= cx <= h[5] and h[4] <= cy <= h[6]]
+            if holders:
+                sys.exit(tap(min(holders, key=lambda h: (h[5] - h[3]) * (h[6] - h[4]))))
+    for n in nodes:
+        if tall(n) and matcher(n):
+            sys.exit(tap_own_box(n))
 sys.exit(1)
 PY
 }
@@ -506,8 +515,8 @@ so the step focused it by field order (editable node $index)"
   adb shell input text "${value// /%s}" > /dev/null 2>&1 || true
   sleep 1
   if ! has_text "$value" > /dev/null 2>&1; then
-    fail "$step" "typed \"$value\" into \"$ar\" ($how) but it is not on screen, so the field \
-did not take it (wrong focus target, or the field rejects that input)"
+    fail "$step" "typed \"$value\" into the field labelled \"$ar\" / \"$en\" ($how) but it is \
+not on screen, so the field did not take it (wrong focus target, or the field rejects that input)"
   fi
   # Main's rule (05:36): a name that exists only while the field is empty is worse than no name,
   # because the first dump looks fine. So the name is checked again now that the field holds text,
