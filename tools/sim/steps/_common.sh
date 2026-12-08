@@ -684,7 +684,31 @@ PDF was not picked up: the SEND intent was accepted and then dropped"
     fail "$step" "the SEND intent started the app but neither the share card, the preview \
 nor the print-source screen appeared: the app accepts the share and shows nothing"
   fi
-  tap_label "$step" "المتابعة للطباعة" "Continue to print" "Continue to print"
+  # The preview ends with a control at the bottom of a scrolling page: "Choose a printer now"
+  # (previewChoosePrinter) when the preview drew, "Continue to print" when it could not. Run 59's dump
+  # of a drawn preview had neither, because the page had not been scrolled - the control was below the
+  # fold, and Flutter publishes only what is on screen. Scroll to it before believing it is absent.
+  local i w h x y_from y_to
+  read -r w h <<< "$(screen_size)"
+  for i in 1 2 3 4 5 6; do
+    if has_text "اختيار الطابعة الآن" > /dev/null 2>&1; then
+      tap_label "$step" "اختيار الطابعة الآن" "Choose a printer now" "the preview's way forward"
+      return 0
+    fi
+    if has_text "المتابعة للطباعة" > /dev/null 2>&1; then
+      tap_label "$step" "المتابعة للطباعة" "Continue to print" "the preview's way forward"
+      return 0
+    fi
+    if [ -n "${w:-}" ] && [ -n "${h:-}" ]; then
+      x=$((w / 2))
+      y_from=$((h * 78 / 100))
+      y_to=$((h * 30 / 100))
+      adb shell input swipe "$x" "$y_from" "$x" "$y_to" 300 > /dev/null 2>&1 || true
+    fi
+    sleep 1
+  done
+  fail "$step" "the preview screen has no way forward: neither \"اختيار الطابعة الآن\" nor \
+\"المتابعة للطباعة\" is on screen after scrolling to the bottom"
 }
 
 goto_setup() {
