@@ -1005,7 +1005,13 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-              child: TextField(
+              // Named for the same reason the scan card's fields are: labelText does not reach the
+              // accessibility tree, so without this the field is an unnamed edit box.
+              child: Semantics(
+                container: true,
+                explicitChildNodes: true,
+                label: sc(lang, 'snmpCommunityLabel'),
+                child: TextField(
                 controller: _snmpField,
                 enabled: !_busyKeys.contains('snmpCommunity'),
                 onSubmitted: (value) => _saveSetting('snmpCommunity', {
@@ -1024,6 +1030,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
                     }),
                   ),
                 ),
+              ),
               ),
             ),
             _divider(),

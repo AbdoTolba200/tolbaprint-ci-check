@@ -396,6 +396,10 @@ add_printer() {
   open_printers
   open_manual_add
   require_manual_add_screen "$step"
+  # The form's own validator refuses to probe an unnamed printer: run 48 tapped Test connection with
+  # the host, port and protocol filled and got "Please enter a printer name" instead of a verdict, so
+  # the walk stopped there. A person filling this form types a name first; so does the harness.
+  fill_field "$step" "الاسم الودي" "Friendly name" "${PRINTER_NAME:-Runner printer}" 0
   fill_field "$step" "IP أو Hostname" "IP or hostname" "$host" 1
   fill_field "$step" "المنفذ" "Port" "$port" 3
   set_protocol "$step" "$proto" 2

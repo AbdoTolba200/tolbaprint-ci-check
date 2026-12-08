@@ -74,6 +74,20 @@ class _ScanSettingsCardState extends State<ScanSettingsCard> {
     if (_busy) return;
     var bad = false;
     void onBad() => bad = true;
+    // printer-sim run 48 measured this card: it is on screen, and "الشبكة الفرعية" / "Subnet" is not
+    // in the accessibility tree. These four fields are named only by InputDecoration.labelText, which
+    // does not reach the tree, so a screen reader announces an empty edit box and no label selector
+    // can find the field - the same defect the Manual add form had, found the same way.
+    //
+    // container and explicitChildNodes both, for the reasons measured there: container alone leaves
+    // the name off the editable node, and without explicitChildNodes the wrapper merges the field
+    // into itself and the name disappears again.
+    Widget named(String label, Widget field) => Semantics(
+          container: true,
+          explicitChildNodes: true,
+          label: label,
+          child: field,
+        );
     final s = widget.settings;
     final subnetText = _subnet.text.trim();
     final subnet = subnetText.isEmpty || subnetText == s.defaultSubnet ? null : subnetText;
@@ -154,47 +168,59 @@ class _ScanSettingsCardState extends State<ScanSettingsCard> {
         children: [
           Text(_s('title'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
           const SizedBox(height: 8),
-          TextField(
-            key: const Key('scan-subnet'),
-            controller: _subnet,
-            textDirection: TextDirection.ltr,
-            keyboardType: TextInputType.number,
-            decoration: deco(_s('subnet'), s.defaultSubnet != null),
+          named(
+            _s('subnet'),
+            TextField(
+              key: const Key('scan-subnet'),
+              controller: _subnet,
+              textDirection: TextDirection.ltr,
+              keyboardType: TextInputType.number,
+              decoration: deco(_s('subnet'), s.defaultSubnet != null),
+            ),
           ),
           const SizedBox(height: 8),
           Row(
             children: [
               Expanded(
-                child: TextField(
-                  key: const Key('scan-start'),
-                  controller: _start,
-                  textDirection: TextDirection.ltr,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  decoration: deco(_s('start'), s.scanStart != null),
+                child: named(
+                  _s('start'),
+                  TextField(
+                    key: const Key('scan-start'),
+                    controller: _start,
+                    textDirection: TextDirection.ltr,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    decoration: deco(_s('start'), s.scanStart != null),
+                  ),
                 ),
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: TextField(
-                  key: const Key('scan-end'),
-                  controller: _end,
-                  textDirection: TextDirection.ltr,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  decoration: deco(_s('end'), s.scanEnd != null),
+                child: named(
+                  _s('end'),
+                  TextField(
+                    key: const Key('scan-end'),
+                    controller: _end,
+                    textDirection: TextDirection.ltr,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    decoration: deco(_s('end'), s.scanEnd != null),
+                  ),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 8),
-          TextField(
-            key: const Key('scan-timeout'),
-            controller: _timeout,
-            textDirection: TextDirection.ltr,
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            decoration: deco(_s('timeout'), s.scanTimeoutMs != null),
+          named(
+            _s('timeout'),
+            TextField(
+              key: const Key('scan-timeout'),
+              controller: _timeout,
+              textDirection: TextDirection.ltr,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: deco(_s('timeout'), s.scanTimeoutMs != null),
+            ),
           ),
           const SizedBox(height: 8),
           Row(
