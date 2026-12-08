@@ -9408,7 +9408,6 @@ class PrinterRepository(
             put("snmpV3AuthPass", snmpV3AuthPass)
             put("vendorFallbackEnabled", vendorFallbackEnabled)
             put("advancedWebFingerprint", advancedWebFingerprint)
-            put("askBeforePrinting", askBeforePrinting)
             put("suggestionsEnabled", suggestionsEnabled)
             put("useLastSettings", useLastSettings)
             put("saveRecentFiles", saveRecentFiles)
@@ -9620,7 +9619,6 @@ class PrinterRepository(
             snmpV3AuthPass = optString("snmpV3Auth", ""),
             vendorFallbackEnabled = optBoolean("vendorFallbackEnabled", true),
             advancedWebFingerprint = optBoolean("advancedWebFingerprint", true),
-            askBeforePrinting = optBoolean("askBeforePrinting", false),
             suggestionsEnabled = optBoolean("suggestionsEnabled", true),
             useLastSettings = optBoolean("useLastSettings", true),
             saveRecentFiles = optBoolean("saveRecentFiles", true),

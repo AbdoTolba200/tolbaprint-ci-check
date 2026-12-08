@@ -1228,7 +1228,6 @@ class AppSettingsVm {
     this.nfcDiscoveryEnabled,
     this.usbDiscoveryEnabled,
     this.vendorFallbackEnabled,
-    this.askBeforePrinting = false,
     this.previewBeforePrint = true,
     this.suggestionsEnabled,
     this.useLastSettings = true,
@@ -1286,7 +1285,6 @@ class AppSettingsVm {
   final bool? nfcDiscoveryEnabled;
   final bool? usbDiscoveryEnabled;
   final bool? vendorFallbackEnabled;
-  final bool askBeforePrinting;
 
   /// Spec 1103 and 524: the full path is document, preview, page selection, settings, send. When
   /// this is off the preview stop is skipped and the path goes from the document straight to the
@@ -1383,7 +1381,6 @@ class AppSettingsVm {
       nfcDiscoveryEnabled: _hostSwitch(map, 'nfcDiscoveryEnabled', previous?.nfcDiscoveryEnabled),
       usbDiscoveryEnabled: _hostSwitch(map, 'usbDiscoveryEnabled', previous?.usbDiscoveryEnabled),
       vendorFallbackEnabled: _hostSwitch(map, 'vendorFallbackEnabled', previous?.vendorFallbackEnabled),
-      askBeforePrinting: map['askBeforePrinting'] == true,
       previewBeforePrint: map['previewBeforePrint'] != false,
       suggestionsEnabled: _hostSwitch(map, 'suggestionsEnabled', previous?.suggestionsEnabled),
       useLastSettings: map['useLastSettings'] != false,
@@ -1444,7 +1441,6 @@ class AppSettingsVm {
     bool? nfcDiscoveryEnabled,
     bool? usbDiscoveryEnabled,
     bool? vendorFallbackEnabled,
-    bool? askBeforePrinting,
     bool? previewBeforePrint,
     bool? suggestionsEnabled,
     bool? useLastSettings,
@@ -1490,7 +1486,6 @@ class AppSettingsVm {
       nfcDiscoveryEnabled: nfcDiscoveryEnabled ?? this.nfcDiscoveryEnabled,
       usbDiscoveryEnabled: usbDiscoveryEnabled ?? this.usbDiscoveryEnabled,
       vendorFallbackEnabled: vendorFallbackEnabled ?? this.vendorFallbackEnabled,
-      askBeforePrinting: askBeforePrinting ?? this.askBeforePrinting,
       previewBeforePrint: previewBeforePrint ?? this.previewBeforePrint,
       suggestionsEnabled: suggestionsEnabled ?? this.suggestionsEnabled,
       useLastSettings: useLastSettings ?? this.useLastSettings,

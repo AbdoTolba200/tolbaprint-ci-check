@@ -1408,7 +1408,6 @@ class FlutterFrontendActivity : FlutterActivity() {
                 val lanDiscoveryEnabled = call.argument<Boolean>("lanDiscoveryEnabled")
                 val mdnsEnabled = call.argument<Boolean>("mdnsEnabled")
                 val vendorFallbackEnabled = call.argument<Boolean>("vendorFallbackEnabled")
-                val askBeforePrinting = call.argument<Boolean>("askBeforePrinting")
                 val suggestionsEnabled = call.argument<Boolean>("suggestionsEnabled")
                 val useLastSettings = call.argument<Boolean>("useLastSettings")
                 val saveRecentFiles = call.argument<Boolean>("saveRecentFiles")
@@ -1453,7 +1452,6 @@ class FlutterFrontendActivity : FlutterActivity() {
                     lanDiscoveryEnabled = lanDiscoveryEnabled ?: current.lanDiscoveryEnabled,
                     mdnsEnabled = mdnsEnabled ?: current.mdnsEnabled,
                     vendorFallbackEnabled = vendorFallbackEnabled ?: current.vendorFallbackEnabled,
-                    askBeforePrinting = askBeforePrinting ?: current.askBeforePrinting,
                     suggestionsEnabled = suggestionsEnabled ?: current.suggestionsEnabled,
                     useLastSettings = useLastSettings ?: current.useLastSettings,
                     saveRecentFiles = saveRecentFiles ?: current.saveRecentFiles,

@@ -1289,14 +1289,6 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
         child: Column(
           children: [
             _toggleRow(
-              busyKey: 'askBeforePrinting',
-              title: l10n.settingsAskBeforePrint,
-              subtitle: l10n.settingsAskBeforePrintSub,
-              value: settings.askBeforePrinting,
-              onChanged: (v) => _saveSetting('askBeforePrinting', {'askBeforePrinting': v}),
-            ),
-            _divider(),
-            _toggleRow(
               busyKey: 'useLastSettings',
               title: l10n.settingsUseLastSettings,
               subtitle: l10n.settingsUseLastSettingsSub,

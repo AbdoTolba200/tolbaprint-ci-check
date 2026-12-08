@@ -86,7 +86,6 @@ fun SettingsScreen(
     val vendorFallback = remember(settings.vendorFallbackEnabled) { mutableStateOf(settings.vendorFallbackEnabled) }
     val webFingerprint = remember(settings.advancedWebFingerprint) { mutableStateOf(settings.advancedWebFingerprint) }
     val quickText = remember(settings.quickTextTemplate) { mutableStateOf(settings.quickTextTemplate) }
-    val askBeforePrint = remember(settings.askBeforePrinting) { mutableStateOf(settings.askBeforePrinting) }
     val useLastSettings = remember(settings.useLastSettings) { mutableStateOf(settings.useLastSettings) }
     val saveRecentFiles = remember(settings.saveRecentFiles) { mutableStateOf(settings.saveRecentFiles) }
     val securityLock = remember(settings.securityLockEnabled) { mutableStateOf(settings.securityLockEnabled) }
@@ -128,7 +127,6 @@ fun SettingsScreen(
             snmpCommunity = snmpCommunity.value.ifBlank { "public" },
             vendorFallbackEnabled = vendorFallback.value,
             advancedWebFingerprint = webFingerprint.value,
-            askBeforePrinting = askBeforePrint.value,
             useLastSettings = useLastSettings.value,
             saveRecentFiles = saveRecentFiles.value,
             preferredVendorFilter = preferredVendor.value,
@@ -195,7 +193,6 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(12.dp))
                     SettingsToggleRow("الوضع الداكن", "استخدم مظهرًا داكنًا للتطبيق", dark.value) { dark.value = it }
                     SettingsToggleRow("معاينة قبل الطباعة", "إظهار المعاينة والتحكم في الصفحات قبل الإرسال", previewBeforePrint.value) { previewBeforePrint.value = it }
-                    SettingsToggleRow("طلب تأكيد قبل الطباعة", "يتطلب تأكيدًا قبل إرسال المهمة", askBeforePrint.value) { askBeforePrint.value = it }
                     SettingsToggleRow("إعادة استخدام آخر إعدادات", "ابدأ بآخر بروتوكول وخيارات ورق مستخدمة", useLastSettings.value) { useLastSettings.value = it }
                     SettingsToggleRow("حفظ الملفات الأخيرة", "الاحتفاظ بقائمة محلية للملفات الأخيرة", saveRecentFiles.value) { saveRecentFiles.value = it }
                     SettingsToggleRow("متابعة مهام IPP", "متابعة حالة المهمة مباشرة من الطابعة عبر IPP بدل التقدير الزمني", ippPolling.value) { ippPolling.value = it }

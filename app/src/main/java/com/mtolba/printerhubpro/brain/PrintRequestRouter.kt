@@ -13,8 +13,8 @@ package com.mtolba.printerhubpro.brain
  *                        That difference is deliberate, not an unfinished branch: refusing chatter would be
  *                        the app being rude about small talk.
  *
- * Only family 2 can carry [RoutedOutcome.Proposal.confirmBeforeApplying]. This is a per-proposal
- * flag and is unrelated to the persisted user preference askBeforePrinting.
+ * Only family 2 can carry [RoutedOutcome.Proposal.confirmBeforeApplying]. It is a per-proposal flag:
+ * the confirmation the app gives before it prints is not a stored preference and has no off switch.
  */
 enum class RequestFamily { QUESTION, COMMAND_CHANGE, COMMAND_NO_CHANGE, NEITHER }
 

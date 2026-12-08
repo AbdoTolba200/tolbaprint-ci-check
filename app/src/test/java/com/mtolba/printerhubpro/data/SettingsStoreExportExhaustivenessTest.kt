@@ -52,7 +52,6 @@ class SettingsStoreExportExhaustivenessTest {
         "snmpEnabled" to "turns SNMP on or off; the community string next to it is the secret",
         "vendorFallbackEnabled" to "a protocol fallback toggle",
         "advancedWebFingerprint" to "a fingerprinting toggle",
-        "askBeforePrinting" to "a confirmation preference",
         "useLastSettings" to "a convenience preference for reusing the last settings",
         "saveRecentFiles" to "a retention toggle; the file names it controls live in recentFilesJson",
         "preferredVendorFilter" to "a vendor filter string the user chose",

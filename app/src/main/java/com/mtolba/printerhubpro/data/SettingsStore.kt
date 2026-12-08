@@ -125,7 +125,6 @@ class SettingsStore(private val context: Context) {
         val snmpCommunity = stringPreferencesKey("snmpCommunity")
         val vendorFallbackEnabled = booleanPreferencesKey("vendorFallbackEnabled")
         val advancedWebFingerprint = booleanPreferencesKey("advancedWebFingerprint")
-        val askBeforePrinting = booleanPreferencesKey("askBeforePrinting")
         /** Spec chapter 12: the saved numeral choice. Absent = never chosen. Read it through [numeralStyleOnce]. */
         val numeralStyle = stringPreferencesKey("numeralStyle")
         val useLastSettings = booleanPreferencesKey("useLastSettings")
@@ -320,7 +319,6 @@ class SettingsStore(private val context: Context) {
         prefs[Keys.snmpCommunity] = settings.snmpCommunity
         prefs[Keys.vendorFallbackEnabled] = settings.vendorFallbackEnabled
         prefs[Keys.advancedWebFingerprint] = settings.advancedWebFingerprint
-        prefs[Keys.askBeforePrinting] = settings.askBeforePrinting
         prefs[Keys.useLastSettings] = settings.useLastSettings
         prefs[Keys.saveRecentFiles] = settings.saveRecentFiles
         prefs[Keys.preferredVendorFilter] = settings.preferredVendorFilter
@@ -386,7 +384,6 @@ class SettingsStore(private val context: Context) {
             snmpCommunity = this[Keys.snmpCommunity] ?: "public",
             vendorFallbackEnabled = this[Keys.vendorFallbackEnabled] ?: true,
             advancedWebFingerprint = this[Keys.advancedWebFingerprint] ?: true,
-            askBeforePrinting = this[Keys.askBeforePrinting] ?: false,
             useLastSettings = this[Keys.useLastSettings] ?: true,
             saveRecentFiles = this[Keys.saveRecentFiles] ?: true,
             preferredVendorFilter = this[Keys.preferredVendorFilter] ?: "الكل",
