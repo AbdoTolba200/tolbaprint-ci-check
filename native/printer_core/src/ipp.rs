@@ -445,8 +445,10 @@ pub struct IppJobOptions {
     pub page_range: String,
     #[serde(default)]
     pub margins_preset: String,
-    /// PWG 5100.13 orientation token: "landscape" | "portrait" (empty = printer
-    /// default). Encoded as the RFC 8011 `orientation-requested` enum.
+    /// The UI's own orientation token: "portrait" | "landscape" (empty = printer default). The
+    /// tokens are this app's names; what goes on the wire is the RFC 8011 5.3.6
+    /// `orientation-requested` enum, 3 = portrait and 4 = landscape (see
+    /// orientation_requested_enum, which is where the mapping lives).
     #[serde(default)]
     pub orientation: String,
     /// PWG 5100.13 media-type keyword (e.g. "stationery", "photographic"); empty
@@ -3065,7 +3067,7 @@ fn build_print_job_request(
             // AUTO / empty are legitimate "printer default" requests: omit silently.
             let is_auto = token.eq_ignore_ascii_case("auto");
             if !token.is_empty() && !is_auto {
-                // RFC 8011 5.3.6: 3=landscape / 4=portrait. Reverse variants (5/6)
+                // RFC 8011 5.3.6: 3=portrait / 4=landscape. Reverse variants (5/6)
                 // are intentionally not claimed on behalf of the user: instead of
                 // sending a possibly-unsupported enum we omit the attribute and let
                 // the printer default apply, with a diagnostics note for the trace.
@@ -4585,6 +4587,27 @@ mod tests {
         third_tray.paper_source = "AUTO".to_string();
         third_tray.paper_source_wire = "tray-3".to_string();
         assert_eq!(build_job_attribute_plan(&third_tray).media_source, "tray-3");
+    }
+
+    /// Cheap guard on the keyword table: every value it can produce is a media-source keyword PWG
+    /// 5101.1 registers, and an id it does not know produces nothing rather than the app's own word.
+    /// "multipurpose" is the value this table used to send; PWG 5101.1 Table 10 does not register it,
+    /// and a printer is free to ignore a keyword it does not know.
+    #[test]
+    fn iana_media_source_values_are_the_only_keywords_put_on_the_wire() {
+        const REGISTERED: [&str; 3] = ["tray-1", "tray-2", "by-pass-tray"];
+        for id in [
+            "TRAY1", "TRAY2", "MP", "AUTO", "MANUAL", "TRAY3", "", "multipurpose", "manual",
+        ] {
+            let keyword = plan_keyword_media_source(id);
+            assert!(
+                keyword.is_empty() || REGISTERED.contains(&keyword.as_str()),
+                "{id} produced {keyword:?}, which is not a registered media-source keyword"
+            );
+        }
+        assert_eq!(plan_keyword_media_source("MP"), "by-pass-tray");
+        assert_eq!(plan_keyword_media_source("AUTO"), "");
+        assert_eq!(plan_keyword_media_source("multipurpose"), "");
     }
 
     #[test]
