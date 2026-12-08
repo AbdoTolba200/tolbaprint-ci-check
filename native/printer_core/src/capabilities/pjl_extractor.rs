@@ -137,7 +137,14 @@ impl PjlCapabilityExtractor {
         let mut buffer = [0; 4096];
         let mut response = String::new();
 
-        // Read until we get a complete response or timeout
+        // Read until the device has finished answering.
+        //
+        // The end of a PJL answer is the form feed and the UEL (Universal Exit Language) sequence,
+        // and it arrives in more than one shape: "\r\n" + UEL after a formatted answer, "\x0C" +
+        // UEL after a status block, and on some agents the UEL alone with nothing in front of it.
+        // The old check accepted only the CRLF form, so the other two were read until the socket
+        // timed out and then dropped by the Err arm - a printer that answered in full reported
+        // nothing, which looks exactly like a silent device and is much harder to see.
         loop {
             match stream.read(&mut buffer) {
                 Ok(0) => break, // Connection closed
@@ -145,12 +152,21 @@ impl PjlCapabilityExtractor {
                     let chunk = String::from_utf8_lossy(&buffer[..n]);
                     response.push_str(&chunk);
 
-                    // Check for PJL response terminator
-                    if response.contains("\r\n\x1b%-12345X") {
+                    let uel = "\u{1b}%-12345X";
+                    let ends_with_uel = response.trim_end().ends_with(uel);
+                    let said_something = response
+                        .trim_end()
+                        .strip_suffix(uel)
+                        .map(|before| !before.trim().is_empty())
+                        .unwrap_or(false);
+                    if response.contains('\u{c}') || (ends_with_uel && said_something) {
                         break;
                     }
                 }
-                Err(_) => return None,
+                // A timeout is not an empty answer: whatever arrived before it is the answer, and
+                // returning None here threw away a complete reply whenever the terminator was a
+                // shape this loop did not recognise.
+                Err(_) => break,
             }
         }
 
@@ -227,6 +243,43 @@ pub fn parse_config_firmware(config: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Catches: a complete PJL answer being thrown away because its terminator was not the one shape
+    /// the reader knew. This device answers with "<FF><UEL>" and no CRLF in front of it, and holds
+    /// the connection open past the read timeout - so a reader that waits for "\r\n" + UEL is caught
+    /// waiting and then loses the answer, which is how a printer that answered everything came back
+    /// as a device that said nothing.
+    #[test]
+    fn pjl_capability_extraction_keeps_a_complete_answer() {
+        use std::net::TcpListener;
+        use std::thread;
+
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("a free port");
+        let port = listener.local_addr().expect("a bound address").port();
+        let handle = thread::spawn(move || {
+            if let Ok((mut device, _)) = listener.accept() {
+                let mut buf = [0u8; 256];
+                let _ = device.read(&mut buf);
+                let _ = device.write_all(b"@PJL INFO STATUS\r\nCODE=10001\x0C\x1b%-12345X");
+                let _ = device.flush();
+                // Still open, still silent: the reader has to stop on the terminator, not on the close.
+                thread::sleep(Duration::from_millis(700));
+            }
+        });
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+        stream
+            .set_read_timeout(Some(Duration::from_millis(500)))
+            .expect("read timeout");
+        let extractor = PjlCapabilityExtractor::with_timeout(500);
+        let answer = extractor.query_pjl_info(&mut stream, "@PJL INFO STATUS");
+        drop(handle);
+        let answer = answer.expect("a complete answer must not be dropped when the terminator is <FF><UEL>");
+        assert!(answer.contains("CODE=10001"), "the device's answer was lost: {answer:?}");
+        assert!(
+            answer.contains("@PJL INFO STATUS"),
+            "the echoed query stays part of the answer: {answer:?}"
+        );
+    }
 
     #[test]
     fn test_pjl_extractor_creation() {
