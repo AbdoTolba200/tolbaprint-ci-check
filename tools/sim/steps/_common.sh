@@ -64,21 +64,77 @@ tap_any() {
   # Nothing here looks once. A screen that has not laid out yet is not a screen without the control,
   # and five runs tonight failed on that confusion. The wait is bounded and the bound is named in the
   # failure the caller writes.
-  local label="$1" i
+  #
+  # One dump per poll, not three. This primitive used to read the tree three times per attempt (exact
+  # text, text, description) and ten attempts per failed wait, and run 64's logcat says that is where
+  # fourteen of its thirty minutes went. A screen is one dump; the decision is made from that dump.
+  local label="$1" i dump="${ARTIFACTS:-$PWD}/ui-tapany.selectors.txt"
   for i in $(seq 1 "${TAP_WAIT_SECONDS:-10}"); do
-    _tap_reporting "$label" --exact > /dev/null 2>&1 && return 0
-    _tap_reporting "$label" > /dev/null 2>&1 && return 0
-    ui tap-desc "$label" > /dev/null 2>&1 && return 0
-    # Being in the tree is not being on the screen. Run 64 found the Settings Discovery row in the
-    # tree at six pixels tall, clipped by the tab bar: every tap landed on the tab bar, and the step
-    # went on to call the card collapsed. When the label is there and nothing takes the tap, move
-    # the page and try again.
-    if desc_present_but_untappable "$label"; then
-      _page_swipe
+    if _selectors_snapshot "$dump"; then
+      tap_in_dump "$dump" "$label" && return 0
+      # Being in the tree is not being on the screen. Run 64 found the Settings Discovery row in the
+      # tree at six pixels tall, clipped by the tab bar: every tap landed on the tab bar, and the step
+      # went on to call the card collapsed. When the label is there and nothing takes the tap, move
+      # the page and try again.
+      if desc_present_but_untappable "$label"; then
+        _page_swipe
+      fi
     fi
     sleep 1
   done
   return 1
+}
+
+tap_in_dump() {
+  # tap_in_dump <selectors-file> <label>...: tap the node a dump already shows, without reading the
+  # tree again. The label may sit in a text or in a content description, which is why both are read
+  # from the same line. A node that is clickable and at least TAPPABLE_MIN_HEIGHT tall wins; failing
+  # that, a tall enough label inside a clickable ancestor is tapped at the ancestor's centre - the
+  # same walk-up ui.py does - and a sliver is never tapped, because a six-pixel row under the tab bar
+  # means the tap lands on the tab bar (run 64).
+  local dump="$1"; shift
+  python3 - "$dump" "$@" <<'PY'
+import os, re, subprocess, sys
+path, wants = sys.argv[1], sys.argv[2:]
+line_re = re.compile(
+    r"text=(?:'((?:[^'\\]|\\.)*)'|\"((?:[^\"\\]|\\.)*)\")\s+"
+    r"desc=(?:'((?:[^'\\]|\\.)*)'|\"((?:[^\"\\]|\\.)*)\")\s+"
+    r"id=(?:'((?:[^'\\]|\\.)*)'|\"((?:[^\"\\]|\\.)*)\")\s+"
+    r"clickable=(True|False)\s+bounds=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]")
+nodes = []
+for raw in open(path, encoding='utf-8', errors='replace'):
+    m = line_re.search(raw)
+    if not m:
+        continue
+    text = m.group(1) or m.group(2) or ''
+    desc = m.group(3) or m.group(4) or ''
+    nodes.append((text, desc, m.group(7) == 'True',
+                  int(m.group(8)), int(m.group(9)), int(m.group(10)), int(m.group(11))))
+if not nodes:
+    sys.exit(1)
+min_h = int(os.environ.get('TAPPABLE_MIN_HEIGHT', '24'))
+def tall(n):
+    return (n[6] - n[4]) >= min_h and (n[5] - n[3]) >= 1
+def matches(n):
+    return any(w in n[0] or w in n[1] for w in wants)
+def tap(n):
+    x, y = (n[3] + n[5]) // 2, (n[4] + n[6]) // 2
+    rc = subprocess.run([os.environ.get('ADB', 'adb'), 'shell', 'input', 'tap', str(x), str(y)]).returncode
+    if rc == 0:
+        print("tapped %r at %d,%d" % ((n[1] or n[0]).split(chr(10))[0], x, y))
+    return 0 if rc == 0 else 1
+for n in nodes:
+    if n[2] and tall(n) and matches(n):
+        sys.exit(tap(n))
+for n in nodes:
+    if tall(n) and matches(n):
+        cx, cy = (n[3] + n[5]) // 2, (n[4] + n[6]) // 2
+        holders = [h for h in nodes
+                   if h[2] and tall(h) and h[3] <= cx <= h[5] and h[4] <= cy <= h[6]]
+        if holders:
+            sys.exit(tap(min(holders, key=lambda h: (h[5] - h[3]) * (h[6] - h[4]))))
+sys.exit(1)
+PY
 }
 
 _page_swipe() {
@@ -284,31 +340,38 @@ open_manual_add() {
   # then tap it. A tap that matched a word somewhere else is what run 40 was.
   # Already on the screen: its own field label says so, and tapping again would only match the
   # back-bar title, which takes no tap.
-  if has_text_exact "IP أو Hostname" > /dev/null 2>&1 \
-     || has_text_exact "IP or hostname" > /dev/null 2>&1; then
+  # One dump decides which screen this is, and one tap acts on it. This used to call tap_any three
+  # times per swipe, and tap_any read the tree three times per attempt for ten attempts, so a screen
+  # that did not have the row cost a minute before the swipe that would have found it. Main, 16:18:
+  # one dump per screen reached is enough.
+  local dump="${ARTIFACTS:-$PWD}/ui-manual-add.selectors.txt" i
+  if _selectors_snapshot "$dump" \
+     && { grep -qF "IP أو Hostname" "$dump" || grep -qF "IP or hostname" "$dump"; }; then
     return 0
   fi
-  if tap_any "إضافة يدويًا" || tap_any "Manual add"; then
+  if tap_in_dump "$dump" "إضافة يدويًا" "Manual add"; then
     sleep 1; return 0
   fi
-  if ! { tap_any "المزيد" || tap_any "More"; }; then
+  if ! tap_in_dump "$dump" "المزيد" "More"; then
     fail open-manual-add "neither the More tab nor an All sections sheet could be opened, so the \
 secondary destinations are unreachable from the screen the walk is on"
   fi
   sleep 1
-  if ! has_text "كل الأقسام" > /dev/null 2>&1 && ! has_text "All sections" > /dev/null 2>&1; then
+  _selectors_snapshot "$dump" || true
+  if ! grep -qF "كل الأقسام" "$dump" 2>/dev/null && ! grep -qF "All sections" "$dump" 2>/dev/null; then
     fail open-manual-add "tapped the More tab but the All sections sheet did not open, so Manual add \
 has no row to tap"
   fi
-  local i
   for i in 1 2 3 4 5 6 7 8; do
-    if tap_any "إضافة يدويًا" || tap_any "Manual add"; then
+    if tap_in_dump "$dump" "إضافة يدويًا" "Manual add"; then
       sleep 1; return 0
     fi
     if ! swipe_up_in_sheet 1; then
       fail open-manual-add "the All sections sheet is open but the device did not report a screen \
 size, so the list could not be scrolled to Manual add"
     fi
+    # One dump after the swipe, because the screen changed. That is the whole cost of a swipe now.
+    _selectors_snapshot "$dump" || true
   done
   fail open-manual-add "the All sections sheet opened and was scrolled eight times, and Manual add \
 was never on screen: the row exists in the sheet's list, so either it sits below what the sheet can \
@@ -538,41 +601,34 @@ require_manual_add_screen() {
 its field labels (\"IP أو Hostname\" / \"IP or hostname\") is in the tree"
 }
 
-probe_without_a_name() {
-  # probe_without_a_name <step>: an unnamed printer is probed, and the screen answers.
-  #
-  # Main, 08:00: a name is what you need to keep a printer, not to find out whether an address
-  # answers. This row is the proof that the probe is not blocked by an empty name - run 48 stopped
-  # exactly there, with "Please enter a printer name" where the verdict should have been.
-  local step="$1" verdict
-  open_printers
-  open_manual_add
-  require_manual_add_screen "$step"
-  fill_field "$step" "IP أو Hostname" "IP or hostname" "$SIM_HOST" 1
-  fill_field "$step" "المنفذ" "Port" "$SIM_PORT" 3
-  set_protocol "$step" "IPP" 2
-  hide_keyboard
-  test_connection "$step"
-  verdict=$?
-  pass "$step" "the probe ran on a form with no printer name at all and the screen answered \
-(verdict $verdict: 0 responds, 1 does not)"
-  adb shell input keyevent 4 > /dev/null 2>&1 || true
-  sleep 1
-}
 
 add_printer() {
-  # add_printer <step> <host> <port> <protocol>
-  local step="$1" host="$2" port="$3" proto="$4"
+  # add_printer <step> <host> <port> <protocol> [probe]
+  #
+  # The fifth argument is "probe": press Test connection while the name is still empty, before
+  # typing it. Main, 16:18: the unnamed probe lives inside the add form now - that product change is
+  # what makes one visit possible - so this opens the form once, probes, then names and saves. Run 64
+  # opened the same form twice, once for the probe and once to add, and the second trip through the
+  # All sections sheet cost minutes it did not have.
+  local step="$1" host="$2" port="$3" proto="$4" probe="${5:-}" verdict
   open_printers
   open_manual_add
   require_manual_add_screen "$step"
-  # The form's own validator refuses to probe an unnamed printer: run 48 tapped Test connection with
-  # the host, port and protocol filled and got "Please enter a printer name" instead of a verdict, so
-  # the walk stopped there. A person filling this form types a name first; so does the harness.
-  fill_field "$step" "الاسم الودي" "Friendly name" "${PRINTER_NAME:-Runner printer}" 0
   fill_field "$step" "IP أو Hostname" "IP or hostname" "$host" 1
   fill_field "$step" "المنفذ" "Port" "$port" 3
   set_protocol "$step" "$proto" 2
+  if [ "$probe" = "probe" ]; then
+    hide_keyboard
+    test_connection "$step"
+    verdict=$?
+    pass "$step" "the probe ran on a form with no printer name at all and the screen answered \
+(verdict $verdict: 0 responds, 1 does not)"
+  fi
+  # The form's own validator refuses to probe an unnamed printer: run 48 tapped Test connection with
+  # the host, port and protocol filled and got "Please enter a printer name" instead of a verdict, so
+  # the walk stopped there. A person filling this form types a name before saving it; so does the
+  # harness.
+  fill_field "$step" "الاسم الودي" "Friendly name" "${PRINTER_NAME:-Runner printer}" 0
   adb shell input keyevent 111 > /dev/null 2>&1 || true   # ESC: close the keyboard
   sleep 1
 }

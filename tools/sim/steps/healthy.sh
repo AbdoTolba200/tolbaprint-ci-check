@@ -24,9 +24,11 @@ FIXTURE_PDF="${FIXTURE_PDF:-$HERE/../fixtures/tolba-test.pdf}"
 # state came from the printer rather than estimating it.
 preflight
 
-# Before the printer is named: the probe must run on a form that has no name yet (Main, 08:00).
-probe_without_a_name healthy
-add_printer healthy "$SIM_HOST" "$SIM_PORT" IPP
+# Before the printer is named: the probe must run on a form that has no name yet (Main, 08:00), and
+# Main, 16:18, that probe lives inside the add form, so the form opens once - probe with the name
+# empty, then name it. Two openings of the same form was a leftover from when the probe needed its
+# own visit, and run 64 spent minutes in the second one.
+add_printer healthy "$SIM_HOST" "$SIM_PORT" IPP probe
 if ! test_connection healthy; then
   fail healthy "the probe did not report the printer as responding, and every other \
 assertion in this scenario assumes a healthy device answered"
