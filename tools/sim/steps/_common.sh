@@ -1261,6 +1261,10 @@ goto_setup() {
     fi
     sleep 1
   done
+  # Keep the app's own print-source trace at the moment the section changed, whether or not this step
+  # passes: the loss of the shared document is intermittent (it happened on c2b69403 and not on the
+  # next two heads), so the readings have to be in every run, not only in a failing one.
+  adb logcat -d -s TolbaPreviewDiag:I > "$ARTIFACTS/preview-source-diag.txt" 2>/dev/null || true
   # The document has to survive the trip. The app says it did not, in its own words.
   if has_text "Please pick a file to print first so you can continue." > /dev/null 2>&1 \
      || has_text "يرجى اختيار ملف للطباعة أولاً لتتمكن من المتابعة." > /dev/null 2>&1; then
