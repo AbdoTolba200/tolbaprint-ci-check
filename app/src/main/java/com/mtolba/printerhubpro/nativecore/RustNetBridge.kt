@@ -504,6 +504,7 @@ object RustNetBridge {
     private external fun nativeDetectModelFamily(normalizedInput: String): String
     private external fun nativeDisplayBrand(identityText: String): String
     private external fun nativeDisplayModel(identityText: String): String
+    private external fun nativePortPlan(requestJson: String): String
     private external fun nativePjlModelFromReply(response: String): String
     private external fun nativeTlsSubjectIdentity(subjectDn: String): String
     private external fun nativeEsclCapabilities(host: String, ports: String, timeoutMs: Int): String
@@ -886,6 +887,43 @@ object RustNetBridge {
     fun esclCapabilities(host: String, ports: List<Int>, timeoutMs: Int = 1500): String {
         requireRuntimeActive()
         return nativeEsclCapabilities(host, ports.joinToString(","), timeoutMs)
+    }
+
+    /**
+     * The port plan for one device, from the engine (`discovery::port_plan`): which ports a sweep
+     * tries, what an open port merely suggests, which open ports are worth the read-only probe, and
+     * which port a job goes to. One call answers all four, so a caller deciding where to look does
+     * not ask four times. [prior] is a prior and never support for a protocol.
+     */
+    data class PortPlan(
+        val candidatePorts: List<Int>,
+        val prior: String,
+        val probeCandidates: List<Int>,
+        val endpointPort: Int
+    )
+
+    fun portPlan(
+        hintedPort: Int = 0,
+        openPorts: List<Int> = emptyList(),
+        hintedProtocol: String = "UNKNOWN",
+        protocolGuess: String = ""
+    ): PortPlan {
+        requireRuntimeActive()
+        val request = JSONObject()
+            .put("hintedPort", hintedPort)
+            .put("openPorts", JSONArray(openPorts))
+            .put("hintedProtocol", hintedProtocol)
+            .put("protocolGuess", protocolGuess)
+            .toString()
+        val answer = JSONObject(nativePortPlan(request))
+        val candidates = answer.optJSONArray("candidatePorts") ?: JSONArray()
+        val probes = answer.optJSONArray("probeCandidates") ?: JSONArray()
+        return PortPlan(
+            candidatePorts = List(candidates.length()) { candidates.optInt(it) },
+            prior = answer.optString("prior", "UNKNOWN"),
+            probeCandidates = List(probes.length()) { probes.optInt(it) },
+            endpointPort = answer.optInt("endpointPort", 0)
+        )
     }
 
     /**

@@ -74,6 +74,7 @@ use discovery::{
     adaptive_probe::{adaptive_probe, adaptive_probe_many, ProbeReport},
     display_brand::display_brand,
     display_model::display_model,
+    port_plan,
     adoption,
     port_prober::{PortProber, PortScanProfile},
     protocol_detector::ProtocolDetector,
@@ -729,6 +730,23 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
             }),
         };
         env.new_string(safe_json_string(answer)).unwrap().into_raw()
+    })
+}
+
+/// The port plan for one device: which ports a sweep tries, what an open port merely suggests, which
+/// open ports are worth the read-only probe, and which port a job goes to. One call, because a caller
+/// deciding where to look should not have to ask four times. See `discovery::port_plan`.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativePortPlan(
+    mut env: JNIEnv,
+    _class: JClass,
+    request: JString,
+) -> jstring {
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let request: port_plan::PortPlanRequest = serde_json::from_str(&to_rust_string(env, request))
+            .unwrap_or_default();
+        let answer = port_plan::plan(&request);
+        env.new_string(safe_json_string(json!(answer))).unwrap().into_raw()
     })
 }
 
