@@ -2263,7 +2263,7 @@ class PrinterRepository(
         val printer = printerDao.getAllOnce().firstOrNull { it.id == printerId }
             ?: return mapOf("ok" to false, "error" to "PRINTER_NOT_FOUND")
         if (printer.ip.isBlank()) return mapOf("ok" to false, "error" to "NO_ADDRESS")
-        if (!com.mtolba.printerhubpro.network.PrivateNetworkGuard.isPrivateLanHost(printer.ip)) {
+        if (!RustNetBridge.isPrivateLanHost(printer.ip)) {
             return mapOf("ok" to false, "error" to "NOT_ON_PRIVATE_LAN")
         }
         val trust = getNetworkTrust()
@@ -2395,7 +2395,7 @@ class PrinterRepository(
                 "bluetooth"
             } else {
                 if (printer.ip.isBlank()) error("Printer has no network address.")
-                if (com.mtolba.printerhubpro.network.PrivateNetworkGuard.isPrivateLanHost(printer.ip)) {
+                if (RustNetBridge.isPrivateLanHost(printer.ip)) {
                     val trust = getNetworkTrust()
                     if (trust["evaluated"] == true && trust["decision"] != "ALLOW") error("NETWORK_NOT_CONFIRMED")
                 }
@@ -2578,7 +2578,7 @@ class PrinterRepository(
         if (printer.ip.isBlank() || printer.ip == "0.0.0.0") {
             return mapOf("ok" to false, "printerId" to printerId, "error" to "NO_ADDRESS", "reported" to false, "firmwareVersion" to savedFirmwareVersion(printerId))
         }
-        if (!com.mtolba.printerhubpro.network.PrivateNetworkGuard.isPrivateLanHost(printer.ip)) {
+        if (!RustNetBridge.isPrivateLanHost(printer.ip)) {
             return mapOf("ok" to false, "printerId" to printerId, "error" to "NOT_ON_PRIVATE_LAN", "reported" to false, "firmwareVersion" to savedFirmwareVersion(printerId))
         }
         val trust = getNetworkTrust()
@@ -7882,8 +7882,8 @@ class PrinterRepository(
         // the same decision as the scan gate. Nothing is sent.
         val printNetworkTrust = getNetworkTrust()
         if (printNetworkTrust["evaluated"] == true && printNetworkTrust["decision"] != "ALLOW" &&
-            (com.mtolba.printerhubpro.network.PrivateNetworkGuard.isPrivateLanHost(endpoint.host) ||
-                com.mtolba.printerhubpro.network.PrivateNetworkGuard.isPrivateLanHost(endpoint.resolvedIp))
+            (RustNetBridge.isPrivateLanHost(endpoint.host) ||
+                RustNetBridge.isPrivateLanHost(endpoint.resolvedIp))
         ) {
             logPipeline(submissionId, "print blocked reason=network_not_confirmed decision=${printNetworkTrust["decision"]}")
             return createIppBridgeFailureResult(

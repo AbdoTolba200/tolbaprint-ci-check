@@ -26,17 +26,30 @@ object RemotePrintPolicy {
     /** A job past its expiry is never sent. */
     fun isExpired(job: RemoteJob, nowMs: Long): Boolean = nowMs >= job.expiresAtMs
 
-    /** Printers are only ever addressed on a private LAN. A public host or an internet-facing address is refused. */
-    fun mayTargetPrinter(host: String): Boolean = PrivateNetworkGuard.isPrivateLanHost(host)
+    /**
+     * Printers are only ever addressed on a private LAN. A public host or an internet-facing address is
+     * refused. The rule is the engine's; [hostCheck] is the seam tests use, because they cannot load the
+     * native library and must not keep a second copy of the rule.
+     */
+    fun mayTargetPrinter(
+        host: String,
+        hostCheck: (String) -> Boolean = { com.mtolba.printerhubpro.nativecore.RustNetBridge.isPrivateLanHost(it) }
+    ): Boolean = hostCheck(host)
 
     /** The job's file must come over https: secure file transfer. */
     fun transferIsSecure(job: RemoteJob): Boolean = job.fileUrl.trim().startsWith("https://", ignoreCase = true)
 
     /** Everything a remote job needs before it may be sent. Returns the refusal reason, or null when allowed. */
-    fun refusal(job: RemoteJob, printerHost: String, access: AccessControl, nowMs: Long): String? = when {
+    fun refusal(
+        job: RemoteJob,
+        printerHost: String,
+        access: AccessControl,
+        nowMs: Long,
+        hostCheck: (String) -> Boolean = { com.mtolba.printerhubpro.nativecore.RustNetBridge.isPrivateLanHost(it) }
+    ): String? = when {
         isExpired(job, nowMs) -> "EXPIRED"
         !transferIsSecure(job) -> "INSECURE_TRANSFER"
-        !mayTargetPrinter(printerHost) -> "PRINTER_NOT_ON_PRIVATE_LAN"
+        !mayTargetPrinter(printerHost, hostCheck) -> "PRINTER_NOT_ON_PRIVATE_LAN"
         !access.mayPrint(job.ownerUserId, job.printerId) -> "ACCESS_DENIED"
         else -> null
     }

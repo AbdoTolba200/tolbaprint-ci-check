@@ -770,6 +770,7 @@ object RustNetBridge {
     private external fun nativeResolveHost(host: String): String
     private external fun nativeReverseDns(host: String): String
     private external fun nativeReachability(host: String, timeoutMs: Int): String
+    private external fun nativeIsPrivateLanHost(host: String): String
     private external fun nativeMarkerSupplies(attributesJson: String): String
     private external fun nativeMdnsDiscover(
         serviceTypesJson: String,
@@ -1405,6 +1406,16 @@ object RustNetBridge {
             reason = obj.optString("reason"),
             error = obj.optString("error")
         )
+    }
+
+    /**
+     * Whether a host is on a private LAN: the ranges, the local suffixes and the loopback refusal are
+     * the engine's rule (network_trust.rs), held to tools/fixtures/private_lan_hosts.json by a test on
+     * each side. Kotlin no longer keeps a copy of it.
+     */
+    fun isPrivateLanHost(host: String): Boolean {
+        requireRuntimeActive()
+        return nativeIsPrivateLanHost(host = host).trim().equals("true", ignoreCase = true)
     }
 
     fun connectOutcome(
