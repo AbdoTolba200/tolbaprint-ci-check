@@ -885,6 +885,10 @@ class JobCheckpointJournal(
     }
 
     private fun persist() {
+        // Read-merge-write, under the process monitor: the file holds entries this instance has never
+        // written (the other writer's), and saving only what this instance holds would delete them. The
+        // interleaving test caught exactly that - two writers, forty keys each, and KEY-B-1 vanished.
+        mergeFromStore()
         val now = clock()
         removableUnits().filter { now - it.first >= retentionMs }
             .forEach { unit -> unit.second.forEach { items.remove(it) } }
