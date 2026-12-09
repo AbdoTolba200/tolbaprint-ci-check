@@ -1353,5 +1353,11 @@ _healthy_slow.update(
            "changes: same answers, same wire, same supplies.",
     policy={"complete_after": 1.5, "processing_seconds": 20, "complete_jobs": True,
             "impressions": 1, "sheets": 1},
+    # The device answers printer-state from its own state machine while a job runs, instead of
+    # reporting idle (3) right through a live job. Without this line the healthy scenario embodies
+    # exactly the defect printing-state exists to catch: the gate picture would show the app reading
+    # an idle printer while the sheet is in it. Same check count, and "printer-state is processing (4)
+    # while the job runs" passes with it.
+    state_machine=True,
 )
 SCENARIOS["healthy-slow"] = _healthy_slow

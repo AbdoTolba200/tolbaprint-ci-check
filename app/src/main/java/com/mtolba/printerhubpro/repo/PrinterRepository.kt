@@ -4607,9 +4607,10 @@ class PrinterRepository(
         /** 7f9: the decision the user approved, so the submission links to that row and not a guess. */
         decisionId: String? = null,
         /**
-         * 38.21: the answer this submit carries for the office text route, from the bridge argument
-         * officeTextApproved. Null means the caller has no answer of its own, and
-         * [OfficePrintPlan.textAnswerFrom] falls back to the plan's confirmation.
+         * 38.21 / 50.91: the answer this submit carries for the office text route, from the bridge
+         * argument officeTextApproved. Null means the caller has no answer of its own, and
+         * [OfficePrintPlan.textAnswerFrom] resolves it to false - an absent answer is no answer, and
+         * the engine refuses a text route that carries none.
          */
         officeTextApproved: Boolean? = null,
         /** 34.2: the journal key of this submission, handed back as soon as it is computed. Null ignores it. */
@@ -4685,7 +4686,7 @@ class PrinterRepository(
             // 30.2 stage B: the plan's own answer travels with it to the guard.
             planNeededConfirmation = plan.neededConfirmation,
             planConfirmed = plan.confirmed,
-            // 38.21: absent means "no answer of its own", and the plan's confirmation stands in for it.
+            // 38.21 / 50.91: absent means "no answer of its own" and resolves to false. Nothing stands in for it.
             officeTextApproved = com.mtolba.printerhubpro.printing.OfficePrintPlan.textAnswerFrom(
                 officeTextApproved, plan.confirmed
             ),
@@ -4746,9 +4747,9 @@ class PrinterRepository(
         /** 7f9: the exact decision the caller approved, when it knows it. Null falls back to the guess. */
         decisionId: String? = null,
         /**
-         * 38.21: the answer this submit carries for the office text route. Null means the caller has no
-         * answer of its own, and [OfficePrintPlan.textAnswerFrom] falls back to the plan's confirmation -
-         * see the reason on that function before changing either default.
+         * 38.21 / 50.91: the answer this submit carries for the office text route. Null means the caller
+         * has no answer of its own, and [OfficePrintPlan.textAnswerFrom] resolves it to false - see the
+         * reason on that function before changing either default.
          */
         officeTextApproved: Boolean? = null,
         /**
@@ -4882,10 +4883,10 @@ class PrinterRepository(
                             sendFileByProtocol(
                                 printer, candidate, outgoingBytes, trackedPayload, file.displayName, submissionId, submissionKey,
                                 unitsAreWholeSubmission = files.size == 1,
-                                // 38.21: the answer this submit carries, and the plan's confirmation as a second condition.
-                                // 38.21: the fallback resolves "no answer" to the plan's confirmation, and
-                                // textRouteApproved is still the second condition - a plan nobody confirmed
-                                // prints nothing, even when an answer says yes.
+                                // 38.21 / 50.91: the answer this submit carries, and the plan's confirmation as
+                                // a second condition. An absent answer resolves to false - nothing stands in for
+                                // it - and textRouteApproved still requires a confirmed plan, so a plan nobody
+                                // confirmed prints nothing, even when an answer says yes.
                                 textApproved = com.mtolba.printerhubpro.printing.OfficePrintPlan.textRouteApproved(
                                     com.mtolba.printerhubpro.printing.OfficePrintPlan.textAnswerFrom(
                                         officeTextApproved, planConfirmed
