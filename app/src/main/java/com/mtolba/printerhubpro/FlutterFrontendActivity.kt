@@ -194,6 +194,11 @@ class FlutterFrontendActivity : FlutterActivity() {
     private var liveMonitorService: LiveStatusMonitorService? = null
     private var eventSink: EventChannel.EventSink? = null
 
+    /** Arrival-hold events (signals, state changes) to the Dart side. Posted to the UI thread; the sink may be gone. */
+    private val arrivalHoldEmitter: (Map<String, Any?>) -> Unit = { event ->
+        runOnUiThread { eventSink?.success(event) }
+    }
+
     // Row 3.1: reader mode needs this Activity and only works in the foreground, so it is stopped in onPause.
     private val nfcTagListener: com.mtolba.printerhubpro.intake.NfcTagListener by lazy {
         com.mtolba.printerhubpro.intake.NfcTagListener(this) { tag ->
@@ -395,6 +400,7 @@ class FlutterFrontendActivity : FlutterActivity() {
         ).setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
                 eventSink = events
+                com.mtolba.printerhubpro.core.ArrivalHolds.get(applicationContext).emitter = arrivalHoldEmitter
                 // 50.51: this is the first moment the sink can carry anything. A pending shortcut section is delivered
                 // here, never from configureFlutterEngine, where the sink is still null and the event would be dropped.
                 flushPendingOpenSection()
@@ -775,6 +781,43 @@ class FlutterFrontendActivity : FlutterActivity() {
 
             FlutterUiBridgeContract.METHOD_TAKE_DROPPED_UNDO_HOLDS -> respondAsync(result) {
                 UndoHoldRegistry.takeDropped(applicationContext)
+            }
+
+            // ---- Spec 50.32-50.37: hold a waiting job until a stated condition ----
+            // The registry holds the job in the print queue, reports signals, and re-checks every claim. A
+            // refusal says why in "code", and nothing here ever sends a job: only a release the registry
+            // accepts lets the queue run it.
+            FlutterUiBridgeContract.METHOD_HOLD_JOB_UNTIL_CONDITION -> respondAsync(result) {
+                val at = call.argument<String>(FlutterUiBridgeContract.ARG_HOLD_AT)
+                com.mtolba.printerhubpro.core.ArrivalHolds.get(applicationContext).create(
+                    jobId = call.argument<String>(FlutterUiBridgeContract.ARG_JOB_ID).orEmpty(),
+                    kind = call.argument<String>(FlutterUiBridgeContract.ARG_HOLD_KIND).orEmpty(),
+                    value = call.argument<String>(FlutterUiBridgeContract.ARG_HOLD_VALUE).orEmpty(),
+                    atMs = com.mtolba.printerhubpro.core.ArrivalHoldRegistry.parseIsoUtc(at),
+                    timeoutMinutes = call.argument<Number>(FlutterUiBridgeContract.ARG_HOLD_TIMEOUT_MINUTES)?.toInt() ?: 0,
+                    reason = call.argument<String>(FlutterUiBridgeContract.ARG_HOLD_REASON).orEmpty(),
+                ).toMap()
+            }
+
+            FlutterUiBridgeContract.METHOD_RELEASE_HELD_JOB -> respondAsync(result) {
+                com.mtolba.printerhubpro.core.ArrivalHolds.get(applicationContext).release(
+                    holdId = call.argument<String>(FlutterUiBridgeContract.ARG_HOLD_ID).orEmpty(),
+                    mode = call.argument<String>(FlutterUiBridgeContract.ARG_HOLD_MODE).orEmpty(),
+                ).toMap()
+            }
+
+            FlutterUiBridgeContract.METHOD_CANCEL_HELD_JOB -> respondAsync(result) {
+                com.mtolba.printerhubpro.core.ArrivalHolds.get(applicationContext).cancel(
+                    call.argument<String>(FlutterUiBridgeContract.ARG_HOLD_ID).orEmpty()
+                ).toMap()
+            }
+
+            FlutterUiBridgeContract.METHOD_GET_ARRIVAL_HOLDS -> respondAsync(result) {
+                com.mtolba.printerhubpro.core.ArrivalHolds.get(applicationContext).getHolds()
+            }
+
+            FlutterUiBridgeContract.METHOD_TAKE_DROPPED_ARRIVAL_HOLDS -> respondAsync(result) {
+                com.mtolba.printerhubpro.core.ArrivalHolds.get(applicationContext).takeDropped()
             }
 
             FlutterUiBridgeContract.METHOD_SUBMIT_PRINT_PLAN -> respondAsync(result) {
@@ -6099,6 +6142,7 @@ class FlutterFrontendActivity : FlutterActivity() {
         }
         pendingImportContinuations.clear()
         usbGate.unregister()
+        com.mtolba.printerhubpro.core.ArrivalHolds.get(applicationContext).detachEmitter(arrivalHoldEmitter)
         activityScope.cancel()
         super.onDestroy()
     }

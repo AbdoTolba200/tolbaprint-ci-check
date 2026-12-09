@@ -250,6 +250,31 @@ class PrintJobQueue(
         true
     }
 
+    /**
+     * True only when [id] is paused with exactly [reason] as its recorded hold. A job some other control
+     * held, with another reason, is not held for the caller, so the caller never releases it.
+     */
+    fun isJobHeldFor(id: String, reason: String): Boolean = synchronized(lock) {
+        val j = jobs[id] ?: return false
+        j.state == QueuedJobState.PAUSED && jobHoldReasons[id] == reason
+    }
+
+    /** Releases [id] only when [isJobHeldFor] says the hold is the caller's own. */
+    fun releaseJobHeldFor(id: String, reason: String): Boolean = synchronized(lock) {
+        if (!isJobHeldFor(id, reason)) return false
+        releaseJob(id)
+    }
+
+    /**
+     * Changes the line a job shows for its own hold, still held. False unless [id] is held for [expected],
+     * so a line is never written over a hold someone else placed.
+     */
+    fun replaceHoldReason(id: String, expected: String, newReason: String): Boolean = synchronized(lock) {
+        if (newReason.isBlank() || !isJobHeldFor(id, expected)) return false
+        jobHoldReasons[id] = newReason
+        true
+    }
+
     /** Why the user held [id], or null when no hold is recorded for it. */
     fun jobHoldReason(id: String): String? = synchronized(lock) { jobHoldReasons[id] }
 

@@ -259,6 +259,21 @@ object FlutterUiBridgeContract {
     const val ARG_HOLD_VALUE = "holdValue"
     const val ARG_HOLD_AT = "holdAt"
     const val ARG_HOLD_TIMEOUT_MINUTES = "holdTimeoutMinutes"
+    /** Required on a release; never defaulted. See [HoldModes]. */
+    const val ARG_HOLD_MODE = "holdMode"
+    const val METHOD_GET_ARRIVAL_HOLDS = "getArrivalHolds"
+    const val METHOD_TAKE_DROPPED_ARRIVAL_HOLDS = "takeDroppedArrivalHolds"
+
+    /** Host to app: a hold changed state (needsDecision, dropped) or its network name became readable or not. */
+    const val EVENT_TYPE_HOLD_STATE = "hold_state"
+
+    object HoldModes {
+        /** The app saw the stated condition. The host re-checks it before releasing, and refuses after the deadline. */
+        const val CONDITION_MET = "condition_met"
+
+        /** The user answered the expiry question with "send now". Allowed only once the deadline has passed. */
+        const val SEND_NOW = "send_now"
+    }
 
     object HoldKinds {
         const val NETWORK = "network"
@@ -396,7 +411,8 @@ object FlutterUiBridgeContract {
     const val METHOD_SECURE_PRINT_OFFER = "securePrintOffer"
     // 43.2: the printer's OWN held queue and the release of one job in it. Not the app's queue holds
     // (METHOD_HOLD_PRINT_JOB / METHOD_RELEASE_PRINT_JOB, which hold a job this app has not sent yet)
-    // and not the undo-window release (METHOD_RELEASE_HELD_JOB). Those never read the printer's list.
+    // and not the undo-window release (METHOD_UNDO_PRINT_HOLD), and not an arrival hold's release
+    // (METHOD_RELEASE_HELD_JOB, which releases a job held until a condition). Those never read the printer's list.
     const val METHOD_PRINTER_HELD_JOBS = "printerHeldJobs"
     const val METHOD_RELEASE_PRINTER_HELD_JOB = "releasePrinterHeldJob"
     /** The printer's own job id from its Get-Jobs answer. ARG_JOB_ID is this app's row id. */
