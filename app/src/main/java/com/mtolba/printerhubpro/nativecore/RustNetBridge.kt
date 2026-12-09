@@ -320,6 +320,30 @@ object RustNetBridge {
     )
 
     /**
+     * One printer mDNS found, in the engine's own terms. [txt] keeps the printer's strings in the
+     * order it wrote them, because two records with the same key are not a map.
+     */
+    data class MdnsService(
+        val serviceName: String,
+        val serviceType: String,
+        val hostAddress: String,
+        val port: Int,
+        val txt: List<Pair<String, String>>
+    )
+
+    /**
+     * What a discovery run came back with. [listened] is the field that matters: false means the
+     * engine never had a socket on 5353, so an empty [services] is not "no printers found" and must
+     * never be shown as one. [reason] says why it could not listen.
+     */
+    data class MdnsDiscoveryResult(
+        val listened: Boolean,
+        val ok: Boolean,
+        val reason: String,
+        val services: List<MdnsService>
+    )
+
+    /**
      * One consumable the printer reported about itself over IPP. [kind] is the printer's own word,
      * mapped to INK / TONER / DRUM / FUSER / WASTE_TONER / MAINTENANCE_KIT / OTHER by the engine, and
      * [levelPercent] is null when the device reported no usable level - never 0.
@@ -747,6 +771,11 @@ object RustNetBridge {
     private external fun nativeReverseDns(host: String): String
     private external fun nativeReachability(host: String, timeoutMs: Int): String
     private external fun nativeMarkerSupplies(attributesJson: String): String
+    private external fun nativeMdnsDiscover(
+        serviceTypesJson: String,
+        timeoutMs: Int,
+        interfaceAddress: String
+    ): String
     private external fun nativeStoredMarkerSupplies(capabilitiesJson: String): String
     private external fun nativeMarkerSuppliesInto(
         capabilitiesJson: String,
@@ -1464,6 +1493,65 @@ object RustNetBridge {
             name = obj.optString("name"),
             ok = obj.optBoolean("ok", false),
             reason = obj.optString("reason")
+        )
+    }
+
+    /**
+     * Listens for mDNS answers for [timeoutMs] and returns what answered. The caller supplies the
+     * interface address - on Android, the network its multicast lock is held for - and the engine
+     * does the listening. Read [MdnsDiscoveryResult.listened] before reading [MdnsDiscoveryResult.services].
+     */
+    fun mdnsDiscover(
+        serviceTypes: List<String>,
+        timeoutMs: Int,
+        interfaceAddress: String
+    ): MdnsDiscoveryResult {
+        requireRuntimeActive()
+        val typesJson = JSONArray()
+        serviceTypes.forEach { typesJson.put(it) }
+        val rawJson = nativeMdnsDiscover(
+            serviceTypesJson = typesJson.toString(),
+            timeoutMs = timeoutMs,
+            interfaceAddress = interfaceAddress
+        )
+        val obj = runCatching { JSONObject(rawJson) }.getOrNull()
+            ?: return MdnsDiscoveryResult(
+                listened = false,
+                ok = false,
+                reason = "Rust mDNS run returned malformed JSON.",
+                services = emptyList()
+            )
+        val services = mutableListOf<MdnsService>()
+        val array = obj.optJSONArray("services")
+        if (array != null) {
+            for (index in 0 until array.length()) {
+                val entry = array.optJSONObject(index) ?: continue
+                val name = entry.optString("serviceName").trim()
+                if (name.isEmpty()) continue
+                val txt = mutableListOf<Pair<String, String>>()
+                val txtArray = entry.optJSONArray("txt")
+                if (txtArray != null) {
+                    for (txtIndex in 0 until txtArray.length()) {
+                        val pair = txtArray.optJSONObject(txtIndex) ?: continue
+                        txt.add(pair.optString("key") to pair.optString("value"))
+                    }
+                }
+                services.add(
+                    MdnsService(
+                        serviceName = name,
+                        serviceType = entry.optString("serviceType").trim(),
+                        hostAddress = entry.optString("hostAddress").trim(),
+                        port = entry.optInt("port", 0),
+                        txt = txt
+                    )
+                )
+            }
+        }
+        return MdnsDiscoveryResult(
+            listened = obj.optBoolean("listened", false),
+            ok = obj.optBoolean("ok", false),
+            reason = obj.optString("reason"),
+            services = services
         )
     }
 
