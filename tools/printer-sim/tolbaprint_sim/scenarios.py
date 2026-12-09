@@ -81,7 +81,8 @@ scenario(
     # interval, which made the journal skip PRINTING outright on some runs (gate run 48279544236 went
     # ACCEPTED straight to COMPLETED) and left the card unable to show the job printing. A device that
     # takes eight seconds over one sheet is ordinary; a device that changes state between two polls is
-    # the thing that was hiding the state machine.
+    # the thing that was hiding the state machine. Eight seconds stays the wire tests' device: their
+    # waits are 10s and 15s for the job to reach completed, and this policy is what those numbers mean.
     policy={"complete_after": 1.5, "processing_seconds": 8, "complete_jobs": True,
             "impressions": 1, "sheets": 1},
     ipp={"mode": "answer"},
@@ -1333,3 +1334,24 @@ _printing_state.update(
     proves=["printer-state follows the work", "job progress is observable mid-job"],
 )
 SCENARIOS["printing-state"] = _printing_state
+
+# ---------------------------------------------------------------------------
+# The same healthy device, printing slowly enough for the screen to be photographed
+# ---------------------------------------------------------------------------
+# The wire tests above want a job that finishes inside their 10s and 15s waits, so
+# healthy stays at eight seconds. The UI run needs the opposite: the app's own status
+# polls are about ten seconds apart, and an eight-second job fell entirely between two
+# of them in gate run 48303275781 - the journal went ACCEPTED to COMPLETED and the card
+# never had a printing beat to show. Twenty seconds is still an ordinary job for one
+# sheet and leaves that beat observable. Only the sim UI dispatch uses this scenario.
+_healthy_slow = dict(SCENARIOS["healthy"])
+_healthy_slow.update(
+    key="healthy-slow",
+    title="A healthy device that takes long enough to be seen printing",
+    intent="The healthy device with twenty seconds of printing time, so the app can observe the "
+           "job printing and the confirmation card can show it. Nothing else about the device "
+           "changes: same answers, same wire, same supplies.",
+    policy={"complete_after": 1.5, "processing_seconds": 20, "complete_jobs": True,
+            "impressions": 1, "sheets": 1},
+)
+SCENARIOS["healthy-slow"] = _healthy_slow

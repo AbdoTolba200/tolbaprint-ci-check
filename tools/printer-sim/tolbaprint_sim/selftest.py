@@ -292,13 +292,27 @@ def _scenario_checks(checker, run):
         checker.check(key, "Print-Job returns a job id",
                       status == 200 and job_response.status == 0 and job_id is not None,
                       "status %s" % job_response.status_name)
-        time.sleep(2.0)
+        # The waits follow the device's own policy instead of a fixed guess. This check used to sleep
+        # 2.0s and then 3.5s, which was only right for the timing healthy happened to inherit; the
+        # healthy scenario now prints one sheet over eight seconds so the app's own poll can see
+        # processing, and a device cannot complete before it has started and printed. The assertions
+        # below are unchanged - only the time allowed for the device to do the work it says it does.
+        _policy = run.scenario.get("policy", {}) or {}
+        _start = float(_policy.get("start_after", _policy.get("complete_after", 2.0)))
+        _pages = int(_policy.get("pages") or _policy.get("impressions") or 1)
+        if _policy.get("ppm"):
+            _processing = _pages * 60.0 / float(_policy["ppm"])
+        else:
+            _processing = float(
+                _policy.get("processing_seconds", _policy.get("complete_after", 2.0))
+            )
+        time.sleep(_start + 1.0)
         status, _, payload = ipp.get_job_attributes(job_id)
         job_attrs = ipp_mod.parse_response(payload)
         checker.check(key, "the job reaches processing or completed",
                       job_attrs.get("job-state") in (5, 9),
                       "state %s" % job_attrs.get("job-state"))
-        time.sleep(3.5)
+        time.sleep(_processing + 2.0)
         status, _, payload = ipp.get_job_attributes(job_id)
         job_attrs = ipp_mod.parse_response(payload)
         checker.check(key, "the job completes on the device",
