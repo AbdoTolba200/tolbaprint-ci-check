@@ -39,16 +39,60 @@ object DiscoveryProbeGuard {
         return when (request.kind) {
             ProbeKind.TLS_CERT_READ ->
                 if (request.payload.isEmpty()) ProbeVerdict.Allowed else ProbeVerdict.Refused("TLS_PAYLOAD_NOT_ALLOWED")
-            ProbeKind.HTTP_READ -> {
-                val m = request.method?.uppercase()
-                when {
-                    m == null || m !in HTTP_READ_METHODS -> ProbeVerdict.Refused("HTTP_METHOD_NOT_READ")
-                    request.payload.isNotEmpty() -> ProbeVerdict.Refused("HTTP_BODY_NOT_ALLOWED")
-                    else -> ProbeVerdict.Allowed
-                }
-            }
+            ProbeKind.HTTP_READ -> checkHttp(request)
             ProbeKind.PJL_READ -> checkPjl(request.payload)
         }
+    }
+
+    /**
+     * An HTTP read, judged from the bytes that would go out rather than from the caller's word.
+     *
+     * The engine's probe_guard reads the method out of the payload for exactly this reason: a caller
+     * that passes "GET" and writes a POST is the mistake the list exists to catch, and a parameter
+     * cannot catch it. The rules here are the engine's, at the strength the callers can give today:
+     * the method must be written in the bytes, nothing may follow the blank line, and a Content-Length
+     * that declares a body is refused whether or not the body is in the payload.
+     *
+     * The one hole left: a caller that sends no bytes at all can still only be judged on its parameter.
+     * That is the discovery fetch today (PrinterNetworkTools.fetchWebIdentity builds its own request
+     * inside the probe), and the file that would fix it is frozen until the print gate closes. The
+     * empty-payload branch says so rather than pretending the check is complete.
+     */
+    private fun checkHttp(request: ProbeRequest): ProbeVerdict {
+        val payload = request.payload
+        val claimed = request.method?.uppercase()
+        if (payload.isEmpty()) {
+            return if (claimed != null && claimed in HTTP_READ_METHODS) {
+                ProbeVerdict.Allowed
+            } else {
+                ProbeVerdict.Refused("HTTP_METHOD_NOT_READ")
+            }
+        }
+        val text = String(payload, Charsets.ISO_8859_1)
+        val method = text.trimStart().substringBefore(' ').uppercase()
+        if (method.isEmpty() || method !in HTTP_READ_METHODS) {
+            return ProbeVerdict.Refused("HTTP_METHOD_NOT_READ")
+        }
+        // A parameter that disagrees with the bytes is a caller lying to itself. The bytes win.
+        if (claimed != null && claimed != method) {
+            return ProbeVerdict.Refused("HTTP_METHOD_NOT_READ")
+        }
+        val blank = text.indexOf("\r\n\r\n")
+        if (blank >= 0) {
+            val head = text.substring(0, blank)
+            val body = text.substring(blank + 4)
+            if (body.isNotEmpty()) return ProbeVerdict.Refused("HTTP_BODY_NOT_ALLOWED")
+            val declared = head.lineSequence()
+                .map { it.trim() }
+                .firstOrNull { it.startsWith("Content-Length:", ignoreCase = true) }
+                ?.substringAfter(':')
+                ?.trim()
+                ?.toIntOrNull()
+            if (declared != null && declared != 0) {
+                return ProbeVerdict.Refused("HTTP_BODY_NOT_ALLOWED")
+            }
+        }
+        return ProbeVerdict.Allowed
     }
 
     /** Only UEL and the read-only INFO/INQUIRE commands, as printable ASCII lines. */
