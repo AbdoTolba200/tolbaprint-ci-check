@@ -204,6 +204,38 @@ scroll_to_top() {
   done
 }
 
+_drag_until_moved() {
+  # _drag_until_moved <x> <y_from> <y_to>: one drag upward, and make sure the screen changed.
+  #
+  # Two things eat this gesture on this app's screens, and both cost a cycle before they were named.
+  # A 300ms input swipe arrives as a flick the list never turns into a scroll: on the setup screen
+  # eight of them moved the list not at all (gate run 48196752872 - the dump after eight looks was
+  # still the top of the screen and Confirm printing was never reached), while the same gesture at
+  # 900ms is what took the preview's forward control in run 48188171842. And a drag that starts on a
+  # widget owning the gesture never reaches the list at all. So the drag is slow, and a drag that
+  # changed nothing is followed by a raw down/move/up with no fling at all.
+  local x="$1" y_from="$2" y_to="$3" i
+  local dump="$ARTIFACTS/ui-drag.selectors.txt" before after
+  _selectors_snapshot "$dump" || true
+  before=$(_tree_stamp "$dump")
+  adb shell input swipe "$x" "$y_from" "$x" "$y_to" 900 > /dev/null 2>&1 || true
+  sleep 1
+  _selectors_snapshot "$dump" || true
+  after=$(_tree_stamp "$dump")
+  [ "$after" = "$before" ] || return 0
+  adb shell input motionevent DOWN "$x" "$y_from" > /dev/null 2>&1 || true
+  for i in 1 2 3 4 5; do
+    adb shell input motionevent MOVE "$x" "$((y_from - (y_from - y_to) * i / 5))" > /dev/null 2>&1 || true
+    sleep 0.15
+  done
+  adb shell input motionevent UP "$x" "$y_to" > /dev/null 2>&1 || true
+  sleep 1
+  _selectors_snapshot "$dump" || true
+  after=$(_tree_stamp "$dump")
+  [ "$after" = "$before" ] || return 0
+  return 1
+}
+
 _scroll_content() {
   # _scroll_content [start-percent]: one swipe up inside the page's content area. The keyboard is
   # dismissed first for the same reason as _page_swipe: a swipe across it types into the focused
@@ -215,8 +247,8 @@ _scroll_content() {
   local pct="${1:-55}" w h
   read -r w h <<< "$(screen_size)"
   [ -n "${w:-}" ] && [ -n "${h:-}" ] || return 1
-  adb shell input swipe "$((w / 2))" "$((h * pct / 100))" "$((w / 2))" "$((h * (pct - 30) / 100))" 300 \
-    > /dev/null 2>&1 || true
+  # A slow drag, and it has to change the screen: see _drag_until_moved for the two runs that cost.
+  _drag_until_moved "$((w / 2))" "$((h * pct / 100))" "$((h * (pct - 30) / 100))"
 }
 
 tap_scrolling() {
