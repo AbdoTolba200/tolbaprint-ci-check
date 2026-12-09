@@ -3396,23 +3396,12 @@ object RustNetBridge {
             "signalsFromProbe"
         )
 
-    /** §51.29/§51.10: the signal set for an announced print service. */
-    fun fingerprintSignalsFromAnnouncement(requestJson: String): String =
-        fingerprintAnswer(
-            fingerprintCall { nativeFingerprintSignalsFromAnnouncement(requestJson) },
-            "signalsFromAnnouncement"
-        )
-
     /** §51.2/§51.13: the verdict for a signal set. */
     fun fingerprintEvaluate(signalsJson: String): String =
         fingerprintAnswer(
             fingerprintCall { nativeFingerprintEvaluate(signalsJson) },
             "evaluate"
         )
-
-    /** 51.12: the vendor a hostname names, or "". */
-    fun fingerprintVendorFromHostname(hostname: String): String =
-        fingerprintCall { nativeFingerprintVendorFromHostname(hostname) }
 
     /** §51.22: the verdict a stored row carries, or "null" when it carries none. */
     fun fingerprintStoredVerdict(stored: String): String =
@@ -3525,11 +3514,7 @@ object RustNetBridge {
 
     private external fun nativeFingerprintSignalsFromProbe(requestJson: String): String
 
-    private external fun nativeFingerprintSignalsFromAnnouncement(requestJson: String): String
-
     private external fun nativeFingerprintEvaluate(signalsJson: String): String
-
-    private external fun nativeFingerprintVendorFromHostname(hostname: String): String
 
     private external fun nativeFingerprintStoredVerdict(stored: String): String
 

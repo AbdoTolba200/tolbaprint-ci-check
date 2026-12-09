@@ -161,25 +161,6 @@ pub fn signals_from_probe(request: &str) -> String {
     }
 }
 
-/// §51.29/§51.10: the signal set for a candidate that exists only because a print service was
-/// announced for it.
-pub fn signals_from_announcement(request: &str) -> String {
-    let value = match parse(request) {
-        Some(value) => value,
-        None => return String::new(),
-    };
-    let advertised_port = u16::try_from(count(&value, "advertisedPort")).unwrap_or(0);
-    let observation = fingerprint::announcement_observation(
-        &text(&value, "ip"),
-        count(&value, "observedAtMs"),
-        &text(&value, "serviceType"),
-        &strings(&value, "txtRecords"),
-        advertised_port,
-        flag(&value, "advertisedPortOpen"),
-    );
-    signals_json(&fingerprint::signals_from_probe(&observation))
-}
-
 /// §51.2/§51.13: the verdict for a signal set.
 pub fn evaluate(request: &str) -> String {
     let signals = match serde_json::from_str::<Signals>(request) {
@@ -187,11 +168,6 @@ pub fn evaluate(request: &str) -> String {
         Err(_) => return String::new(),
     };
     verdict_json(&fingerprint::evaluate(&signals))
-}
-
-/// 51.12: the vendor a hostname names, or "".
-pub fn vendor_from_hostname(hostname: &str) -> String {
-    fingerprint::vendor_from_hostname(hostname)
 }
 
 /// §51.22: the verdict a stored row carries, as JSON, or "null" when it carries none.

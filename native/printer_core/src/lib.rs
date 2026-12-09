@@ -2643,21 +2643,6 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     })
 }
 
-/// §51.29/§51.10: the signal set for an announced print service.
-#[no_mangle]
-pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintSignalsFromAnnouncement(
-    mut env: JNIEnv,
-    _class: JClass,
-    request: JString,
-) -> jstring {
-    jni_guard(&mut env, "", |env| {
-        let request = to_rust_string(env, request);
-        env.new_string(discovery::fingerprint_bridge::signals_from_announcement(&request))
-            .unwrap()
-            .into_raw()
-    })
-}
-
 /// §51.2/§51.13: the verdict for a signal set.
 #[no_mangle]
 pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintEvaluate(
@@ -2668,21 +2653,6 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     jni_guard(&mut env, "", |env| {
         let request = to_rust_string(env, request);
         env.new_string(discovery::fingerprint_bridge::evaluate(&request))
-            .unwrap()
-            .into_raw()
-    })
-}
-
-/// 51.12: the vendor a hostname names, or "".
-#[no_mangle]
-pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintVendorFromHostname(
-    mut env: JNIEnv,
-    _class: JClass,
-    hostname: JString,
-) -> jstring {
-    jni_guard(&mut env, "", |env| {
-        let hostname = to_rust_string(env, hostname);
-        env.new_string(discovery::fingerprint_bridge::vendor_from_hostname(&hostname))
             .unwrap()
             .into_raw()
     })
