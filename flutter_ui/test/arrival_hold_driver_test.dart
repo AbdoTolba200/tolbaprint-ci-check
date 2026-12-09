@@ -77,6 +77,9 @@ void main() {
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.reset);
     final b = TolbaBridge();
+    // The same shape every other test that bootstraps a bridge uses: bootstrap starts the poll timer,
+    // and a widget test that leaves it running fails on a pending timer rather than on its assertions.
+    addTearDown(b.dispose);
     await b.bootstrap();
     b.selectJob('j1');
     await t.pumpWidget(MaterialApp(

@@ -2281,7 +2281,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
         signal = HoldSignal.network('${raw['name'] ?? ''}');
         break;
       case 'time':
-        signal = HoldSignal.time();
+        signal = const HoldSignal.time();
         break;
       default:
         // A place signal has no host source yet, and an unknown kind is not a condition.
