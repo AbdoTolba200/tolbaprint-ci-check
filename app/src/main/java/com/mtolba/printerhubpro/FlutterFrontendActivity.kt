@@ -4591,7 +4591,7 @@ class FlutterFrontendActivity : FlutterActivity() {
             "canSubmit" to (
                 session != null &&
                     session.validationError == null &&
-                    capabilityState.hasConfirmedOptions
+                    capabilityState.allowsSubmission
             )
         )
     }
@@ -4733,8 +4733,10 @@ class FlutterFrontendActivity : FlutterActivity() {
             protocol = printer.resolveRequestedProtocol(safeProtocol(printer.defaultProtocol)),
             hasPdfPageSelection = source?.pageSelectionSupported == true
         )
-        if (!submitCapabilityState.hasConfirmedOptions) {
-            error("CAPABILITIES_UNKNOWN: printer capabilities must be confirmed before printing")
+        // A printer that answered and reported nothing prints with its own defaults; only explicit
+        // negative evidence refuses. See CapabilityState.allowsSubmission.
+        if (!submitCapabilityState.allowsSubmission) {
+            error("CAPABILITIES_UNSUPPORTED: the printer reports it cannot print")
         }
         // Spec 8.48: a job sends each of its documents through this same path. The session is the
         // document being sent, which is the single-source session unless a job supplied its own.

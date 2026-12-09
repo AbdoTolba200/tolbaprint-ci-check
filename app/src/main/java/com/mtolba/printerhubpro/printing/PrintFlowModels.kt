@@ -133,6 +133,21 @@ data class CapabilityState(
 ) {
     val hasConfirmedOptions: Boolean
         get() = truth == CapabilityAvailability.AVAILABLE || truth == CapabilityAvailability.LIMITED
+
+    /**
+     * Whether this printer's own answer lets a job go out.
+     *
+     * [hasConfirmedOptions] is about evidence: the printer enumerated its options. Submission is not
+     * the same question. A printer that answered the attributes query and enumerated nothing
+     * (NOT_REPORTED) has still answered, and a printer that did not report a value means the app
+     * uses the printer's own default for it - never that the printer cannot print. Gating the send
+     * on evidence refused a healthy printer: run 48196752872's setup screen refused the job with
+     * "The printer cannot print these settings: paperSize: UNKNOWN; ..." for a printer answering IPP.
+     *
+     * Only explicit negative evidence (UNSUPPORTED) is a reason to refuse here.
+     */
+    val allowsSubmission: Boolean
+        get() = capabilityAllowsSubmission(truth)
     val hasAnyHints: Boolean
         get() = hintPaperSources.isNotEmpty() ||
             hintPaperSizes.isNotEmpty() ||
@@ -481,6 +496,13 @@ fun resolvePrintOptionSupport(
         marginNote = MarginPolicy.noteFor(MarginPolicy.pathFor(protocolPath))
     )
 }
+
+/**
+ * The one place that decides whether a capability answer permits a send. See
+ * [CapabilityState.allowsSubmission] for why "not reported" is not a refusal.
+ */
+fun capabilityAllowsSubmission(truth: CapabilityAvailability): Boolean =
+    truth != CapabilityAvailability.UNSUPPORTED
 
 fun resolveCapabilityState(
     printer: PrinterDevice?,

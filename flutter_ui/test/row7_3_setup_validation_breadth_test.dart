@@ -327,4 +327,58 @@ void main() {
     expect(silent.blocked, isEmpty);
     expect(silent.notCheckedFields, contains('resolution'));
   });
+
+  test('Row7_3TheHostsNoChoiceSentinelsAreGapsNotRefusals', () {
+    // Gate run 48196752872: the setup screen refused a healthy printer with "The printer cannot print
+    // these settings: paperSize: UNKNOWN; quality: UNKNOWN; colorMode: AUTO; duplexMode: AUTO;
+    // mediaType: Auto". All five are sentinels the host itself fills in when the user has made no
+    // pick, compared against lists holding real values - so the send was refused for nothing. A
+    // sentinel is nothing chosen: a gap to show, never a verdict. (The case where the printer does
+    // offer AUTO is covered above: it stays checked against the printer's own list.)
+    const setup = PrintSetupVm(
+      fileName: 'report.pdf',
+      mimeType: 'application/pdf',
+      pageCount: 10,
+      pageRange: '1-2',
+      selectedPages: <int>[1, 2],
+      supportsPageSelection: true,
+      protocolOptions: <OptionItemVm>[],
+      paperSizes: <OptionItemVm>[OptionItemVm(id: 'A4', label: 'A4')],
+      colorModes: <OptionItemVm>[OptionItemVm(id: 'COLOR', label: 'Colour')],
+      duplexModes: <OptionItemVm>[OptionItemVm(id: 'SIMPLEX', label: 'Simplex')],
+      qualities: <OptionItemVm>[OptionItemVm(id: 'NORMAL', label: 'Normal')],
+      inputTrays: <OptionItemVm>[OptionItemVm(id: 'TRAY1', label: 'Tray 1')],
+      orientations: <OptionItemVm>[OptionItemVm(id: 'PORTRAIT', label: 'Portrait')],
+      mediaTypes: <OptionItemVm>[OptionItemVm(id: 'Plain', label: 'Plain')],
+      support: <String, String>{},
+      defaults: <String, String>{},
+      warnings: <String>[],
+      canSubmit: true,
+      catalogMatchType: '',
+      catalogDisplayLabel: '',
+      catalogImageAssetKey: '',
+      catalogImageUrl: '',
+      capabilityTruth: '',
+      capabilitySource: '',
+    );
+
+    final sentinels = validateSetupDraft(setup: setup, draft: const {
+      'paperSize': 'UNKNOWN',
+      'quality': 'UNKNOWN',
+      'colorMode': 'AUTO',
+      'duplexMode': 'AUTO',
+      'mediaType': 'Auto',
+    });
+    expect(sentinels.blocked, isEmpty);
+    expect(sentinels.allowsSend, isTrue);
+    expect(
+      sentinels.notCheckedFields.toSet(),
+      containsAll(<String>{'paperSize', 'quality', 'colorMode', 'duplexMode', 'mediaType'}),
+    );
+
+    // The sentinel rule must not swallow a real disagreement.
+    final refused = validateSetupDraft(setup: setup, draft: const {'paperSize': 'A5'});
+    expect(refused.allowsSend, isFalse);
+    expect(refused.blocked, ['paperSize: A5']);
+  });
 }

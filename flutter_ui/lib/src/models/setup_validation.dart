@@ -28,6 +28,17 @@ class SetupValidationReport {
   bool get allowsSend => blocked.isEmpty;
 }
 
+/// The host's own words for "no choice made": the value it fills in when the user has not picked
+/// anything, standing for the printer's own default. They are not choices, so there is nothing to
+/// judge - and judging them refused a healthy printer's whole send.
+///
+/// Run 48196752872: the setup screen said "The printer cannot print these settings: paperSize:
+/// UNKNOWN; quality: UNKNOWN; colorMode: AUTO; duplexMode: AUTO; mediaType: Auto" for a printer that
+/// answers IPP on the network. Every one of those five is a sentinel the host itself had just filled
+/// in, compared against option lists that hold real values, so each one came back refused and
+/// allowsSend was false. UNKNOWN means the printer did not report it, never that it cannot print.
+const Set<String> kSetupSentinelValues = <String>{'unknown', 'auto'};
+
 /// Row 7.3's settings that nothing in the payload can decide: no printer list
 /// and no host check covers them, so they are always reported as not checked.
 const List<String> kSetupUncheckableFields = <String>[
@@ -68,9 +79,16 @@ SetupValidationReport validateSetupDraft({
     }
     if (ids.contains(raw.toLowerCase())) {
       checked.add(field);
-    } else {
-      blocked.add('$field: $raw');
+      return;
     }
+    // The printer did not offer this value. If the value is one of the host's "no choice" sentinels,
+    // nobody picked it - the host wrote it because the user made no pick and the printer's default
+    // applies. That is a gap to show, never a refusal: see kSetupSentinelValues.
+    if (kSetupSentinelValues.contains(raw.toLowerCase())) {
+      notChecked.add(field);
+      return;
+    }
+    blocked.add('$field: $raw');
   }
 
   check('paperSize', setup?.paperSizes);
