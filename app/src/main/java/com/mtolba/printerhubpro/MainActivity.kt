@@ -402,12 +402,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun copyIp(ip: String) {
-        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("عنوان IP الطابعة", ip))
-                toast("تم نسخ عنوان IP.")
-    }
-
     private fun copyText(label: String, value: String, successMessage: String) {
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText(label, value))

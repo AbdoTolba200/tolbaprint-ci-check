@@ -274,9 +274,6 @@ object PresetValidator {
         }
     }
 
-    private fun recognizedPaperSize(token: String): PaperSize? =
-        PaperSize.entries.firstOrNull { matchesPaperSize(token, it) }
-
     internal fun matchesPaperSource(token: String, source: PaperSource): Boolean {
         val t = token.trim().lowercase(Locale.US)
         if (t == source.name.lowercase(Locale.US)) return true

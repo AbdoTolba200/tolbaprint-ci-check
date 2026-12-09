@@ -561,18 +561,6 @@ class LocalWebServiceBackend(
         return candidate.takeIf { it.exists() && it.isFile }
     }
 
-    private fun fileOrAssetResponse(file: File?, assetPath: String, contentType: String): HttpResponse {
-        if (file != null) {
-            return HttpResponse(
-                status = 200,
-                rawBody = file.readBytes(),
-                contentType = contentType,
-                headers = mapOf("Cache-Control" to "no-store")
-            )
-        }
-        return assetResponse(assetPath, contentType)
-    }
-
     private fun fileOrAssetChainResponse(file: File?, assetPaths: List<String>, contentType: String): HttpResponse {
         if (file != null) {
             return HttpResponse(
