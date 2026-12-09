@@ -1,4 +1,10 @@
 {
+  "articleEstimateAbout": "نحو {pages} صفحات",
+  "@articleEstimateAbout": {"placeholders": {"pages": {"type": "int"}}},
+  "articleEstimateExact": "{pages} صفحات",
+  "@articleEstimateExact": {"placeholders": {"pages": {"type": "int"}}},
+  "articleEstimateLabel": "تقدير من المحرك قبل المعاينة، وليس العدد النهائي",
+  "articleCardContinue": "متابعة إلى المعاينة",
   "@@locale": "ar",
   "articleCardTitle": "طباعة مقال من رابط",
   "articleCardSub": "الصق رابط صفحة مقال (https). يُستخرج نص المقال فقط بلا إعلانات أو قوائم، ثم يُحوَّل إلى PDF للمعاينة. الصفحات المحمية باشتراك أو تسجيل دخول لا تُطبع.",

@@ -55,6 +55,12 @@ Future<void> run(WidgetTester t, Harness h, {String lang = 'en'}) async {
   await t.enterText(find.byKey(const ValueKey('article-field')), 'https://example.com/story');
   await t.tap(find.byKey(const ValueKey('article-go')));
   await t.pumpAndSettle();
+  // Row 52.20: extraction now stops at the estimate so the person sees it before
+  // anything is rendered; the same button continues from there.
+  if (find.byKey(const ValueKey('article-ready')).evaluate().isNotEmpty) {
+    await t.tap(find.byKey(const ValueKey('article-go')));
+    await t.pumpAndSettle();
+  }
 }
 
 String? message(WidgetTester t) {
@@ -143,6 +149,11 @@ void main() {
     await t.enterText(find.byKey(const ValueKey('article-field')), 'https://example.com/s');
     await t.tap(find.byKey(const ValueKey('article-go')));
     await t.pumpAndSettle();
+    // Row 52.20: the first tap stops at the estimate; the second renders.
+    if (find.byKey(const ValueKey('article-ready')).evaluate().isNotEmpty) {
+      await t.tap(find.byKey(const ValueKey('article-go')));
+      await t.pumpAndSettle();
+    }
     final en = await AppLocalizations.delegate.load(const Locale('en'));
     expect(message(t), en.articleErrUse);
     expect(h.ready, 0);

@@ -1,4 +1,8 @@
 {
+  "articleEstimateAbout": "About {pages} pages",
+  "articleEstimateExact": "{pages} pages",
+  "articleEstimateLabel": "The engine's estimate before the preview, not the final count",
+  "articleCardContinue": "Continue to preview",
   "@@locale": "en",
   "articleCardTitle": "Print an article from a link",
   "articleCardSub": "Paste the link to an article page (https). Only the article text is kept, without ads or menus, then turned into a PDF for preview. Pages behind a subscription or login are not printed.",

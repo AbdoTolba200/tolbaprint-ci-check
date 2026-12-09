@@ -408,6 +408,8 @@ class _PrintSourceScreenState extends State<PrintSourceScreen> {
             index: 3,
             child: ArticlePrintCard(
               render: widget.bridge.renderArticlePdf,
+              // Row 52.20: the engine's page estimate, shown before the render.
+              estimate: (text) => widget.bridge.estimateArticlePages(text: text),
               useFile: widget.bridge.useScannedFile,
               onReady: () {
                 if (mounted) widget.setSection(_previewOrSetup);

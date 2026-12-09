@@ -9,6 +9,23 @@ class AppLocalizationsAr extends AppLocalizations {
   AppLocalizationsAr([String locale = 'ar']) : super(locale);
 
   @override
+  String articleEstimateAbout(int pages) {
+    return 'نحو $pages صفحات';
+  }
+
+  @override
+  String articleEstimateExact(int pages) {
+    return '$pages صفحات';
+  }
+
+  @override
+  String get articleEstimateLabel =>
+      'تقدير من المحرك قبل المعاينة، وليس العدد النهائي';
+
+  @override
+  String get articleCardContinue => 'متابعة إلى المعاينة';
+
+  @override
   String get articleCardTitle => 'طباعة مقال من رابط';
 
   @override

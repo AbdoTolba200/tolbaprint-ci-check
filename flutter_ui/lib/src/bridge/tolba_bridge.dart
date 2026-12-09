@@ -1379,6 +1379,39 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// Row 52.20: the engine's page estimate for an article, before anything is
+  /// rendered. The number is always the host's: nothing here computes one, so a
+  /// host that cannot answer returns null and the card says nothing rather than
+  /// guessing. `estimated` travels with the number because the engine can only
+  /// approximate it, and the card must label it as an estimate.
+  ///
+  /// The op and its argument names are agreed with the host side:
+  /// `estimateArticlePages` takes {text, marginMm, fontPt, pageWidthMm,
+  /// imagesIncluded} and answers {ok, pages, estimated, reason}.
+  Future<ArticlePageEstimate?> estimateArticlePages({
+    required String text,
+    int marginMm = 15,
+    int fontPt = 11,
+    int pageWidthMm = 210,
+    bool imagesIncluded = true,
+  }) async {
+    if (kIsWeb || text.trim().isEmpty) return null;
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('estimateArticlePages', {
+        'text': text,
+        'marginMm': marginMm,
+        'fontPt': fontPt,
+        'pageWidthMm': pageWidthMm,
+        'imagesIncluded': imagesIncluded,
+      });
+      if (raw == null) return null;
+      return ArticlePageEstimate.fromHost(raw);
+    } catch (_) {
+      // An older host has no such op, and no estimate is the honest answer.
+      return null;
+    }
+  }
+
   /// Spec 52b: the http(s) link the user shared to the app (or opened a document
   /// URL with it), once. Empty string when none. This is the ONLY source of the
   /// link: the event channel sends `shared_link` as a doorbell with no URL, so on
@@ -5126,4 +5159,26 @@ class CopyPagesResult {
       paperSizeUsed: '${map['paperSizeUsed'] ?? ''}',
     );
   }
+}
+
+/// Row 52.20: what the host's page estimator answered. [estimated] is true when
+/// the number is the engine's approximation rather than a laid-out count, and
+/// the screen must say so. [hasNumber] is false for a refusal, which is shown as
+/// nothing rather than as zero pages.
+class ArticlePageEstimate {
+  const ArticlePageEstimate({required this.ok, required this.pages, required this.estimated, this.reason = ''});
+
+  factory ArticlePageEstimate.fromHost(Map<dynamic, dynamic> map) => ArticlePageEstimate(
+        ok: map['ok'] == true,
+        pages: (map['pages'] as num?)?.toInt() ?? 0,
+        estimated: map['estimated'] != false,
+        reason: map['reason']?.toString() ?? '',
+      );
+
+  final bool ok;
+  final int pages;
+  final bool estimated;
+  final String reason;
+
+  bool get hasNumber => ok && pages > 0;
 }

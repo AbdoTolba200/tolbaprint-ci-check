@@ -9,6 +9,23 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String articleEstimateAbout(int pages) {
+    return 'About $pages pages';
+  }
+
+  @override
+  String articleEstimateExact(int pages) {
+    return '$pages pages';
+  }
+
+  @override
+  String get articleEstimateLabel =>
+      'The engine\'s estimate before the preview, not the final count';
+
+  @override
+  String get articleCardContinue => 'Continue to preview';
+
+  @override
   String get articleCardTitle => 'Print an article from a link';
 
   @override

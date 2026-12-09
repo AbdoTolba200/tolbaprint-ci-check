@@ -98,6 +98,30 @@ abstract class AppLocalizations {
     Locale('en')
   ];
 
+  /// No description provided for @articleEstimateAbout.
+  ///
+  /// In ar, this message translates to:
+  /// **'نحو {pages} صفحات'**
+  String articleEstimateAbout(int pages);
+
+  /// No description provided for @articleEstimateExact.
+  ///
+  /// In ar, this message translates to:
+  /// **'{pages} صفحات'**
+  String articleEstimateExact(int pages);
+
+  /// No description provided for @articleEstimateLabel.
+  ///
+  /// In ar, this message translates to:
+  /// **'تقدير من المحرك قبل المعاينة، وليس العدد النهائي'**
+  String get articleEstimateLabel;
+
+  /// No description provided for @articleCardContinue.
+  ///
+  /// In ar, this message translates to:
+  /// **'متابعة إلى المعاينة'**
+  String get articleCardContinue;
+
   /// No description provided for @articleCardTitle.
   ///
   /// In ar, this message translates to:

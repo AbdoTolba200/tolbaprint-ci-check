@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../bridge/tolba_bridge.dart';
 import '../article/article_extractor.dart';
 import '../article/article_fetcher.dart';
 import 'link_print_strings.dart' show linkLocalProblem;
@@ -12,6 +13,10 @@ typedef ArticleFetch = Future<ArticleFetchResult> Function(String url);
 typedef ArticleRender = Future<Map<String, dynamic>> Function(
     String title, List<String> paragraphs);
 typedef ArticleUseFile = Future<Map<String, dynamic>?> Function(String outputPath);
+
+/// Row 52.20: the host's page estimate for the extracted article. Null means the
+/// host could not be asked, which the card shows as no estimate at all.
+typedef ArticleEstimate = Future<ArticlePageEstimate?> Function(String text);
 
 /// Localized text for a failed extraction. Exhaustive: a new reason will not
 /// compile until it has a message.
@@ -44,12 +49,17 @@ class ArticlePrintCard extends StatefulWidget {
     required this.useFile,
     required this.onReady,
     this.fetch = fetchArticleHtml,
+    this.estimate,
   });
 
   final ArticleFetch fetch;
   final ArticleRender render;
   final ArticleUseFile useFile;
   final VoidCallback onReady;
+
+  /// Null when the caller has no estimator: the card then shows no estimate and
+  /// keeps working, because a guess would be worse than silence.
+  final ArticleEstimate? estimate;
 
   @override
   State<ArticlePrintCard> createState() => _ArticlePrintCardState();
@@ -58,6 +68,11 @@ class ArticlePrintCard extends StatefulWidget {
 class _ArticlePrintCardState extends State<ArticlePrintCard> {
   final _controller = TextEditingController();
   bool _busy = false;
+
+  /// The extracted article, held between extraction and the render the person
+  /// asked for, so the estimate is on screen before anything is rendered.
+  ArticleText? _ready;
+  ArticlePageEstimate? _estimate;
   String? _status; // progress line while busy
   String? _error; // already localized
 
@@ -92,7 +107,42 @@ class _ArticlePrintCardState extends State<ArticlePrintCard> {
         return;
       }
       final article = extracted as ArticleText;
-      setState(() => _status = l.articleCardRendering);
+      // Row 52.20: ask the engine how long this is before rendering anything, and
+      // hold the article here so the person sees the estimate first.
+      ArticlePageEstimate? estimate;
+      try {
+        estimate = await widget.estimate?.call(article.toPlainText());
+      } catch (_) {
+        estimate = null;
+      }
+      if (!mounted) return;
+      setState(() {
+        _ready = article;
+        _estimate = estimate;
+      });
+      return;
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _status = null;
+        });
+      }
+    }
+  }
+
+  /// The render the person asked for, after seeing the estimate. Same steps the
+  /// card always ran, now behind its own action.
+  Future<void> _render() async {
+    final article = _ready;
+    if (article == null) return;
+    final l = AppLocalizations.of(context);
+    setState(() {
+      _busy = true;
+      _error = null;
+      _status = l.articleCardRendering;
+    });
+    try {
       final r = await widget.render(article.title, article.paragraphs);
       if (!mounted) return;
       final path = '${r['outputPath'] ?? ''}';
@@ -115,6 +165,43 @@ class _ArticlePrintCardState extends State<ArticlePrintCard> {
         });
       }
     }
+  }
+
+  /// The estimate, with its own qualifier beside it. Two widgets rather than one
+  /// string: a card that shows a number without saying it is an estimate is the
+  /// failure this row is about, so the qualifier has to be able to go missing on
+  /// its own for a test to catch it.
+  Widget _estimateLine(AppLocalizations l, ColorScheme cs) {
+    final est = _estimate;
+    if (est == null || !est.hasNumber) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.schedule_outlined, size: 16, color: cs.outline),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  est.estimated ? l.articleEstimateAbout(est.pages) : l.articleEstimateExact(est.pages),
+                  key: const ValueKey('article-estimate'),
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                ),
+                if (est.estimated)
+                  Text(
+                    l.articleEstimateLabel,
+                    key: const ValueKey('article-estimate-label'),
+                    style: TextStyle(fontSize: 12, color: cs.outline),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -155,7 +242,15 @@ class _ArticlePrintCardState extends State<ArticlePrintCard> {
                 autocorrect: false,
                 enableSuggestions: false,
                 textInputAction: TextInputAction.go,
-                onSubmitted: (_) => _busy ? null : _go(),
+                onSubmitted: (_) => _busy ? null : (_ready == null ? _go() : _render()),
+                onChanged: (_) {
+                  if (_ready != null) {
+                    setState(() {
+                      _ready = null;
+                      _estimate = null;
+                    });
+                  }
+                },
                 decoration: InputDecoration(
                   labelText: l.articleCardLabel,
                   border: const OutlineInputBorder(),
@@ -171,17 +266,21 @@ class _ArticlePrintCardState extends State<ArticlePrintCard> {
                     style: TextStyle(color: cs.error)),
               ),
             ],
+            if (_ready != null)
+              KeyedSubtree(key: const ValueKey('article-ready'), child: _estimateLine(l, cs)),
             const SizedBox(height: 12),
             FilledButton.icon(
               key: const ValueKey('article-go'),
-              onPressed: _busy ? null : _go,
+              onPressed: _busy ? null : (_ready == null ? _go : _render),
               icon: _busy
                   ? const SizedBox(
                       width: 18,
                       height: 18,
                       child: CircularProgressIndicator(strokeWidth: 2))
                   : const Icon(Icons.article_rounded),
-              label: Text(_busy ? (_status ?? l.articleCardWorking) : l.articleCardButton),
+              label: Text(_busy
+                  ? (_status ?? l.articleCardWorking)
+                  : (_ready == null ? l.articleCardButton : l.articleCardContinue)),
             ),
           ],
         ),
