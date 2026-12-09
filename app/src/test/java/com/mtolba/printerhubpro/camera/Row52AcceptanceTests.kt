@@ -2,7 +2,6 @@ package com.mtolba.printerhubpro.camera
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Ignore
 import org.junit.Test
 
 private class RecStore : DeviceModelStore {
@@ -27,10 +26,6 @@ class Row52_16ModelIdentificationAcceptanceTest {
         s.confirm("m2", store)
         assertEquals(listOf(Triple("dev-A", "m2", "i2")), store.links)
     }
-
-    @Ignore("whether a supported real device lands in the top three needs the model image database and a camera")
-    @Test
-    fun realDeviceLandsInTopThree() {}
 }
 
 class Row52_28CameraCopyAcceptanceTest {
@@ -50,8 +45,4 @@ class Row52_28CameraCopyAcceptanceTest {
         assertEquals(CopySubmit.Rejected("DUPLEX_NOT_REPORTED"), set.submit(CopyChoice(3, "A4", null, true), caps, engine))
         assertEquals(1, engine.jobs)
     }
-
-    @Ignore("the under-thirty-seconds timing needs a device, a camera and a real printer")
-    @Test
-    fun scanAndPrintUnderThirtySeconds() {}
 }

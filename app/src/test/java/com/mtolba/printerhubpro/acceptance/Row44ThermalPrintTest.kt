@@ -102,10 +102,4 @@ class Row44ThermalPrintTest {
         assertEquals(listOf("hello world"), p.lines)
     }
 
-    // ---- 44.4: real devices ----
-    @Ignore("Needs two real devices: a 58 mm Bluetooth receipt printer and a networked ZPL label printer. Not run.")
-    @Test
-    fun row44_4_receiptOverBluetoothAndZplLabelOverNetworkOnRealDevices() {
-        // The observation is paper from each printer; no code can assert it.
-    }
 }

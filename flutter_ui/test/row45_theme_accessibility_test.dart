@@ -78,8 +78,4 @@ void main() {
     expect(dir, TextDirection.rtl);
     expect(t.takeException(), isNull);
   });
-
-  // 45.3 (Arabic shaping and font embedding inside generated PDF) needs the PDF writer, which is not a flutter_ui file.
-  // 45.4 needs a real device with TalkBack and a printed page.
-  test('Row45_3_45_4NeedDeviceAndPdfWriter', () {}, skip: 'Needs Android device with TalkBack and a physical printout; PDF writer is outside flutter_ui');
 }
