@@ -98,6 +98,10 @@ void main() {
       if (message != null) logs.add(message);
     };
     addTearDown(() => debugPrint = original);
+    // And restored inside the body as well: the framework checks foundation
+    // debug variables at the end of the test body, before tear-downs run, so a
+    // value put back only by addTearDown is still changed when that check runs.
+    try {
 
     final answers = {
       'getQueueRows': {
@@ -129,6 +133,9 @@ void main() {
     // A second mount is not a second line: the log says it once per job and state, not once per build.
     await _pumpQueue(t, answers);
     expect(logs.where((l) => l.contains('SOMETHING_NEW')).length, 1);
+    } finally {
+      debugPrint = original;
+    }
   });
 
   test('Row8_54EveryStateTheHostCanSendHasAWordInBothLanguages', () {
