@@ -80,9 +80,12 @@ data class DeviceIdentityDerived(
  * - technology: a model family whose technology the vendor states in the name (LaserJet is
  *   laser, DeskJet is inkjet) - a model outside those families stays unknown;
  * - colour: the colour modes the device reports, else a colour marker in the model name;
- * - multifunction: a scanning service (eSCL, AirScan, _uscan, a scanner page) actually seen;
- * - device type: MFP only from a scanning service, printer only from a printing protocol that
- *   answered, otherwise unknown;
+ * - multifunction: a scan capability the device answered with - an eSCL or AirScan document it
+ *   served - or a vendor model name that says MFP. §51.12: a _uscan service type is metadata the
+ *   device advertised and "scanner" in a name is a word someone chose; neither is a capability the
+ *   app observed, so neither is claimed (escl.rs:8 says the same thing from the engine side);
+ * - device type: MFP only from that answer, printer only from a printing protocol that answered,
+ *   otherwise unknown;
  * - manufacturer, model, serial, description: the IEEE 1284 device id the printer reported
  *   (MFG/MDL/SN/DESC), then the device's own SNMP serial, the model it reported about itself, or
  *   the title of its own page. An inferred model is never used for any of them;
@@ -109,10 +112,17 @@ object DeviceIdentity {
     )
 
     /**
-     * A scanning service, or a vendor model name that says MFP, is the only thing that makes a
-     * device multifunction. Model letters like "fdw" are never decoded - they are a guess.
+     * §51.12: what the device answered with. "eSCL" and "airscan" reach this text only when a
+     * capability document was served on a port that proved it speaks HTTP (the probe records
+     * "eSCL <path>" in the port book), so a marker here is a reading, not a mention. Deliberately
+     * absent: "_uscan", an mDNS service type the device advertised, and "scanner", a word in a
+     * name. The engine calls _uscan informational and never lets it claim a print protocol
+     * (mdns.rs INFORMATIONAL_SERVICE_TYPES), and escl.rs says metadata alone is not scanner
+     * availability; a device carrying only those is not multifunction. Model letters like "fdw"
+     * are never decoded either - they are a guess.
      */
-    private val SCAN_MARKERS = listOf("escl", "airscan", "uscan", "scanner", "scan service", "mfp")
+    private val SCAN_PROOF_MARKERS = listOf("escl", "airscan")
+
 
     private val COLOUR_MARKERS = listOf("color", "colour", "rgb")
     private val MONO_MARKERS = listOf("monochrome", "grayscale", "greyscale")
@@ -309,12 +319,12 @@ object DeviceIdentity {
 
     private fun multifunctionFrom(serviceText: String): DerivedField? {
         if (serviceText.isBlank()) return null
-        val marker = SCAN_MARKERS.firstOrNull { serviceText.contains(it) } ?: return null
-        val source = if (marker == "mfp") {
-            "the vendor model name says MFP"
-        } else {
-            "a scanning service was seen: \"$marker\""
+        SCAN_PROOF_MARKERS.firstOrNull { serviceText.contains(it) }?.let { marker ->
+            return DerivedField("true", "a scanning service answered: \"$marker\"")
         }
-        return DerivedField("true", source)
+        // The one name-based claim left, and its source says so: a vendor model name that ends in
+        // MFP is the vendor stating the model's class, not the app observing a capability.
+        if (serviceText.contains("mfp")) return DerivedField("true", "the vendor model name says MFP")
+        return null
     }
 }
