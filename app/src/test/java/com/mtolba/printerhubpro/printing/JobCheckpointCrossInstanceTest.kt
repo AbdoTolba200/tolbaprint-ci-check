@@ -52,6 +52,14 @@ class JobCheckpointCrossInstanceTest {
      * Without one monitor for the file, a read-merge-write from one writer lands between the other's
      * read and its write, and the other's entry disappears - a loss that reads exactly like a job that
      * never completed. This drives both writers at once and then reads the file with a third journal.
+     *
+     * It has caught two real defects, and the second one needed a clock that does not move: the writers
+     * here stamp every entry 1_000, exactly as the send path does when its writes land in the same
+     * millisecond. Run 48262051025 lost KEY-B-1 outright (one writer's save deleted the other's entries).
+     * Run 48264423813 kept it but read it back as SENDING after it had reached PRINTING, because
+     * "newest timestamp wins" cannot order two writes stamped the same, so a stale entry won a tie and
+     * moved a checkpoint backwards. The journal's write is now structural - the file is the base and only
+     * the keys this operation wrote are laid over it - so neither loss nor regression depends on timing.
      */
     @Test
     fun twoWritersInterleavingLoseNothing() {

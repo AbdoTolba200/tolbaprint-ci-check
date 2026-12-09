@@ -516,12 +516,12 @@ class JobCheckpointJournal(
                 changed += u
             }
         }
-        persist()
+        persist(changed.map { it.idempotencyKey })
         changed
     }
 
     fun begin(key: String, printerId: String, groupKey: String? = null, partIndex: Int? = null): BeginDecision = synchronized(lock) {
-        val existing = items[key]
+        val existing = freshest(key)
         val now = clock()
         if (existing != null) {
             when (existing.stage) {
@@ -546,16 +546,16 @@ class JobCheckpointJournal(
         val cp = JobCheckpoint(key, printerId, CheckpointStage.PREPARED, attempt, now, groupKey = groupKey, partIndex = partIndex)
         items[key] = cp
         claimed += key
-        persist()
+        persist(listOf(key))
         BeginDecision.Proceed(cp)
     }
 
     /** Explicit user decision to resend an uncertain job. Returns false if the key is not uncertain. */
     fun confirmResend(key: String): Boolean = synchronized(lock) {
-        val cur = items[key] ?: return false
+        val cur = freshest(key) ?: return false
         if (cur.stage != CheckpointStage.UNKNOWN) return false
         items[key] = cur.copy(stage = CheckpointStage.PREPARED, attempt = cur.attempt + 1, updatedAtMs = clock(), detail = "User confirmed resend")
-        persist()
+        persist(listOf(key))
         true
     }
 
@@ -565,7 +565,7 @@ class JobCheckpointJournal(
      * job (different page range, so a different submission key) that the caller submits itself.
      */
     fun resolveInterrupted(key: String, choice: InterruptedChoice): Boolean = synchronized(lock) {
-        val cur = items[key] ?: return false
+        val cur = freshest(key) ?: return false
         if (cur.stage != CheckpointStage.UNKNOWN) return false
         when (choice) {
             is InterruptedChoice.ResendAll -> {
@@ -590,7 +590,7 @@ class JobCheckpointJournal(
                 )
             }
         }
-        persist()
+        persist(listOf(key))
         true
     }
 
@@ -649,11 +649,11 @@ class JobCheckpointJournal(
      * plan is impossible or the entry is already finished, so a stale caller cannot reopen it.
      */
     fun setPlan(key: String, copies: Int, pagesPerCopy: Int): Boolean = synchronized(lock) {
-        val cur = items[key] ?: return false
+        val cur = freshest(key) ?: return false
         if (cur.stage.terminal) return false
         val plan = JobProgress.plan(copies, pagesPerCopy) ?: return false
         items[key] = cur.copy(progress = plan, hasPlan = true, updatedAtMs = clock())
-        persist()
+        persist(listOf(key))
         true
     }
 
@@ -698,11 +698,11 @@ class JobCheckpointJournal(
      * would widen the duplicate-submission window [sentDedupeMs] measures.
      */
     fun recordNeeds(key: String, needs: RecordedJobNeeds): Boolean = synchronized(lock) {
-        val cur = items[key] ?: return false
+        val cur = freshest(key) ?: return false
         if (cur.stage.terminal) return false
         if (cur.needs == needs) return true
         items[key] = cur.copy(needs = needs)
-        persist()
+        persist(listOf(key))
         true
     }
 
@@ -717,11 +717,11 @@ class JobCheckpointJournal(
      */
     fun assignGroup(key: String, groupKey: String, partIndex: Int = 0): Boolean = synchronized(lock) {
         if (groupKey.isBlank() || partIndex < 0) return false
-        val cur = items[key] ?: return false
+        val cur = freshest(key) ?: return false
         if (cur.groupKey != null) return cur.groupKey == groupKey && cur.partIndex == partIndex
         if (items.values.any { it.groupKey == groupKey && it.partIndex == partIndex }) return false
         items[key] = cur.copy(groupKey = groupKey, partIndex = partIndex)
-        persist()
+        persist(listOf(key))
         true
     }
 
@@ -737,10 +737,10 @@ class JobCheckpointJournal(
         alternativePrinterId: String? = null,
         planAudit: List<String> = emptyList()
     ): Boolean = synchronized(lock) {
-        val cur = items[key] ?: return false
+        val cur = freshest(key) ?: return false
         val entry = RecordedApproval(answer, clock(), alternativePrinterId?.takeIf { it.isNotBlank() }, planAudit)
         items[key] = cur.copy(approvals = cur.approvals + entry)
-        persist()
+        persist(listOf(key))
         true
     }
 
@@ -766,14 +766,14 @@ class JobCheckpointJournal(
         pageIndex: Int,
         apply: (JobProgress, Int) -> JobProgress
     ): Boolean = synchronized(lock) {
-        val cur = items[key] ?: return false
+        val cur = freshest(key) ?: return false
         val progress = cur.progress
         val unit = progress.unitOf(copyIndex, pageIndex)
         if (unit <= 0) return false
         val next = apply(progress, unit)
         if (next == progress) return true // already recorded: nothing to write
         items[key] = cur.copy(progress = next, updatedAtMs = clock())
-        persist()
+        persist(listOf(key))
         true
     }
 
@@ -831,7 +831,7 @@ class JobCheckpointJournal(
             // merge the second instance finds no entry and writes nothing - the printer's own answer for a
             // job this app sent would be dropped (gate run 48253756875). Newer on disk wins over older in
             // memory, so a stale instance cannot move a checkpoint backwards.
-            val cur = items[key] ?: run { mergeFromStore(); items[key] } ?: return false
+            val cur = freshest(key) ?: return false
             if (cur.stage !in from) return false
             claimed.remove(key)
             val now = clock()
@@ -849,7 +849,7 @@ class JobCheckpointJournal(
                     cur.acceptanceReplies
                 }
             )
-            persist()
+        persist(listOf(key))
             true
         }
 
@@ -873,22 +873,39 @@ class JobCheckpointJournal(
      * has a newer copy of. Used when a move names a key this instance never saw: the file is the record,
      * and an instance that has not written since another one did is holding a stale list.
      */
-    private fun mergeFromStore() {
-        runCatching {
-            store.load().forEach { onDisk ->
-                val here = items[onDisk.idempotencyKey]
-                if (here == null || onDisk.updatedAtMs > here.updatedAtMs) {
-                    items[onDisk.idempotencyKey] = onDisk
-                }
-            }
+    /**
+     * The freshest copy of [key] this process can see: the file's, unless this instance holds a strictly
+     * newer one. The file is the record, so an equal timestamp goes to the file. Two writers that stamp the
+     * same millisecond - which the send path does, its writes are microseconds apart - must not let a stale
+     * in-memory entry win a tie and move a checkpoint backwards.
+     */
+    private fun freshest(key: String): JobCheckpoint? {
+        val here = items[key]
+        val disk = runCatching { store.load() }.getOrDefault(emptyList()).lastOrNull { it.idempotencyKey == key }
+        return when {
+            disk == null -> here
+            here == null -> disk
+            disk.updatedAtMs >= here.updatedAtMs -> disk
+            else -> here
         }
     }
 
-    private fun persist() {
-        // Read-merge-write, under the process monitor: the file holds entries this instance has never
-        // written (the other writer's), and saving only what this instance holds would delete them. The
-        // interleaving test caught exactly that - two writers, forty keys each, and KEY-B-1 vanished.
-        mergeFromStore()
+    /**
+     * Writes the file: the file is the base, and only the keys THIS operation wrote are laid over it.
+     *
+     * Read-merge-write with "newest timestamp wins" is not enough on its own. Two writers stamping the same
+     * millisecond make the loser's copy look neither newer nor older, so a stale entry quietly rewrote a
+     * stage the other writer had already moved on - the interleaving test read KEY-B-1 back as SENDING after
+     * it had reached PRINTING, and the same tie exists on a device where the whole send happens inside one
+     * millisecond. So the rule is structural, not temporal: the file is loaded first and [touched] are the
+     * only entries that may differ from it. A writer therefore cannot drop or regress an entry it did not
+     * write, in any interleaving, and the merge is safe by construction.
+     */
+    private fun persist(touched: Collection<String>) {
+        val mine = touched.associateWith { items[it] }
+        items.clear()
+        runCatching { store.load() }.getOrDefault(emptyList()).forEach { items[it.idempotencyKey] = it }
+        mine.forEach { (k, v) -> if (v != null) items[k] = v }
         val now = clock()
         removableUnits().filter { now - it.first >= retentionMs }
             .forEach { unit -> unit.second.forEach { items.remove(it) } }
