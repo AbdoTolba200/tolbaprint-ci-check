@@ -342,6 +342,8 @@ dependencies {
     androidTestImplementation 'androidx.test:runner:1.5.2'
     androidTestImplementation 'androidx.test:rules:1.5.0'
     androidTestImplementation 'androidx.test.ext:junit:1.1.5'
+    // The width witness reads the produced PDF's MediaBox back with pdfbox, on the test APK only.
+    androidTestImplementation 'com.tom-roush:pdfbox-android:2.0.27.0'
     androidTestImplementation 'androidx.room:room-ktx:2.6.1'
     androidTestImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1'
 }
