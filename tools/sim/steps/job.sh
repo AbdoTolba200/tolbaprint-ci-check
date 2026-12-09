@@ -272,13 +272,20 @@ done
 capture "${GITHUB_RUN_ID:-local}-01-printer-found" "the printer the app found, under its own name"
 ui tap-text "$SEED_PRINTER_NAME" > /dev/null 2>&1 || true
 sleep 2
-# The printer's own screen is the one with the Supplies and Capabilities tabs. If the tap landed on the
-# list instead, the picture would be of the list, so the tap is retried a bounded number of times and the
-# tabs are what says the screen opened.
-for i in $(seq 1 4); do
+# The printer's own screen is the one with the Supplies and Capabilities tabs, and it is what says the tap
+# opened it - not the fact that a tap was sent. Run 48322218671 showed why the retry has to be guarded: the
+# first tap opened the printer's screen, the tab labels were not found in the next dump (the box was loaded
+# enough that dumpsys timed out), and the blind retry tapped the same coordinates on the screen that had
+# already replaced the list - which walked into the print flow and captured Print setup for 05. So the tree
+# is re-read while waiting, and a second tap is sent only to a screen this step has positively identified as
+# the printer list, by its own "Discovered devices" heading (the search field is a hint and is not in the
+# dump). An unreadable dump is never evidence that the tabs are absent, and it never causes a tap.
+for i in $(seq 1 8); do
   _selectors_snapshot "$ARTIFACTS/ui-details.selectors.txt" || true
   if grep -qE "Supplies|المستهلكات" "$ARTIFACTS/ui-details.selectors.txt" 2>/dev/null; then break; fi
-  ui tap-text "$SEED_PRINTER_NAME" > /dev/null 2>&1 || true
+  if ui has-text "Discovered devices" > /dev/null 2>&1; then
+    ui tap-text "$SEED_PRINTER_NAME" > /dev/null 2>&1 || true
+  fi
   sleep 2
 done
 capture "${GITHUB_RUN_ID:-local}-05-printer-details" "the printer's details: its image and its supplies"
