@@ -259,9 +259,28 @@ capture "${GITHUB_RUN_ID:-local}-04-card-confirmed" \
 # scenario proves, and a tab that does not open must not turn a proven job into a red run.
 ui tap-desc "Printers" > /dev/null 2>&1 || true
 sleep 2
+# The card sits below the discovery header and the filter chips, and on this window they fill the screen:
+# run 48313801172 captured the chips for 01, and the tap for 05 hit nothing because the card was under the
+# fold. So the card is scrolled into view and looked for by the printer's own name first. Bounded, and both
+# captures happen either way - these are pictures, not proofs.
+for i in $(seq 1 6); do
+  _selectors_snapshot "$ARTIFACTS/ui-printers.selectors.txt" || true
+  if grep -qF "$SEED_PRINTER_NAME" "$ARTIFACTS/ui-printers.selectors.txt" 2>/dev/null; then break; fi
+  _scroll_content 60
+  sleep 1
+done
 capture "${GITHUB_RUN_ID:-local}-01-printer-found" "the printer the app found, under its own name"
 ui tap-text "$SEED_PRINTER_NAME" > /dev/null 2>&1 || true
 sleep 2
+# The printer's own screen is the one with the Supplies and Capabilities tabs. If the tap landed on the
+# list instead, the picture would be of the list, so the tap is retried a bounded number of times and the
+# tabs are what says the screen opened.
+for i in $(seq 1 4); do
+  _selectors_snapshot "$ARTIFACTS/ui-details.selectors.txt" || true
+  if grep -qE "Supplies|المستهلكات" "$ARTIFACTS/ui-details.selectors.txt" 2>/dev/null; then break; fi
+  ui tap-text "$SEED_PRINTER_NAME" > /dev/null 2>&1 || true
+  sleep 2
+done
 capture "${GITHUB_RUN_ID:-local}-05-printer-details" "the printer's details: its image and its supplies"
 ui tap-desc "Jobs" > /dev/null 2>&1 || true
 sleep 2
