@@ -144,24 +144,31 @@ class _CapabilitySummaryCardState extends State<CapabilitySummaryCard> {
                       key: const Key('capsum-stale'))),
             ]));
           }
-          children.add(ExpansionTile(
-            key: const Key('capsum-trace'),
-            tilePadding: EdgeInsets.zero,
-            title: Text(capabilitySummaryText(l, 'source')
-                .replaceAll(': {s}', '')),
-            children: [
-              for (final p in s.parts)
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Text(p.traceable
-                        ? '${partText(l, p)}: ${capabilitySummaryText(l, 'source', {'s': p.source!})} (${_date(p.verifiedAt!)})'
-                        : '${partText(l, p)}: ${capabilitySummaryText(l, 'noSource')}'),
+          // The trace carries what only the trace has: the source and the day
+          // for each phrase that has them. A phrase with no source is named once,
+          // by the unsourced block above, in the same view and without a tap;
+          // repeating it here as well made the card say the identical sentence
+          // about the identical parts twice.
+          final traced = s.parts.where((p) => p.traceable).toList();
+          if (traced.isNotEmpty) {
+            children.add(ExpansionTile(
+              key: const Key('capsum-trace'),
+              tilePadding: EdgeInsets.zero,
+              title: Text(capabilitySummaryText(l, 'source')
+                  .replaceAll(': {s}', '')),
+              children: [
+                for (final p in traced)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text(
+                          '${partText(l, p)}: ${capabilitySummaryText(l, 'source', {'s': p.source!})} (${_date(p.verifiedAt!)})'),
+                    ),
                   ),
-                ),
-            ],
-          ));
+              ],
+            ));
+          }
         }
         if (widget.onOpenDetails != null) {
           children.add(Align(
