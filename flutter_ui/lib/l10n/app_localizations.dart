@@ -3164,6 +3164,24 @@ abstract class AppLocalizations {
   /// **'المستوى: غير مبلَّغ ({raw})'**
   String visualTrayLevelNotReported(String raw);
 
+  /// No description provided for @noCatalogueAnswer.
+  ///
+  /// In ar, this message translates to:
+  /// **'بحثنا في الكتالوج ولا توجد صورة لهذا الطراز.'**
+  String get noCatalogueAnswer;
+
+  /// No description provided for @catalogueUnreachable.
+  ///
+  /// In ar, this message translates to:
+  /// **'تعذّر الوصول إلى الكتالوج، فلا نعرف إن كانت هناك صورة.'**
+  String get catalogueUnreachable;
+
+  /// No description provided for @noPhotoAnswer.
+  ///
+  /// In ar, this message translates to:
+  /// **'لم يصلنا جواب عن صورة هذا الطراز، فلا نعرف إن كانت هناك صورة.'**
+  String get noPhotoAnswer;
+
   /// No description provided for @noModelPhoto.
   ///
   /// In ar, this message translates to:

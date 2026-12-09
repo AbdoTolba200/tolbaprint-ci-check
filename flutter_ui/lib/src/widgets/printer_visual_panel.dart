@@ -9,6 +9,7 @@ import '../models/app_models.dart';
 import '../models/printer_image_policy.dart';
 import '../theme/app_theme.dart';
 import 'banner.dart';
+import 'bidi_text.dart';
 import 'printer_card.dart' show kPrinterImageAspect;
 import 'ink_bar.dart';
 import 'section_card.dart';
@@ -96,6 +97,9 @@ class PviStrings {
           ? 'اضغط أي مؤشر لعرض تفاصيل المكون. القراءة الحية فقط هي التي تُظهر نسبة.'
           : 'Tap any marker for component details. Only live-reported values show a percentage.',
       'pviApproximatePosition' => ar ? 'موضع تقريبي' : 'Approximate position',
+      'pviTiedBy' => ar ? 'مطابَقة بـ' : 'tied by',
+      'pviChecked' => ar ? 'تحقّقت' : 'checked',
+      'pviRecordOld' => ar ? 'سجل قديم' : 'old record',
       'pviRepresentativeImage' => ar ? 'صورة تمثيلية' : 'Representative image',
       'pviDeviceIconImage' =>
           ar ? 'أيقونة من الطابعة نفسها' : 'Icon from the printer itself',
@@ -392,6 +396,35 @@ class _PrinterVisualPanelState extends State<PrinterVisualPanel> {
   /// list stand in, and no hotspot dot is placed on a picture nobody confirmed.
   bool get _hasRealImage => widget.heroImageOverride != null;
 
+  /// True once the frame has actually painted a photograph. The record line under the frame describes a picture, so
+  /// it waits for one: a record reading "Open Icecat, checked 2026-12-09" under an empty frame is a claim about a
+  /// photograph nobody can see, which is the same defect as a drawing standing in for one.
+  final ValueNotifier<bool> _photoPainted = ValueNotifier<bool>(false);
+
+  void _notePhotoPainted() {
+    if (_photoPainted.value) return;
+    // The frame builders run during build, so the flag flips after the frame that painted it.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _photoPainted.value = true;
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant PrinterVisualPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final before = oldWidget.profile?.image;
+    final now = widget.profile?.image;
+    if (before?.localPath != now?.localPath || before?.remoteUrl != now?.remoteUrl) {
+      _photoPainted.value = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _photoPainted.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final profile = widget.profile;
@@ -421,6 +454,8 @@ class _PrinterVisualPanelState extends State<PrinterVisualPanel> {
           profile: profile,
           selectedId: _selectedPviComponentId,
           showApproximateBadge: approximate,
+          photoPainted: _photoPainted,
+          onPhotoPainted: _notePhotoPainted,
           onComponentTap: (component) {
             setState(() => _selectedPviComponentId = component.id);
             PviComponentSheet.show(context, component, modelProfile: modelProfile);
@@ -702,12 +737,18 @@ class _PviCanvas extends StatelessWidget {
     required this.selectedId,
     required this.showApproximateBadge,
     required this.onComponentTap,
+    required this.photoPainted,
+    required this.onPhotoPainted,
   });
 
   final VisualProfileVm profile;
   final String? selectedId;
   final bool showApproximateBadge;
   final ValueChanged<PviComponentVm> onComponentTap;
+
+  /// True once this frame has painted a photograph, so the record under it describes something on the screen.
+  final ValueNotifier<bool> photoPainted;
+  final VoidCallback onPhotoPainted;
 
   /// 46.1 plus the owner's 2026-12-09 decision: the frame holds a photograph of the model, or it says what we did not
   /// get. The host decides whether it can vouch for a picture; the rules in [decidePrinterPhoto] then refuse anything
@@ -748,7 +789,10 @@ class _PviCanvas extends StatelessWidget {
     // The host's own words for the silhouette, in the language the app is in.
     final placeholderLabel = image?.placeholderLabelFor(Localizations.localeOf(context).languageCode);
 
-    return Stack(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Stack(
       children: [
         Container(
           decoration: BoxDecoration(
@@ -768,7 +812,7 @@ class _PviCanvas extends StatelessWidget {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    if (showImage) _buildImage(context) else _NoPhotoSlot(label: placeholderLabel),
+                    if (showImage) _buildImage(context) else _NoPhotoSlot(label: placeholderLabel, placeholderId: image?.placeholder),
                     if (_showsPositionedMarkers)
                       for (var i = 0; i < positioned.length; i++)
                         Positioned.fill(
@@ -843,6 +887,16 @@ class _PviCanvas extends StatelessWidget {
           ),
         ),
       ],
+        ),
+        // The picture's own record, under the picture: where it came from, what tied it to this device, when it was
+        // checked, and under which licence. The full notice and the licence text live in Images and licences.
+        if (showImage && image != null)
+          ValueListenableBuilder<bool>(
+            valueListenable: photoPainted,
+            builder: (context, painted, _) =>
+                painted ? _PviProvenanceLine(image: image) : const SizedBox.shrink(),
+          ),
+      ],
     );
   }
 
@@ -856,6 +910,7 @@ class _PviCanvas extends StatelessWidget {
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
     final noPhoto = _NoPhotoSlot(
       label: profile.image?.placeholderLabelFor(Localizations.localeOf(context).languageCode),
+      placeholderId: profile.image?.placeholder,
     );
     final decodePx = _pviCanvasDecodePx(context);
 
@@ -866,8 +921,13 @@ class _PviCanvas extends StatelessWidget {
         cacheWidth: decodePx,
         // A frame with nothing in it reads as "still loading", and a spinner claims the picture is coming when it may
         // never arrive. Until the first decoded frame there is a still, neutral mark that claims nothing.
-        frameBuilder: (context, child, frame, wasSyncLoaded) =>
-            wasSyncLoaded || frame != null ? child : const _PhotoPending(),
+        frameBuilder: (context, child, frame, wasSyncLoaded) {
+          if (wasSyncLoaded || frame != null) {
+            onPhotoPainted();
+            return child;
+          }
+          return const _PhotoPending();
+        },
         errorBuilder: (_, __, ___) => photo.remoteUrl != null
             ? _networkImage(photo.remoteUrl!, disableAnimations, noPhoto, decodePx)
             : noPhoto,
@@ -892,17 +952,16 @@ class _PviCanvas extends StatelessWidget {
       url,
       fit: BoxFit.contain,
       cacheWidth: decodePx,
-      frameBuilder: disableAnimations
-          ? null
-          : (context, child, frame, wasSyncLoaded) {
-              if (wasSyncLoaded) return child;
-              return AnimatedOpacity(
-                opacity: frame == null ? 0 : 1,
-                duration: TolbaMotion.of(context, TolbaMotion.medium),
-                curve: TolbaMotion.decelerate,
-                child: child,
-              );
-            },
+      frameBuilder: (context, child, frame, wasSyncLoaded) {
+        if (wasSyncLoaded || frame != null) onPhotoPainted();
+        if (disableAnimations) return child;
+        return AnimatedOpacity(
+          opacity: frame == null ? 0 : 1,
+          duration: TolbaMotion.of(context, TolbaMotion.medium),
+          curve: TolbaMotion.decelerate,
+          child: child,
+        );
+      },
       errorBuilder: (_, __, ___) => fallback,
       loadingBuilder: (context, child, progress) {
         if (progress?.expectedTotalBytes == null ||
@@ -1587,10 +1646,9 @@ class _PviInkSection extends StatelessWidget {
                   children: [
                     for (final ink in legacyInks)
                       ink.percent == null
-                          ? InkBar.unknown(
-                              label: ink.label,
-                              note: PviStrings.of(context, 'pviUnknown'),
-                            )
+                          // The bar's value column is 46px wide: "غير معروف" came out as "غير مع…", a word cut in
+                          // the middle of a row. The bar says nothing and the dash marks the value as absent.
+                          ? InkBar.unknown(label: ink.label, note: '—')
                           : InkBar(label: ink.label, color: ink.color, level: ink.percent!),
                   ],
                 )
@@ -1658,9 +1716,10 @@ class PviChannelCard extends StatelessWidget {
           else
             InkBar.unknown(
               label: pviChannelLabel(context, component.colorChannel),
-              note: status.toUpperCase() == 'NOT_REPORTED'
-                  ? PviStrings.of(context, 'pviNotReported')
-                  : PviStrings.of(context, 'pviUnknown'),
+              // The badge below carries the word, where it has the width for it. Inside the bar's 46px value column
+              // "غير معروف" was cut to "غير مع…", and a word cut in the middle of a row is exactly what he circles.
+              // The bar keeps the absence mark and the dash; the word is said once, where it fits.
+              note: '—',
               height: 9,
             ),
           const SizedBox(height: 8),
@@ -2189,7 +2248,8 @@ class _LegacyInkSection extends StatelessWidget {
               children: [
                 for (final ink in inks)
                   ink.percent == null
-                      ? InkBar.unknown(label: ink.label, note: 'غير معروف')
+                      // Same 46px value column: a dash, not a word cut in half.
+                      ? InkBar.unknown(label: ink.label, note: '—')
                       : InkBar(label: ink.label, color: ink.color, level: ink.percent!),
               ],
             ),
@@ -2826,6 +2886,55 @@ class _PhotoPending extends StatelessWidget {
   }
 }
 
+/// The provenance line under a photograph: source, the code that tied it, the date checked, the licence.
+///
+/// It shows only what the host actually sent. A missing field leaves a shorter sentence, never a placeholder word
+/// standing in for a fact nobody recorded.
+class _PviProvenanceLine extends StatelessWidget {
+  const _PviProvenanceLine({required this.image});
+
+  final PviImageVm image;
+
+  @override
+  Widget build(BuildContext context) {
+    final parts = <String>[
+      if ((image.sourceTitle ?? '').trim().isNotEmpty) image.sourceTitle!.trim(),
+      if ((image.tiedBy ?? '').trim().isNotEmpty) '${PviStrings.of(context, 'pviTiedBy')} ${image.tiedBy!.trim()}',
+      if ((image.checkedAt ?? '').trim().isNotEmpty) '${PviStrings.of(context, 'pviChecked')} ${image.checkedAt!.trim()}',
+      if ((image.licenceName ?? '').trim().isNotEmpty) image.licenceName!.trim(),
+      // Says the record is old and nothing else: no warning tone, no instruction to retry, and it does not touch the
+      // checked date, which stays the date the record was made.
+      if (image.recordOld == true) PviStrings.of(context, 'pviRecordOld'),
+    ];
+    if (parts.isEmpty) return const SizedBox.shrink();
+    final style = Theme.of(context).textTheme.labelSmall?.copyWith(
+          color: Theme.of(context).colorScheme.outline,
+        );
+    // Each fact is its own run, laid out by a Wrap, so a line break falls between two facts and never inside one:
+    // the render that first showed this line split "Open Icecat" across the break. The facts are separated by space,
+    // not by a dot, because a dot is a glyph we would be hoping the font has. BidiText isolates the Latin and numeric
+    // runs, so the date keeps its own order inside an Arabic line instead of painting as 09-12-2026.
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(top: 8, start: 2, end: 2),
+      child: Wrap(
+        key: const Key('printer-photo-provenance'),
+        alignment: WrapAlignment.start,
+        spacing: 10,
+        runSpacing: 2,
+        children: [
+          for (final part in parts)
+            BidiText(
+              part,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: style,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 /// The slot with no photograph: it says what we did not get, and it draws no printer.
 ///
 /// The owner rejected drawn printers on 2026-12-09. A drawing in this frame reads as the product just as surely as a
@@ -2833,11 +2942,42 @@ class _PhotoPending extends StatelessWidget {
 /// words for it. The glyph is a picture icon, deliberately not a printer, because a printer shape is the drawing the
 /// owner refused.
 class _NoPhotoSlot extends StatelessWidget {
-  const _NoPhotoSlot({this.label});
+  const _NoPhotoSlot({this.label, this.placeholderId});
 
   /// The host's label (46.1), which already says no verified photo exists for this model. Null falls back to the app's
   /// own wording, so a host that predates the flag still gets a sentence rather than an empty box.
   final String? label;
+
+  /// The host's placeholder id, which distinguishes the two absences: the catalogue has no photograph of this model,
+  /// or the catalogue could not be reached. They are different facts and they get different sentences.
+  final String? placeholderId;
+
+  /// "We looked and there is none" is not "we could not look". The id is the machine fact, so a known id decides even
+  /// when the host's label says something else: a generic label left over from the other absence would tell the owner
+  /// we searched and found nothing on a run where we never searched at all.
+  String? _knownAbsence(BuildContext context) {
+    final l10n = Localizations.of<AppLocalizations>(context, AppLocalizations);
+    final id = (placeholderId ?? '').toLowerCase();
+    if (id.contains('unreachable') || id.contains('could_not') || id.contains('failed')) {
+      return l10n?.catalogueUnreachable ?? 'تعذّر الوصول إلى الكتالوج، فلا نعرف إن كانت هناك صورة.';
+    }
+    if (id.contains('no_catalogue') || id.contains('no_catalog') || id.contains('not_found')) {
+      return l10n?.noCatalogueAnswer ?? 'بحثنا في الكتالوج ولا توجد صورة لهذا الطراز.';
+    }
+    return null;
+  }
+
+  /// What the frame says: the app's sentence for an absence it can name, else the host's own words, else the generic
+  /// line for a host too old to send either.
+  String _absenceSentence(BuildContext context) {
+    final l10n = Localizations.of<AppLocalizations>(context, AppLocalizations);
+    // No id and no label means the host said nothing about a photograph. That is not "no verified photo exists":
+    // the app has no answer, and asserting an absence it never learned is the lie the pair of sentences exists to
+    // prevent. This is the fourth sentence, for the state where we simply do not know.
+    return _knownAbsence(context) ??
+        label ??
+        (l10n?.noPhotoAnswer ?? 'لم يصلنا جواب عن صورة هذا الطراز، فلا نعرف إن كانت هناك صورة.');
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -2858,9 +2998,7 @@ class _NoPhotoSlot extends StatelessWidget {
           const SizedBox(height: 10),
           Flexible(
             child: Text(
-              label ??
-                  Localizations.of<AppLocalizations>(context, AppLocalizations)?.noModelPhoto ??
-                  'لا توجد صورة موثّقة لهذا الطراز',
+              _absenceSentence(context),
               textAlign: TextAlign.center,
               maxLines: 3,
               overflow: TextOverflow.ellipsis,

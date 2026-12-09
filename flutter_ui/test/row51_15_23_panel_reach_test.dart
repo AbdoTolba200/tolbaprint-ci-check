@@ -131,7 +131,14 @@ void main() {
     await t.tap(_actions('k'));
     await t.pumpAndSettle();
     expect(find.text('Verified.'), findsOneWidget);
-    expect(_calls.where((c) => c.method == 'getDeviceClassifications').length, 2);
+    // The list is read again after the verify. Asserted by position, not by a call count: a load is two channel
+    // calls to getDeviceClassifications today (the rows, then the host's own label list), so a count would pin the
+    // transport instead of the behaviour. This proves the list is read again after the verify. It does NOT prove
+    // that a load is one call: nothing here covers how many times the payload is fetched per load.
+    final methods = _calls.map((c) => c.method).toList();
+    final verifyAt = methods.indexOf('verifyDevice');
+    expect(verifyAt, isNonNegative);
+    expect(methods.sublist(verifyAt + 1), contains('getDeviceClassifications'));
   });
 
   testWidgets('51.15 an answer that is not proven says so and does not claim success', (t) async {

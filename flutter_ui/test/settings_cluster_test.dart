@@ -9,6 +9,7 @@ import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/ai_assistant_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/diagnostics_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/settings_screen.dart';
+import 'package:tolbaprint_flutter_ui/src/widgets/section_card.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/banner.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/info_tile.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/pill_selector.dart';
@@ -114,6 +115,55 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
   }
+
+  // ---------------------------------------------------------------------------
+  // StaggeredEntrance on a settings list: the slide moved the touchable rect and
+  // the semantics bounds with the paint, and the fade kept a fully transparent
+  // card in the tree taking taps. The witness pumps INTO the window with
+  // animations on - pump(0), pump(150ms) - and compares against the settled
+  // layout, because a witness that turns reduce-motion on would see neither
+  // defect: motion.dart returns the child untouched when animations are off.
+  // ---------------------------------------------------------------------------
+  testWidgets('settings sections hold their resting rect from the first frame', (tester) async {
+    useTallViewport(tester);
+    final (bridge, _) = bootBridge(
+      respond: (method, args) => switch (method) {
+        'getAiKeyStatus' => {'ok': true, 'hasKey': false, 'providerId': 'gemini'},
+        'getWebServiceState' => {
+            'ok': true,
+            'webService': {'enabled': false, 'running': false, 'url': 'http://127.0.0.1:18737'},
+          },
+        _ => null,
+      },
+    );
+    await bridge.bootstrap();
+
+    await tester.pumpWidget(harness(
+      bridge,
+      (context) => SettingsScreen(
+        bridge: bridge,
+        onSimpleModeChanged: (_) async {},
+        onReplayOnboarding: () {},
+        setSection: (_) {},
+      ),
+    ));
+    // The first frame of the entrance window, and the middle of it.
+    await tester.pump();
+    final first = tester.getRect(find.byType(SectionCard).at(1));
+    await tester.pump(const Duration(milliseconds: 150));
+    final middle = tester.getRect(find.byType(SectionCard).at(1));
+    // The settled layout, long after the longest window on the screen (450 ms).
+    await tester.pump(const Duration(milliseconds: 1800));
+    final settled = tester.getRect(find.byType(SectionCard).at(1));
+
+    expect(first, settled);
+    expect(middle, settled);
+    // The other half - a transparent card taking a tap it should not have - is covered by the rects above only
+    // because this list has no entrance at all. Nothing here asserts that choice: a later entrance that neither
+    // moves the rect nor takes taps while invisible would be a correct fix, and this test must not forbid it.
+
+    bridge.dispose();
+  });
 
   group('settings: language + theme', () {
     testWidgets('language switch persists through setUiPrefs with the right code',
@@ -551,6 +601,7 @@ void main() {
 
       // Printer selector (multiple printers): switching re-runs the real probe.
       await tester.tap(find.text('First Laser').last);
+      // Waits for the diagnostics probe the tap starts through the bridge, not for any entrance.
       await tester.pump(const Duration(milliseconds: 600));
       await tester.tap(find.text('Second Ink').last);
       await tester.pump(const Duration(seconds: 1));
@@ -811,6 +862,7 @@ void main() {
       // Link a printer, then run the real explanation. The field displays the
       // null-valued item ("no printer selected") until a printer is chosen.
       await tester.tap(find.text('بدون طابعة محددة (محادثة عامة)'));
+      // Waits for the explanation request the tap starts, not for an entrance.
       await tester.pump(const Duration(milliseconds: 600));
       await tester.tap(find.text('Office LaserJet').last);
       await tester.pump(const Duration(milliseconds: 600));

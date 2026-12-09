@@ -631,7 +631,7 @@ void main() {
       (tester) async {
     // No model picture at all → the slot states the absence and draws no printer.
     await pumpPanel(tester, VisualProfileVm.fromMap(profile(hasImage: false)));
-    expect(find.text('لا توجد صورة موثّقة لهذا الطراز'), findsOneWidget);
+    expect(find.text('لم يصلنا جواب عن صورة هذا الطراز، فلا نعرف إن كانت هناك صورة.'), findsOneWidget);
     expect(find.byType(Image), findsNothing);
 
     // A catalog picture that stands in for the model is badged as such.

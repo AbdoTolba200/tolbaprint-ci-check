@@ -1698,6 +1698,18 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get noCatalogueAnswer =>
+      'We searched the catalogue and it has no photo of this model.';
+
+  @override
+  String get catalogueUnreachable =>
+      'We could not reach the catalogue, so we do not know whether a photo exists.';
+
+  @override
+  String get noPhotoAnswer =>
+      'We got no answer about a photo of this model, so we do not know whether one exists.';
+
+  @override
   String get noModelPhoto => 'No verified photo of this model';
 
   @override

@@ -1,3 +1,8 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tolbaprint_flutter_ui/l10n/app_localizations.dart';
@@ -44,6 +49,30 @@ void main() {
         home: Scaffold(body: SingleChildScrollView(child: PrinterCard(printer: p, onTap: () {}))),
       );
 
+  /// A real photograph on disk, decoded into the image cache at the exact width the panel asks for, so the frame
+  /// really paints it. A widget test has no file IO on the fake clock, and the record line only appears under a
+  /// photograph that painted, so the tests that check the record need the picture to land.
+  const onePixelPng =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+  Future<String> primePhoto(WidgetTester tester, int widthPx) async {
+    final file = File('${Directory.systemTemp.path}/tolba_panel_$widthPx.png')
+      ..writeAsBytesSync(base64Decode(onePixelPng));
+    await tester.runAsync(() async {
+      final codec = await ui.instantiateImageCodec(file.readAsBytesSync(), targetWidth: widthPx);
+      final decoded = await codec.getNextFrame();
+      final provider = ResizeImage(FileImage(file), width: widthPx);
+      final key = await provider.obtainKey(ImageConfiguration.empty);
+      PaintingBinding.instance.imageCache.putIfAbsent(
+        key,
+        () => OneFrameImageStreamCompleter(
+          SynchronousFuture(ImageInfo(image: decoded.image, scale: 1.0)),
+        ),
+      );
+    });
+    return file.path;
+  }
+
   Finder frame() => find.byKey(const Key('printer-image-frame'));
   Finder drawsInsideFrame() => find.descendant(of: frame(), matching: find.byType(CustomPaint));
 
@@ -54,8 +83,9 @@ void main() {
     expect(find.byType(Image), findsNothing);
     // The drawing is gone: nothing inside the frame paints a printer.
     expect(drawsInsideFrame(), findsNothing);
-    // The absence is stated in words, and the glyph means "no picture" rather than showing one.
-    expect(find.textContaining('لا توجد صورة موثّقة'), findsOneWidget);
+    // The absence is stated in words, and the glyph means "no picture" rather than showing one. With no answer from
+    // the host the words say we have no answer, not that there is no photo.
+    expect(find.textContaining('لم يصلنا جواب عن صورة'), findsOneWidget);
     expect(find.byIcon(Icons.image_not_supported_outlined), findsOneWidget);
   });
 
@@ -148,5 +178,220 @@ void main() {
     ));
     await tester.pump();
     expect(tester.getRect(frame()), empty);
+  });
+
+  testWidgets('a photograph carries its own record under it', (tester) async {
+    final path = await primePhoto(tester, 1200);
+    await tester.pumpWidget(panel(
+      printer(),
+      profile: profileWith({
+        'localPath': path,
+        'source': 'official',
+        'showImage': true,
+        'sourceTitle': 'Icecat open catalogue',
+        'tiedBy': 'DCP-L2530DW',
+        'checkedAt': '2026-12-09',
+        'licenceName': 'Open Content License 1.4',
+      }),
+    ));
+    await tester.pump();
+    await tester.pump();
+
+    final facts = tester
+        .widgetList<Text>(find.descendant(
+          of: find.byKey(const Key('printer-photo-provenance')),
+          matching: find.byType(Text),
+        ))
+        .map((t) => t.data ?? '')
+        .toList();
+    expect(facts, hasLength(4));
+    expect(facts.any((f) => f.contains('Icecat open catalogue')), isTrue);
+    expect(facts.any((f) => f.contains('DCP-L2530DW')), isTrue);
+    expect(facts.any((f) => f.contains('2026-12-09')), isTrue);
+    expect(facts.any((f) => f.contains('Open Content License 1.4')), isTrue);
+  });
+
+  testWidgets('the date keeps its own order inside the Arabic line', (tester) async {
+    // The first render of this line painted the host's 2026-12-09 as 09-12-2026: an RTL paragraph reorders a date.
+    // The fact is painted through BidiText, so the numeric run is isolated and keeps the order the host sent.
+    final path = await primePhoto(tester, 1200);
+    await tester.pumpWidget(panel(
+      printer(),
+      profile: profileWith({
+        'localPath': path,
+        'source': 'official',
+        'showImage': true,
+        'checkedAt': '2026-12-09',
+      }),
+    ));
+    await tester.pump();
+    await tester.pump();
+
+    final painted = tester
+        .widgetList<Text>(find.descendant(
+          of: find.byKey(const Key('printer-photo-provenance')),
+          matching: find.byType(Text),
+        ))
+        .map((t) => t.data ?? '')
+        .firstWhere((d) => d.contains('2026-12-09'));
+    expect(painted, contains('\u2068'));
+    expect(painted.indexOf('2026-12-09'), greaterThan(painted.indexOf('\u2068')));
+  });
+
+  testWidgets('a fact is never split across the line break', (tester) async {
+    // The same render broke "Open Icecat" into "Open" at the end of one line and "Icecat" at the start of the next.
+    // Each fact is one Text in a Wrap, so a break can only fall between two facts.
+    final path = await primePhoto(tester, 1200);
+    await tester.pumpWidget(panel(
+      printer(),
+      profile: profileWith({
+        'localPath': path,
+        'source': 'official',
+        'showImage': true,
+        'sourceTitle': 'Open Icecat',
+        'licenceName': 'Open Content License 1.4',
+      }),
+    ));
+    await tester.pump();
+    await tester.pump();
+
+    final source = find.descendant(
+      of: find.byKey(const Key('printer-photo-provenance')),
+      matching: find.text('Open Icecat'),
+    );
+    expect(source, findsOneWidget);
+    expect(tester.getRect(source).height, lessThan(40));
+  });
+
+  testWidgets('an old record says it is old and keeps its own date', (tester) async {
+    final path = await primePhoto(tester, 1200);
+    await tester.pumpWidget(panel(
+      printer(),
+      profile: profileWith({
+        'localPath': path,
+        'source': 'official',
+        'showImage': true,
+        'checkedAt': '2026-01-04',
+        'recordOld': true,
+      }),
+    ));
+    await tester.pump();
+    await tester.pump();
+
+    final facts = tester
+        .widgetList<Text>(find.descendant(
+          of: find.byKey(const Key('printer-photo-provenance')),
+          matching: find.byType(Text),
+        ))
+        .map((t) => t.data ?? '')
+        .toList();
+    // The date is the record's own, not today's, and the age is one plain fact among the others.
+    expect(facts.any((f) => f.contains('2026-01-04')), isTrue);
+    expect(facts.any((f) => f.contains('سجل قديم')), isTrue);
+  });
+
+  testWidgets('a record with a missing field says less, not something invented', (tester) async {
+    final path = await primePhoto(tester, 1200);
+    await tester.pumpWidget(panel(
+      printer(),
+      profile: profileWith({
+        'localPath': path,
+        'source': 'official',
+        'showImage': true,
+        'sourceTitle': 'Icecat open catalogue',
+      }),
+    ));
+    await tester.pump();
+    await tester.pump();
+
+    final facts = tester
+        .widgetList<Text>(find.descendant(
+          of: find.byKey(const Key('printer-photo-provenance')),
+          matching: find.byType(Text),
+        ))
+        .map((t) => t.data ?? '')
+        .toList();
+    expect(facts, ['Icecat open catalogue']);
+  });
+
+  testWidgets('no record sits under a frame with no photograph in it', (tester) async {
+    // The details page proved this: the host sent a photograph the test could not decode, the frame held nothing, and
+    // the record line under it read "Open Icecat, checked 2026-12-09". A record describes a picture; with no picture
+    // it is a claim about something nobody can see.
+    await tester.pumpWidget(panel(
+      printer(),
+      profile: profileWith({
+        'remoteUrl': 'https://images.icecat.biz/img/gallery/x.jpg',
+        'source': 'official',
+        'showImage': true,
+        'sourceTitle': 'Icecat open catalogue',
+        'checkedAt': '2026-12-09',
+      }),
+    ));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.byKey(const Key('printer-photo-provenance')), findsNothing);
+    expect(find.textContaining('Icecat open catalogue'), findsNothing);
+  });
+
+  testWidgets('a host that said nothing gets no absence asserted for it', (tester) async {
+    // The details page proved this: with no image object and no placeholder id the frame said "no verified photo of
+    // this model" while the host had sent no answer about a photograph at all. An absence the app never learned is
+    // the same lie as a photograph of a stranger's printer.
+    await tester.pumpWidget(panel(printer(), profile: profileWith(null)));
+    await tester.pump();
+    expect(find.textContaining('لم يصلنا جواب عن صورة'), findsOneWidget);
+    expect(find.textContaining('لا توجد صورة موثّقة'), findsNothing);
+  });
+
+  testWidgets('the two absences are two sentences, not one', (tester) async {
+    // The catalogue answered and has nothing for this model.
+    await tester.pumpWidget(panel(
+      printer(),
+      profile: profileWith({'showImage': false, 'placeholder': 'no_catalogue_answer'}),
+    ));
+    await tester.pump();
+    expect(find.textContaining('بحثنا في الكتالوج'), findsOneWidget);
+    expect(find.textContaining('تعذّر الوصول'), findsNothing);
+
+    // The catalogue could not be reached at all: a different fact, a different sentence.
+    await tester.pumpWidget(panel(
+      printer(),
+      profile: profileWith({'showImage': false, 'placeholder': 'catalogue_unreachable'}),
+    ));
+    await tester.pump();
+    expect(find.textContaining('تعذّر الوصول'), findsOneWidget);
+    expect(find.textContaining('بحثنا في الكتالوج'), findsNothing);
+  });
+
+  testWidgets('a host label that contradicts its own id does not win', (tester) async {
+    // The id is the machine fact: we never reached the catalogue. The label is generic copy that would say we looked.
+    // When the two disagree the id decides, because the other way round the screen tells the owner we searched and
+    // found nothing on a run where we never searched at all.
+    await tester.pumpWidget(panel(
+      printer(),
+      profile: profileWith({
+        'showImage': false,
+        'placeholder': 'catalogue_unreachable',
+        'placeholderLabelEn': 'No verified photo of this model',
+      }),
+    ));
+    await tester.pump();
+    expect(find.textContaining('تعذّر الوصول'), findsOneWidget);
+    expect(find.text('No verified photo of this model'), findsNothing);
+  });
+
+  testWidgets('an id the app does not know keeps the host\'s own words', (tester) async {
+    await tester.pumpWidget(panel(
+      printer(),
+      profile: profileWith({
+        'showImage': false,
+        'placeholder': 'silhouette_pending',
+        'placeholderLabelEn': 'Drawing the outline of this printer',
+      }),
+    ));
+    await tester.pump();
+    expect(find.text('Drawing the outline of this printer'), findsOneWidget);
   });
 }

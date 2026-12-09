@@ -156,7 +156,11 @@ class PrinterRepositoryOpsTest {
         assertTrue(application.ok)
         assertTrue(application.adjusted)
         assertTrue(application.adjustments.any { it.startsWith("colorMode:") })
-        assertTrue(application.reasons.any { it.contains("أبيض وأسود") })
+        // 50.85: the reason is a key now, not a sentence. The sentence that used to be here said the
+        // printer is mono and the colour was turned to black and white; the key says the same thing in
+        // the form the screen words, and the adjustment beside it carries the values (COLOR -> MONO).
+        assertTrue(application.reasons.contains("PRESET_ADJUSTED_TO_MONO"))
+        assertTrue(application.adjustments.any { it.startsWith("colorMode:") && it.contains("MONO") })
         assertEquals(ColorMode.MONO.name, application.resolved?.colorMode?.name)
         assertEquals(PaperSize.A4.name, application.resolved?.paperSize?.name)
         assertEquals(PaperSource.AUTO.name, application.resolved?.paperSource?.name)

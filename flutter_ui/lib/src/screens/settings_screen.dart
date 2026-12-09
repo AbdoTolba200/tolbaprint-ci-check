@@ -739,6 +739,9 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
   ) {
     return StaggeredEntrance(
       index: 0,
+      // No entrance on this list: the fade kept a fully transparent card in the tree taking taps for up to
+      // 300 ms, and the slide moved the touchable rect and the semantics bounds with the paint.
+      enabled: false,
       child: GradientHeroCard(
         leadingIcon: Icons.print_rounded,
         child: Column(
@@ -811,6 +814,9 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
   ) {
     return StaggeredEntrance(
       index: 1,
+      // No entrance on this list: the fade kept a fully transparent card in the tree taking taps for up to
+      // 300 ms, and the slide moved the touchable rect and the semantics bounds with the paint.
+      enabled: false,
       child: SectionCard(
         title: sc(lang, 'settingsGroupLanguage'),
         // The badge and the selected pill name the STORED choice ('system'
@@ -911,6 +917,9 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
   ) {
     return StaggeredEntrance(
       index: 2,
+      // No entrance on this list: the fade kept a fully transparent card in the tree taking taps for up to
+      // 300 ms, and the slide moved the touchable rect and the semantics bounds with the paint.
+      enabled: false,
       child: SectionCard(
         title: l10n.settingsAppearance,
         subtitle: l10n.settingsAppearanceSub,
@@ -972,6 +981,9 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
     final lang = Localizations.localeOf(context).languageCode;
     return StaggeredEntrance(
       index: 3,
+      // No entrance on this list: the fade kept a fully transparent card in the tree taking taps for up to
+      // 300 ms, and the slide moved the touchable rect and the semantics bounds with the paint.
+      enabled: false,
       child: SectionCard(
         title: l10n.settingsGroupDiscovery,
         child: Column(
@@ -1097,6 +1109,9 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
   ) {
     return StaggeredEntrance(
       index: 4,
+      // No entrance on this list: the fade kept a fully transparent card in the tree taking taps for up to
+      // 300 ms, and the slide moved the touchable rect and the semantics bounds with the paint.
+      enabled: false,
       child: SectionCard(
         title: l10n.settingsGroupPrinting,
         child: Column(
@@ -1271,6 +1286,9 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
   ) {
     return StaggeredEntrance(
       index: 5,
+      // No entrance on this list: the fade kept a fully transparent card in the tree taking taps for up to
+      // 300 ms, and the slide moved the touchable rect and the semantics bounds with the paint.
+      enabled: false,
       child: SectionCard(
         title: l10n.settingsGroupBehavior,
         child: Column(
@@ -1330,6 +1348,9 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
     final keyStatus = _keyStatus;
     return StaggeredEntrance(
       index: 6,
+      // No entrance on this list: the fade kept a fully transparent card in the tree taking taps for up to
+      // 300 ms, and the slide moved the touchable rect and the semantics bounds with the paint.
+      enabled: false,
       child: SectionCard(
         title: l10n.settingsGroupAi,
         child: Column(
@@ -1675,6 +1696,9 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
     final web = widget.bridge.webService;
     return StaggeredEntrance(
       index: 7,
+      // No entrance on this list: the fade kept a fully transparent card in the tree taking taps for up to
+      // 300 ms, and the slide moved the touchable rect and the semantics bounds with the paint.
+      enabled: false,
       child: SectionCard(
         title: sc(lang, 'settingsGroupData'),
         subtitle: sc(lang, 'dataSectionSub'),
@@ -1907,6 +1931,9 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
   Widget _buildToolsSection(BuildContext context, AppLocalizations l10n) {
     return StaggeredEntrance(
       index: 8,
+      // No entrance on this list: the fade kept a fully transparent card in the tree taking taps for up to
+      // 300 ms, and the slide moved the touchable rect and the semantics bounds with the paint.
+      enabled: false,
       child: SectionCard(
         title: l10n.settingsGroupTools,
         child: Column(

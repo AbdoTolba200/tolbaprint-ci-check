@@ -1678,6 +1678,18 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
+  String get noCatalogueAnswer =>
+      'بحثنا في الكتالوج ولا توجد صورة لهذا الطراز.';
+
+  @override
+  String get catalogueUnreachable =>
+      'تعذّر الوصول إلى الكتالوج، فلا نعرف إن كانت هناك صورة.';
+
+  @override
+  String get noPhotoAnswer =>
+      'لم يصلنا جواب عن صورة هذا الطراز، فلا نعرف إن كانت هناك صورة.';
+
+  @override
   String get noModelPhoto => 'لا توجد صورة موثّقة لهذا الطراز';
 
   @override

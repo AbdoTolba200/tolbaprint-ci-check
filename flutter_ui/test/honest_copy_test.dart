@@ -633,7 +633,7 @@ void main() {
 
 
   testWidgets(
-      'camera pages: a printer that reported colour but not paper is offered an empty paper field with no word about it',
+      'camera pages: a printer that reported colour but not paper is offered no paper control and no word about a paper value',
       (tester) async {
     tester.view.physicalSize = const Size(900, 2400);
     tester.view.devicePixelRatio = 1.0;
@@ -657,7 +657,6 @@ void main() {
         ),
         'ar'));
     await tester.pump(const Duration(milliseconds: 400));
-    final shown = texts(tester).join(' | ');
     // The paper control is correctly absent: an unreported list draws nothing
     // (camera_scan_pages_screen.dart:169-175).
     expect(find.byKey(const Key('cameraPages.paper')), findsNothing);
@@ -673,6 +672,30 @@ void main() {
     expect(note.contains('اللون'), isFalse,
         reason: 'colour was reported, so listing it as not reported would be the mirror '
             'error. Saw: "$note"');
+    // The name promises "with no word about it", and that half needs its own
+    // assertion: an empty control is not the same as silence. Nothing on this
+    // screen may assert a paper value - no size name, and no dimension with a
+    // unit - because the printer never sent one and a value here would be the
+    // app's own invention.
+    expect(find.byKey(const Key('cameraPages.color')), findsOneWidget,
+        reason: 'the colour control has to be here: colour was reported, and without it '
+            'this screen would be blank enough that the silence check below passes '
+            'for the wrong reason');
+    final screenTexts = tester
+        .widgetList<Text>(find.byType(Text))
+        .map((t) => t.data ?? t.textSpan?.toPlainText() ?? '')
+        .where((t) => t.isNotEmpty)
+        .toList();
+    final paperValue = RegExp(
+      r'\b(?:A[0-6]|B[4-6]|Letter|Legal|Executive|Tabloid|Statement|Folio)\b'
+      r'|\d+(?:[.,]\d+)?\s*(?:mm|cm|inch|inches|in|gsm|g/m|pt|mil)\b',
+      caseSensitive: false,
+    );
+    for (final t in screenTexts) {
+      expect(paperValue.hasMatch(t), isFalse,
+          reason: 'the printer reported no paper size, so no text on this screen may '
+              'assert one. Saw: "$t"');
+    }
     await tester.pumpWidget(const SizedBox());
   });
 

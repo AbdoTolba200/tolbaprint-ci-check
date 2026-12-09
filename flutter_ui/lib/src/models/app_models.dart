@@ -332,6 +332,11 @@ class PviImageVm {
     this.placeholderKind,
     this.placeholderLabelAr,
     this.placeholderLabelEn,
+    this.sourceTitle,
+    this.tiedBy,
+    this.checkedAt,
+    this.licenceName,
+    this.recordOld,
   });
 
   final String? localPath;
@@ -352,6 +357,24 @@ class PviImageVm {
   final String? placeholderLabelAr;
   final String? placeholderLabelEn;
 
+  /// Where the photograph came from, in the host's own words. The four provenance fields are what the frame shows
+  /// under the picture, so the screen and the record cannot say different things about the same photograph.
+  final String? sourceTitle;
+
+  /// The part code that tied the answer to this device, which is the evidence that it is this model and not a
+  /// sibling. Shown, not implied.
+  final String? tiedBy;
+
+  /// The date the answer was checked, ISO, as the host recorded it.
+  final String? checkedAt;
+
+  /// The licence the picture came with. Never invented: null when the source names none.
+  final String? licenceName;
+
+  /// The host's verdict that this record has passed the staleness window (180 days). A stated fact about the record,
+  /// not a warning and not an instruction to retry.
+  final bool? recordOld;
+
   factory PviImageVm.fromMap(Map<dynamic, dynamic> map) => PviImageVm(
         localPath: map['localPath']?.toString(),
         remoteUrl: map['remoteUrl']?.toString(),
@@ -365,6 +388,11 @@ class PviImageVm {
         placeholderKind: map['placeholderKind']?.toString(),
         placeholderLabelAr: map['placeholderLabelAr']?.toString(),
         placeholderLabelEn: map['placeholderLabelEn']?.toString(),
+        sourceTitle: map['sourceTitle']?.toString(),
+        tiedBy: map['tiedBy']?.toString(),
+        checkedAt: map['checkedAt']?.toString(),
+        licenceName: map['licenceName']?.toString(),
+        recordOld: map['recordOld'] == null ? null : map['recordOld'] == true,
       );
 
   /// The host's placeholder label for the language the app is in, or null when it sent none.

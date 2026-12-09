@@ -10,6 +10,7 @@ import java.io.File
 import com.mtolba.printerhubpro.network.ReaderLayout
 import java.io.FileOutputStream
 import java.util.UUID
+import kotlin.math.roundToInt
 
 /**
  * Row 52.23: lays extracted article text out as an A4 PDF using Android's own text layout, so
@@ -39,7 +40,9 @@ object ArticlePdfRenderer {
         val geometry = ArticlePageLayout.forLayout(layout)
             ?: error("ReaderLayout $layout has no page to render")
         outputDir.mkdirs()
-        val width = geometry.textBoxWidthPt
+        // 52.19a fix: a PDF canvas is measured in points, and StaticLayout needs that width as a whole
+        // number of them. Rounded once, so the layout box and the clip rect are the same box.
+        val width = geometry.textBoxWidthPt.roundToInt()
         val bottom = geometry.heightPt - geometry.marginPt
 
         val titlePaint = TextPaint().apply {

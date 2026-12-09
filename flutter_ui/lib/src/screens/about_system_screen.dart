@@ -6,6 +6,7 @@ import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
 import '../widgets/motion.dart';
 import '../widgets/section_card.dart';
+import 'image_credits_screen.dart';
 import 's1_strings.dart';
 
 /// About — renders the real app version reported by the bridge; unknown
@@ -126,6 +127,15 @@ class AboutSystemScreen extends StatelessWidget {
             child: SectionCard(
               title: s1(lang, 'aboutHonestyTitle'),
               subtitle: s1(lang, 'aboutHonestyBody'),
+            ),
+          ),
+          // The licence condition, where a reader looks for it rather than buried in a drawer.
+          const SizedBox(height: 16),
+          StaggeredEntrance(
+            index: 3,
+            child: SectionCard(
+              title: lang == 'ar' ? 'حقوق الصور' : 'Image rights',
+              child: const ImageCreditsTile(),
             ),
           ),
           // Related sections.
