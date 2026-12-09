@@ -56,4 +56,25 @@ class PagesPerSheetNotRequiredTest {
             violations.none { it.field == "pagesPerSheet" }
         )
     }
+
+    @Test
+    fun aPrinterThatReportedItsListsIsActuallyCheckedRatherThanReadAsNoLimits() {
+        // The other half of the sweep: the host must not answer "nothing to check" for a printer that
+        // did report, because that answer is what the screen used to read as a refusal.
+        val limits = JobSettingLimits.fromPrinterReport(
+            capabilitiesJson = "{}",
+            paperSizes = "A4,LEGAL,LETTER",
+            paperSources = "AUTO,tray-1",
+            colorModes = "MONOCHROME",
+            duplexModes = "SIMPLEX,DUPLEX",
+            qualities = "DRAFT,NORMAL",
+            mediaTypes = "stationery"
+        )
+        assertTrue("a printer that reported its lists has limits to check", limits.hasAnyLimit)
+        val settings = jobSettingsFromValidationCall(copies = 1, pagesPerSheet = null, collate = true)!!
+        assertTrue(
+            "a default job passes the host's own validator against those limits",
+            JobSettingsValidator.validate(settings, limits).isEmpty()
+        )
+    }
 }

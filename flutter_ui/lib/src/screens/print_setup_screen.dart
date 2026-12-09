@@ -78,6 +78,20 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
   /// tick) must never clobber text the user is currently typing.
   String _appliedRange = '';
 
+  /// Why the last confirm was refused, held on screen next to Confirm until the settings that
+  /// caused it change. A refusal that disappears with a SnackBar cannot be read - by a person or by
+  /// anything watching the screen - which is what gate run 48209415241 ran into.
+  String? _refusal;
+  String _refusalDraft = '';
+
+  /// The draft as one string, so a refusal is tied to the settings it was about and released the
+  /// moment any of them changes.
+  String _draftSignature() {
+    final draft = widget.bridge.printDraft;
+    final keys = draft.keys.toList()..sort();
+    return keys.map((k) => '$k=${draft[k]}').join('|');
+  }
+
   /// Real failure of the last page-range apply (surfaced inline).
   String? _rangeError;
 
@@ -241,20 +255,28 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
     );
     if (!mounted) return;
     setState(() => _validating = false);
-    if (local.allowsSend && v != null && v.allowsSend) {
+    // One rule, in confirmRefusal: only explicit negative evidence refuses. A host answer that
+    // checked nothing because the printer reported no limits is a gap, not a refusal - treating it
+    // as one is what stopped a healthy printer from being printed to at all.
+    final refusal = confirmRefusal(local: local, host: v);
+    if (!refusal.refuses) {
+      setState(() {
+        _refusal = null;
+        _refusalDraft = '';
+      });
       widget.setSection(AppSection.printConfirm);
       return;
     }
-    final reasons = <String>[
-      ...local.blocked,
-      ...(v?.violations ?? const [])
-          .map((x) => x.reason.isEmpty ? x.field : '${x.field}: ${x.reason}'),
-    ].where((s) => s.isNotEmpty).join('; ');
+    final reasons = refusal.reasons.join('; ');
     // The reasons are the host's own words, some of them with a field name in front of them: the value goes
     // in as one placeholder, and the finished line reads in its own direction.
     final text = reasons.isEmpty
         ? l10n.setupValidationNotChecked
         : '${l10n.setupValidationBlocked} ${isolateValue(reasons)}';
+    setState(() {
+      _refusal = text;
+      _refusalDraft = _draftSignature();
+    });
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(key: const ValueKey('setup-validation-blocked'), content: BidiText(text)));
@@ -762,6 +784,8 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
               }
 
               _syncDraft(setup);
+              final refusal =
+                  (_refusal != null && _refusalDraft == _draftSignature()) ? _refusal : null;
               final simpleMode = widget.bridge.settings.simpleMode;
               final support = setup.support;
               final pageRangeEnabled =
@@ -1341,7 +1365,7 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                       ],
                     ),
                   ),
-                  _setupActionBar(context, l10n, setup),
+                  _setupActionBar(context, l10n, setup, refusal),
                 ],
               );
             },
@@ -1354,31 +1378,48 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
   /// The forward action, pinned above the tab bar so it is on screen as soon as the settings load.
   /// The settings list keeps its own scroll, and Row 7.3's caption stays at the end of that list:
   /// what was checked is read before the tap, and the tap itself is never something to scroll to.
-  Widget _setupActionBar(BuildContext context, AppLocalizations l10n, PrintSetupVm setup) {
+  Widget _setupActionBar(
+      BuildContext context, AppLocalizations l10n, PrintSetupVm setup, String? refusal) {
     return Container(
       padding: const EdgeInsets.fromLTRB(24, 12, 24, 12),
       color: Theme.of(context).colorScheme.surface,
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Expanded(
-            child: OutlinedButton(
-              onPressed: () => widget.setSection(AppSection.preview),
-              style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 20),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          // The refusal stays here, beside the button that was refused, until the settings it was
+          // about change. Main, 04:27: a refusal that disappears is unreadable for a person too.
+          if (refusal != null) ...[
+            InlineBanner(
+              key: const ValueKey('setup-validation-held'),
+              variant: InlineBannerVariant.warning,
+              message: refusal,
+              dense: true,
+            ),
+            const SizedBox(height: 10),
+          ],
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () => widget.setSection(AppSection.preview),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 20),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                  ),
+                  child: Text(l10n.setupBack, style: const TextStyle(fontWeight: FontWeight.w900)),
+                ),
               ),
-              child: Text(l10n.setupBack, style: const TextStyle(fontWeight: FontWeight.w900)),
-            ),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            flex: 2,
-            child: PremiumButton(
-              // canSubmit comes from the core's capability truth.
-              onPressed: setup.canSubmit && !_validating ? () => _confirmIfValid(l10n) : null,
-              label: l10n.setupConfirmPrint,
-              icon: Icons.check_circle_rounded,
-            ),
+              const SizedBox(width: 16),
+              Expanded(
+                flex: 2,
+                child: PremiumButton(
+                  // canSubmit comes from the core's capability truth.
+                  onPressed: setup.canSubmit && !_validating ? () => _confirmIfValid(l10n) : null,
+                  label: l10n.setupConfirmPrint,
+                  icon: Icons.check_circle_rounded,
+                ),
+              ),
+            ],
           ),
         ],
       ),

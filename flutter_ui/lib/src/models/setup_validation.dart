@@ -1,4 +1,5 @@
 import 'app_models.dart';
+import 'print_presets.dart';
 
 /// Row 7.3: the settings a send actually had checked, and the ones it did not.
 ///
@@ -106,4 +107,50 @@ SetupValidationReport validateSetupDraft({
     checkedFields: checked,
     notCheckedFields: notChecked,
   );
+}
+
+/// What a confirm tap was refused for, split into the two things a person needs told apart: the
+/// field reasons the host and the local check named, and whether anything could be checked at all.
+class ConfirmRefusal {
+  const ConfirmRefusal({this.reasons = const <String>[], this.couldNotCheck = false});
+
+  /// `field: reason`, in the host's own words. Empty when nothing was named.
+  final List<String> reasons;
+
+  /// True when the host could not check: it did not answer, it does not know this printer, or it
+  /// answered "not ok" without naming a field.
+  final bool couldNotCheck;
+
+  /// Only these refuse a send.
+  bool get refuses => reasons.isNotEmpty || couldNotCheck;
+}
+
+/// The whole confirm gate, in one place, so the screen and its tests cannot disagree about it.
+///
+/// The rule for the validate-to-send chain, stated once: only explicit negative evidence refuses.
+/// A draft value the printer's own list does not offer refuses (that is [SetupValidationReport]);
+/// a field reason the host named refuses; a printer the host does not know refuses; a host that
+/// could not answer refuses. Everything else is a gap, and a gap never stops a print:
+///
+/// * a value the printer never reported is a gap - the app uses the printer's own default;
+/// * a host answer that checked nothing because the printer reported no limits is a gap too.
+///
+/// The second one cost gate run 48209415241 a send on a healthy printer. The screen's rule was
+/// `checked && ok == true`, so "not checked" read as a refusal, and a printer that answers IPP and
+/// reports its settings could not be printed to at all. Absence of evidence is not evidence against
+/// the print - the same sentence as the two gates fixed just before it.
+ConfirmRefusal confirmRefusal({
+  required SetupValidationReport local,
+  required SettingsValidationVm? host,
+}) {
+  final reasons = <String>[...local.blocked];
+  if (host == null) {
+    return ConfirmRefusal(reasons: reasons, couldNotCheck: true);
+  }
+  for (final v in host.violations) {
+    reasons.add(v.reason.isEmpty ? v.field : '${v.field}: ${v.reason}');
+  }
+  final couldNotCheck =
+      !host.printerKnown || (host.ok == false && host.violations.isEmpty && local.blocked.isEmpty);
+  return ConfirmRefusal(reasons: reasons, couldNotCheck: couldNotCheck);
 }

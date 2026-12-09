@@ -153,7 +153,12 @@ class SettingsValidationVm {
   final List<String> checkedFields;
   final List<String> notCheckedFields;
 
-  /// True only when the host checked and said ok. A missing answer never allows a send.
+  /// True only when the host checked and said ok.
+  ///
+  /// This is NOT the confirm rule. A host answer that checked nothing is a gap, not a refusal, and
+  /// reading this as the rule is what stopped a healthy printer from being printed to (gate run
+  /// 48209415241). The screen's rule is confirmRefusal in setup_validation.dart, which refuses only
+  /// explicit negative evidence. This getter stays because the contract tests pin its meaning.
   bool get allowsSend => checked && ok == true;
 
   factory SettingsValidationVm.fromMap(Map<dynamic, dynamic> m) {
