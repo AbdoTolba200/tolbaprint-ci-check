@@ -94,7 +94,12 @@ class Row34_2PrinterPollReachesJournalTest {
             protocolUsed = "IPP",
             status = JobStatus.SUBMITTED.name,
             lifecycleState = JobStatus.SUBMITTED.name,
-            traceId = trace
+            // One identity (gate run 48239775713): a journaled send's row carries the key the journal and
+            // the tracking record are keyed by, exactly as registerSuccess builds it. The transport's own
+            // submission id is passed to track() below and is deliberately a different string, so these
+            // tests fail if the poll ever needs the transport id to find the record again.
+            traceId = submissionKey,
+            submissionKey = submissionKey
         )
         runBlocking { AppDatabase.get(context).printJobDao().upsert(job) }
         return job
@@ -133,8 +138,8 @@ class Row34_2PrinterPollReachesJournalTest {
     fun `the printers processing answer moves the checkpoint to printing through the repository poll`() {
         seedAcceptedCheckpoint()
         val repo = PrinterRepository(context)
-        val job = seedPrinterAndJob("TRACE-34-2-A")
-        track(repo, job.traceId)
+        seedPrinterAndJob("TRACE-34-2-A")
+        track(repo, "FLUTTER-34-2-A")
         repo.ippGetJobAttributesCall = { _, _, _, _ -> answer(5) }
 
         runBlocking { repo.reconcileLiveJobs(now = System.currentTimeMillis()) }
@@ -150,8 +155,8 @@ class Row34_2PrinterPollReachesJournalTest {
     fun `the printers completed answer moves the checkpoint to completed with the printers own evidence`() {
         seedAcceptedCheckpoint()
         val repo = PrinterRepository(context)
-        val job = seedPrinterAndJob("TRACE-34-2-B")
-        track(repo, job.traceId)
+        seedPrinterAndJob("TRACE-34-2-B")
+        track(repo, "FLUTTER-34-2-B")
         val firstPoll = System.currentTimeMillis()
         repo.ippGetJobAttributesCall = { _, _, _, _ -> answer(5) }
         runBlocking { repo.reconcileLiveJobs(now = firstPoll) }
@@ -181,8 +186,8 @@ class Row34_2PrinterPollReachesJournalTest {
         // The sensitivity check: the two tests above must not be passing on any answer at all.
         seedAcceptedCheckpoint()
         val repo = PrinterRepository(context)
-        val job = seedPrinterAndJob("TRACE-34-2-C")
-        track(repo, job.traceId)
+        seedPrinterAndJob("TRACE-34-2-C")
+        track(repo, "FLUTTER-34-2-C")
         repo.ippGetJobAttributesCall = { _, _, _, _ -> answer(3) }
 
         runBlocking { repo.reconcileLiveJobs(now = System.currentTimeMillis()) }
