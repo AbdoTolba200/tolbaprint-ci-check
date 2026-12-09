@@ -1396,6 +1396,105 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     })
 }
 
+/// The marker set a Get-Printer-Attributes answer reported, decoded by the engine.
+///
+/// The attributes arrive as the JSON array the caller already holds: objects with `name`, `value`
+/// and, when it knows it, `tag`. A tag the caller cannot supply defaults to 0x41 (text), which is
+/// never an out-of-band value, so nothing is dropped that the caller meant to send.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeMarkerSupplies(
+    mut env: JNIEnv,
+    _class: JClass,
+    attributes_json: JString,
+) -> jstring {
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let raw = to_rust_string(env, attributes_json);
+        let attributes = parse_reported_attributes(&raw);
+        let supplies = capabilities::ipp_extractor::marker_supplies(&attributes);
+        let json = serde_json::to_string(&json!({ "supplies": supplies }))
+            .unwrap_or_else(|_| safe_json_string(json!({ "supplies": serde_json::Value::Null })));
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeStoredMarkerSupplies(
+    mut env: JNIEnv,
+    _class: JClass,
+    capabilities_json: JString,
+) -> jstring {
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let raw = to_rust_string(env, capabilities_json);
+        let supplies = capabilities::ipp_extractor::stored_marker_supplies(&raw);
+        let json = serde_json::to_string(&json!({ "supplies": supplies }))
+            .unwrap_or_else(|_| safe_json_string(json!({ "supplies": serde_json::Value::Null })));
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeMarkerSuppliesInto(
+    mut env: JNIEnv,
+    _class: JClass,
+    capabilities_json: JString,
+    attributes_json: JString,
+    verified_at_ms: jlong,
+) -> jstring {
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let existing = to_rust_string(env, capabilities_json);
+        let raw = to_rust_string(env, attributes_json);
+        let attributes = parse_reported_attributes(&raw);
+        let supplies = capabilities::ipp_extractor::marker_supplies(&attributes);
+        let stored = capabilities::ipp_extractor::with_marker_supplies(
+            &existing,
+            supplies.as_deref(),
+            verified_at_ms,
+        );
+        let json = serde_json::to_string(&json!({ "capabilitiesJson": stored }))
+            .unwrap_or_else(|_| safe_json_string(json!({ "capabilitiesJson": serde_json::Value::Null })));
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
+fn parse_reported_attributes(raw: &str) -> Vec<capabilities::ipp_extractor::ReportedAttribute> {
+    let value: serde_json::Value = match serde_json::from_str(raw) {
+        Ok(value) => value,
+        Err(_) => return Vec::new(),
+    };
+    let rows = match value.as_array() {
+        Some(rows) => rows,
+        None => return Vec::new(),
+    };
+    let mut out = Vec::new();
+    for row in rows {
+        let name = row.get("name").and_then(|value| value.as_str()).unwrap_or("");
+        if name.is_empty() {
+            continue;
+        }
+        let value_text = match row.get("value") {
+            Some(serde_json::Value::String(text)) => text.clone(),
+            Some(serde_json::Value::Number(number)) => number.to_string(),
+            Some(serde_json::Value::Bool(flag)) => flag.to_string(),
+            _ => continue,
+        };
+        out.push(capabilities::ipp_extractor::ReportedAttribute {
+            name: name.to_string(),
+            tag: row
+                .get("tag")
+                .and_then(|value| value.as_u64())
+                .map(|value| value as u8)
+                .unwrap_or(0x41),
+            value: value_text,
+            group: row
+                .get("group")
+                .and_then(|value| value.as_str())
+                .unwrap_or("printer-description")
+                .to_string(),
+        });
+    }
+    out
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeTcpSend(
     mut env: JNIEnv,
