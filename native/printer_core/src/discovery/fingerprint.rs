@@ -1040,8 +1040,9 @@ pub fn evaluate(signals: &Signals) -> Verdict {
     if ssdp_type.contains("printer") {
         printer_side.push(format!("SSDP device type {}", take_chars(&ssdp_type, 40)));
     }
-    // DiscoveryFingerprint.kt:527 put every vendor word found in identity text on this
-    // side, the page body included, so a page that said "HP" cleared a non-printer label.
+    // The Kotlin original this port replaced put every vendor word found in identity text
+    // on this side, the page body included, so a page that said "HP" cleared a non-printer
+    // label. That line is gone; the note describes the port, not live Kotlin.
     // A word in a page is not the device saying anything about itself: the printer side is
     // what answered, and the tokens stay in the evidence list as tokens.
     let strong_printer_evidence = !printer_side.is_empty();
