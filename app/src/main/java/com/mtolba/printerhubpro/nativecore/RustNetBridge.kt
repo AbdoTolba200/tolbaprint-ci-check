@@ -727,7 +727,7 @@ object RustNetBridge {
         evidencePorts: String,
         band: String
     ): String
-    private external fun nativePjlIdentityId(
+    private external fun nativePjlIdentityIdJson(
         host: String,
         port: Int,
         timeoutMs: Int
@@ -1119,12 +1119,22 @@ object RustNetBridge {
     }
 
     /**
-     * §51.6: the identity read through the engine - one UEL, one `@PJL INFO ID`, one UEL. Returns ""
-     * when the device says nothing or names no model, and "" is "no identity", never a name.
+     * §51.6/§51.40: the identity read through the engine - one UEL, one `@PJL INFO ID`, one UEL - as
+     * the engine's own answer, not as a model string.
+     *
+     * The engine reports what happened as JSON, internally tagged on `state`: `read` with the model it
+     * was given, `namedNothing` when the device answered and named no model, and `notRead` with a
+     * `kind` of `noAnswer`, `unreachable`, `noHost` or `undecodable` plus a `reason` in prose. The app
+     * parses it in `PjlIdentityReader.parse` and switches on the kind, never on the reason.
+     *
+     * The engine exposes this as its own symbol, `nativePjlIdentityIdJson`, and this app reads only that
+     * one: the old `nativePjlIdentityId` and its wrapper are deleted here rather than left as a second
+     * way to ask the same question. Empty is no longer a possible answer - "nothing was read" is a
+     * state now, not an empty string.
      */
-    fun pjlIdentityId(host: String, port: Int, timeoutMs: Int): String {
+    fun pjlIdentityRead(host: String, port: Int, timeoutMs: Int): String {
         requireRuntimeActive()
-        return nativePjlIdentityId(host = host, port = port, timeoutMs = timeoutMs)
+        return nativePjlIdentityIdJson(host = host, port = port, timeoutMs = timeoutMs)
     }
 
     fun pjlProbe(
