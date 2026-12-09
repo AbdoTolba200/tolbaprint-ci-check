@@ -113,8 +113,21 @@ fn serve(listener: TcpListener, posts: Arc<AtomicUsize>) {
     }
 }
 
+/// The engine's answer registry is process-global (fingerprint_answers::begin / end) and cargo runs a
+/// binary's tests on parallel threads, so one test's end() can clear the registry between another's
+/// probe and its lookup. Gate run 48287191688 failed exactly that way: the probe's own evidence showed
+/// the IPP answer had arrived and had been posted to, and the lookup then found no kind for the port.
+/// The three tests that drive the registry hold this lock for their whole body.
+fn registry_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+    LOCK.get_or_init(|| std::sync::Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 #[test]
 fn an_ipp_printer_with_a_web_page_is_asked_noted_and_banded_by_the_ordinary_probe() {
+    let _registry = registry_lock();
     let listener = TcpListener::bind((HOST, 0)).expect("a free port on loopback");
     let port = listener.local_addr().expect("a bound address").port();
     let posts = Arc::new(AtomicUsize::new(0));
@@ -223,6 +236,7 @@ fn serve_web_only(listener: TcpListener) {
 
 #[test]
 fn a_device_that_answers_nothing_is_unknown_and_is_not_offered_as_a_printer() {
+    let _registry = registry_lock();
     // The other side of the band boundary from the IPP case above. A socket that is open and silent
     // is the commonest thing a scan meets, and it must not read as a printer: no answer is noted, no
     // IPP evidence is claimed, and the band stays UNKNOWN_DEVICE.
@@ -291,6 +305,7 @@ fn a_device_that_answers_nothing_is_unknown_and_is_not_offered_as_a_printer() {
 
 #[test]
 fn a_web_page_without_an_ipp_answer_is_not_a_printer_band() {
+    let _registry = registry_lock();
     // The state the "real printer state" claim rests on besides silence: a device that answers HTTP
     // and nothing else. It must not be banded as a printer and must not carry an IPP attribute
     // answer, because a web server that 404s a POST has told us nothing about printing.
