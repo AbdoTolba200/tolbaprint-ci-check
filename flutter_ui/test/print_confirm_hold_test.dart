@@ -247,7 +247,8 @@ void main() {
     expect(printButton(tester).onPressed, isNull,
         reason: 'dispatching is not the end: the PIN store and the gate stay');
 
-    // The engine reports the job sent: Print comes back, the card keeps the result.
+    // The engine reports the job sent: the card keeps the result and the screen stops offering
+    // controls for a job that has left the app.
     holdState = 'DISPATCHED';
     await advance(tester, 3);
     expect(cardTitle(tester), undoHoldText('en', 'dispatchedTitle'));
@@ -259,6 +260,11 @@ void main() {
     expect(find.byKey(const ValueKey('hold-window-5')), findsNothing,
         reason: 'the window choice is for the next send; under a card that reports this one it read as '
             'an undo promise for a job that had already left the app');
+    // The PIN is cleared on send and never saved, so the card under a dispatched job held only an
+    // empty field and a live eye: a control for a job the printer already has. It goes away with the
+    // action bar. The printer summary stays, because that is information, not a control.
+    expect(find.byKey(const ValueKey('secure-print-pin')), findsNothing,
+        reason: 'no PIN field under a job that has already gone');
     expect(cleared, greaterThan(0), reason: 'the PIN store is released when the job is over');
     await advance(tester, 5);
   });

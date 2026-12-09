@@ -1995,21 +1995,28 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                           : AppSection.printSetup),
                     ),
                   ],
-                  // Secure print (IPP only). Hidden entirely when unsupported.
-                  if (_flags.securePrintPin) ...[
+                  // Secure print (IPP only). Hidden entirely when unsupported, and gone once the card
+                  // holds a dispatched job: the PIN is cleared on send and is never saved, so what would
+                  // be left under a finished job is an empty field and a live eye - controls for a job the
+                  // printer already has. Settings that can still be read stay on the screen (the printer
+                  // summary above is information); a card whose whole content is a control goes away.
+                  if (_flags.securePrintPin &&
+                      _cardKind != UndoHoldKind.dispatched) ...[
                     const SizedBox(height: 16),
                     if (securePrintFieldAvailable(
                         flags: _flags, protocol: _draftValue(draft, 'protocol', 'AUTO')))
                       SecurePrintCard(controller: _pinController, enabled: !_submitting)
                     else
                       const SecurePrintNeedsIppNote(),
-                    if ((_release?.message ?? '').isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        _release!.message,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ],
+                  ],
+                  // The engine's own sentence about the hold belongs to the job, not to the PIN card,
+                  // so it stays on the screen when that card goes.
+                  if (_flags.securePrintPin && (_release?.message ?? '').isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      _release!.message,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
                   ],
                   // Real submit failure — retry-safe, button stays enabled.
                   if ((_submitError ?? '').isNotEmpty) ...[
