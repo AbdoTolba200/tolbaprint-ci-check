@@ -14,8 +14,10 @@ import org.junit.Test
  * warning, which is worse than the mismatch it was added to catch, and a gate that refuses silently
  * would leave the person with a dead button and no sentence.
  *
- * What this file does not prove: that submitPrintPlan calls the gate. That is the wiring half and it
- * needs an instrumented submit carrying a blocking finding.
+ * What this file proves about the wiring: DocumentPlanReviewTest reads the host source and asserts the
+ * submit path answers with this gate's refusal, read before the plan is built. What neither file proves:
+ * that a real submit was watched refusing on a device. That needs an instrumented submit carrying a
+ * blocking finding.
  */
 class PrintSubmitGuardTest {
 

@@ -4952,9 +4952,13 @@ class FlutterFrontendActivity : FlutterActivity() {
             call.argument<Boolean>(FlutterUiBridgeContract.ARG_OFFICE_TEXT_APPROVED)
 
         val review = documentPlanReview(printer, session, call.arguments as? Map<*, *> ?: emptyMap<Any, Any>())
-        if (review["compatible"] == false) {
+        // 32.5: the refusal the review already decided is the refusal the send answers with, rather than a
+        // second decision made here from the same list. It names every blocking finding and no warning, so
+        // a low-toner note cannot read as the reason a job was stopped.
+        val planRefusal = review["refusal"] as? String
+        if (planRefusal != null) {
             return mapOf("submitted" to false, "error" to "PRINT_SETTINGS_INCOMPATIBLE", "review" to review,
-                "message" to (review["findings"] as? List<*>)?.joinToString("\n"))
+                "message" to planRefusal)
         }
 
         val needsFiltering = session.pageSelectionSupported &&
