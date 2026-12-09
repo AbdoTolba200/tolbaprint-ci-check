@@ -86,6 +86,19 @@ print("%s|%s|stage=%s job=%s acceptedAs=%s at=%s evidence=%s submitted=%s units=
 # so the timeline is complete in the artifact and readable in the log. A milestone is a row: the
 # device first holding the job, the journal first saying PRINTING, and the terminal state on both
 # sides.
+# The screenshot set a person asked for, in the order a person meets them. A capture is evidence, never
+# an assertion: a screen that did not open leaves a missing file and a line in the log, not a red run.
+# The run id is in every name, so a picture can always be traced to the run that produced it.
+capture() {
+  local label="$1" what="$2"
+  shot "$label" || true
+  if [ -s "$ARTIFACTS/$label.png" ]; then
+    record "shot-$label" PASS "artifacts/$label.png - $what"
+  else
+    echo "[job] no screenshot for $label: the device did not answer screencap ($what)"
+  fi
+}
+
 poll_job_states() {
   local step="$1" seconds="${2:-300}" i stage jid appline dev line last=""
   local saw=0 printing=0 polls=0 unreachable=0 laststage=""
@@ -145,6 +158,11 @@ device held no job $jid at all ($dev): the app is reporting a state the printer 
         record "$step-printing-before-the-device" PASS "the journal's first PRINTING at t=${i}s \
 came with the device answering $dev"
       fi
+      # The card while the journal says PRINTING: the movement the user asked to see, as a picture. The
+      # card follows the journal on its own 2s poll, so give it that beat before the shutter.
+      sleep 3
+      capture "${GITHUB_RUN_ID:-local}-03-card-printing" \
+        "the confirmation card while the journal says PRINTING"
     fi
     case "$stage" in
       COMPLETED|FAILED) break ;;
@@ -174,6 +192,16 @@ $SIM_DEVICE_HOST:$SIM_PORT on any of the $polls polls, so this run says nothing 
     fail "$step" "the job reached no terminal state in ${seconds} polls of 2s: $appline (device: \
 $dev). The last lines are in artifacts/job-states.txt.$note"
   fi
+  # The card learns the printer's answer on its own poll, so give it that beat instead of reading the
+  # screen the instant the journal settles: this is the app's cadence, not a weakened check.
+  waited=0
+  while [ "$waited" -lt 20 ]; do
+    if has_text "$JOB_CONFIRMED_AR" > /dev/null 2>&1 || has_text "$JOB_CONFIRMED_EN" > /dev/null 2>&1; then
+      break
+    fi
+    sleep 2
+    waited=$((waited + 2))
+  done
   if ! has_text "$JOB_CONFIRMED_AR" > /dev/null 2>&1 && ! has_text "$JOB_CONFIRMED_EN" > /dev/null 2>&1; then
     fail "$step-screen" "the journal and the device agree the job finished, but the screen does not \
 say the state came from the printer (no \"$JOB_CONFIRMED_AR\" / \"$JOB_CONFIRMED_EN\")"
@@ -221,6 +249,21 @@ fi
 pass setup "the printer was created through the app's own repository call and made the default, and \
 the print settings loaded for it: setup for this scenario, proof of nothing - the journey scenario \
 owns the add-form row"
+capture "${GITHUB_RUN_ID:-local}-02-setup-real-values" \
+  "the setup screen with the printer's real values"
 confirm_and_start setup
 poll_job_states job 150
+capture "${GITHUB_RUN_ID:-local}-04-card-confirmed" \
+  "the confirmation card, confirmed by the printer, with the evidence sentence"
+# The rest of the set, in the order a person meets it. Best effort on purpose: the job above is what this
+# scenario proves, and a tab that does not open must not turn a proven job into a red run.
+ui tap-desc "Printers" > /dev/null 2>&1 || true
+sleep 2
+capture "${GITHUB_RUN_ID:-local}-01-printer-found" "the printer the app found, under its own name"
+ui tap-text "$SEED_PRINTER_NAME" > /dev/null 2>&1 || true
+sleep 2
+capture "${GITHUB_RUN_ID:-local}-05-printer-details" "the printer's details: its image and its supplies"
+ui tap-desc "Jobs" > /dev/null 2>&1 || true
+sleep 2
+capture "${GITHUB_RUN_ID:-local}-06-job-in-history" "the job in the history with its state"
 echo "PASS job"
