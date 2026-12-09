@@ -248,7 +248,9 @@ void main() {
     await advance(tester, 3);
     expect(cardTitle(tester), undoHoldText('en', 'dispatchedTitle'));
     expect(printButton(tester).onPressed, isNotNull);
-    expect(find.byKey(const ValueKey('hold-window-5')), findsOneWidget);
+    expect(find.byKey(const ValueKey('hold-window-5')), findsNothing,
+        reason: 'the window choice is for the next send; under a card that reports this one it read as '
+            'an undo promise for a job that had already left the app');
     expect(cleared, greaterThan(0), reason: 'the PIN store is released when the job is over');
     await advance(tester, 5);
   });

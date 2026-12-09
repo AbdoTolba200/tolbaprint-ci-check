@@ -2099,7 +2099,13 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                       pfs(l10n.localeName, 'jobNoHoldNote'),
                       style: Theme.of(context).textTheme.labelSmall,
                     ),
-                  ] else if (_holdId == null) ...[
+                  ] else if (_holdId == null && _cardHoldId == null) ...[
+                    // Not under a card. The chips below are the window for the NEXT send, but sitting
+                    // under "The job was sent" or "Confirmed by printer" they read as this job's undo
+                    // promise, and there is no undo once the send has left the app. Gate run
+                    // 48303275781's confirmed capture had them under a finished job, which is what
+                    // "the undo window goes when printing starts" means in practice: the card holds
+                    // the result, the setting comes back when the card is dismissed.
                     const SizedBox(height: 16),
                     Text(undoHoldText(l10n.localeName, 'holdWindowLabel'),
                         style: const TextStyle(fontWeight: FontWeight.w700)),
