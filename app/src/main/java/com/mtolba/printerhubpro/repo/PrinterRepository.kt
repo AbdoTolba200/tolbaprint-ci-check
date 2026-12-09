@@ -1102,7 +1102,7 @@ class PrinterRepository(
      * just sent. Null when the journal holds nothing under that key: absent is not a stage.
      */
     fun journalEntry(submissionKey: String): JobCheckpoint? =
-        if (submissionKey.isBlank()) null else jobJournal.get(submissionKey)
+        if (submissionKey.isBlank()) null else jobJournal.newest(submissionKey)
 
     fun jobGroupStatus(submissionKey: String): GroupStatus? {
         val checkpoint = jobJournal.get(submissionKey) ?: return null

@@ -879,6 +879,19 @@ class JobCheckpointJournal(
      * same millisecond - which the send path does, its writes are microseconds apart - must not let a stale
      * in-memory entry win a tie and move a checkpoint backwards.
      */
+    /**
+     * 34.2: the entry for [key] as the whole process knows it, memory and file together.
+     *
+     * Every repository instance keeps its own map over the one file (see the companion comment), and the
+     * send and the printer's answers do not always come through the same instance: the live-status
+     * service writes ACCEPTED, PRINTING and COMPLETED. A reader that asked only its own map answered
+     * "no journal entry" for a job the file plainly held, which is how the confirmation card sat on
+     * "The job was sent" through the whole run while the file said PRINTING and then COMPLETED (gate run
+     * 48296252438). This is the same comparison the mutators already use: the newer copy wins, and the
+     * file wins a tie, because the writer that moved the stage on is the one holding it.
+     */
+    fun newest(key: String): JobCheckpoint? = synchronized(lock) { freshest(key) }
+
     private fun freshest(key: String): JobCheckpoint? {
         val here = items[key]
         val disk = runCatching { store.load() }.getOrDefault(emptyList()).lastOrNull { it.idempotencyKey == key }

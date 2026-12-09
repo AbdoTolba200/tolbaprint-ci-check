@@ -178,8 +178,15 @@ object UndoHoldRegistry {
             st.name, e.failureCode, e.failureKey, remaining, e.label, e.printerName, e.failureMessage
         )
         val key = e.submissionKey
-        if (key.isBlank() || journalLookup == null) return base
-        val cp = journalLookup(key) ?: return base
+        if (key.isBlank() || journalLookup == null) {
+            logFollowOnce(holdId, "no journal key recorded for hold $holdId (state=${st.name})")
+            return base
+        }
+        val cp = journalLookup(key)
+        if (cp == null) {
+            logFollowOnce(holdId, "the journal has no entry for key $key (hold $holdId, state=${st.name})")
+            return base
+        }
         return base + mapOf(
             "journalStage" to cp.stage.name,
             "journalDetail" to cp.detail,
@@ -188,6 +195,13 @@ object UndoHoldRegistry {
                 cp.acceptanceReplies.lastOrNull { it.printerJobId.isNotBlank() }?.printerJobId ?: ""
             )
         )
+    }
+
+    /** Holds already reported as unable to follow the journal, so a 2s poll does not write 30 lines. */
+    private val followLogged = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    private fun logFollowOnce(holdId: String, line: String) {
+        if (followLogged.add(holdId)) android.util.Log.w("UndoHold", line)
     }
 
     /** Records the journal key of the job a hold dispatched. Called by the dispatch itself, never guessed. */
