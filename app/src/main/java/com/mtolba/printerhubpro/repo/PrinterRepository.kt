@@ -4,6 +4,7 @@ import com.mtolba.printerhubpro.printing.withStoredVerdictIfMissing
 import com.mtolba.printerhubpro.printing.JobSettingLimits
 import com.mtolba.printerhubpro.printing.JobSettingsRefused
 import com.mtolba.printerhubpro.printing.OfficeRefused
+import com.mtolba.printerhubpro.printing.PrintRefused
 import com.mtolba.printerhubpro.printing.IppLayoutCapabilities
 import com.mtolba.printerhubpro.printing.HeldJobsView
 import com.mtolba.printerhubpro.printing.JobSettingsRequest
@@ -4496,9 +4497,15 @@ class PrinterRepository(
             val protocols = fallbackSequence(printer, protocol, currentSettings?.vendorFallbackEnabled ?: true, safePayload.requestTraceId)
             logPipeline(submissionId, "protocol sequence=${protocols.joinToString(">") { it.name }}")
             runCatching {
-                if (protocols.isEmpty()) error(NO_PROTOCOL_KNOWN_MESSAGE)
-                paperPreflightMessage(printer, safePayload)?.let { error(it) }
-                securePrintRefusal(printer, safePayload)?.let { error(it) }
+                if (protocols.isEmpty()) {
+                    throw PrintRefused(PrintRefused.NO_PROTOCOL_KNOWN, NO_PROTOCOL_KNOWN_MESSAGE)
+                }
+                paperPreflightMessage(printer, safePayload)?.let {
+                    throw PrintRefused(PrintRefused.PAPER_PREFLIGHT, it)
+                }
+                securePrintRefusal(printer, safePayload)?.let {
+                    throw PrintRefused(PrintRefused.SECURE_PRINT, it)
+                }
                 var used: PrinterProtocol? = null
                 var lastError: Throwable? = null
                 var retried = false
@@ -4577,6 +4584,14 @@ class PrinterRepository(
                             fileSizeBytes = text.toByteArray().size.toLong(),
                             payload = trackedPayload
                         )
+                    }
+                    // 11.5: printText's three preflight refusals - no protocol known, a paper preflight it
+                    // cannot pass, a secure-print requirement it cannot meet - are decisions the app made
+                    // before anything was transmitted. They share PrintRefused with the Office route and with
+                    // the transport limits, so they take the same road: no FAILED row, no tracking record
+                    // marked failed, and no IPP error code read out of a sentence the app wrote itself.
+                    is PrintRefused -> {
+                        logRefusal(submissionKey, submissionId, "submission refused before send: reason=${cause.code}")
                     }
                     else -> {
                         logPipeline(submissionId, "submission finished status=FAILED error=${cause.message ?: cause.javaClass.simpleName}")
@@ -4844,9 +4859,15 @@ class PrinterRepository(
             val protocols = fallbackSequence(printer, protocol, currentSettings?.vendorFallbackEnabled ?: true, safePayload.requestTraceId)
             logPipeline(submissionId, "protocol sequence=${protocols.joinToString(">") { it.name }}")
             runCatching {
-                if (protocols.isEmpty()) error(NO_PROTOCOL_KNOWN_MESSAGE)
-                paperPreflightMessage(printer, safePayload)?.let { error(it) }
-                securePrintRefusal(printer, safePayload)?.let { error(it) }
+                if (protocols.isEmpty()) {
+                    throw PrintRefused(PrintRefused.NO_PROTOCOL_KNOWN, NO_PROTOCOL_KNOWN_MESSAGE)
+                }
+                paperPreflightMessage(printer, safePayload)?.let {
+                    throw PrintRefused(PrintRefused.PAPER_PREFLIGHT, it)
+                }
+                securePrintRefusal(printer, safePayload)?.let {
+                    throw PrintRefused(PrintRefused.SECURE_PRINT, it)
+                }
                 // 7f: past the preflight the document is really going out, so this is the moment the
                 // decision is linked. Update only; a missing record never blocks the print.
                 // 7f9: when the caller named its decision, that exact row is stamped instead of guessing.
@@ -4985,8 +5006,11 @@ class PrinterRepository(
                     // no IPP error code read out of text that was never the printer's answer. The refusal
                     // travels back in the Result, where BridgeErrors.codeOf turns it into the code the screen
                     // words - the way the guard's own refusals already go out.
-                    is OfficeRefused -> {
-                        logRefusal(submissionKey, submissionId, "submission refused before send: office reason=${cause.code}")
+                    // 11.5/11.6: OfficeRefused is now one of several PrintRefused types, and this case is the
+                    // one place a refused submit stops - the Office route, printText's preflights, the transport
+                    // limits and the rotation refusal all arrive here.
+                    is PrintRefused -> {
+                        logRefusal(submissionKey, submissionId, "submission refused before send: reason=${cause.code}")
                     }
                     else -> {
                         logPipeline(
@@ -5085,9 +5109,15 @@ class PrinterRepository(
             val protocols = fallbackSequence(printer, protocol, currentSettings?.vendorFallbackEnabled ?: true, safePayload.requestTraceId)
             logPipeline(submissionId, "protocol sequence=${protocols.joinToString(">") { it.name }}")
             runCatching {
-                if (protocols.isEmpty()) error(NO_PROTOCOL_KNOWN_MESSAGE)
-                paperPreflightMessage(printer, safePayload)?.let { error(it) }
-                securePrintRefusal(printer, safePayload)?.let { error(it) }
+                if (protocols.isEmpty()) {
+                    throw PrintRefused(PrintRefused.NO_PROTOCOL_KNOWN, NO_PROTOCOL_KNOWN_MESSAGE)
+                }
+                paperPreflightMessage(printer, safePayload)?.let {
+                    throw PrintRefused(PrintRefused.PAPER_PREFLIGHT, it)
+                }
+                securePrintRefusal(printer, safePayload)?.let {
+                    throw PrintRefused(PrintRefused.SECURE_PRINT, it)
+                }
                 uris.forEachIndexed { index, uri ->
                     val bytes = resolver.openInputStream(uri)?.use { it.readFully() } ?: error("Cannot read file")
                     val name = guessFileName(uri, index)
@@ -5173,8 +5203,8 @@ class PrinterRepository(
                     }
                     // 50.89: the same throw site as the prepared-files path - sendFileByProtocol refuses an
                     // Office file whose route is REFUSED - so the same rule holds here, for the same reason.
-                    is OfficeRefused -> {
-                        logRefusal(submissionKey, submissionId, "submission refused before send: office reason=${cause.code}")
+                    is PrintRefused -> {
+                        logRefusal(submissionKey, submissionId, "submission refused before send: reason=${cause.code}")
                     }
                     else -> {
                         logPipeline(submissionId, "submission finished status=FAILED error=${cause.message ?: cause.javaClass.simpleName}")
@@ -7069,7 +7099,7 @@ class PrinterRepository(
                         key,
                         if (outcome.isSuccess) QueuedJobState.DONE else QueuedJobState.FAILED
                     )
-                    if (outcome.exceptionOrNull() is OfficeRefused) printJobQueue.purgeFinished()
+                    if (outcome.exceptionOrNull() is PrintRefused) printJobQueue.purgeFinished()
                     if (outcome.isSuccess && sendStartedAtMs != null) {
                         com.mtolba.printerhubpro.printing.QueueRuntime.recordSendFinished(
                             printerId, System.currentTimeMillis() - sendStartedAtMs
@@ -7084,11 +7114,11 @@ class PrinterRepository(
                     // print: a sample that cannot be written costs a sample, not a job.
                     runCatching {
                         // 50.89: a refusal produced no outcome to learn from, so it produces no sample.
-                        // Recording it as succeeded=false with failureCode "OfficeRefused" taught the decision
+                        // Recording it as succeeded=false under the refusal's own type name taught the decision
                         // weights that a printer failed a job it was never asked to do - the history row's
                         // false claim, one surface over and worse, because this one changes what the app
                         // believes about the printer.
-                        if (outcome.exceptionOrNull() is OfficeRefused) return@runCatching
+                        if (outcome.exceptionOrNull() is PrintRefused) return@runCatching
                         val atMs = System.currentTimeMillis()
                         printUsageStore.record(
                             com.mtolba.printerhubpro.printing.PrintUsageLearning.Outcome(
@@ -7861,7 +7891,8 @@ class PrinterRepository(
     private fun rotateForDirectPath(bytes: ByteArray, degrees: Int, displayName: String): ByteArray =
         when (val outcome = PdfPageRotator.rotate(bytes, degrees)) {
             is PdfPageRotator.Outcome.Rotated -> outcome.bytes
-            is PdfPageRotator.Outcome.Refused -> throw IllegalStateException(
+            is PdfPageRotator.Outcome.Refused -> throw PrintRefused(
+                PrintRefused.ROTATION,
                 "تعذر تدوير \"$displayName\" (${outcome.code})"
             )
         }

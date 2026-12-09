@@ -8,12 +8,16 @@ import org.junit.Test
 /**
  * Mandatory reliability tests (E): payload hygiene. Sane per-transport byte limits,
  * clear errors, and no silent resend of a partially-sent document.
+ *
+ * 11.6: these refusals are thrown as PrintRefused rather than IllegalArgumentException, because a payload
+ * the transport cannot carry is the app refusing the job, not a fault in the caller's arguments - and the
+ * history must not record it as a printer failure. The messages these tests assert are unchanged.
  */
 class TransportPayloadHygieneTest {
 
     @Test
     fun `empty payload is refused before any connection`() {
-        val thrown = assertThrows(IllegalArgumentException::class.java) {
+        val thrown = assertThrows(PrintRefused::class.java) {
             TransportPayloadLimits.validateOutgoingPayload(
                 bytes = ByteArray(0),
                 isBluetooth = false,
@@ -25,7 +29,7 @@ class TransportPayloadHygieneTest {
 
     @Test
     fun `bluetooth has the tightest sane limit`() {
-        val thrown = assertThrows(IllegalArgumentException::class.java) {
+        val thrown = assertThrows(PrintRefused::class.java) {
             TransportPayloadLimits.validateOutgoingPayload(
                 bytes = ByteArray(9 * 1024 * 1024),
                 isBluetooth = true,
@@ -45,7 +49,7 @@ class TransportPayloadHygieneTest {
             framingRepetitions = 3
         )
         // ...but the same on Bluetooth (8 MiB) must be refused with the total shown.
-        val thrown = assertThrows(IllegalArgumentException::class.java) {
+        val thrown = assertThrows(PrintRefused::class.java) {
             TransportPayloadLimits.validateOutgoingPayload(
                 bytes = ByteArray(5 * 1024 * 1024),
                 isBluetooth = true,
@@ -60,7 +64,7 @@ class TransportPayloadHygieneTest {
 
     @Test
     fun `oversized network payload is refused with a clear error`() {
-        val thrown = assertThrows(IllegalArgumentException::class.java) {
+        val thrown = assertThrows(PrintRefused::class.java) {
             TransportPayloadLimits.validateOutgoingPayload(
                 bytes = ByteArray(65 * 1024 * 1024),
                 isBluetooth = false,

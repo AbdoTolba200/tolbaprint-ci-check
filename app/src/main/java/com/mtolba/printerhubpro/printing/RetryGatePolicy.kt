@@ -1,6 +1,7 @@
 package com.mtolba.printerhubpro.printing
 
 import com.mtolba.printerhubpro.model.PrintPayload
+import com.mtolba.printerhubpro.repo.UnidentifiedPrinterRefused
 
 /** What the journal says about the original send of a job the user wants to retry. */
 sealed class RetryGate {
@@ -112,6 +113,26 @@ object RetryGatePolicy {
     fun reprintPayload(original: PrintPayload?, defaults: PrintPayload): PrintPayload =
         (original ?: defaults).copy(requestTraceId = "")
 
-    /** A refusal that asks the user to decide is not a failed job and must not create a history row. */
-    fun shouldRecordFailedJob(error: Throwable): Boolean = error !is InterruptedSendException
+    /**
+     * A refusal that asks the user to decide is not a failed job and must not create a history row.
+     *
+     * 11.7 named the refusals one by one, because the only ancestor they shared was IllegalStateException,
+     * and that is also what a genuine local failure looks like (`error("...")`): excluding the ancestor
+     * would have swallowed real failures. 11.5 gave the refusals a type of their own - PrintRefused, thrown
+     * at every site where the app refuses a job before anything reaches a printer, with OfficeRefused as its
+     * subclass - so that ancestor is now worth excluding, and the last check below cannot fall behind the
+     * next refusal somebody adds.
+     *
+     * Every one of these is thrown before anything reached a printer, so a row written for one of them would
+     * say FAILED about a send nobody attempted, and registerFailure would then read an IPP error code out of
+     * a sentence the app wrote itself. The reprint path at PrinterRepository.kt:5469 is the caller, and it is
+     * the only one.
+     */
+    fun shouldRecordFailedJob(error: Throwable): Boolean =
+        error !is InterruptedSendException &&
+            error !is JobSettingsRefused &&
+            error !is PrinterSendsFrozenRefused &&
+            error !is UnidentifiedPrinterRefused &&
+            error !is PrintDecisionChangedException &&
+            error !is PrintRefused
 }

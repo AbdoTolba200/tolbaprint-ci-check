@@ -474,14 +474,15 @@ object TransportPayloadLimits {
         framingRepetitions: Int = 1
     ) {
         if (bytes.isEmpty()) {
-            throw IllegalArgumentException("Print payload is empty — nothing was sent.")
+            throw PrintRefused(PrintRefused.PAYLOAD_EMPTY, "Print payload is empty — nothing was sent.")
         }
         val repetitions = framingRepetitionCount(framingRepetitions)
         val totalBytes = bytes.size.toLong() * repetitions
         val maxBytes = maxBytes(isBluetooth, isUsb)
         if (totalBytes > maxBytes) {
             val label = transportLabel(isBluetooth, isUsb)
-            throw IllegalArgumentException(
+            throw PrintRefused(
+                PrintRefused.PAYLOAD_TOO_LARGE,
                 "Print payload too large for $label transport: $totalBytes bytes " +
                     "(document ${bytes.size} x $repetitions) exceeds the $maxBytes-byte limit. " +
                     "Split the document or reduce the page range."

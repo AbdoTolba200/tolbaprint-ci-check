@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
 import com.mtolba.printerhubpro.core.PrinterKnowledgeCatalog
+import com.mtolba.printerhubpro.core.photo.PrinterPhotoIdentity
+import com.mtolba.printerhubpro.core.photo.PrinterPhotoIdentityRules
 import com.mtolba.printerhubpro.model.PrinterDevice
 import java.io.File
 import java.net.HttpURLConnection
@@ -87,14 +89,25 @@ object PrinterVisualProfileBuilder {
         val match = profilesCatalog.match(printer, knowledgeCatalog)
         val profile = match.profile
         // 46.1 (owner decision, 2026-12-05): the only model photo this profile may show is the one the catalog
-        // itself vouches for. A catalog candidate URL is not enough - the entry has to carry a named source, a
-        // licence, a verification date and a confidence above "unverified".
-        val verifiedCatalogImage = PrinterImagePlaceholder.verifiedCatalogImage(printer, knowledgeCatalog)
-        val image = resolveImage(context, printer, match, deviceIconCandidates, verifiedCatalogImage)
+        // itself vouches for, with the provenance that earned it. A catalog candidate URL is not enough.
+        val vouchedImage = PrinterImagePlaceholder.vouchedEvidence(printer, knowledgeCatalog)
+        // 46.4: what the device says about itself is the only authority for what to look up. modelHint is the
+        // reported make-and-model; brandHint is the MFG field when the device exposes one. A generic string yields
+        // no candidates, so a look-up that could not be made is distinguishable from one that found nothing.
+        val identity = PrinterPhotoIdentityRules.derive(
+            model = printer.modelHint,
+            mfg = printer.brandHint,
+            mdl = printer.modelHint
+        )
+        val image = resolveImage(context, printer, match, deviceIconCandidates, vouchedImage, identity)
+        // A network answer is "trusted" at best, and "representative" when the only thing that tied it was the
+        // device's own string. It is never "official": that word is the catalog's, and it is earned by provenance
+        // rather than by a fetch having succeeded.
+        val imageSource = PrinterImagePlaceholder.clampSource(image.source, vouchedImage != null)
         val showable = PrinterImagePlaceholder.mayShow(
-            source = image.source,
+            source = imageSource,
             localPath = image.localPath,
-            catalogVouches = verifiedCatalogImage != null
+            catalogVouches = vouchedImage != null
         )
 
         // Nothing showable is handed over as a path or a URL: the UI gets the placeholder slot instead, so an
@@ -104,14 +117,23 @@ object PrinterVisualProfileBuilder {
             // A remote URL travels only for the catalog image the catalog vouches for. Anything else may be fetched
             // and rendered by a client that ignores showImage, which is the one way an unvouched photo could still
             // reach the screen.
-            "remoteUrl" to image.remoteUrl.takeIf { showable && image.source == "official" },
-            "source" to image.source,
+            "remoteUrl" to image.remoteUrl.takeIf { showable && imageSource == "official" },
+            "source" to imageSource,
+            // What stands behind the answer: the catalogue's title for the model, the string that tied it, the
+            // licence it is shown under, and the date a person checked it. Empty keys rather than invented values
+            // when a source has none, so a client can tell "no licence recorded" from "licensed".
+            "evidence" to image.evidence,
             "matchConfidence" to match.matchConfidence.takeIf { match.profile != null },
             "isVerifiedModel" to (image.isVerifiedModel && showable),
             "isRepresentative" to (image.isRepresentative && showable),
             "label" to buildImageLabel(printer)
         )
-        imageMap.putAll(PrinterImagePlaceholder.slot(showable))
+        imageMap.putAll(
+            PrinterImagePlaceholder.slot(
+                showImage = showable,
+                absence = image.absence ?: PrinterImagePlaceholder.Absence.NO_MODEL_REPORTED
+            )
+        )
 
         val modelProfileMap = mapOf(
             "id" to (profile?.id ?: ""),
@@ -140,7 +162,11 @@ object PrinterVisualProfileBuilder {
         val remoteUrl: String?,
         val source: String,
         val isVerifiedModel: Boolean,
-        val isRepresentative: Boolean
+        val isRepresentative: Boolean,
+        /** Why there is no photograph, when there is none. Never defaulted upward to another state's sentence. */
+        val absence: PrinterImagePlaceholder.Absence? = null,
+        /** Source title, the string that tied the answer, licence, verification date. */
+        val evidence: Map<String, Any?> = emptyMap()
     )
 
     /**
@@ -161,7 +187,8 @@ object PrinterVisualProfileBuilder {
         printer: PrinterDevice,
         match: ModelProfilesCatalog.MatchResult,
         deviceIconCandidates: List<String>,
-        verifiedCatalogImage: String?
+        vouchedImage: PrinterImagePlaceholder.VouchedImage?,
+        identity: PrinterPhotoIdentity
     ): ImageResolution {
         val registry = loadRegistryEntry(context, printer.id)
         val candidateUrl = printer.catalogImageUrl.trim().takeIf { it.isNotBlank() }
@@ -171,7 +198,8 @@ object PrinterVisualProfileBuilder {
         }.orEmpty()
         val registryFileOk = registryPath.isNotBlank() && File(registryPath).isFile
 
-        // 1) Cached automatic image (device/official/trusted/representative).
+        // 1) Cached automatic image (device/official/trusted/representative). Offline-safe by design: the answer
+        //    for a printer seen before comes off the device, with the provenance recorded when it was fetched.
         if (registryFileOk && registrySource.isNotEmpty() &&
             registrySource != "user" && registrySource != "none"
         ) {
@@ -180,7 +208,15 @@ object PrinterVisualProfileBuilder {
                 remoteUrl = candidateUrl,
                 source = registrySource,
                 isVerifiedModel = registry?.optBoolean("isVerifiedModel", false) == true,
-                isRepresentative = registrySource == "representative"
+                isRepresentative = registrySource == "representative",
+                evidence = mapOf(
+                    "provenance" to registrySource,
+                    "cacheHit" to true,
+                    "sourceTitle" to registry?.optString("sourceTitle").orEmpty(),
+                    "tiedBy" to registry?.optString("tiedBy").orEmpty(),
+                    "licence" to registry?.optString("licence").orEmpty(),
+                    "checkedAt" to registry?.optString("checkedAt").orEmpty()
+                )
             )
         }
 
@@ -196,41 +232,75 @@ object PrinterVisualProfileBuilder {
                 }.getOrNull() ?: continue
                 saveRegistryEntry(
                     context, printer.id, downloaded.absolutePath,
-                    source = "device", matchConfidence = 0.0, isVerifiedModel = false
+                    source = "device", matchConfidence = 0.0, isVerifiedModel = false,
+                    tiedBy = identity.deviceModel
                 )
                 return ImageResolution(
                     localPath = downloaded.absolutePath,
                     remoteUrl = iconUrl,
                     source = "device",
                     isVerifiedModel = false,
-                    isRepresentative = false
+                    isRepresentative = false,
+                    evidence = mapOf(
+                        "provenance" to "device",
+                        "sourceUrl" to iconUrl,
+                        "tiedBy" to identity.deviceModel
+                    )
                 )
             }
 
             // 3) Download once, and only the image the catalog itself vouches for. A candidate URL the catalog
             //    cannot vouch for is never downloaded: 46.1 keeps an unlicensed or unconfirmed model photo off
             //    the screen, so the chain falls through to the placeholder instead of trying the next URL.
-            if (verifiedCatalogImage != null) {
+            if (vouchedImage != null) {
                 val downloaded = runCatching {
-                    downloadImage(context, printer.id, verifiedCatalogImage)
+                    downloadImage(context, printer.id, vouchedImage.url)
                 }.getOrNull()
                 if (downloaded != null) {
+                    val tiedBy = tiedCode(identity, vouchedImage.canonicalName)
                     saveRegistryEntry(
                         context,
                         printer.id,
                         downloaded.absolutePath,
                         "official",
                         match.matchConfidence,
-                        true
+                        true,
+                        sourceTitle = vouchedImage.canonicalName,
+                        tiedBy = tiedBy,
+                        licence = vouchedImage.licence,
+                        checkedAt = vouchedImage.checkedAt
                     )
                     return ImageResolution(
                         localPath = downloaded.absolutePath,
-                        remoteUrl = verifiedCatalogImage,
+                        remoteUrl = vouchedImage.url,
                         source = "official",
                         isVerifiedModel = true,
-                        isRepresentative = false
+                        isRepresentative = false,
+                        evidence = mapOf(
+                            "provenance" to "catalog_vouched",
+                            "sourceTitle" to vouchedImage.canonicalName,
+                            "tiedBy" to tiedBy,
+                            "licence" to vouchedImage.licence,
+                            "checkedAt" to vouchedImage.checkedAt
+                        )
                     )
                 }
+                // The catalogue holds a photo for this model and the fetch did not complete. That is not "no photo
+                // exists", so it is not recorded as an automatic miss.
+                return ImageResolution(
+                    localPath = null,
+                    remoteUrl = null,
+                    source = "none",
+                    isVerifiedModel = false,
+                    isRepresentative = false,
+                    absence = PrinterImagePlaceholder.Absence.LOOKUP_INCOMPLETE,
+                    evidence = mapOf(
+                        "provenance" to "catalog_vouched",
+                        "sourceTitle" to vouchedImage.canonicalName,
+                        "licence" to vouchedImage.licence,
+                        "checkedAt" to vouchedImage.checkedAt
+                    )
+                )
             }
 
             markAutoMiss(context, printer.id)
@@ -243,18 +313,41 @@ object PrinterVisualProfileBuilder {
                 remoteUrl = candidateUrl,
                 source = "user",
                 isVerifiedModel = registry?.optBoolean("isVerifiedModel", true) != false,
-                isRepresentative = false
+                isRepresentative = false,
+                evidence = mapOf("provenance" to "user")
             )
         }
 
-        // 5) No confirmed image: source "none"; candidate URL may still travel.
+        // 5) No photo. Which of the four absences this is depends on what actually happened, and each one gets its
+        //    own sentence: "nothing to ask about" is not "could not check", and neither is "there is nothing".
+        val absence = when {
+            !identity.canLookUp -> PrinterImagePlaceholder.Absence.NO_MODEL_REPORTED
+            throttled -> PrinterImagePlaceholder.Absence.LOOKUP_INCOMPLETE
+            candidateUrl != null -> PrinterImagePlaceholder.Absence.PHOTO_NOT_LICENSED
+            else -> PrinterImagePlaceholder.Absence.NO_PHOTO_IN_CATALOG
+        }
         return ImageResolution(
             localPath = null,
             remoteUrl = candidateUrl,
             source = "none",
             isVerifiedModel = false,
-            isRepresentative = false
+            isRepresentative = false,
+            absence = absence,
+            evidence = mapOf(
+                "provenance" to "none",
+                "deviceModel" to identity.deviceModel,
+                "askedCodes" to identity.codeCandidates,
+                "unvouchedCandidateUrl" to (candidateUrl ?: "")
+            )
         )
+    }
+
+    /** The code we asked about that the catalogue's own title carries, or the device's string when that tied it. */
+    private fun tiedCode(identity: PrinterPhotoIdentity, catalogTitle: String): String {
+        for (code in identity.codeCandidates) {
+            if (PrinterPhotoIdentityRules.answerTies(catalogTitle, null, identity, code)) return code
+        }
+        return identity.deviceModel
     }
 
     /**
@@ -443,7 +536,11 @@ object PrinterVisualProfileBuilder {
         path: String,
         source: String,
         matchConfidence: Double,
-        isVerifiedModel: Boolean
+        isVerifiedModel: Boolean,
+        sourceTitle: String = "",
+        tiedBy: String = "",
+        licence: String = "",
+        checkedAt: String = ""
     ) {
         val prefs = context.getSharedPreferences(REGISTRY_PREFS, Context.MODE_PRIVATE)
         val root = runCatching {
@@ -456,6 +553,10 @@ object PrinterVisualProfileBuilder {
                 .put("source", source)
                 .put("matchConfidence", matchConfidence)
                 .put("isVerifiedModel", isVerifiedModel)
+                .put("sourceTitle", sourceTitle)
+                .put("tiedBy", tiedBy)
+                .put("licence", licence)
+                .put("checkedAt", checkedAt)
                 .put("resolvedAt", System.currentTimeMillis())
         )
         prefs.edit().putString(REGISTRY_KEY, root.toString()).apply()

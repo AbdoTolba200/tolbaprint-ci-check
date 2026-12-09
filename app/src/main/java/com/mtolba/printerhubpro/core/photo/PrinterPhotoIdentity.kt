@@ -97,7 +97,14 @@ object PrinterPhotoIdentityRules {
         if (value in PLACEHOLDER_BRANDS) return null
         VENDOR_ALIASES.firstOrNull { it.first == value }?.let { return it.second }
         VENDOR_ALIASES.firstOrNull { value.startsWith(it.first) }?.let { return it.second }
-        if (Regex("^[a-z][a-z0-9 .&-]{1,40}$").matches(value)) return field!!.trim()
+        // A field that is not a known vendor is only a brand when it could plausibly be one: a short name of one or
+        // two words, no digits, and no marketing word. Otherwise "Generic Network Printer" would be read as a vendor
+        // and the screen would say the catalogue holds nothing, when nothing was ever asked.
+        val words = value.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (words.size > 2) return null
+        if (words.any { word -> word.any { it.isDigit() } }) return null
+        if (words.any { it in FAMILY_WORDS }) return null
+        if (Regex("^[a-z][a-z .&-]{1,30}$").matches(value)) return field!!.trim()
         return null
     }
 
@@ -147,8 +154,9 @@ object PrinterPhotoIdentityRules {
             // EcoTank + L3250, for catalogues that index the marketing name.
             if (codeIndex > 0 && tokens[codeIndex - 1].lowercase() in FAMILY_WORDS) add(tokens[codeIndex - 1] + code)
         }
-        add(remainder.replace(Regex("\\s+"), ""))
-        if (candidates.isEmpty() && looksLikeCode(remainder)) add(remainder)
+        // Only when nothing above produced a code: otherwise this fallback adds the whole marketing name as a
+        // candidate and the catalogue is asked about a string no catalogue indexes.
+        if (candidates.isEmpty()) add(remainder.replace(Regex("\\s+"), ""))
 
         return PrinterPhotoIdentity(deviceModel = raw, brand = brand, codeCandidates = candidates)
     }

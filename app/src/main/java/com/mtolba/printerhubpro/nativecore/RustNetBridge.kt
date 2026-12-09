@@ -2839,12 +2839,19 @@ object RustNetBridge {
     }
 
     /**
-     * §11.2: the IPP error keyword a failure text carries, or "" when it carries none. Throws
-     * [DiscoveryChannelUnavailable] when the engine is not loaded: "no error code" and "nobody
-     * could read the text" are different answers and only one of them is about the printer.
+     * §11.2: the IPP error keyword a failure text carries, or "" when there is none to be had.
+     *
+     * This used to throw [DiscoveryChannelUnavailable] when the engine was not loaded, on the reasoning that "no
+     * error code" and "nobody could read the text" are different answers. They are - but this call is made while
+     * a failure is being recorded, so throwing here replaced the caller's own answer with a discovery error: a
+     * refusal became DiscoveryChannelUnavailable, and a real send failure became a sentence about the engine.
+     * A classifier that cannot run must not take the failure path down with it, so an absent engine returns ""
+     * and the caller keeps its fallback. "" means "no code known here"; it never means the printer reported no
+     * error, and nothing downstream is allowed to read it that way ([com.mtolba.printerhubpro.repo.IppErrorCode]
+     * answers null, which is "no code", not "no error").
      */
     fun ippErrorKeyword(failureText: String): String {
-        requireIppEngine("IPP error code")
+        if (!isRuntimeLoaded()) return ""
         return nativeIppErrorKeyword(failureText)
     }
 

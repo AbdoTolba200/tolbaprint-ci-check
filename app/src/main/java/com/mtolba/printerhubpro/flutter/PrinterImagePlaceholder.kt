@@ -6,12 +6,11 @@ import java.util.Locale
 
 /**
  * 46.1, decided by the owner on 2026-12-05: no product image of a printer model ships unless its source can be
- * named, its licence permits display, and a person confirmed that the photo is that exact model. Nothing in the
- * catalog passes that bar today, so the screen shows a generic silhouette instead of a photo, and the gate is not
- * loosened to make a row look better.
+ * named, its licence permits display, and a person confirmed that the photo is that exact model.
  *
- * This object owns two things and nothing else: which image may be shown at all ([mayShow],
- * [verifiedCatalogImage]), and what the bridge tells the UI to draw when nothing may be shown ([slot]).
+ * This object owns three things and nothing else: which image may be shown at all ([mayShow],
+ * [vouchedEvidence]), what the bridge tells the UI to draw when nothing may be shown ([slot]), and the vocabulary
+ * of the ways there can be no photo ([Absence]).
  *
  * The placeholder is explicit rather than an empty slot. A blank slot reads as "still loading", and a vendor
  * drawing reads as the product; both claim something the app cannot back up. The UI receives an id to draw and a
@@ -19,18 +18,68 @@ import java.util.Locale
  */
 object PrinterImagePlaceholder {
 
-    /** Stable id the UI keys its generic printer silhouette on. Deliberately not a drawing of any vendor's printer. */
-    const val ID = "generic_printer_silhouette"
-
-    /** The slot's kind: a shape the UI draws itself, not a picture of a printer. */
-    const val KIND = "generic"
-
     /** Shown with the silhouette. It says what is missing and names no brand and no model. */
     const val LABEL_AR = "لا توجد صورة موثّقة لهذا الطراز"
     const val LABEL_EN = "No verified photo of this model"
 
     /**
-     * The catalog's own image for the model the app already names on screen, or null.
+     * Why there is no photograph. Four states with four ids and four sentences, because they are four different
+     * answers to the person reading the screen: "this printer never told us what it is", "we could not check just
+     * now", "we checked and there is nothing", "there is a photo and we may not show it".
+     *
+     * There is no default state and no fallback upward: a caller that has not decided which of the four happened
+     * cannot produce a slot at all, so a new path that forgets to say why cannot quietly inherit "nothing exists".
+     */
+    enum class Absence(
+        val id: String,
+        val kind: String,
+        val labelAr: String,
+        val labelEn: String
+    ) {
+        /** The device reported no usable model string, so no look-up was possible. Nothing was asked of anyone. */
+        NO_MODEL_REPORTED(
+            "no_model_reported",
+            "generic",
+            "لم تُبلّغ الطابعة عن طرازها، فلم يكن هناك ما يُبحث عنه",
+            "This printer did not report a model, so no photo could be looked up"
+        ),
+
+        /** A look-up was due and did not complete: offline, throttled, or the fetch failed. The catalogue is not empty. */
+        LOOKUP_INCOMPLETE(
+            "lookup_incomplete",
+            "retry",
+            "لم يتيسر التحقق من الصورة الآن",
+            "The photo could not be checked just now"
+        ),
+
+        /** The look-up completed and nothing it returned ties to this device. */
+        NO_PHOTO_IN_CATALOG(
+            "no_photo_in_catalog",
+            "generic",
+            "لا توجد صورة لهذا الطراز في الدليل",
+            "No photo of this model is in the catalogue"
+        ),
+
+        /** A photo exists for this device and the app may not display it: no licence, no source, no verification. */
+        PHOTO_NOT_LICENSED(
+            "photo_not_licensed",
+            "withheld",
+            "وُجدت صورة لهذا الطراز لكن لا يُصرَّح بعرضها",
+            "A photo of this model exists but is not cleared for display"
+        )
+    }
+
+    /** What the catalog vouches for: the image and the provenance that earned it. */
+    data class VouchedImage(
+        val url: String,
+        val source: String,
+        val licence: String,
+        val checkedAt: String,
+        val canonicalName: String
+    )
+
+    /**
+     * The catalog's own image for the model the app already names on screen, with its provenance, or null.
      *
      * Two conditions, both required:
      *  - the catalog entry has to be the model the app displays, compared on the canonical name, so a family or
@@ -41,14 +90,25 @@ object PrinterImagePlaceholder {
      * No catalog entry carries that provenance today, so this returns null for every printer. That is the owner's
      * decision rather than a gap: a source is named before a photo is shown.
      */
-    fun verifiedCatalogImage(printer: PrinterDevice, catalog: PrinterKnowledgeCatalog?): String? {
+    fun vouchedEvidence(printer: PrinterDevice, catalog: PrinterKnowledgeCatalog?): VouchedImage? {
         if (catalog == null) return null
         val shownName = printer.catalogModelName.trim()
         if (shownName.isEmpty()) return null
         val entry = catalog.bestModelMatch(printer) ?: return null
         if (!entry.canonicalName.trim().equals(shownName, ignoreCase = true)) return null
-        return entry.displayableImage
+        val url = entry.displayableImage ?: return null
+        return VouchedImage(
+            url = url,
+            source = entry.imageSource.orEmpty(),
+            licence = entry.imageLicense.orEmpty(),
+            checkedAt = entry.lastVerified.orEmpty(),
+            canonicalName = entry.canonicalName
+        )
     }
+
+    /** The URL alone, for callers that only gate on whether a vouched image exists. */
+    fun verifiedCatalogImage(printer: PrinterDevice, catalog: PrinterKnowledgeCatalog?): String? =
+        vouchedEvidence(printer, catalog)?.url
 
     /**
      * Whether an image may be drawn at all.
@@ -68,14 +128,25 @@ object PrinterImagePlaceholder {
     }
 
     /**
-     * The keys the bridge adds to the visual profile's `image` block. When an image shows, the placeholder keys are
-     * present and null, so a client reads one shape either way.
+     * The source label an answer is allowed to carry. A network answer is trusted at best, and representative when
+     * the only thing that tied it was the device's own string; "official" is the catalogue's word and needs the
+     * catalogue's provenance, so a fetch that succeeded on its own never earns it.
      */
-    fun slot(showImage: Boolean): Map<String, Any?> = mapOf(
+    fun clampSource(source: String, catalogVouches: Boolean): String {
+        val value = source.trim().lowercase(Locale.US)
+        return if (value == "official" && !catalogVouches) "trusted" else value
+    }
+
+    /**
+     * The keys the bridge adds to the visual profile's `image` block. When an image shows, the placeholder keys are
+     * present and null, so a client reads one shape either way; when nothing shows, [absence] says which of the
+     * four answers this is.
+     */
+    fun slot(showImage: Boolean, absence: Absence = Absence.NO_MODEL_REPORTED): Map<String, Any?> = mapOf(
         "showImage" to showImage,
-        "placeholder" to if (showImage) null else ID,
-        "placeholderKind" to if (showImage) null else KIND,
-        "placeholderLabelAr" to if (showImage) null else LABEL_AR,
-        "placeholderLabelEn" to if (showImage) null else LABEL_EN
+        "placeholder" to if (showImage) null else absence.id,
+        "placeholderKind" to if (showImage) null else absence.kind,
+        "placeholderLabelAr" to if (showImage) null else absence.labelAr,
+        "placeholderLabelEn" to if (showImage) null else absence.labelEn
     )
 }

@@ -97,6 +97,12 @@ suspend fun <T> JobCheckpointJournal.runJournaled(
             markAccepted(key, printerJobId = acceptedJobId(), source = "IPP_PRINT_JOB_RESPONSE")
         },
         onFailure = { e ->
+            // 11.5: a refusal lands here too, and FAILED is the right state for it even though the word
+            // reads wrong. At this level FAILED means "provably nothing printed", which is exactly what a
+            // refusal is, and it is what gateFor() reads as Clear - the evidence that makes a retry safe.
+            // A refusal is not a print failure; it is a checkpoint that says no paper came out. Do not
+            // "fix" this by skipping refusals: a key left at SENDING would block the retry instead, which
+            // is the opposite of what a person who was refused needs.
             if (e is PrintOutcomeUncertainException) markUncertain(key, e.message ?: "Uncertain outcome")
             else markFailed(key, e.message ?: e.javaClass.simpleName)
         }
