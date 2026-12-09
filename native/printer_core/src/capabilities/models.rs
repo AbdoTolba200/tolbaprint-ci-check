@@ -584,21 +584,25 @@ impl PrinterCapabilities {
                 self.pages_per_sheet_supported.push(pages);
             }
         }
-        // A device that can collate can still collate when another source says nothing,
-        // and silence never overrules a source that stated it cannot.
+        // §38.1 (contradictory data): a refusal outranks an ability. Silence still changes nothing -
+        // a device that can collate can still collate when another source says nothing - but when two
+        // sources state opposite values, the resolved value is false: a device that says it cannot do
+        // something is describing a job it would reject, and offering a capability nothing confirmed
+        // is the failure that reaches the user. The same rule that already applied to silence now
+        // applies to contradiction.
         self.collation_supported = match (self.collation_supported, other.collation_supported) {
-            (Some(true), _) | (_, Some(true)) => Some(true),
             (Some(false), _) | (_, Some(false)) => Some(false),
+            (Some(true), _) | (_, Some(true)) => Some(true),
             (None, None) => None,
         };
         self.duplex_long_edge = match (self.duplex_long_edge, other.duplex_long_edge) {
-            (Some(true), _) | (_, Some(true)) => Some(true),
             (Some(false), _) | (_, Some(false)) => Some(false),
+            (Some(true), _) | (_, Some(true)) => Some(true),
             (None, None) => None,
         };
         self.duplex_short_edge = match (self.duplex_short_edge, other.duplex_short_edge) {
-            (Some(true), _) | (_, Some(true)) => Some(true),
             (Some(false), _) | (_, Some(false)) => Some(false),
+            (Some(true), _) | (_, Some(true)) => Some(true),
             (None, None) => None,
         };
         for scaling in other.print_scaling_supported {
@@ -870,6 +874,42 @@ impl PrinterCapabilities {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// §38.1 (contradictory data): two sources state opposite values for a tri-state boolean, and
+    /// the refusal wins. Silence still changes nothing, and agreement stays as it was.
+    #[test]
+    fn row_38_1_a_stated_cannot_survives_a_stated_can() {
+        let mut own = PrinterCapabilities::default();
+        own.collation_supported = Some(false);
+        own.duplex_long_edge = Some(false);
+        own.duplex_short_edge = Some(false);
+        let mut other = PrinterCapabilities::default();
+        other.collation_supported = Some(true);
+        other.duplex_long_edge = Some(true);
+        other.duplex_short_edge = Some(true);
+        own.merge(other);
+        assert_eq!(own.collation_supported, Some(false), "a stated cannot lost to a stated can");
+        assert_eq!(own.duplex_long_edge, Some(false), "a stated cannot lost to a stated can");
+        assert_eq!(own.duplex_short_edge, Some(false), "a stated cannot lost to a stated can");
+
+        // Silence on either side still changes nothing.
+        let mut kept = PrinterCapabilities::default();
+        kept.collation_supported = Some(true);
+        kept.merge(PrinterCapabilities::default());
+        assert_eq!(kept.collation_supported, Some(true), "silence cleared a stated can");
+        let mut kept_false = PrinterCapabilities::default();
+        kept_false.duplex_long_edge = Some(false);
+        kept_false.merge(PrinterCapabilities::default());
+        assert_eq!(kept_false.duplex_long_edge, Some(false), "silence cleared a stated cannot");
+
+        // Agreement is unchanged.
+        let mut a = PrinterCapabilities::default();
+        a.duplex_short_edge = Some(true);
+        let mut b = PrinterCapabilities::default();
+        b.duplex_short_edge = Some(true);
+        a.merge(b);
+        assert_eq!(a.duplex_short_edge, Some(true));
+    }
 
     #[test]
     fn a_printer_we_know_nothing_about_claims_nothing() {

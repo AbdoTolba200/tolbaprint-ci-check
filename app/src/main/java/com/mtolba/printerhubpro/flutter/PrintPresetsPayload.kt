@@ -6,6 +6,7 @@ import com.mtolba.printerhubpro.printing.NamedPresets
 import com.mtolba.printerhubpro.printing.PresetAdjustment
 import com.mtolba.printerhubpro.printing.PresetCapabilityCheck
 import com.mtolba.printerhubpro.printing.PrintSettingsRequest
+import com.mtolba.printerhubpro.printing.JobSettingViolation
 import com.mtolba.printerhubpro.printing.PrintSettingsSupport
 import com.mtolba.printerhubpro.printing.PrintSettingsValidator
 
@@ -31,14 +32,21 @@ object PrintPresetsPayload {
     enum class CheckState { PRINTER_UNKNOWN, NO_LIMITS_REPORTED, CHECKED }
 
     /** validatePrintSettings response. [violations] are (field, reason) pairs, reasons passed through. */
-    fun validation(state: CheckState, violations: List<Pair<String, String>>): Map<String, Any?> = mapOf(
+    /**
+     * 50.94: a violation crosses to the app as its field, its key and the values its sentence needs. The
+     * key is never composed with the field or the values - the screen words it - so [JobSettingViolation]
+     * is taken whole instead of being flattened to a pair on the way out. This is the type the only
+     * production caller already holds: JobSettingsCheck.Checked.violations (PrinterRepository.kt:242), so
+     * the call site passes it straight through and nothing has to be re-wrapped.
+     */
+    fun validation(state: CheckState, violations: List<JobSettingViolation>): Map<String, Any?> = mapOf(
         "checked" to (state == CheckState.CHECKED),
         "ok" to when (state) {
             CheckState.CHECKED -> violations.isEmpty()
             else -> null
         },
         "printerKnown" to (state != CheckState.PRINTER_UNKNOWN),
-        "violations" to violations.map { mapOf("field" to it.first, "reason" to it.second) },
+        "violations" to violations.map { mapOf("field" to it.field, "reason" to it.reason, "params" to it.params) },
         "checkedFields" to if (state == CheckState.CHECKED) JOB_SETTINGS_CHECKED_FIELDS else emptyList<String>(),
         "notCheckedFields" to JOB_SETTINGS_NOT_CHECKED_FIELDS
     )
@@ -168,7 +176,8 @@ object PrintPresetsPayload {
                 "label" to p.kind.arabicLabel,
                 "settings" to settingsMap(p.settings),
                 "applicable" to violations?.isEmpty(),
-                "violations" to violations.orEmpty().map { mapOf("field" to it.field, "reason" to it.reason) },
+                "violations" to violations.orEmpty()
+                    .map { mapOf("field" to it.field, "reason" to it.reason, "params" to it.params) },
                 "notApplicableFields" to violations.orEmpty().map { it.field }.distinct(),
                 "stampCheck" to if (p.kind == NamedPresetKind.CUSTOM) customStampCheck?.name else null
             )

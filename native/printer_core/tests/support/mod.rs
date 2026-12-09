@@ -20,7 +20,7 @@ pub mod engine_net;
 #[allow(unused_imports)] // each test binary uses a different subset
 pub use engine_ipp::{get_job_attributes, get_printer_attributes, print_job, IppEndpointInput, IppJobOptions};
 #[allow(unused_imports)]
-pub use engine_net::{lpd_send, tcp_probe, tcp_send};
+pub use engine_net::{lpd_send, set_test_lpd_port, tcp_probe, tcp_send};
 
 use socket2::{Domain, Protocol, Socket, Type};
 use std::io::{Read, Write};
@@ -479,6 +479,14 @@ pub struct FakeLpdServer {
     handle: Option<JoinHandle<()>>,
 }
 
+impl Drop for FakeLpdServer {
+    fn drop(&mut self) {
+        // Leave the thread's LPD port where it was found, so a later test in the same thread does
+        // not inherit this server's ephemeral port.
+        set_test_lpd_port(None);
+    }
+}
+
 impl FakeLpdServer {
     pub fn snapshot(&self) -> LpdLog {
         self.log.lock().unwrap().clone()
@@ -490,16 +498,20 @@ impl FakeLpdServer {
     }
 }
 
-/// Spawns the fake LPD server on 127.0.0.1:515. The engine resolves the LPD
-/// address with port 515 hardcoded (src/net.rs `lpd_send`), so there is no
-/// way to point it at an ephemeral port.
+/// Spawns the fake LPD server on an ephemeral loopback port and points this thread's `lpd_send`
+/// at it through the test-only port seam (src/net.rs). Production still resolves LPD at 515; the
+/// port number is injectable only in a test build, so these tests no longer need port 515 and no
+/// longer need root.
 ///
 /// Ack protocol matches the real engine's expectations (one 1-byte ack after
 /// each sub-step): receive-job command, control-file header, control body+NUL,
 /// data-file header, data body+NUL.
 pub fn spawn_fake_lpd_server(capacity: usize, script: LpdScript) -> FakeLpdServer {
-    let listener = bind_reusable_listener("127.0.0.1:515".parse().expect("addr"));
+    let listener = bind_reusable_listener("127.0.0.1:0".parse().expect("addr"));
     let port = listener.local_addr().expect("local_addr").port();
+    // Aim this thread's lpd_send at the port this server actually got. The constructor runs on the
+    // test's own thread, which is the thread that will send, and Drop puts it back.
+    set_test_lpd_port(Some(port));
     let log = Arc::new(Mutex::new(LpdLog::default()));
     let log_for_thread = Arc::clone(&log);
     let handle = std::thread::spawn(move || {

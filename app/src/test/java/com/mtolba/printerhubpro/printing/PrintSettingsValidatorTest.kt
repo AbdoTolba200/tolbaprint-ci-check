@@ -112,12 +112,14 @@ class PrintSettingsValidatorTest {
     }
 
     @Test
-    fun aRefusedCustomScaleSaysWhyAndWhatToPickInstead() {
+    fun aRefusedCustomScaleIsKeyedWithThePercent() {
         val violation = PrintSettingsValidator
             .validate(PrintSettingsRequest(scaling = "custom:80"), reported)
             .single()
         assertEquals("scaling", violation.field)
-        assertEquals(PrintSettingsValidator.CUSTOM_SCALE_REFUSED_REASON, violation.reason)
+        // 50.94: the screen words the key; the percent travels with it so the sentence can name it.
+        assertEquals("CUSTOM_SCALE_PERCENT_REFUSED", violation.reason)
+        assertEquals("80", violation.params["percent"])
     }
 
     @Test
@@ -162,12 +164,12 @@ class PrintSettingsValidatorTest {
     }
 
     @Test
-    fun everyRefusalCarriesASentence() {
+    fun everyRefusalCarriesAKey() {
         val violations = PrintSettingsValidator.validate(
             PrintSettingsRequest(copies = 0, paperSize = "A3", quality = "Draft-ish"),
             reported
         )
         assertEquals(3, violations.size)
-        assertTrue(violations.all { it.reason.isNotBlank() && it.reason.endsWith(".") })
+        assertTrue(violations.all { it.reason.isNotBlank() && Regex("[A-Z0-9_]+").matches(it.reason) })
     }
 }

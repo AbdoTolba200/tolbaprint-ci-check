@@ -136,6 +136,31 @@ fn discovery_connection_type(device: &DiscoveredDevice) -> &'static str {
     }
 }
 
+/// §38.1 (stale data): a capability claim observed before the connection this identity describes is
+/// a reading from an earlier exchange. The claim stays in the payload with its time; this only
+/// refuses to answer from it. A field with no dated claim keeps its existing behaviour, because an
+/// undated boolean says "we do not know when we learned this", not "the printer lacks it".
+fn claim_predates_connection(
+    caps: &PrinterCapabilities,
+    attribute: &str,
+    connection_at: Option<DateTime<Utc>>,
+) -> bool {
+    match (connection_at, caps.attribute_evidence.observed_at(attribute)) {
+        (Some(connection_at), Some(observed_at)) => observed_at < connection_at,
+        _ => false,
+    }
+}
+
+/// Epoch milliseconds to a UTC instant; zero or negative means not recorded.
+fn epoch_millis(at: i64) -> Option<DateTime<Utc>> {
+    use chrono::TimeZone;
+    if at <= 0 {
+        None
+    } else {
+        Utc.timestamp_millis_opt(at).single()
+    }
+}
+
 impl DeviceIdentity {
     /// The identity of one printer from everything observed about it. `pjl_config` is
     /// the printer's own `@PJL INFO CONFIG` text when the PJL probe got one: the only
@@ -143,9 +168,25 @@ impl DeviceIdentity {
     /// and the serial come from the discovery record when it read one; technology and
     /// the multifunction flag still have no source, so they stay `None`.
     pub fn from_inputs(inputs: &IdentityInputs) -> DeviceIdentity {
+        DeviceIdentity::from_inputs_at(inputs, None)
+    }
+
+    /// §38.1: the same assembly, told when the connection it describes happened, so a capability
+    /// reading from an earlier exchange stops answering for this one.
+    pub fn from_inputs_at(
+        inputs: &IdentityInputs,
+        connection_at: Option<DateTime<Utc>>,
+    ) -> DeviceIdentity {
         let parsed = inputs.device_id.map(DeviceId::parse).unwrap_or_default();
         let resolved = resolve_model(inputs.name, &parsed);
         let color = inputs.capabilities.and_then(|caps| {
+            if claim_predates_connection(
+                caps,
+                crate::capabilities::provenance::attribute::COLOR_MODES,
+                connection_at,
+            ) {
+                return None;
+            }
             let has_color = caps.color_modes.contains(&ColorMode::Color);
             let has_mono = caps.color_modes.contains(&ColorMode::Monochrome);
             match (has_color, has_mono) {
@@ -185,7 +226,18 @@ impl DeviceIdentity {
         capabilities: Option<&PrinterCapabilities>,
         pjl_config: Option<&str>,
     ) -> DeviceIdentity {
-        DeviceIdentity::from_inputs(&IdentityInputs {
+        DeviceIdentity::from_sources_at(device, device_id, capabilities, pjl_config, None)
+    }
+
+    /// §38.1: the same assembly with the time of the connection it describes.
+    pub fn from_sources_at(
+        device: &PrinterDevice,
+        device_id: Option<&str>,
+        capabilities: Option<&PrinterCapabilities>,
+        pjl_config: Option<&str>,
+        connection_at: Option<DateTime<Utc>>,
+    ) -> DeviceIdentity {
+        DeviceIdentity::from_inputs_at(&IdentityInputs {
             name: &device.model,
             vendor: &device.vendor,
             ip: &device.ip,
@@ -196,7 +248,7 @@ impl DeviceIdentity {
             device_id,
             capabilities,
             pjl_config,
-        })
+        }, connection_at)
     }
 
     /// Spec 4.1/4.2: the same assembly fed by a discovery record, so the MAC and the
@@ -209,7 +261,7 @@ impl DeviceIdentity {
         capabilities: Option<&PrinterCapabilities>,
         pjl_config: Option<&str>,
     ) -> DeviceIdentity {
-        DeviceIdentity::from_inputs(&IdentityInputs {
+        DeviceIdentity::from_inputs_at(&IdentityInputs {
             name: &device.model,
             vendor: &device.vendor,
             ip: &device.ip_address,
@@ -220,7 +272,7 @@ impl DeviceIdentity {
             device_id,
             capabilities,
             pjl_config,
-        })
+        }, epoch_millis(device.last_seen))
     }
 
     /// The spec-4.2 fields that are still unknown, in spec order. The UI shows these
@@ -472,15 +524,30 @@ impl DeviceInfo {
         status: &MergedCapabilityStatusResult,
         capabilities: Option<&PrinterCapabilities>,
     ) -> DeviceInfo {
+        DeviceInfo::from_sources_at(status, capabilities, None)
+    }
+
+    /// §38.1: the same assembly with the time of the connection it describes, so a finishing
+    /// reading from an earlier exchange stops claiming accessories for this one.
+    pub fn from_sources_at(
+        status: &MergedCapabilityStatusResult,
+        capabilities: Option<&PrinterCapabilities>,
+        connection_at: Option<DateTime<Utc>>,
+    ) -> DeviceInfo {
+        use crate::capabilities::provenance::attribute;
+        let current = |caps: &PrinterCapabilities, attribute: &str| {
+            !claim_predates_connection(caps, attribute, connection_at)
+        };
         let mut accessories: Vec<String> = capabilities
+            .filter(|caps| current(caps, attribute::FINISHING_OPTIONS))
             .map(|caps| caps.finishing_options.iter().map(finishing_label).collect())
             .unwrap_or_default();
         if accessories.is_empty() {
             if let Some(caps) = capabilities {
-                if caps.stapling_supported {
+                if caps.stapling_supported && current(caps, attribute::STAPLING) {
                     accessories.push("Staple".to_string());
                 }
-                if caps.punching_supported {
+                if caps.punching_supported && current(caps, attribute::PUNCHING) {
                     accessories.push("Punch".to_string());
                 }
             }
@@ -688,7 +755,14 @@ pub fn collect_printer_intelligence(
     let identity = DeviceIdentity::from_discovery(device, device_id, capabilities, pjl_config);
     let network = NetworkInfo::from_discovery(device);
     let empty = MergedCapabilityStatusResult::default();
-    let device_info = DeviceInfo::from_sources(status.unwrap_or(&empty), capabilities);
+    // §38.1: one connection time for both consumers, taken from the record that proves the
+    // printer answered now. available_capabilities comes from the merged status, not from the
+    // capability set, so it is not part of this and is left as it was.
+    let device_info = DeviceInfo::from_sources_at(
+        status.unwrap_or(&empty),
+        capabilities,
+        epoch_millis(device.last_seen),
+    );
     let parsed = device_id.map(DeviceId::parse).unwrap_or_default();
     PrinterIntelligence {
         profile_key: profile_key(&identity),
@@ -755,6 +829,60 @@ pub fn network_wire_json(facts: &serde_json::Value) -> serde_json::Value {
 mod tests {
     use super::*;
     use chrono::TimeZone;
+
+    /// §38.1 (stale data): a capability reading from an earlier connection must not answer for this
+    /// one. Same printer, same capability set, and the only difference is whether the reading
+    /// predates the connection it is being shown next to.
+    #[test]
+    fn a_capability_read_before_the_connection_decides_neither_colour_nor_accessories() {
+        use crate::capabilities::provenance::{attribute, AttributeClaim, CapabilitySource};
+        let at = |secs: i64| Utc.timestamp_opt(1_800_000_000 + secs, 0).unwrap();
+        let mut caps = PrinterCapabilities::default();
+        caps.color_modes = vec![ColorMode::Monochrome];
+        caps.stapling_supported = true;
+        caps.attribute_evidence.record(
+            AttributeClaim::new(
+                attribute::COLOR_MODES,
+                serde_json::json!(["monochrome"]),
+                CapabilitySource::Ipp,
+                0.9,
+            )
+            .with_observed_at(at(0)),
+        );
+        caps.attribute_evidence.record(
+            AttributeClaim::new(
+                attribute::STAPLING,
+                serde_json::json!(true),
+                CapabilitySource::Ipp,
+                0.9,
+            )
+            .with_observed_at(at(0)),
+        );
+        let printer = device("HP LaserJet M404dn", "HP", "10.0.0.5", "hp", "Network");
+
+        let stale = DeviceIdentity::from_sources_at(&printer, None, Some(&caps), None, Some(at(600)));
+        assert_eq!(
+            stale.color, None,
+            "a reading older than the connection must not decide colour"
+        );
+
+        let fresh = DeviceIdentity::from_sources_at(&printer, None, Some(&caps), None, Some(at(-600)));
+        assert_eq!(
+            fresh.color,
+            Some(false),
+            "a reading from this connection still decides colour"
+        );
+
+        let status = MergedCapabilityStatusResult::default();
+        let stale_info = DeviceInfo::from_sources_at(&status, Some(&caps), Some(at(600)));
+        assert!(
+            stale_info.accessories.is_empty(),
+            "an old finishing reading must not claim a finisher: {:?}",
+            stale_info.accessories
+        );
+        let fresh_info = DeviceInfo::from_sources_at(&status, Some(&caps), Some(at(-600)));
+        assert_eq!(fresh_info.accessories, vec!["Staple".to_string()]);
+    }
 
     fn device(model: &str, vendor: &str, ip: &str, host: &str, method: &str) -> PrinterDevice {
         PrinterDevice {

@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::Duration;
@@ -26,6 +26,110 @@ pub struct PjlProbeResult {
 const UEL: &str = "\u{1b}%-12345X";
 const QUERY: &str = "@PJL INFO ID";
 const MAX_MODEL_CHARS: usize = 120;
+
+/// §51.40: what an identity read produced. `NotRead` carries the reason, so a caller can tell a
+/// printer that said nothing from a reply this reader could not decode. An empty model name means
+/// the device answered and named no model; it is never a stand-in for "could not read".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "camelCase")]
+pub enum PjlModelRead {
+    /// The device answered, and named this model.
+    Read { model: String },
+    /// The device answered and named no model. The device answering is not a failure, so this sits
+    /// beside `Read` and not among the failure kinds.
+    NamedNothing,
+    /// No model was read. `kind` is the machine-readable answer to "why" and is what a caller
+    /// switches on; `reason` is prose for the screen and must never be the thing a caller matches.
+    NotRead {
+        kind: PjlNotReadKind,
+        reason: String,
+    },
+}
+
+/// Why no model was read. Four kinds because a person acts differently on each: a name that did
+/// not resolve is a wrong name or a dead network, a refused connection is a printer that is off or a
+/// closed port, silence is a device that heard us and said nothing, and undecodable is a device that
+/// answered correctly in a character set we refuse to guess.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PjlNotReadKind {
+    /// The device never answered: the read returned zero bytes.
+    NoAnswer,
+    /// The device answered, in a character set this reader does not accept. This is our limit, not
+    /// the device's failure, and the reason keeps the byte count and offset.
+    Undecodable,
+    /// The connection was refused, the identity request could not be written, or the read failed.
+    Unreachable,
+    /// The host name did not resolve to an address, or there was no host to read from.
+    NoHost,
+}
+
+impl PjlModelRead {
+    /// The model, or "" when there is none. Never a replacement-character guess: an undecodable
+    /// reply is `NotRead`, and this answers "" for it.
+    pub fn model(&self) -> &str {
+        match self {
+            PjlModelRead::Read { model } => model,
+            PjlModelRead::NamedNothing | PjlModelRead::NotRead { .. } => "",
+        }
+    }
+
+    /// Why no model was read, when the read did not happen.
+    pub fn not_read_reason(&self) -> Option<&str> {
+        match self {
+            PjlModelRead::NotRead { reason, .. } => Some(reason),
+            _ => None,
+        }
+    }
+
+    /// The machine-readable reason, for a caller that must not match on prose.
+    pub fn not_read_kind(&self) -> Option<PjlNotReadKind> {
+        match self {
+            PjlModelRead::NotRead { kind, .. } => Some(*kind),
+            _ => None,
+        }
+    }
+}
+
+/// §51.40: the one encoding this reader accepts is UTF-8, stated here once and not as the first rung
+/// of a fallback ladder. A ladder (UTF-8, then Latin-1, then a detector) produces the same invented
+/// name with more steps. When the bytes do not decode, the answer is "not read" with the reason.
+pub fn decode_identity_reply(bytes: &[u8]) -> Result<String, String> {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => Ok(text.to_string()),
+        Err(error) => Err(format!(
+            "the reply is not UTF-8 ({} bytes, invalid at offset {}); this reader does not guess an encoding",
+            bytes.len(),
+            error.valid_up_to()
+        )),
+    }
+}
+
+/// §51.40: the reply as the device sent it, decoded once with the stated encoding, then parsed by
+/// `pjl_model_from_reply`. A reply that does not decode is `NotRead`, not a name with holes in it.
+pub fn pjl_model_from_reply_bytes(bytes: &[u8]) -> PjlModelRead {
+    let text = match decode_identity_reply(bytes) {
+        Ok(text) => text,
+        Err(reason) => {
+            return PjlModelRead::NotRead {
+                kind: PjlNotReadKind::Undecodable,
+                reason,
+            }
+        }
+    };
+    if text.trim().is_empty() {
+        return PjlModelRead::NotRead {
+            kind: PjlNotReadKind::NoAnswer,
+            reason: "the device sent no reply".to_string(),
+        };
+    }
+    let model = pjl_model_from_reply(&text);
+    if model.is_empty() {
+        PjlModelRead::NamedNothing
+    } else {
+        PjlModelRead::Read { model }
+    }
+}
 
 /// 51.6: the model a `@PJL INFO ID` reply carries, or "" when it carries none.
 ///
@@ -77,9 +181,21 @@ fn clean_pjl_model(raw: &str) -> String {
     if text.is_empty() || text.chars().all(|c| c.is_ascii_digit() || c.is_whitespace()) {
         return String::new();
     }
-    let chars: Vec<char> = text.chars().collect();
-    if chars.len() > MAX_MODEL_CHARS {
-        chars[..MAX_MODEL_CHARS].iter().collect::<String>().trim().to_string()
+    // §51.40: the cap counts UTF-16 units, not chars, on purpose. It is the cap the Kotlin reader
+    // this replaces applied (substring(0, 120) counts UTF-16 code units), so counting chars here
+    // would let the two layers disagree about the same reply. Do not "fix" this to chars.
+    if text.encode_utf16().count() > MAX_MODEL_CHARS {
+        let mut used = 0usize;
+        let mut cut = text.len();
+        for (index, character) in text.char_indices() {
+            let width = character.len_utf16();
+            if used + width > MAX_MODEL_CHARS {
+                cut = index;
+                break;
+            }
+            used += width;
+        }
+        text[..cut].trim().to_string()
     } else {
         text
     }
@@ -95,40 +211,77 @@ pub fn identity_id_request() -> &'static [u8] {
     b"\x1B%-12345X@PJL INFO ID\r\n\x1B%-12345X"
 }
 
-/// The model the device reports, or "" when it says nothing, refuses, or names no model.
-///
-/// Empty is "no identity", not an identity: a caller that gets "" must not show a model name. What a
-/// reply means is `pjl_model_from_reply`'s decision, so this function adds no second rule.
-pub fn probe_identity_id(host: &str, port: i32, timeout_ms: i32) -> String {
+/// §51.40: the identity read, keeping what happened. `Read` names the model the device sent,
+/// `NamedNothing` means the device answered and named no model, and `NotRead` carries why no name
+/// was read. What a reply means is `pjl_model_from_reply`'s decision, so this adds no second rule.
+pub fn read_identity_id(host: &str, port: i32, timeout_ms: i32) -> PjlModelRead {
     let host_clean = host.trim();
     if host_clean.is_empty() {
-        return String::new();
+        return PjlModelRead::NotRead {
+            kind: PjlNotReadKind::NoHost,
+            reason: "no host to read an identity from".to_string(),
+        };
     }
     let timeout = Duration::from_millis(timeout_ms.clamp(200, 10_000) as u64);
     let Ok(mut socket) = TcpStream::connect_timeout(
         &match (host_clean, port as u16).to_socket_addrs() {
             Ok(mut addresses) => match addresses.next() {
                 Some(address) => address,
-                None => return String::new(),
+                None => {
+                    return PjlModelRead::NotRead {
+                        kind: PjlNotReadKind::NoHost,
+                        reason: "the host name resolved to no address".to_string(),
+                    }
+                }
             },
-            Err(_) => return String::new(),
+            Err(error) => {
+                return PjlModelRead::NotRead {
+                    kind: PjlNotReadKind::NoHost,
+                    reason: format!("the host name did not resolve: {error}"),
+                }
+            }
         },
         timeout,
     ) else {
-        return String::new();
+        return PjlModelRead::NotRead {
+            kind: PjlNotReadKind::Unreachable,
+            reason: "the raw channel refused the connection".to_string(),
+        };
     };
     let _ = socket.set_read_timeout(Some(timeout));
     let _ = socket.set_write_timeout(Some(timeout));
     if socket.write_all(identity_id_request()).is_err() {
-        return String::new();
+        return PjlModelRead::NotRead {
+            kind: PjlNotReadKind::Unreachable,
+            reason: "the identity request could not be written".to_string(),
+        };
     }
     let mut buffer = [0u8; 4096];
     let read = match socket.read(&mut buffer) {
         Ok(read) if read > 0 => read,
-        _ => return String::new(),
+        Ok(_) => {
+            return PjlModelRead::NotRead {
+                kind: PjlNotReadKind::NoAnswer,
+                reason: "the device sent no reply".to_string(),
+            }
+        }
+        Err(error) => {
+            return PjlModelRead::NotRead {
+                kind: PjlNotReadKind::Unreachable,
+                reason: format!("the read failed: {error}"),
+            }
+        }
     };
-    let reply = String::from_utf8_lossy(&buffer[..read]).to_string();
-    pjl_model_from_reply(&reply)
+    pjl_model_from_reply_bytes(&buffer[..read])
+}
+
+/// The model the device reports, or "" when it says nothing, refuses, or names no model.
+///
+/// Empty is "no identity", not an identity: a caller that gets "" must not show a model name. This
+/// string form is the JNI identity call's contract and cannot carry a reason, so the reason a read
+/// failed lives on `read_identity_id`; this returns "" for every not-read state.
+pub fn probe_identity_id(host: &str, port: i32, timeout_ms: i32) -> String {
+    read_identity_id(host, port, timeout_ms).model().to_string()
 }
 
 pub fn probe(host: &str, port: i32, timeout_ms: i32, trace_id: &str) -> PjlProbeResult {
@@ -273,7 +426,10 @@ pub fn probe(host: &str, port: i32, timeout_ms: i32, trace_id: &str) -> PjlProbe
     // pjl_model_from_reply is the parser that already knows the difference (a model only follows the
     // query; a bare echo, a status number and garbage are not models), and it is what
     // probe_identity_id has used all along - one rule for identity, in both reads.
-    let identity = pjl_model_from_reply(&raw);
+    // §51.40: the identity is read from the reply bytes with the stated encoding, not from the
+    // lossy string above. `raw` is still what the answer lines are cut from, and it can contain
+    // replacement characters; a name is never read from those.
+    let identity = pjl_model_from_reply_bytes(&buffer[..size]).model().to_string();
 
     let has_pjl_mark = raw.to_ascii_uppercase().contains("@PJL") || !identity.is_empty();
     let (ok, classification, reason, error) = if has_pjl_mark {
@@ -353,6 +509,83 @@ mod tests {
             assert!(!request.contains(forbidden), "must not write {forbidden}");
         }
         assert!(identity_id_request().len() <= 64, "a probe, not a payload");
+    }
+
+    /// §51.40 wire contract: the boundary lane parses these literals, so a rename has to fail here
+    /// first. Three states, four not-read kinds, camelCase, and the reason is prose that carries no
+    /// state of its own.
+    #[test]
+    fn the_identity_read_states_serialize_to_the_literals_the_app_parses() {
+        let read = PjlModelRead::Read {
+            model: "HP LaserJet M404dn".to_string(),
+        };
+        assert_eq!(
+            serde_json::to_value(&read).expect("serialize"),
+            serde_json::json!({"state": "read", "model": "HP LaserJet M404dn"})
+        );
+        assert_eq!(
+            serde_json::to_value(PjlModelRead::NamedNothing).expect("serialize"),
+            serde_json::json!({"state": "namedNothing"})
+        );
+        for (kind, literal) in [
+            (PjlNotReadKind::NoAnswer, "noAnswer"),
+            (PjlNotReadKind::Undecodable, "undecodable"),
+            (PjlNotReadKind::Unreachable, "unreachable"),
+            (PjlNotReadKind::NoHost, "noHost"),
+        ] {
+            let value = serde_json::to_value(PjlModelRead::NotRead {
+                kind,
+                reason: "prose".to_string(),
+            })
+            .expect("serialize");
+            assert_eq!(value["state"], serde_json::json!("notRead"));
+            assert_eq!(value["kind"], serde_json::json!(literal));
+            assert_eq!(value["reason"], serde_json::json!("prose"));
+        }
+        // A kind the app sends back parses to the same variant, so there is one shape, not two.
+        let back: PjlModelRead = serde_json::from_value(serde_json::json!({
+            "state": "notRead",
+            "kind": "undecodable",
+            "reason": "the reply is not UTF-8 (3 bytes, invalid at offset 0); this reader does not guess an encoding"
+        }))
+        .expect("deserialize");
+        assert_eq!(back.not_read_kind(), Some(PjlNotReadKind::Undecodable));
+    }
+
+    /// §51.40: a reply in an encoding this reader does not accept is reported not read, with the
+    /// reason. Lossy decoding would name a model the printer never sent: a name that looks whole and
+    /// is invented, which is the defect this row is about.
+    #[test]
+    fn a_reply_that_is_not_utf8_is_reported_not_read_rather_than_named() {
+        use std::io::Write;
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("a free port");
+        let port = listener.local_addr().expect("a bound address").port();
+        let handle = thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                // A model name in Windows-1256 / Latin-1: these four bytes are not valid UTF-8.
+                let _ = stream.write_all(
+                    b"@PJL INFO ID\r\n\"HP LaserJet \xE3\xCA\xD1\xC8\"\r\n\x1B%-12345X",
+                );
+            }
+        });
+        let read = read_identity_id("127.0.0.1", port as i32, 500);
+        assert_eq!(
+            read.model(),
+            "",
+            "an unreadable reply must not yield a name"
+        );
+        assert!(
+            !read.model().contains('\u{FFFD}'),
+            "a replacement character is not a model name"
+        );
+        let reason = read
+            .not_read_reason()
+            .expect("a read that produced no name carries its reason");
+        assert!(
+            reason.contains("not UTF-8"),
+            "the reason names the encoding problem: {reason}"
+        );
+        drop(handle);
     }
 
     /// Catches: a device that answers nothing reading as a model name. Silence must be "", and "" is

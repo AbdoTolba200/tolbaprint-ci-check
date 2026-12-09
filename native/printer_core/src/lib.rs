@@ -1217,6 +1217,37 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     })
 }
 
+/// §51.40: the same identity read, with its state, as JSON.
+///
+/// TEMPORARY EXPORT. `nativePjlIdentityId` above returns a bare model and stays, unchanged, for the
+/// app's current call site (PjlIdentityReader.kt:61). This symbol's adoption and that function's
+/// removal happen in the SAME patch that switches that call site to this one; a seam that outlives
+/// its purpose is how this repo ended up with two exports nothing calls.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativePjlIdentityIdJson(
+    mut env: JNIEnv,
+    _class: JClass,
+    host: JString,
+    port: jint,
+    timeout_ms: jint,
+) -> jstring {
+    // Wire shape, the literals the boundary lane parses:
+    // {"state":"read","model":"<model>"} | {"state":"namedNothing"} |
+    // {"state":"notRead","kind":"noAnswer"|"undecodable"|"unreachable"|"noHost","reason":"<prose>"}
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let host_value = to_rust_string(env, host);
+        let read = pjl::read_identity_id(&host_value, port, timeout_ms);
+        let json = serde_json::to_string(&read).unwrap_or_else(|_| {
+            safe_json_string(json!({
+                "state": "notRead",
+                "kind": "unreachable",
+                "reason": "the identity read could not be serialized",
+            }))
+        });
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativePjlProbe(
     mut env: JNIEnv,

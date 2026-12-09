@@ -138,6 +138,7 @@ class PrinterModel:
                  marker_levels_known=True, requires_auth=False,
                  job_password_supported=None, job_hold_until_supported=None,
                  printer_icons=None, printer_more_info=None, reports=None,
+                 images=None, page_image=None,
                  profile="classic", ipps_port=None, pages_per_minute=24,
                  pages_per_minute_color=0, state_message="", printer_kind="document",
                  dns_sd_name=None):
@@ -193,6 +194,13 @@ class PrinterModel:
         # printer-icons is 1setOf uri; printer-more-info is a single uri.
         self.printer_icons = list(printer_icons or [])
         self.printer_more_info = printer_more_info
+        # The other files this device serves over HTTP, path -> bytes. The icon
+        # printer-icons names is one of them; a device may also publish a larger
+        # picture of itself on its own page, which is where a vendor's embedded
+        # web server puts the picture of the device.
+        self.images = dict(images or {})
+        # The picture the device's own page shows. None means its icon.
+        self.page_image = page_image
         # The allow-list: when set, this device answers these attribute names and
         # nothing else. None means "answer everything this model knows". An empty
         # list is a device that answers no printer attributes at all, which is a
@@ -311,6 +319,35 @@ class PrinterModel:
         return mib
 
     # ---- IPP view -------------------------------------------------------
+    def more_info_uri(self):
+        """printer-more-info, resolved against the device's own web address.
+
+        A scenario can name it as "/" and the device answers with the address it
+        advertises, the same ipp_host:ipp_port every other URI uses. A literal
+        "http://127.0.0.1:631/" written in a scenario is a link that goes nowhere
+        from an emulator, and its port is wrong the moment the harness runs on
+        anything but 631 - which the self-test does, on 20631.
+        """
+        uri = self.printer_more_info
+        if not uri or "://" in uri:
+            return uri
+        return "http://%s:%d%s" % (self.ipp_host, self.ipp_port,
+                                   uri if uri.startswith("/") else "/" + uri)
+
+    def icon_uri(self, uri):
+        """A printer-icons entry made absolute against the device's own address.
+
+        A scenario names the icon as a path ("/icon.png"); the device answers with the
+        address it advertises, the same ipp_host:port printer-uri-supported and
+        web_uri use. A relative path left relative, or resolved to 127.0.0.1 for a
+        client on another host, is an icon the app cannot fetch - it would show its
+        fallback and the device would look like it had advertised a picture.
+        """
+        if not uri or "://" in uri:
+            return uri
+        return "http://%s:%d%s" % (self.ipp_host, self.ipp_port,
+                                   uri if uri.startswith("/") else "/" + uri)
+
     def printer_attributes(self, queued_jobs=None):
         """Ordered (name, tag, value) list for the printer-attributes group.
 
@@ -329,9 +366,9 @@ class PrinterModel:
         attrs.append(("printer-make-and-model", TAG_TEXT, self.make_model))
         attrs.append(("printer-location", TAG_TEXT, self.location))
         if self.printer_more_info:
-            attrs.append(("printer-more-info", TAG_URI, self.printer_more_info))
+            attrs.append(("printer-more-info", TAG_URI, self.more_info_uri()))
         for icon in self.printer_icons:
-            attrs.append(("printer-icons", TAG_URI, icon))
+            attrs.append(("printer-icons", TAG_URI, self.icon_uri(icon)))
         for keyword in self.job_hold_until_supported:
             attrs.append(("job-hold-until-supported", TAG_KEYWORD, keyword))
         attrs.append(("printer-state", TAG_ENUM, IPP_STATE.get(self.state, 3)))

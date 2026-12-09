@@ -15,7 +15,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import ipp
+from . import icons, ipp
 
 CERT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "certs")
 DEFAULT_CERT = os.path.join(CERT_DIR, "printer-cert.pem")
@@ -181,6 +181,16 @@ class _Handler(BaseHTTPRequestHandler):
         Some apps read it as a second opinion when IPP is thin, so the simulator has
         to have one: a page with values the device actually holds, not placeholders.
         """
+        path = self.path.split("?")[0]
+        # The device's own picture, at the path printer-icons advertises and at the
+        # name a browser asks for by itself. Served whether or not this device has a
+        # web page: printer-icons is a printer attribute, not part of the web UI.
+        image = self._image_for(path)
+        if image is not None:
+            self._log("GET %s -> 200 image (%d bytes, %s)"
+                      % (path, len(image), icons.CONTENT_TYPE))
+            self._send(200, image, content_type=icons.CONTENT_TYPE)
+            return
         if not self.config.get("web_ui"):
             self._log("GET %s (web UI off for this device)" % self.path)
             self._send(404, b"no web interface on this device", content_type="text/plain")
@@ -194,6 +204,22 @@ class _Handler(BaseHTTPRequestHandler):
                   % (self.path, len(page)))
         self._send(200, page, content_type="text/html; charset=utf-8")
 
+    def _image_for(self, path):
+        """The bytes this device serves at `path`, or None if it serves nothing there.
+
+        A device without its own pictures answers the path printer-icons advertises
+        with the lab icon, exactly as before; a device that brings its own pictures
+        answers those and nothing else.
+        """
+        images = getattr(self.device.model, "images", None) or {}
+        if path == "/favicon.ico":
+            return images.get(icons.PATH, icons.PNG)
+        if path in images:
+            return images[path]
+        if path == icons.PATH:
+            return icons.PNG
+        return None
+
     def _web_page(self):
         model = self.device.model
         state_label = {3: "idle", 4: "processing", 5: "stopped"}.get(
@@ -206,16 +232,35 @@ class _Handler(BaseHTTPRequestHandler):
             rows.append("<tr><td>%s</td><td>%s</td></tr>"
                         % (html.escape(tray.name), html.escape(str(tray.media_name))))
         return (
-            "<!DOCTYPE html><html><head><title>%s</title></head><body>"
+            "<!DOCTYPE html><html><head><title>%s</title>"
+            "<link rel=\"icon\" type=\"image/png\" href=\"%s\">"
+            "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+            "</head><body>"
+            "<img class=\"printer-icon\" src=\"%s\" alt=\"%s\" width=\"64\" height=\"64\">"
+            "%s"
             "<h1>%s</h1>"
             "<p class=\"status\">Device status: %s</p>"
             "<p class=\"model\">Model: %s</p>"
             "<p class=\"media\">Media: %s</p>"
             "<table class=\"supplies\">%s</table>"
             "</body></html>"
-        ) % (html.escape(model.name), html.escape(model.name),
+        ) % (html.escape(model.name), icons.PATH, icons.PATH, html.escape(model.name),
+             self._product_image_block(model), html.escape(model.name),
              html.escape(state_label), html.escape(model.make_model),
              html.escape(", ".join(model.media_supported)), "".join(rows))
+
+    def _product_image_block(self, model):
+        """The larger picture of the device on its own page, when it publishes one.
+
+        A device with only an icon renders nothing here, so its page is the same
+        page it has always been.
+        """
+        path = getattr(model, "page_image", None)
+        if not path or path == icons.PATH:
+            return ""
+        return ("<img class=\"product-image\" src=\"%s\" alt=\"%s product image\""
+                " width=\"192\" height=\"192\">" % (html.escape(path),
+                                                       html.escape(model.name)))
 
     # ---- operation dispatch --------------------------------------------
     def _dispatch(self, request):

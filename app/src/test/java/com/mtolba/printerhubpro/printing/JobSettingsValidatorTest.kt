@@ -24,7 +24,8 @@ class JobSettingsValidatorTest {
         val limits = JobSettingLimits(copiesMin = 1, copiesMax = 99, pagesPerSheetSupported = null, collationSupported = null)
         val r = JobSettingsValidator.validate(JobSettingsRequest(copies = 100, pagesPerSheet = 1, collate = false), limits)
         assertEquals(listOf("copies"), r.map { it.field })
-        assertTrue(r[0].reason.contains("99"))
+        assertEquals("COPIES_ABOVE_MAX", r[0].reason)
+        assertEquals("99", r[0].params["max"])
     }
 
     @Test

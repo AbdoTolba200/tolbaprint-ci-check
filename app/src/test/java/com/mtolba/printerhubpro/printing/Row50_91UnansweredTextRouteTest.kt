@@ -42,18 +42,20 @@ import java.util.zip.ZipOutputStream
  * ([OfficePrintPlan.textAnswerFrom] returning the plan's confirmation for an absent argument). The second test
  * is the control - the same submit carrying the answer gets past the gate and is routed as text.
  *
- * WHY THESE ASSERT WHERE THEY DO. The first version of this file called the repository and expected an
- * [OfficeRefused] back. It never got one, and the reason is a fact about the order of the real path rather
- * than about the gate: the real repository reaches the native engine's IPP error-code probe before the office
- * decision is ever evaluated, and a JVM unit-test process has no native engine, so the call dies with
- * DiscoveryChannelUnavailable long before the refusal exists. A fake-repo test would hide the same thing, so
- * the gate is asserted at the two functions the send path itself calls, with the repository's own arguments,
- * and "nothing is sent" is asserted on the one marker the send path leaves behind.
+ * WHY THESE ASSERT WHERE THEY DO, and why that changed. The first version of this file called the repository
+ * and expected an [OfficeRefused] back. It never got one, and the reason was not the order of the gate: the
+ * refusal was being recorded as a failed job, and that failure path reads the native engine's IPP error code
+ * before anything else can happen - in a JVM process with no engine that read throws
+ * DiscoveryChannelUnavailable, so the refusal never survived to be asserted. Row 50.89 fixed the cause rather
+ * than the test: a refusal is a PrintRefused, it takes no failure path, and it comes back in the Result. That
+ * is why the type, the code and the sentence can be asserted on the real repository entry point now, and why
+ * the "nothing is sent" half stays asserted on the marker the send path leaves behind - an assertion on a
+ * thrown exception would also be satisfied by a refusal raised after the send, which is the bug this row
+ * exists to prevent.
  *
- * THE GAP THIS LEAVES, stated so nobody counts it as covered: the real-repository path through the office gate
- * has no run witness in CI. androidtest-compile only compiles the instrumented sources; no job in the workflow
- * runs them on a device. The gate's behaviour is witnessed here, the wiring from the repository entry point to
- * it is not.
+ * WHAT IS STILL NOT WITNESSED HERE: a device run. androidtest-compile only compiles the instrumented sources;
+ * no job in the workflow runs them on a device. Nothing in this file depends on the engine being loaded, so
+ * what a device would add is the transport, not the gate.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -152,6 +154,21 @@ class Row50_91UnansweredTextRouteTest {
         )
         assertTrue("the submit was expected to fail", outcome.isFailure)
 
+        // The refusal the repository returns is the office gate's own, and it arrives typed. Without the type
+        // this call used to die on the failure path's IPP probe, so this assertion is also the witness that a
+        // refusal never enters that path.
+        val error = outcome.exceptionOrNull()
+        assertTrue(
+            "expected the office refusal from the repository, got ${error?.javaClass?.simpleName}: ${error?.message}",
+            error is PrintRefused
+        )
+        assertEquals("the refusal lost its code", "TEXT_ROUTE_NOT_APPROVED", (error as PrintRefused).code)
+        assertEquals(
+            "the refusal lost the sentence the person reads",
+            OfficePrintPlan.TEXT_NOT_APPROVED_MESSAGE,
+            error.message
+        )
+
         // "Nothing is sent", asserted on what the send path leaves behind rather than on an exception: the send
         // entry is the first stage that means bytes were on their way, so a job that never reached it was never
         // sent. Asserting that something threw would also be satisfied by a refusal raised after the send, which
@@ -175,6 +192,32 @@ class Row50_91UnansweredTextRouteTest {
         val decided = decide(printer, answer)
         assertTrue("expected the refusal, got $decided", decided is OfficePrintPlan.Plan.Refused)
         assertEquals("TEXT_ROUTE_NOT_APPROVED_DOCX", (decided as OfficePrintPlan.Plan.Refused).reason)
+    }
+
+    /**
+     * The control, on the same entry point: the answer gets this file past the office gate. Without it, a
+     * repository that refused every Office submit would pass the test above, and the row would read as closed
+     * while the feature it protects was broken.
+     *
+     * The send itself is expected to end badly here - there is no printer at 127.0.0.1:9100 and no native
+     * engine in this process - so the assertion is about which failure it is, not that it succeeded.
+     */
+    @Test
+    fun `the same submit carrying the answer is not refused by the office gate`() = runBlocking {
+        val printer = printer()
+        val plan = planFile(printer, "q3.docx", "UI_PRINT-1700000009101-50b09102")
+        val failure = runCatching {
+            PrinterRepository(context).submitCanonicalPrintPlan(
+                printer,
+                plan,
+                pageRangeFor = { "All" },
+                officeTextApproved = true
+            ).exceptionOrNull()
+        }.getOrElse { it }
+        assertFalse(
+            "the office gate refused a submit that carried the answer: ${failure?.message}",
+            failure is PrintRefused
+        )
     }
 
     @Test

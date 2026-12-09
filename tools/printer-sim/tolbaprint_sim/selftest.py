@@ -235,6 +235,126 @@ def _wirelog_checks(checker):
                   "; ".join(problems[:3]) or "%d lines survived" % count)
 
 
+def _job_state(client, ipp_mod, job_id):
+    """The device's own job-state for one job, read fresh each time."""
+    _status, _headers, payload = client.get_job_attributes(job_id)
+    return ipp_mod.parse_response(payload).get("job-state")
+
+
+def _vendor_checks(checker, run):
+    """One vendor machine, checked against the profile it was built from.
+
+    The point is not that five devices pass. It is that a device which publishes an
+    icon can be told apart from one that publishes nothing, that the picture the app
+    ends up showing can be traced to a file this device actually served, and that the
+    non-picture attributes are the ones the maker's sheet claims - so a capture from
+    the phone can be read against a device whose answers are known.
+    """
+    from . import icons
+    from . import ipp as ipp_mod
+    from . import vendors
+
+    key = run.scenario["key"]
+    profile = vendors.BY_KEY[key[len("vendor-"):]]
+    model = run.model
+    client = clients.IppClient("127.0.0.1", run.ports["ipp"], timeout=3.0)
+    status, _headers, payload = _ipp_attrs(client)
+    response = ipp_mod.parse_response(payload) if payload else None
+    checker.check(key, "IPP answers Get-Printer-Attributes with 200 and an IPP body",
+                  status == 200 and response is not None, "http %s" % status)
+    if response is None:
+        return
+
+    checker.check(key, "the model string is the one this machine publishes",
+                  response.get("printer-make-and-model") == profile["model"],
+                  "%r" % (response.get("printer-make-and-model"),))
+
+    # What the device publishes that could become a picture.
+    published = response.get_all("printer-icons")
+    checker.check(key, "printer-icons carries the device's own icon, made absolute",
+                  published == [model.icon_uri(icons.PATH)], str(published))
+    served = {}
+    for path in (icons.PATH, vendors.PRODUCT_PATH):
+        try:
+            connection = http.client.HTTPConnection("127.0.0.1", run.ports["ipp"],
+                                                    timeout=5)
+            connection.request("GET", path)
+            answer = connection.getresponse()
+            served[path] = (answer.status, answer.getheader("Content-Type"),
+                            answer.read())
+            connection.close()
+        except Exception as exc:
+            served[path] = (None, None, repr(exc))
+    icon_status, icon_type, icon_bytes = served[icons.PATH]
+    checker.check(key, "the icon URI answers 200 with a PNG",
+                  icon_status == 200 and icon_type == icons.CONTENT_TYPE
+                  and icon_bytes[:8] == b"\x89PNG\r\n\x1a\n",
+                  "%s %s" % (icon_status, icon_type))
+    checker.check(key, "the icon is this vendor's own file, not the lab icon",
+                  icon_bytes == model.images[icons.PATH]
+                  and icon_bytes != icons.PNG,
+                  "%d bytes vs %d lab bytes" % (len(icon_bytes or b""), len(icons.PNG)))
+    product_status, product_type, product_bytes = served[vendors.PRODUCT_PATH]
+    checker.check(key, "the larger picture of the device answers 200 with a PNG",
+                  product_status == 200 and product_type == icons.CONTENT_TYPE
+                  and product_bytes[:8] == b"\x89PNG\r\n\x1a\n",
+                  "%s %s" % (product_status, product_type))
+    checker.check(key, "the larger picture is a different file from the icon",
+                  product_bytes != icon_bytes, "identical bytes")
+    checker.check(key, "the icon is 64x64 and the larger picture is bigger",
+                  icon_bytes[16:24] == b"\x00\x00\x00\x40\x00\x00\x00\x40"
+                  and product_bytes[16:24] != icon_bytes[16:24],
+                  "%r %r" % (icon_bytes[16:24], product_bytes[16:24]))
+    try:
+        connection = http.client.HTTPConnection("127.0.0.1", run.ports["ipp"], timeout=5)
+        connection.request("GET", "/")
+        page = connection.getresponse().read().decode("utf-8", "replace")
+        connection.close()
+    except Exception as exc:
+        page = ""
+        checker.check(key, "the device's web page answers", False, repr(exc))
+    checker.check(key, "the web page carries the larger picture of the device",
+                  'src="%s"' % vendors.PRODUCT_PATH in page,
+                  "no %s in the page" % vendors.PRODUCT_PATH)
+
+    # What it says about itself that is not a picture.
+    media = set(response.get_all("media-supported"))
+    wanted = set(profile["device"]["media_supported"])
+    checker.check(key, "media-supported carries the sizes the maker's sheet lists",
+                  wanted <= media, "missing %s" % sorted(wanted - media))
+    checker.check(key, "color-supported matches the machine (%s)"
+                  % ("colour" if profile["device"]["color_supported"] else "mono"),
+                  response.get("color-supported") is profile["device"]["color_supported"],
+                  str(response.get("color-supported")))
+    checker.check(key, "two-sided-long-edge is offered, as the sheet says",
+                  "two-sided-long-edge" in response.get_all("sides-supported"),
+                  str(response.get_all("sides-supported")))
+    names = response.get_all("marker-names")
+    wanted_names = [supply.description for supply in profile["device"]["supplies"]]
+    checker.check(key, "the supplies are the ones this machine reports, by name",
+                  names == wanted_names, "%s wanted %s" % (names, wanted_names))
+    levels = response.get_all("marker-levels")
+    checker.check(key, "every supply has a level and none is invented",
+                  len(levels) == len(wanted_names)
+                  and all(isinstance(level, int) for level in levels),
+                  "%s" % (levels,))
+    # The instrument for the third question - what the app shows - is this log. A
+    # client that fetches the device's picture leaves its address here, so a capture
+    # can be read against the exact file the phone asked for instead of against a
+    # guess about which picture the app prefers.
+    fetched = [entry["message"] for entry in run.log.entries
+               if entry["message"].startswith("GET /")]
+    checker.check(key, "the device's own log records the pictures it was asked for",
+                  any("/icon.png" in line for line in fetched)
+                  and any(vendors.PRODUCT_PATH in line for line in fetched),
+                  str(fetched))
+
+    more_info = response.get("printer-more-info")
+    checker.check(key, "printer-more-info is the device's own page, made absolute",
+                  more_info == "http://127.0.0.1:%d/" % run.ports["ipp"],
+                  str(more_info))
+
+
 def _scenario_checks(checker, run):
     key = run.scenario["key"]
     host = "127.0.0.1"
@@ -244,6 +364,10 @@ def _scenario_checks(checker, run):
     auth = None
     if credentials.get("ipp"):
         auth = (credentials["ipp"][0], credentials["ipp"][1])
+
+    if key.startswith("vendor-"):
+        _vendor_checks(checker, run)
+        return
 
     if key == "healthy":
         status, headers, payload = _ipp_attrs(ipp)
@@ -292,32 +416,30 @@ def _scenario_checks(checker, run):
         checker.check(key, "Print-Job returns a job id",
                       status == 200 and job_response.status == 0 and job_id is not None,
                       "status %s" % job_response.status_name)
-        # The waits follow the device's own policy instead of a fixed guess. This check used to sleep
-        # 2.0s and then 3.5s, which was only right for the timing healthy happened to inherit; the
-        # healthy scenario now prints one sheet over eight seconds so the app's own poll can see
-        # processing, and a device cannot complete before it has started and printed. The assertions
-        # below are unchanged - only the time allowed for the device to do the work it says it does.
-        _policy = run.scenario.get("policy", {}) or {}
-        _start = float(_policy.get("start_after", _policy.get("complete_after", 2.0)))
-        _pages = int(_policy.get("pages") or _policy.get("impressions") or 1)
-        if _policy.get("ppm"):
-            _processing = _pages * 60.0 / float(_policy["ppm"])
-        else:
-            _processing = float(
-                _policy.get("processing_seconds", _policy.get("complete_after", 2.0))
-            )
-        time.sleep(_start + 1.0)
+        # How long this device says the job will take, asked of the device rather than
+        # assumed here. These two checks used to sleep a flat 2.0 + 3.5 seconds, which
+        # encoded a 1.5-second job; when the healthy device started printing for eight
+        # seconds to give the app's ten-second poll a printing beat to see, the flat wait
+        # failed with "state 5" and the Cancel-Job check then cancelled a job that was
+        # still running. A device's own pacing is not a constant of the harness.
+        pages, per_page = run.device._job_timing()
+        completes_at = pages * per_page
+        _wait_for(lambda: ipp_mod.parse_response(
+            ipp.get_job_attributes(job_id)[2]).get("job-state") in (5, 9),
+            timeout=completes_at + 2.0)
         status, _, payload = ipp.get_job_attributes(job_id)
         job_attrs = ipp_mod.parse_response(payload)
         checker.check(key, "the job reaches processing or completed",
                       job_attrs.get("job-state") in (5, 9),
                       "state %s" % job_attrs.get("job-state"))
-        time.sleep(_processing + 2.0)
+        _wait_for(lambda: ipp_mod.parse_response(
+            ipp.get_job_attributes(job_id)[2]).get("job-state") in (7, 8, 9),
+            timeout=completes_at + 5.0)
         status, _, payload = ipp.get_job_attributes(job_id)
         job_attrs = ipp_mod.parse_response(payload)
         checker.check(key, "the job completes on the device",
                       job_attrs.get("job-state") == 9,
-                      "state %s" % job_attrs.get("job-state"))
+                      "state %s after %.1fs" % (job_attrs.get("job-state"), completes_at))
         status, _, payload = ipp.cancel_job(job_id)
         cancel = ipp_mod.parse_response(payload)
         checker.check(key, "Cancel-Job on a finished job is refused (0x0404)",
@@ -354,6 +476,71 @@ def _scenario_checks(checker, run):
         checker.check(key, "IPP still answers", status == 200 and len(payload) > 0)
         checker.check(key, "SNMP gets no answer",
                       _times_out(lambda: snmp_client.get(["1.3.6.1.2.1.1.1.0"], version=1)))
+
+    elif key == "healthy-slow":
+        # The device the gate pictures come from: the healthy printer with a job long
+        # enough for the app's own poll to see it printing. It exists for that one
+        # property, so the checks are about the job being observable while it runs -
+        # not about the device's answers, which are healthy's and are checked there.
+        # Nothing here waits a constant: the device says how long its job takes.
+        from . import ipp as ipp_mod
+        status, _headers, payload = _ipp_attrs(ipp)
+        response = ipp_mod.parse_response(payload) if payload else None
+        checker.check(key, "IPP Get-Printer-Attributes answers 200 with an IPP body",
+                      status == 200 and response is not None, "http %s" % status)
+        checker.check(key, "it is the same device as healthy, idle before the job",
+                      response is not None
+                      and response.get("printer-name") == "TolbaPrint Lab LP-100"
+                      and response.get("printer-state") == 3,
+                      "name %r state %r" % (response.get("printer-name") if response else None,
+                                            response.get("printer-state") if response else None))
+
+        status, _, payload = ipp.print_job(media="iso_a4_210x297mm")
+        job_response = ipp_mod.parse_response(payload)
+        job_id = job_response.get("job-id")
+        checker.check(key, "Print-Job returns a job id",
+                      status == 200 and job_response.status == 0 and job_id is not None,
+                      "status %s" % job_response.status_name)
+
+        pages, per_page = run.device._job_timing()
+        completes_at = pages * per_page
+        checker.check(key, "the job runs long enough for a poll ten seconds apart to see it",
+                      completes_at >= 15.0, "%.1fs for %d page(s)" % (completes_at, pages))
+
+        # A tenth of the job in, or two seconds, whichever is shorter: the job must be
+        # printing by then, not merely accepted.
+        time.sleep(min(2.0, completes_at / 10.0))
+        state = _job_state(ipp, ipp_mod, job_id)
+        checker.check(key, "the job is processing (5) while the device prints it",
+                      state == 5, "state %s" % state)
+        printer_state = ipp_mod.parse_response(ipp.get_printer_attributes()[2]).get("printer-state")
+        if run.scenario.get("state_machine"):
+            checker.check(key, "printer-state is processing (4) while the job runs",
+                          printer_state == 4, "printer-state %s" % printer_state)
+        else:
+            # A device that declares no state machine answers idle throughout, which is
+            # the behaviour printing-state exists to rule out. Assert what this device
+            # actually does rather than skipping the question silently.
+            checker.check(key, "printer-state stays idle (3) because this scenario declares "
+                               "no state machine", printer_state == 3,
+                          "printer-state %s" % printer_state)
+
+        # Halfway through, the job is still there: this is the beat the gate picture
+        # needs, so it is asserted rather than assumed.
+        halfway = completes_at / 2.0
+        time.sleep(halfway)
+        state = _job_state(ipp, ipp_mod, job_id)
+        checker.check(key, "the job is still printing %.0fs in, halfway through" % halfway,
+                      state in (5, 6), "state %s" % state)
+
+        _wait_for(lambda: _job_state(ipp, ipp_mod, job_id) in (7, 8, 9),
+                  timeout=completes_at - halfway + 10.0)
+        state = _job_state(ipp, ipp_mod, job_id)
+        checker.check(key, "the job completes on the device's own clock",
+                      state == 9, "state %s after %.1fs" % (state, completes_at))
+        printer_state = ipp_mod.parse_response(ipp.get_printer_attributes()[2]).get("printer-state")
+        checker.check(key, "printer-state is idle (3) again when the queue is empty",
+                      printer_state == 3, "printer-state %s" % printer_state)
 
     elif key == "auth-required":
         status, headers, payload = _ipp_attrs(ipp)

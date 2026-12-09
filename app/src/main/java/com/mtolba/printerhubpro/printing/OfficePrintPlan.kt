@@ -28,7 +28,18 @@ object OfficePrintPlan {
          * about and did not answer.
          */
         data class Text(val text: String, val jobMessage: String, val needsUserApproval: Boolean = false) : Plan()
-        data class Refused(val reason: String, val message: String) : Plan()
+        /**
+         * 50.89: [reason] is the internal code this path has always carried and [message] the sentence it
+         * words. [noteKey] and [noteParams] are what the screen needs instead of the sentence: a stable key
+         * and the machine values its wording needs. An empty [noteKey] means this refusal has no key to name
+         * it - never a placeholder - and the screen falls back to its own sentence.
+         */
+        data class Refused(
+            val reason: String,
+            val message: String,
+            val noteKey: String = "",
+            val noteParams: Map<String, String> = emptyMap()
+        ) : Plan()
     }
 
     /**
@@ -44,7 +55,17 @@ object OfficePrintPlan {
          * its text - the default - and false only when the user's policy already says to print text.
          */
         data class Text(val needsUserApproval: Boolean = false) : Route()
-        data class Refused(val reason: String, val message: String) : Route()
+        /**
+         * 50.89: as [Plan.Refused] - [noteKey] is a stable identifier and [noteParams] the values its sentence
+         * needs. It never carries the file type: that travels as [noteParams]["ext"], because a key with the
+         * type inside it forces the screen to split on the last underscore to find it. Empty means no key.
+         */
+        data class Refused(
+            val reason: String,
+            val message: String,
+            val noteKey: String = "",
+            val noteParams: Map<String, String> = emptyMap()
+        ) : Route()
     }
 
     /**
@@ -82,7 +103,10 @@ object OfficePrintPlan {
         if (!fmt.hasExtractor) {
             return Route.Refused(
                 "NO_EXTRACTOR_FOR_" + extOf(name).uppercase(Locale.US),
-                "${fmt.label} غير مدعوم للطباعة داخل التطبيق، والطابعة لم تعلن أنها تقبله — أرسل الملف بصيغة PDF أو احفظه بصيغة حديثة (DOCX/XLSX/PPTX)."
+                "${fmt.label} غير مدعوم للطباعة داخل التطبيق، والطابعة لم تعلن أنها تقبله — أرسل الملف بصيغة PDF أو احفظه بصيغة حديثة (DOCX/XLSX/PPTX).",
+                // 50.89: the extension is a value, not part of the key, so one sentence serves every format.
+                noteKey = "OFFICE_NOTE_NO_EXTRACTOR",
+                noteParams = mapOf("ext" to extOf(name).uppercase(Locale.US))
             )
         }
         return when (policy) {
@@ -91,7 +115,10 @@ object OfficePrintPlan {
             FallbackPolicy.REFUSE -> Route.Refused(
                 "POLICY_REFUSES_TEXT_ONLY_" + extOf(name).uppercase(Locale.US),
                 "${fmt.label}: الطابعة لم تعلن أنها تقبل هذا النوع، وسياستك لا تسمح بطباعة النص بدلًا من الملف — " +
-                    "أرسل الملف بصيغة PDF أو احفظه بصيغة تقبلها الطابعة."
+                    "أرسل الملف بصيغة PDF أو احفظه بصيغة تقبلها الطابعة.",
+                // 50.89: same key for every format; the extension travels as the value.
+                noteKey = "OFFICE_NOTE_POLICY_REFUSES_TEXT",
+                noteParams = mapOf("ext" to extOf(name).uppercase(Locale.US))
             )
         }
     }
@@ -103,6 +130,42 @@ object OfficePrintPlan {
         // 38.21: the loss is always said; the question is added when the policy has not been answered yet.
         is Route.Text -> if (route.needsUserApproval) "$TEXT_NOTE $TEXT_ASK_NOTE" else TEXT_NOTE
         is Route.Refused -> route.message
+    }
+
+    /**
+     * 50.89: the note as a key plus the values its sentence needs.
+     *
+     * A stable identifier, never prose and never a sentence: the screen looks it up in a table in the
+     * reader's language. The key never carries the file type - that is the "ext" parameter - because a key
+     * with the type inside it forces the screen to split on the last underscore to find it.
+     */
+    data class NoteKey(val key: String, val params: Map<String, String> = emptyMap())
+
+    /**
+     * The key for the note [noteFor] words, or null when there is no note at all (a file that is not an
+     * Office file) or when a refusal was built without one. Null is the only way to say "no key": an empty
+     * string or a placeholder would read to the screen as a refusal with no name.
+     *
+     * The sentence and the key are built from the same [Route], so they can never describe two different
+     * decisions. Until the screen words keys, [noteFor] stays what the payload carries.
+     */
+    fun noteKeyFor(route: Route): NoteKey? = when (route) {
+        is Route.NotOffice -> null
+        is Route.Native -> NoteKey("OFFICE_NOTE_NATIVE")
+        is Route.Text -> if (route.needsUserApproval) {
+            NoteKey("OFFICE_NOTE_TEXT_ASK")
+        } else {
+            NoteKey("OFFICE_NOTE_TEXT")
+        }
+        is Route.Refused -> route.noteKey.takeIf { it.isNotBlank() }?.let { NoteKey(it, route.noteParams) }
+    }
+
+    /** The same for a plan the send path built, whose refusals are the ones a job can carry. */
+    fun noteKeyFor(plan: Plan): NoteKey? = when (plan) {
+        is Plan.NotOffice -> null
+        is Plan.Native -> NoteKey("OFFICE_NOTE_NATIVE")
+        is Plan.Text -> if (plan.needsUserApproval) NoteKey("OFFICE_NOTE_TEXT_ASK") else NoteKey("OFFICE_NOTE_TEXT")
+        is Plan.Refused -> plan.noteKey.takeIf { it.isNotBlank() }?.let { NoteKey(it, plan.noteParams) }
     }
 
     /** Stable name for the bridge payload, so a report can say which route the screen was shown. */
@@ -205,14 +268,18 @@ object OfficePrintPlan {
         // the text route stops here, so the bytes are never read and no text is produced to be sent later.
         val decided = route(name, protocol, isNetwork, advertised, policy)
         if (decided is Route.Native) return Plan.Native(decided.mime, NATIVE_NOTE)
-        if (decided is Route.Refused) return Plan.Refused(decided.reason, decided.message)
+        if (decided is Route.Refused) {
+            return Plan.Refused(decided.reason, decided.message, decided.noteKey, decided.noteParams)
+        }
         if (decided !is Route.Text) return Plan.NotOffice
         // 38.21 hard gate: a text route that asked for the user's answer prints nothing until that answer
         // exists. Before this, a caller that never showed the question printed the extracted text anyway.
         if (decided.needsUserApproval && !textApproved) {
             return Plan.Refused(
                 "TEXT_ROUTE_NOT_APPROVED_" + extOf(name).uppercase(Locale.US),
-                TEXT_NOT_APPROVED_MESSAGE
+                TEXT_NOT_APPROVED_MESSAGE,
+                noteKey = "OFFICE_NOTE_TEXT_NOT_APPROVED",
+                noteParams = mapOf("ext" to extOf(name).uppercase(Locale.US))
             )
         }
         val result = if (extOf(name) == "docx") {
@@ -225,7 +292,9 @@ object OfficePrintPlan {
         if (!result.ok || result.text.isBlank()) {
             return Plan.Refused(
                 "NO_TEXT_IN_" + extOf(name).uppercase(Locale.US),
-                "تعذّر استخراج نص من ${fmt.label} للطباعة: ${result.reason.ifBlank { "لا يوجد نص." }}"
+                "تعذّر استخراج نص من ${fmt.label} للطباعة: ${result.reason.ifBlank { "لا يوجد نص." }}",
+                noteKey = "OFFICE_NOTE_NO_TEXT",
+                noteParams = mapOf("ext" to extOf(name).uppercase(Locale.US))
             )
         }
         // 38.21: the extractor's own note knows what this kind gave up - a sheet's cells separated by a

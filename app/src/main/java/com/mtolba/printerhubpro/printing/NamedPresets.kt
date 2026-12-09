@@ -133,7 +133,8 @@ object NamedPresets {
         custom: NamedPreset? = null
     ): PresetApplication {
         val preset = of(kind, custom)
-            ?: return PresetApplication(null, listOf(PrintSettingViolation("preset", "لا يوجد إعداد مخصص محفوظ لهذه الطابعة.")))
+            // 50.95: a key, not a sentence. The screen words it in whichever language is on screen.
+            ?: return PresetApplication(null, listOf(PrintSettingViolation("preset", "PRESET_NOT_SAVED")))
         return PresetApplication(preset, PrintSettingsValidator.validate(preset.settings, support))
     }
 }

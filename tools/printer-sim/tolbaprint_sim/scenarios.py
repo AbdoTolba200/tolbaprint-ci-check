@@ -7,6 +7,7 @@ implementation notes.
 """
 
 from . import printer_model as pm
+from . import vendors as _vendors
 from .printer_model import A4, A5, LETTER, LEGAL, FORMAT_PDF, FORMAT_PS, FORMAT_PWG, \
     FORMAT_JPEG, FORMAT_OCTET, Supply, Tray
 
@@ -76,15 +77,7 @@ scenario(
     device=_base_device(media_types=["stationery", "photographic"],
                         job_hold_until_supported=["indefinite"],
                         printer_more_info="http://127.0.0.1:631/"),
-    # processing_seconds is the device's own printing time. It was inherited from complete_after
-    # (1.5s), so a job spent about a second and a half in processing - shorter than the app's own poll
-    # interval, which made the journal skip PRINTING outright on some runs (gate run 48279544236 went
-    # ACCEPTED straight to COMPLETED) and left the card unable to show the job printing. A device that
-    # takes eight seconds over one sheet is ordinary; a device that changes state between two polls is
-    # the thing that was hiding the state machine. Eight seconds stays the wire tests' device: their
-    # waits are 10s and 15s for the job to reach completed, and this policy is what those numbers mean.
-    policy={"complete_after": 1.5, "processing_seconds": 8, "complete_jobs": True,
-            "impressions": 1, "sheets": 1},
+    policy={"complete_after": 1.5, "complete_jobs": True, "impressions": 1, "sheets": 1},
     ipp={"mode": "answer"},
     snmp={"mode": "answer", "communities": (DEFAULT_COMMUNITY,),
           "users": ({"name": DEFAULT_V3_USER, "auth": DEFAULT_V3_AUTH,
@@ -581,9 +574,6 @@ _raw_only.update(
     ipp={"mode": "closed"},
     lpd={"mode": "closed"},
     raw={"mode": "answer", "pjl": "answer"},
-    # Kept as it was: this spec copies healthy, and healthy now prints for eight seconds. Nothing here
-    # waits on a completion this device can never report, so its timing stays as written.
-    policy={"complete_after": 1.5, "complete_jobs": True, "impressions": 1, "sheets": 1},
     expected=[
         "a RAW job to this device is reported as sent, with no printer attributes claimed",
         "PJL answers are used for identity and status, and nothing beyond them is invented",
@@ -1335,29 +1325,47 @@ _printing_state.update(
 )
 SCENARIOS["printing-state"] = _printing_state
 
+
 # ---------------------------------------------------------------------------
-# The same healthy device, printing slowly enough for the screen to be photographed
+# Real printers, one per vendor
 # ---------------------------------------------------------------------------
-# The wire tests above want a job that finishes inside their 10s and 15s waits, so
-# healthy stays at eight seconds. The UI run needs the opposite: the app's own status
-# polls are about ten seconds apart, and an eight-second job fell entirely between two
-# of them in gate run 48303275781 - the journal went ACCEPTED to COMPLETED and the card
-# never had a printing beat to show. Twenty seconds is still an ordinary job for one
-# sheet and leaves that beat observable. Only the sim UI dispatch uses this scenario.
-_healthy_slow = dict(SCENARIOS["healthy"])
-_healthy_slow.update(
-    key="healthy-slow",
-    title="A healthy device that takes long enough to be seen printing",
-    intent="The healthy device with twenty seconds of printing time, so the app can observe the "
-           "job printing and the confirmation card can show it. Nothing else about the device "
-           "changes: same answers, same wire, same supplies.",
-    policy={"complete_after": 1.5, "processing_seconds": 20, "complete_jobs": True,
-            "impressions": 1, "sheets": 1},
-    # The device answers printer-state from its own state machine while a job runs, instead of
-    # reporting idle (3) right through a live job. Without this line the healthy scenario embodies
-    # exactly the defect printing-state exists to catch: the gate picture would show the app reading
-    # an idle printer while the sheet is in it. Same check count, and "printer-state is processing (4)
-    # while the job runs" passes with it.
-    state_machine=True,
-)
-SCENARIOS["healthy-slow"] = _healthy_slow
+# Five machines, each built from its maker's own specification sheet rather than
+# from one lab device wearing five names. They are here to answer three questions
+# per model, kept apart on purpose: what the machine publishes that could become a
+# picture, what it says about itself that is not a picture, and what the app then
+# puts on the screen. The first two are answered here; the third needs a phone.
+for _profile in _vendors.PROFILES:
+    scenario(
+        "vendor-%s" % _profile["key"],
+        title="%s: what this machine publishes about itself" % _profile["model"],
+        intent="A %s built from the maker's own specification sheet, so the app meets "
+               "a device that answers the way that vendor's machines answer instead of "
+               "meeting the lab device again under another name." % _profile["model"],
+        device=_base_device(**_vendors.device_kwargs(_profile)),
+        policy={"complete_after": 1.5, "complete_jobs": True, "impressions": 1,
+                "sheets": 1},
+        ipp={"mode": "answer"},
+        snmp={"mode": "answer", "communities": (DEFAULT_COMMUNITY,),
+              "users": ({"name": DEFAULT_V3_USER, "auth": DEFAULT_V3_AUTH,
+                         "priv": DEFAULT_V3_PRIV},)},
+        lpd={"mode": "answer"},
+        raw={"mode": "answer", "pjl": "answer"},
+        mdns={"hostname": "tolbaprint-%s" % _profile["key"]},
+        credentials={
+            "ipp": (DEFAULT_IPP_USER, DEFAULT_IPP_PASSWORD, "not required"),
+            "snmp_community": DEFAULT_COMMUNITY,
+            "snmp_v3": (DEFAULT_V3_USER, DEFAULT_V3_AUTH, DEFAULT_V3_PRIV),
+            "lpd_queue": "lp",
+        },
+        expected=_profile["expected"] + [
+            "The device publishes printer-icons and serves an image there, and its web "
+            "page carries a larger picture of itself at a second address.",
+        ],
+        must_not=_profile["must_not"] + [
+            "must not show a picture the device never served without saying where it "
+            "came from",
+        ],
+        proves=["what this vendor's machine publishes", "the app's reading of it"],
+        sources=_profile["sources"],
+        unverified=_profile["unverified"],
+    )

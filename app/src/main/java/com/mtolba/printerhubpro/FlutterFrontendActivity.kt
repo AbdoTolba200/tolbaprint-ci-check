@@ -4700,7 +4700,7 @@ class FlutterFrontendActivity : FlutterActivity() {
             is com.mtolba.printerhubpro.repo.JobSettingsCheck.NoLimitsReported ->
                 P.validation(com.mtolba.printerhubpro.flutter.PrintPresetsPayload.CheckState.NO_LIMITS_REPORTED, emptyList())
             is com.mtolba.printerhubpro.repo.JobSettingsCheck.Checked ->
-                P.validation(com.mtolba.printerhubpro.flutter.PrintPresetsPayload.CheckState.CHECKED, check.violations.map { it.field to it.reason })
+                P.validation(com.mtolba.printerhubpro.flutter.PrintPresetsPayload.CheckState.CHECKED, check.violations)
         }
     }
 

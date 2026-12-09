@@ -1705,3 +1705,39 @@ as unknown"
   fi
   pass "$step" "every percentage on the $label screen is within 0..100"
 }
+
+vendor_picture_evidence() {
+  # vendor_picture_evidence <step> <key>: keep the device's own record of every image it served.
+  #
+  # Main, 19:50: the device logs every image request, and that log is the only mechanical answer to
+  # "where did the picture on screen come from". /icon.png is the picture the device advertises in
+  # printer-icons; /product.png is the larger drawing on the device's own web page. A picture on
+  # screen while the device served neither came from the app's assets or the catalogue, which is a
+  # different claim from "the device said this about itself" - and it is only catchable if this log
+  # survives the run, so nothing here cleans it up.
+  #
+  # What it records and what it does not: every request line the device logged goes to
+  # artifacts/vendor-<key>-image-requests.txt and both counts are printed. A zero for /icon.png is
+  # recorded, not judged - the host-side fetch is not in this tree yet, so a zero says the app has
+  # not asked the device for its picture, and the capture reader decides what that means. This never
+  # claims anything about a picture it cannot see.
+  local step="$1" key="$2" out="$ARTIFACTS/vendor-$2-image-requests.txt"
+  local icons_n product_n files_n=0
+  : > "$out"
+  for f in "$ARTIFACTS"/wire/*.jsonl; do
+    [ -f "$f" ] || continue
+    files_n=$((files_n + 1))
+    grep -o '"message": "[^"]*"' "$f" 2>/dev/null | sed 's/^"message": "//; s/"$//' >> "$out" || true
+  done
+  if [ "$files_n" -eq 0 ]; then
+    fail "$step" "the device kept no wire log under $ARTIFACTS/wire, so there is no record of what \
+it served and a picture on screen could not be traced to a source"
+  fi
+  icons_n=$(grep -c 'GET /icon.png' "$out" 2>/dev/null); icons_n=${icons_n:-0}
+  product_n=$(grep -c 'GET /product.png' "$out" 2>/dev/null); product_n=${product_n:-0}
+  pass "$step" "the device logged $icons_n request(s) for /icon.png (the picture printer-icons \
+advertises) and $product_n for /product.png (its own page's drawing), across $files_n wire log \
+file(s); every line is in artifacts/vendor-$2-image-requests.txt. A zero is recorded, not judged: \
+the host-side fetch is not in this tree, so it says the app has not asked, and nothing here claims \
+what the screen shows"
+}

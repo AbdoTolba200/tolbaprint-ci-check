@@ -319,7 +319,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 700));
     await tester.pump(const Duration(milliseconds: 700));
     final shown = texts(tester).join(' | ');
-    expect(shown.contains('text will be sent'), isTrue,
+    // Row 50.85: this screen now words the host's route note in the language in use instead of
+    // printing the host's own sentence, so this asserts the app's wording of the same fact. The
+    // fake host here sends an English note; a real host sends the Arabic constant, and the English
+    // card words it from the route and the approval answer.
+    expect(shown.contains('pulled out of the file'), isTrue,
         reason: 'the host decides the route, says the file goes as plain text '
             'and asks for an answer (needsUserApproval, OfficePrintPlan.kt:104,'
             '210). tolba_bridge.dart:232-256 keeps only note and route, and '

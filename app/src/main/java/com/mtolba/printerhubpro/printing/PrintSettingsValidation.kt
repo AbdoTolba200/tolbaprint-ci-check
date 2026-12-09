@@ -56,8 +56,26 @@ data class PrintSettingsSupport(
     val pageCount: Int? = null
 )
 
-/** §7.3: one refused setting and the sentence the screen shows. */
-data class PrintSettingViolation(val field: String, val reason: String)
+/**
+ * §7.3: one refused setting, as a key and the values its sentence needs.
+ *
+ * 50.94: [reason] is a key, never a sentence, and [params] carries machine values only - the value the
+ * person chose, the limit the printer reported, the bound the app enforces. The app speaks Arabic and
+ * English, so the wording belongs to the screen: it turns the key and these values into words in
+ * whichever language is on screen. The keys are the same ones JobSettingsValidator uses for the same
+ * rules, with no prefix saying which path caught the value.
+ */
+data class PrintSettingViolation(
+    val field: String,
+    val reason: String,
+    val params: Map<String, String> = emptyMap()
+)
+
+/**
+ * 50.94: a page range that is refused, as the malformation's key and the values its sentence needs.
+ * One code per malformation, so the screen words the exact problem instead of a generic one.
+ */
+data class PageRangeProblem(val code: String, val params: Map<String, String> = emptyMap())
 
 /**
  * §7.3: checks a job's settings against the printer's own capabilities before the job is queued.
@@ -87,31 +105,22 @@ object PrintSettingsValidator {
     /** No printable page takes a margin wider than this; a larger number is a typo. */
     const val MAX_MARGIN_MM = 50.0
 
-    /**
-     * §6.24: the one sentence the screen shows for a scale percentage no printer can be asked for.
-     * The engine refuses the same value at send time with CUSTOM_PERCENT_UNSUPPORTED_REASON
-     * (capabilities/models.rs); this is the same story in the screen's own language, and the
-     * screen refuses first so the user does not learn it after pressing print.
-     */
-    const val CUSTOM_SCALE_REFUSED_REASON =
-        "المقياس المخصص نسبة من الصفحة، وسمة المقياس لدى الطابعة كلمات فقط (auto وauto-fit وfill وfit وnone)، فلا يمكن إرسال نسبة مخصصة إلى الطابعة. اختر «ملاءمة الصفحة» أو «تعبئة» أو «الحجم الأصلي»."
-
     fun validate(
         request: PrintSettingsRequest,
         support: PrintSettingsSupport
     ): List<PrintSettingViolation> = buildList {
         // 1. Copies
         if (request.copies < 1) {
-            add(PrintSettingViolation("copies", "عدد النسخ يجب أن يكون 1 على الأقل."))
+            add(PrintSettingViolation("copies", "COPIES_AT_LEAST_ONE"))
         } else {
             support.copiesMin?.let { min ->
                 if (request.copies < min) {
-                    add(PrintSettingViolation("copies", "الحد الأدنى لعدد النسخ في هذه الطابعة هو $min."))
+                    add(PrintSettingViolation("copies", "COPIES_BELOW_MIN", mapOf("min" to min.toString())))
                 }
             }
             support.copiesMax?.let { max ->
                 if (request.copies > max) {
-                    add(PrintSettingViolation("copies", "الحد الأقصى لعدد النسخ في هذه الطابعة هو $max."))
+                    add(PrintSettingViolation("copies", "COPIES_ABOVE_MAX", mapOf("max" to max.toString())))
                 }
             }
         }
@@ -119,19 +128,19 @@ object PrintSettingsValidator {
         // 2. Page range: "1-3,5" or blank for every page.
         val rangeProblem = pageRangeProblem(request.pageRange, support.pageCount)
         if (rangeProblem != null) {
-            add(PrintSettingViolation("pageRange", rangeProblem))
+            add(PrintSettingViolation("pageRange", rangeProblem.code, rangeProblem.params))
         }
 
         // 3. Paper size
         if (request.paperSize.isNotBlank() && support.paperSizes.isNotEmpty() &&
             !support.paperSizes.containsMatch(request.paperSize)
         ) {
-            add(PrintSettingViolation("paperSize", "هذه الطابعة لا تدعم حجم الورق ${request.paperSize}."))
+            add(PrintSettingViolation("paperSize", "PAPER_SIZE_UNSUPPORTED", mapOf("paperSize" to request.paperSize)))
         }
 
         // 4. Orientation: the app's own set, always checked.
         if (request.orientation.isNotBlank() && request.orientation.uppercase(Locale.US) !in ORIENTATIONS) {
-            add(PrintSettingViolation("orientation", "اتجاه الصفحة ${request.orientation} غير معروف."))
+            add(PrintSettingViolation("orientation", "ORIENTATION_UNKNOWN", mapOf("orientation" to request.orientation)))
         }
 
         // 5. Colour mode
@@ -139,9 +148,9 @@ object PrintSettingsValidator {
             val mode = request.colorMode.uppercase(Locale.US)
             when {
                 mode !in COLOR_MODES ->
-                    add(PrintSettingViolation("colorMode", "وضع اللون $mode غير معروف."))
+                    add(PrintSettingViolation("colorMode", "COLOR_MODE_UNKNOWN", mapOf("colorMode" to mode)))
                 support.colorModes.isNotEmpty() && !support.colorModes.containsMatch(mode) ->
-                    add(PrintSettingViolation("colorMode", "هذه الطابعة لا تدعم وضع اللون $mode."))
+                    add(PrintSettingViolation("colorMode", "COLOR_MODE_UNSUPPORTED", mapOf("colorMode" to mode)))
             }
         }
 
@@ -152,9 +161,9 @@ object PrintSettingsValidator {
         if (request.duplex.isNotBlank()) {
             when {
                 duplex.isEmpty() ->
-                    add(PrintSettingViolation("duplex", "وضع الطباعة على الوجهين ${request.duplex} غير معروف."))
+                    add(PrintSettingViolation("duplex", "DUPLEX_UNKNOWN", mapOf("duplex" to request.duplex)))
                 support.duplexModes.isNotEmpty() && support.duplexModes.none { duplexMode(it) == duplex } ->
-                    add(PrintSettingViolation("duplex", "هذه الطابعة لا تدعم وضع ${request.duplex}."))
+                    add(PrintSettingViolation("duplex", "DUPLEX_UNSUPPORTED", mapOf("duplex" to request.duplex)))
             }
         }
 
@@ -163,14 +172,9 @@ object PrintSettingsValidator {
             val edge = duplexMode(request.duplexEdge)
             when {
                 edge.isEmpty() ->
-                    add(PrintSettingViolation("duplexEdge", "حافة التجليد ${request.duplexEdge} غير معروفة."))
+                    add(PrintSettingViolation("duplexEdge", "DUPLEX_EDGE_UNKNOWN", mapOf("duplexEdge" to request.duplexEdge)))
                 duplex == "NONE" ->
-                    add(
-                        PrintSettingViolation(
-                            "duplexEdge",
-                            "حافة التجليد لا معنى لها عندما تكون الطباعة على الوجهين مغلقة."
-                        )
-                    )
+                    add(PrintSettingViolation("duplexEdge", "DUPLEX_EDGE_WITHOUT_DUPLEX"))
             }
         }
 
@@ -178,7 +182,7 @@ object PrintSettingsValidator {
         if (request.quality.isNotBlank() && support.qualities.isNotEmpty() &&
             !support.qualities.containsMatch(request.quality)
         ) {
-            add(PrintSettingViolation("quality", "هذه الطابعة لا تدعم جودة ${request.quality}."))
+            add(PrintSettingViolation("quality", "QUALITY_UNSUPPORTED", mapOf("quality" to request.quality)))
         }
 
         // 9. Resolution
@@ -186,9 +190,9 @@ object PrintSettingsValidator {
             val shaped = RESOLUTION_PATTERN.matches(request.resolution.trim())
             when {
                 !shaped ->
-                    add(PrintSettingViolation("resolution", "الدقة ${request.resolution} ليست بالصيغة 600x600."))
+                    add(PrintSettingViolation("resolution", "RESOLUTION_MALFORMED", mapOf("resolution" to request.resolution)))
                 support.resolutions.isNotEmpty() && !support.resolutions.containsMatch(request.resolution) ->
-                    add(PrintSettingViolation("resolution", "هذه الطابعة لا تدعم الدقة ${request.resolution}."))
+                    add(PrintSettingViolation("resolution", "RESOLUTION_UNSUPPORTED", mapOf("resolution" to request.resolution)))
             }
         }
 
@@ -196,21 +200,23 @@ object PrintSettingsValidator {
         if (request.mediaType.isNotBlank() && support.mediaTypes.isNotEmpty() &&
             !support.mediaTypes.containsMatch(request.mediaType)
         ) {
-            add(PrintSettingViolation("mediaType", "هذه الطابعة لا تدعم نوع الورق ${request.mediaType}."))
+            add(PrintSettingViolation("mediaType", "MEDIA_TYPE_UNSUPPORTED", mapOf("mediaType" to request.mediaType)))
         }
 
         // 11. Input tray
         if (request.inputTray.isNotBlank() && support.inputTrays.isNotEmpty() &&
             !support.inputTrays.containsMatch(request.inputTray)
         ) {
-            add(PrintSettingViolation("inputTray", "هذه الطابعة لا تملك الدرج ${request.inputTray}."))
+            // The field stays inputTray, and the key is the same one the job path uses for a tray it cannot
+            // reach, so the screen has one sentence for "this printer has no such source".
+            add(PrintSettingViolation("inputTray", "PAPER_SOURCE_UNSUPPORTED", mapOf("paperSource" to request.inputTray)))
         }
 
         // 12. Output bin
         if (request.outputBin.isNotBlank() && support.outputBins.isNotEmpty() &&
             !support.outputBins.containsMatch(request.outputBin)
         ) {
-            add(PrintSettingViolation("outputBin", "هذه الطابعة لا تملك مخرج ${request.outputBin}."))
+            add(PrintSettingViolation("outputBin", "OUTPUT_BIN_UNSUPPORTED", mapOf("outputBin" to request.outputBin)))
         }
 
         // 13. Scaling: a device keyword, or the user's own percent (§6.20).
@@ -224,19 +230,31 @@ object PrintSettingsValidator {
                 // the user did not choose.
                 val percent = custom.groupValues[1].toIntOrNull()
                 if (percent != 100) {
-                    add(PrintSettingViolation("scaling", CUSTOM_SCALE_REFUSED_REASON))
+                    add(
+                        PrintSettingViolation(
+                            "scaling",
+                            "CUSTOM_SCALE_PERCENT_REFUSED",
+                            mapOf("percent" to custom.groupValues[1])
+                        )
+                    )
                 }
             } else if (support.scalingModes.isNotEmpty() &&
                 !support.scalingModes.containsMatch(request.scaling)
             ) {
-                add(PrintSettingViolation("scaling", "هذه الطابعة لا تدعم ${request.scaling} للمقياس."))
+                add(PrintSettingViolation("scaling", "SCALING_MODE_UNSUPPORTED", mapOf("scaling" to request.scaling)))
             }
         }
 
         // 14. Margins - only when the caller set one. No margin asked is not a margin of zero.
         val marginMm = request.marginMm
         if (marginMm != null && (marginMm < 0.0 || marginMm > MAX_MARGIN_MM)) {
-            add(PrintSettingViolation("margins", "الهامش يجب أن يكون بين 0 و$MAX_MARGIN_MM مم."))
+            add(
+                PrintSettingViolation(
+                    "margins",
+                    "MARGIN_OUT_OF_RANGE",
+                    mapOf("marginMm" to marginMm.toString(), "maxMarginMm" to MAX_MARGIN_MM.toString())
+                )
+            )
         }
 
         // 15. Pages per sheet
@@ -246,7 +264,8 @@ object PrintSettingsValidator {
                 add(
                     PrintSettingViolation(
                         "pagesPerSheet",
-                        "هذه الطابعة لا تدعم ${request.pagesPerSheet} صفحات في الورقة الواحدة."
+                        "PAGES_PER_SHEET_UNSUPPORTED",
+                        mapOf("pagesPerSheet" to request.pagesPerSheet.toString())
                     )
                 )
             }
@@ -261,42 +280,51 @@ object PrintSettingsValidator {
 
         // 17. Borderless
         if (request.borderless && support.borderlessSupported == false) {
-            add(PrintSettingViolation("borderless", "هذه الطابعة لا تدعم الطباعة بلا حدود."))
+            add(PrintSettingViolation("borderless", "BORDERLESS_UNSUPPORTED"))
         }
 
         // 18. Finishing
         if (request.finishing.isNotBlank() && support.finishing.isNotEmpty() &&
             !support.finishing.containsMatch(request.finishing)
         ) {
-            add(PrintSettingViolation("finishing", "هذه الطابعة لا تدعم ${request.finishing} للتشطيب."))
+            add(PrintSettingViolation("finishing", "FINISHING_UNSUPPORTED", mapOf("finishing" to request.finishing)))
         }
     }
 
     /**
-     * §7.3: a page range is "1-3,5" or blank for every page. Returns the reason it is refused,
-     * or null. A range is checked against the page count when the app knows it.
+     * §7.3: a page range is "1-3,5" or blank for every page. Returns the malformation it is refused
+     * for, or null. A range is checked against the page count when the app knows it.
+     *
+     * 50.94: the malformation is a key and the values its sentence needs, never a sentence. [params]
+     * carries only machine values - the part as the person typed it, the page count the printer
+     * reported, the page the range asked for.
      */
-    fun pageRangeProblem(range: String, pageCount: Int?): String? {
+    fun pageRangeProblem(range: String, pageCount: Int?): PageRangeProblem? {
         val text = range.trim()
         if (text.isEmpty()) return null
         var lastPage = 0
         for (token in text.split(',')) {
             val part = token.trim()
-            if (part.isEmpty()) return "نطاق الصفحات فيه جزء فارغ."
+            if (part.isEmpty()) return PageRangeProblem("PAGE_RANGE_EMPTY_PART", mapOf("range" to text))
             val bounds = part.split('-')
-            val from = bounds[0].trim().toIntOrNull() ?: return "نطاق الصفحات \"$part\" ليس رقمًا."
-            if (from < 1) return "أرقام الصفحات تبدأ من 1."
+            val from = bounds[0].trim().toIntOrNull()
+                ?: return PageRangeProblem("PAGE_RANGE_NOT_A_NUMBER", mapOf("part" to part))
+            if (from < 1) return PageRangeProblem("PAGE_RANGE_BELOW_ONE", mapOf("part" to part))
             val to = if (bounds.size == 2) {
-                bounds[1].trim().toIntOrNull() ?: return "نطاق الصفحات \"$part\" ليس رقمًا."
+                bounds[1].trim().toIntOrNull()
+                    ?: return PageRangeProblem("PAGE_RANGE_NOT_A_NUMBER", mapOf("part" to part))
             } else if (bounds.size == 1) {
                 from
             } else {
-                return "نطاق الصفحات \"$part\" غير صالح."
+                return PageRangeProblem("PAGE_RANGE_MALFORMED", mapOf("part" to part))
             }
-            if (to < from) return "نطاق الصفحات \"$part\" ينتهي قبل أن يبدأ."
-            if (from < lastPage) return "نطاق الصفحات يجب أن يكون تصاعديًا."
+            if (to < from) return PageRangeProblem("PAGE_RANGE_ENDS_BEFORE_START", mapOf("part" to part))
+            if (from < lastPage) return PageRangeProblem("PAGE_RANGE_NOT_ASCENDING", mapOf("part" to part))
             if (pageCount != null && to > pageCount) {
-                return "المستند ${pageCount} صفحات، والنطاق يطلب الصفحة $to."
+                return PageRangeProblem(
+                    "PAGE_RANGE_BEYOND_DOCUMENT",
+                    mapOf("pageCount" to pageCount.toString(), "page" to to.toString())
+                )
             }
             lastPage = to
         }

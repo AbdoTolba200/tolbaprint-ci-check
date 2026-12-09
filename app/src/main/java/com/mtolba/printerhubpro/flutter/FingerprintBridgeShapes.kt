@@ -63,7 +63,11 @@ object FingerprintBridgeShapes {
     ): Map<String, Any?> = mapOf(
         "devices" to rows,
         "count" to rows.size,
-        "specRow" to specRow
+        "specRow" to specRow,
+        // §51.24: the labels a correction may use, sent with the rows rather than only after a
+        // correction was attempted. The picker had its own copy of this list, so a label the host
+        // stopped accepting was still offered and the correction came back refused.
+        "validLabels" to correctionLabels()
     )
 
     /**

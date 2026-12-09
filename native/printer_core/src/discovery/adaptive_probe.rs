@@ -2491,6 +2491,48 @@ fn clamp_conf(value: u32) -> u8 {
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
+mod port_prior_tests {
+    use super::*;
+
+    /// Spec 24.38: the standard LPD port keeps its prior. Asserted here, next to `apply_priors`,
+    /// because the prior belongs to the port number and not to a socket: the wire suite cannot
+    /// bind 515 without root, and a test that needs root fails for the wrong reason.
+    #[test]
+    fn the_515_prior_lifts_an_lpd_classification_and_only_on_515() {
+        let mut on_515 = ProbeReport::empty(515);
+        on_515.protocol = "lpd".to_string();
+        on_515.confidence = 80;
+        apply_priors(&mut on_515, 515);
+        assert_eq!(on_515.confidence, 95, "the 515 prior did not add its 15 points");
+        assert!(
+            on_515
+                .evidence
+                .iter()
+                .any(|line| line.contains("port 515 is the standard LPD port")),
+            "the 515 prior recorded no evidence: {:?}",
+            on_515.evidence
+        );
+
+        let mut elsewhere = ProbeReport::empty(9999);
+        elsewhere.protocol = "lpd".to_string();
+        elsewhere.confidence = 80;
+        apply_priors(&mut elsewhere, 9999);
+        assert_eq!(
+            elsewhere.confidence, 80,
+            "a non-standard port collected the LPD prior"
+        );
+        assert!(
+            elsewhere
+                .evidence
+                .iter()
+                .any(|line| line.contains("none for port 9999")),
+            "a non-standard port recorded no honest context: {:?}",
+            elsewhere.evidence
+        );
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

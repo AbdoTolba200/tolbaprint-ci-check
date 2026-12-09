@@ -132,8 +132,6 @@ enum Mode {
     /// queue-state message (status 0x00, two lines, the terminating empty
     /// line); any other first byte closes the connection silently.
     LpdQueueState,
-    /// The same, bound to an explicit port (used for 127.0.0.1:515).
-    LpdQueueStateOnPort(u16),
     /// Answers a queue-state request with one bare 0x00 status byte and
     /// nothing else - an answer that says nothing.
     LpdAckOnly,
@@ -184,9 +182,7 @@ fn bind_listener(addr: &str) -> TcpListener {
 
 fn spawn_scripted(capacity: usize, mode: Mode) -> ScriptedServer {
     let bind_addr = match mode {
-        Mode::SilentOnPort(port) | Mode::LpdQueueStateOnPort(port) => {
-            format!("127.0.0.1:{port}")
-        }
+        Mode::SilentOnPort(port) => format!("127.0.0.1:{port}"),
         _ => "127.0.0.1:0".to_string(),
     };
     let listener = bind_listener(&bind_addr);
@@ -243,7 +239,7 @@ fn handle_connection(stream: &mut TcpStream, mode: Mode, log: &Mutex<Vec<Vec<u8>
         | Mode::JetDirectBanner => {
             drain_read(stream);
         }
-        Mode::LpdQueueState | Mode::LpdQueueStateOnPort(_) => {
+        Mode::LpdQueueState => {
             if let Some(line) = read_lpd_line(stream) {
                 // Record what was sent, so a test can assert the probe asked a
                 // question instead of inferring it from the answer.
@@ -689,28 +685,33 @@ fn lpd_bare_status_byte_does_not_classify_as_lpd() {
 }
 
 // ---------------------------------------------------------------------------
-// Scenario (6): queue-state server on the standard port 515 -> port prior
+// Scenario (6): queue-state server on a non-standard port -> lpd, no prior
 // ---------------------------------------------------------------------------
 
 #[test]
-fn lpd_queue_state_on_515_gets_the_port_prior() {
-    let server = spawn_scripted(8, Mode::LpdQueueStateOnPort(515));
-    let report = adaptive_probe("127.0.0.1", 515, 1500);
+fn lpd_queue_state_on_a_non_standard_port_classifies_without_the_515_prior() {
+    // The server binds an ephemeral port, so this suite runs unprivileged. The 515 prior is a
+    // property of the port number, not of a socket: it is asserted where it lives, in
+    // src/discovery/adaptive_probe.rs `port_prior_tests`, not by binding the privileged port here.
+    let server = spawn_scripted(8, Mode::LpdQueueState);
+    let report = adaptive_probe("127.0.0.1", server.port as i32, 1500);
 
     assert_eq!(report.protocol, "lpd", "evidence: {:?}", report.evidence);
     assert!(report.is_printer_related);
     assert!(report.supports_lpd);
-    assert!(evidence_contains(&report, "prior:"));
-    assert!(evidence_contains(&report, "standard LPD port"));
     assert!(
-        report.confidence >= 90,
-        "the 515 prior must lift the queue-state evidence (80 base + 15), got {}",
-        report.confidence
+        evidence_contains(&report, &format!("none for port {}", server.port)),
+        "a non-standard port must record that it carries no prior: {:?}",
+        report.evidence
+    );
+    assert!(
+        !evidence_contains(&report, "standard LPD port"),
+        "a non-standard port claimed the 515 prior: {:?}",
+        report.evidence
     );
     assert_probe_uses_only_safe_writes(&server, false);
 }
 
-// ---------------------------------------------------------------------------
 // Scenario (7): server speaking first with 0x16 0x03 → tls evidence
 // ---------------------------------------------------------------------------
 

@@ -39,7 +39,16 @@ const Map<String, Map<String, String>> _dc = {
 String dcText(String lang, String key) => _dc[key]![lang == 'en' ? 'en' : 'ar']!;
 
 /// The classification labels the user may pick (51.24). The host validates them; a label it does not know is refused.
+///
+/// This is the fallback for a host that does not send its own list. The host is the authority on what it
+/// accepts, so when it sends `validLabels` with the classifications those are what the picker offers -
+/// [correctionChoicesFor] is the one place that decides, and it prefers the host every time.
 const List<String> correctionLabelChoices = ['طابعة مؤكدة', 'جهاز محتمل', 'جهاز غير معروف', notAPrinterLabel];
+
+/// The labels the correction picker offers: exactly the host's list when it sent one, the built-in list
+/// when it did not. Never a merge - a merge would keep offering a label the host has stopped accepting.
+List<String> correctionChoicesFor(List<String> hostLabels) =>
+    hostLabels.isEmpty ? correctionLabelChoices : hostLabels;
 
 /// Marks a device as not a printer (network camera, file server). The host keeps it out of the printer list.
 const String notAPrinterLabel = 'ليست طابعة';
@@ -65,9 +74,19 @@ class _DeviceClassificationsPanelState extends State<DeviceClassificationsPanel>
     _load();
   }
 
+  /// The host's own label list, empty when it does not send one.
+  List<String> _hostLabels = const [];
+
   Future<void> _load() async {
     final r = await widget.bridge.getDeviceClassifications();
-    if (mounted) setState(() => _rows = r);
+    // The labels come from the same payload; an empty list means an older host, not "no labels".
+    final labels = await widget.bridge.getCorrectionLabels();
+    if (mounted) {
+      setState(() {
+        _rows = r;
+        _hostLabels = labels;
+      });
+    }
   }
 
   void _snack(String key) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(dcText(widget.lang, key))));
@@ -128,7 +147,8 @@ class _DeviceClassificationsPanelState extends State<DeviceClassificationsPanel>
       builder: (ctx) => SimpleDialog(
         title: Text(dcText(widget.lang, 'correct')),
         children: [
-          for (final l in correctionLabelChoices) SimpleDialogOption(onPressed: () => Navigator.pop(ctx, l), child: Text(l)),
+          for (final l in correctionChoicesFor(_hostLabels))
+            SimpleDialogOption(onPressed: () => Navigator.pop(ctx, l), child: Text(l)),
           SimpleDialogOption(
             key: const ValueKey('dc-enter-model'),
             onPressed: () => Navigator.pop(ctx, manual),

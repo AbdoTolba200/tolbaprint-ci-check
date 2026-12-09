@@ -134,27 +134,31 @@ class JobSettingsListChecksTest {
             limits(sizes = "iso_a4_210x297mm,na_letter_8.5x11in")
         ).single()
         assertEquals("paperSize", size.field)
-        assertTrue(size.reason, size.reason.contains(PaperSize.A5.label))
+        assertEquals("PAPER_SIZE_UNSUPPORTED", size.reason)
+        assertEquals(PaperSize.A5.name, size.params["paperSize"])
 
         val copies = JobSettingsValidator.validate(
             JobSettingsRequest(9, 1, false),
             JobSettingLimits.fromPrinterReport("""{"ippCopiesSupportedRaw":"1-5"}""", "", "", "", "", "", "")
         ).single()
         assertEquals("copies", copies.field)
-        assertTrue(copies.reason, copies.reason.contains("5"))
+        assertEquals("COPIES_ABOVE_MAX", copies.reason)
+        assertEquals("5", copies.params["max"])
 
         val quality = JobSettingsValidator.validate(
             JobSettingsRequest(1, 1, false, quality = PrintQuality.HIGH),
             limits(qualities = "3,4")
         ).single()
         assertEquals("quality", quality.field)
-        assertTrue(quality.reason, quality.reason.contains(PrintQuality.HIGH.label))
+        assertEquals("QUALITY_UNSUPPORTED", quality.reason)
+        assertEquals(PrintQuality.HIGH.name, quality.params["quality"])
 
         val type = JobSettingsValidator.validate(
             JobSettingsRequest(1, 1, false, mediaType = "envelope"),
             limits(types = "stationery,photographic-glossy")
         ).single()
         assertEquals("mediaType", type.field)
-        assertTrue(type.reason, type.reason.contains("envelope"))
+        assertEquals("MEDIA_TYPE_UNSUPPORTED", type.reason)
+        assertEquals("envelope", type.params["mediaType"])
     }
 }

@@ -65,6 +65,22 @@ const Map<String, Map<String, String>> _qs = {
 };
 String qsText(String lang, String key) => _qs[key]![lang == 'en' ? 'en' : 'ar']!;
 
+/// The reason the panel records for a hold the person set themselves (50.36).
+///
+/// A code, never a sentence. The host stores whatever it is given and hands it back to whichever
+/// language the reader has on screen, so a translated label stored here would come back in the
+/// language it was written in - "Held by you" over an Arabic row. The queue line words this code,
+/// and a reason the host recorded for anything else is shown after the label as the host gave it.
+const String queueHoldReasonUser = 'HELD_BY_USER';
+
+/// The queue line for a job the person held (50.36): it says the job is held, once, and adds the
+/// host's own reason only when that reason is something other than the person's own hold.
+String queueHoldLine(String lang, String? heldReason) {
+  final reason = (heldReason ?? '').trim();
+  if (reason.isEmpty || reason == queueHoldReasonUser) return qsText(lang, 'holdByUser');
+  return '${qsText(lang, 'holdByUser')}: ${isolateValue(reason)}';
+}
+
 String healthKindText(String lang, String kind) => qsText(
     lang,
     switch (kind) {
@@ -215,7 +231,7 @@ class _QueuePanelState extends State<QueuePanel> {
   /// only caller is the button - and the rows are re-read afterwards so the screen shows what the queue
   /// actually did rather than what was asked for.
   Future<void> _hold(String jobId) async {
-    final ok = await widget.bridge.holdPrintJob(jobId, qsText(widget.lang, 'holdByUser'));
+    final ok = await widget.bridge.holdPrintJob(jobId, queueHoldReasonUser);
     if (!mounted) return;
     if (!ok) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -329,11 +345,12 @@ class _QueuePanelState extends State<QueuePanel> {
                     '${qsText(lang, 'holdFrozen')}${r.holdReason.isEmpty ? '' : ' (${r.holdReason})'}',
                     key: ValueKey('queue-hold-${r.jobId}'),
                   ),
-                // Spec 33.1: a job the user held says so, with their reason, and offers the release right
-                // there, so nothing can sit in the queue looking stuck with no way out.
+                // Spec 33.1/50.36: a held job says so, in the reader's language, and adds the host's own
+                // reason when it recorded one that is not the person's own hold - so nothing sits in the
+                // queue looking stuck, and the line never repeats its own label.
                 if (r.heldByUser)
                   Text(
-                    '${qsText(lang, 'holdByUser')}${(r.heldReason ?? '').isEmpty ? '' : ': ${isolateValue(r.heldReason!)}'}',
+                    queueHoldLine(lang, r.heldReason),
                     key: ValueKey('queue-held-${r.jobId}'),
                   ),
                 ..._suggestionFor(lang, r),

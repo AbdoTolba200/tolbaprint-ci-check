@@ -95,7 +95,7 @@ void main() {
     expect(find.byKey(const Key('faultRead.explanation')), findsNothing);
   });
 
-  testWidgets('52.9 acceptance: a clear jam gets practical steps, an unknown one is text only',
+  testWidgets('a clear jam gets an explanation and a first step',
       (tester) async {
     await _run(tester, _read('E03 Paper jam', 0.9));
     final explanation =

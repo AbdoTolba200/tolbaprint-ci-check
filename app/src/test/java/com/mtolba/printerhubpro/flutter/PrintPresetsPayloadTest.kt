@@ -1,6 +1,7 @@
 package com.mtolba.printerhubpro.flutter
 
 import com.mtolba.printerhubpro.printing.NamedPresetKind
+import com.mtolba.printerhubpro.printing.JobSettingViolation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -54,8 +55,17 @@ class PrintPresetsPayloadTest {
         val m = PrintPresetsPayload.validation(PrintPresetsPayload.CheckState.CHECKED, emptyList())
         assertEquals(true, m["ok"]); assertEquals(listOf("copies", "pagesPerSheet", "collate"), m["checkedFields"])
         assertTrue((m["notCheckedFields"] as List<*>).contains("duplex"))
-        val bad = PrintPresetsPayload.validation(PrintPresetsPayload.CheckState.CHECKED, listOf("copies" to "r"))
+        val bad = PrintPresetsPayload.validation(
+            PrintPresetsPayload.CheckState.CHECKED,
+            listOf(JobSettingViolation("copies", "COPIES_ABOVE_MAX", mapOf("max" to "5")))
+        )
         assertEquals(false, bad["ok"])
+        // 50.94: the key crosses alone and the values its sentence needs travel beside it, so the screen
+        // can word it instead of showing a key or losing the limit.
+        val violation = (bad["violations"] as List<*>).single() as Map<*, *>
+        assertEquals("copies", violation["field"])
+        assertEquals("COPIES_ABOVE_MAX", violation["reason"])
+        assertEquals(mapOf("max" to "5"), violation["params"])
     }
 
     private fun stored(stamp: com.mtolba.printerhubpro.printing.PresetCapabilityCheck, copies: Int = 0, paper: String = "") =

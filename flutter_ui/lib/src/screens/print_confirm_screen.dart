@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'seed_draft.dart';
 import '../widgets/printer_location_widgets.dart';
 import 'package:flutter/material.dart';
@@ -9,6 +11,7 @@ import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
 import '../models/margin_policy.dart';
 import '../models/engine_flags.dart';
+import '../models/office_note_text.dart';
 import '../models/interrupted_send.dart';
 import '../models/print_decision.dart';
 import '../models/tls_pin_status.dart';
@@ -169,6 +172,18 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
   // the document it was given for ([_officeTextKey]), so a yes given for one file
   // can never approve another.
   bool _officeTextRoute = false;
+
+  /// Row 50.85: the Office route note in the language the app is speaking, or the host's own words
+  /// when the host named a route this app cannot word (Route.Refused, or a TEXT route whose approval
+  /// answer it did not send). The host's note is never replaced by an invented sentence.
+  String _officeNoteLine(AppLocalizations l10n) {
+    final worded = OfficeNoteText.forRoute(
+      l10n.localeName,
+      widget.bridge.officeRoute,
+      needsUserApproval: widget.bridge.officeNeedsApproval,
+    );
+    return worded ?? widget.bridge.officeNote;
+  }
   // Whether this text route still needs the user's yes, from the host. A TEXT route
   // the host's policy already approves (needsUserApproval false) prints without a
   // question; where the host does not say, the screen asks.
@@ -215,6 +230,21 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     _pinController.addListener(_onSecurePinChanged);
     _refreshReleaseDescription();
     _loadJob();
+    // Row 50.89: the host's sentence for this file belongs to the step that sends it. The source step
+    // asks for it when the FILE changes and the bridge asks again when the PRINTER changes; neither
+    // runs for someone who is already here, and neither promises that the sentence on screen belongs
+    // to the file and printer this step is about to send. Asking here is what makes the warning
+    // impossible to lose by walking to this screen. Fire-and-forget: the bridge notifies when the
+    // answer lands, and the screen renders without a note until it does.
+    unawaited(_refreshOfficeNote());
+  }
+
+  /// Row 50.89: asks the host for the Office route note of the file this step will send, on the
+  /// selected printer. Empty file or no printer answers nothing, and nothing is invented here.
+  Future<void> _refreshOfficeNote() async {
+    final fileName = widget.bridge.preview.fileName.trim();
+    if (fileName.isEmpty) return;
+    await widget.bridge.refreshOfficeNote(fileName);
   }
 
   void _onSecurePinChanged() {
@@ -2182,6 +2212,23 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                   // the screen and the job cannot disagree about what is lost;
                   // then the two clauses; then the two answers. Print stays off
                   // until the user takes one of them.
+                  // Row 50.89: the host's sentence is shown here whenever there is one, not only
+                  // inside the text-ask card below. That card exists for the TEXT route, so a REFUSED
+                  // sentence - the send will refuse this file - could not reach this step at all, and
+                  // this is the last screen before the send. When the route is TEXT the card prints
+                  // the same sentence, so it is not repeated here.
+                  if (!_officeTextRoute && widget.bridge.officeNote.trim().isNotEmpty) ...[
+                    const SizedBox(height: 24),
+                    GlassCard(
+                      key: const ValueKey('office-note-banner'),
+                      padding: const EdgeInsets.all(20),
+                      child: Text(
+                        widget.bridge.officeNote,
+                        key: const ValueKey('confirm-office-note'),
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                    ),
+                  ],
                   if (_officeTextRoute) ...[
                     const SizedBox(height: 24),
                     GlassCard(
@@ -2190,9 +2237,9 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          if (widget.bridge.officeNote.trim().isNotEmpty) ...[
+                          if (_officeNoteLine(l10n).trim().isNotEmpty) ...[
                             Text(
-                              widget.bridge.officeNote,
+                              _officeNoteLine(l10n),
                               key: const ValueKey('office-text-engine-note'),
                               style: Theme.of(context).textTheme.bodyMedium,
                             ),

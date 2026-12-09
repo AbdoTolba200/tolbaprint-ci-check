@@ -43,6 +43,12 @@ const Map<String, Map<String, String>> _hs = {
   'metAt': {'ar': 'تحقق الشرط الساعة {v}', 'en': 'Condition met at {v}'},
   'sentAt': {'ar': 'أُرسلت الساعة {v}', 'en': 'Sent at {v}'},
   'canceled': {'ar': 'أُلغيت قبل الإرسال', 'en': 'Canceled before sending'},
+  // 50.93: the consequence, not just the state. The send was dropped and the document, which was
+  // never the app's to delete, is still on the phone.
+  'canceledKeeps': {
+    'ar': 'لم يُرسل شيء، والملف ما زال على هاتفك.',
+    'en': 'Nothing was sent. The file is still on your phone.',
+  },
   'timeoutTitle': {
     'ar': 'لم يتحقق الشرط بعد',
     'en': 'The condition was not met',
@@ -211,6 +217,9 @@ class HeldJobTile extends StatelessWidget {
     final lines = <String>[];
     if (hold.status == HoldStatus.canceled) {
       lines.add(holdText(l, 'canceled'));
+      // 50.93: "canceled" alone is a state with no consequence. The send was dropped; the document
+      // was never the app's to delete, so it is still on the phone.
+      lines.add(holdText(l, 'canceledKeeps'));
     } else {
       lines.add(holdReason(l, hold.condition));
       if (hold.isHeld) lines.add(holdText(l, 'notSent'));
@@ -224,6 +233,10 @@ class HeldJobTile extends StatelessWidget {
     return Card(
       key: Key('held-job-${hold.id}'),
       child: ListTile(
+        // 50.93: the leading mark sits with the line that says what is happening, not centred on a
+        // two-line block. ListTile centres it by default, which reads as a box floating between two
+        // sentences.
+        titleAlignment: ListTileTitleAlignment.top,
         leading: Icon(hold.isHeld ? Icons.schedule_rounded : Icons.check_circle_outline),
         title: Text(lines.first),
         subtitle: Text(lines.skip(1).join('\n')),
@@ -235,6 +248,45 @@ class HeldJobTile extends StatelessWidget {
               )
             : null,
       ),
+    );
+  }
+}
+
+/// The queue's held section (50.93): one tile per hold the host reports.
+///
+/// Empty draws nothing at all. No card, no "nothing is held" line: an empty
+/// section here means the host listed no holds, and a sentence saying so would
+/// be the app answering a question it did not ask.
+class HeldJobsSection extends StatelessWidget {
+  const HeldJobsSection({
+    super.key,
+    required this.holds,
+    required this.localeName,
+    this.onCancel,
+  });
+
+  final List<ArrivalHold> holds;
+  final String localeName;
+  final void Function(ArrivalHold hold)? onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    if (holds.isEmpty) return const SizedBox.shrink();
+    final cancel = onCancel;
+    return Column(
+      key: const Key('held-jobs-section'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final hold in holds)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: HeldJobTile(
+              hold: hold,
+              localeName: localeName,
+              onCancel: cancel == null ? null : () => cancel(hold),
+            ),
+          ),
+      ],
     );
   }
 }

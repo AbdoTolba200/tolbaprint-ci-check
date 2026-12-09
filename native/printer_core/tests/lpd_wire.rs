@@ -22,7 +22,6 @@ pub mod snmp;
 #[path = "../src/duplicate_suppression.rs"]
 pub mod duplicate_suppression;
 
-use std::sync::{Mutex, MutexGuard, OnceLock};
 
 // Row 10.2: the PJL probe uses only std and serde, so it is compiled verbatim too.
 #[path = "../src/pjl.rs"]
@@ -30,14 +29,7 @@ pub mod pjl;
 
 use support::{lpd_send, LpdScript};
 
-static LPD_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
-fn lpd_guard() -> MutexGuard<'static, ()> {
-    LPD_LOCK
-        .get_or_init(|| Mutex::new(()))
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
 
 const PAYLOAD: &[u8] = b"%PDF-1.7 lpd wire test payload";
 
@@ -45,7 +37,6 @@ const PAYLOAD: &[u8] = b"%PDF-1.7 lpd wire test payload";
 /// data file accepted (every ack 0x00) -> ok=true, bytes_sent = payload len.
 #[test]
 fn lpd_happy_path_delivers_job() {
-    let _guard = lpd_guard();
     let mut server = support::spawn_fake_lpd_server(1, LpdScript::HappyPath);
     let result = lpd_send("127.0.0.1", "lp", "Wire Test", PAYLOAD, 2000);
     let log = server.snapshot();
@@ -82,7 +73,6 @@ fn lpd_happy_path_delivers_job() {
 /// uncertain (never auto-retry).
 #[test]
 fn lpd_non_zero_final_ack_is_uncertain() {
-    let _guard = lpd_guard();
     let mut server = support::spawn_fake_lpd_server(1, LpdScript::RejectDataAck);
     let result = lpd_send("127.0.0.1", "lp", "Wire Test", PAYLOAD, 2000);
     let log = server.snapshot();
@@ -106,7 +96,6 @@ fn lpd_non_zero_final_ack_is_uncertain() {
 /// (connection dropped before any ack byte): outcome must be uncertain.
 #[test]
 fn lpd_lost_final_ack_is_uncertain() {
-    let _guard = lpd_guard();
     let mut server = support::spawn_fake_lpd_server(1, LpdScript::DropAfterData);
     let result = lpd_send("127.0.0.1", "lp", "Wire Test", PAYLOAD, 2000);
     let log = server.snapshot();
@@ -131,7 +120,6 @@ fn lpd_lost_final_ack_is_uncertain() {
 /// so this is a definitive failure (safe to retry).
 #[test]
 fn lpd_rejected_receive_job_is_a_definitive_failure() {
-    let _guard = lpd_guard();
     let mut server = support::spawn_fake_lpd_server(1, LpdScript::RejectReceiveJob);
     let result = lpd_send("127.0.0.1", "lp", "Wire Test", PAYLOAD, 2000);
     server.join();
@@ -150,7 +138,6 @@ fn lpd_rejected_receive_job_is_a_definitive_failure() {
 /// definitive (no data file was sent yet).
 #[test]
 fn lpd_rejected_control_file_is_a_definitive_failure() {
-    let _guard = lpd_guard();
     let mut server = support::spawn_fake_lpd_server(1, LpdScript::RejectControlHeader);
     let result = lpd_send("127.0.0.1", "lp", "Wire Test", PAYLOAD, 2000);
     server.join();
@@ -164,7 +151,6 @@ fn lpd_rejected_control_file_is_a_definitive_failure() {
 /// does not, and does not assume a device that took one protocol speaks another.
 #[test]
 fn row10_2_protocols_are_reported_per_device_and_none_is_assumed() {
-    let _guard = lpd_guard();
 
     for token in ["ipp", "ipps", "raw", "lpd", "pjl"] {
         let answer = duplicate_suppression::duplicate_suppression_for(token);
@@ -213,7 +199,6 @@ fn row10_2_protocols_are_reported_per_device_and_none_is_assumed() {
 /// unknown, a refusal is none, and no result ever says the page was printed.
 #[test]
 fn row10_4_lpd_confirmation_level_is_transport_only_and_never_completion() {
-    let _guard = lpd_guard();
 
     let mut server = support::spawn_fake_lpd_server(1, LpdScript::HappyPath);
     let accepted = lpd_send("127.0.0.1", "lp", "Wire Test", PAYLOAD, 2000);
@@ -241,7 +226,6 @@ fn row10_4_lpd_confirmation_level_is_transport_only_and_never_completion() {
 /// Row 10.4: a RAW write is labelled as sent only; a failed connect is none.
 #[test]
 fn row10_4_raw_write_is_labelled_transport_sent_and_failure_is_none() {
-    let _guard = lpd_guard();
     let mut raw = support::spawn_fake_byte_server(support::ByteServerBehavior::ReadExactThenClose {
         expected: PAYLOAD.len(),
     });

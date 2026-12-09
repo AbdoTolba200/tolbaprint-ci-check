@@ -119,10 +119,11 @@ object PresetValidator {
 
         // R-INVALID: blank rule-participating preset fields are corrupt stored data.
         val invalidReasons = buildList {
-            if (paperSource.isBlank()) add("الإعداد المحفوظ لمصدر الورق مفقود؛ يرجى إعادة ضبط الإعداد الافتراضي للطابعة.")
-            if (paperSize.isBlank()) add("الإعداد المحفوظ لحجم الورق مفقود؛ يرجى إعادة ضبط الإعداد الافتراضي للطابعة.")
-            if (colorMode.isBlank()) add("الإعداد المحفوظ لوضع الألوان مفقود؛ يرجى إعادة ضبط الإعداد الافتراضي للطابعة.")
-            if (duplexMode.isBlank()) add("الإعداد المحفوظ لوضع الوجهين مفقود؛ يرجى إعادة ضبط الإعداد الافتراضي للطابعة.")
+            // 50.85: keys, not sentences. Each key names the field it is about.
+            if (paperSource.isBlank()) add("PRESET_MISSING_PAPER_SOURCE")
+            if (paperSize.isBlank()) add("PRESET_MISSING_PAPER_SIZE")
+            if (colorMode.isBlank()) add("PRESET_MISSING_COLOR_MODE")
+            if (duplexMode.isBlank()) add("PRESET_MISSING_DUPLEX_MODE")
         }
         if (invalidReasons.isNotEmpty()) {
             return PresetValidation(
@@ -182,7 +183,7 @@ object PresetValidator {
             field = "paperSize",
             from = preset.name,
             to = fallback.name,
-            reason = "حجم الورق المحفوظ غير مدعوم في هذه الطابعة؛ تم التحويل إلى ${fallback.label} بناءً على الأحجام المبلَّغة."
+            reason = "PRESET_ADJUSTED_PAPER_SIZE"
         )
     }
 
@@ -208,7 +209,7 @@ object PresetValidator {
             from = preset.name,
             to = PaperSource.AUTO.name,
             // AUTO is always safe: the printer picks a usable tray itself.
-            reason = "مصدر الورق المحفوظ غير مدعوم في هذه الطابعة؛ تم التحويل إلى الوضع التلقائي."
+            reason = "PRESET_ADJUSTED_PAPER_SOURCE"
         )
     }
 
@@ -225,7 +226,7 @@ object PresetValidator {
             field = "colorMode",
             from = preset.name,
             to = ColorMode.MONO.name,
-            reason = "هذه الطابعة أحادية اللون حسب قدراتها المبلَّغة؛ تم التحويل إلى أبيض وأسود."
+            reason = "PRESET_ADJUSTED_TO_MONO"
         )
     }
 
@@ -240,7 +241,7 @@ object PresetValidator {
             field = "duplexMode",
             from = preset.name,
             to = DuplexMode.SIMPLEX.name,
-            reason = "هذه الطابعة لا تُبلّغ عن دعم الطباعة على الوجهين؛ تم التحويل إلى وجه واحد."
+            reason = "PRESET_ADJUSTED_TO_SIMPLEX"
         )
     }
 
@@ -405,8 +406,8 @@ data class JobSettingLimits(
 
 /**
  * Spec 7.1/7.2: a job whose settings the printer cannot take, refused before it is queued or
- * journalled. It carries the field and the same sentence the validator produced, so the screen
- * can show the specific reason ("the printer takes up to 5 copies") instead of a bare failure.
+ * journalled. It carries the field and the key the validator produced, so the screen can word the
+ * specific reason ("the printer takes up to 5 copies") instead of showing a bare failure.
  */
 class JobSettingsRefused(val field: String, val reason: String) : IllegalStateException(reason)
 
@@ -427,9 +428,19 @@ data class JobSettingsRequest(
     val borderless: Boolean = false
 )
 
+/**
+ * 50.85: [reason] is a key, never a sentence, and [params] carries the values its sentence needs as
+ * machine values (an enum name, a reported limit, the range a person typed). The app speaks Arabic and
+ * English, so the wording belongs to the interface: it turns the key and these values into words in
+ * whichever language is on screen.
+ *
+ * The keys are the same ones PrintSettingsValidation uses for the same rules, with no prefix saying
+ * which path caught the value: one rule, one name, one sentence in the interface's table.
+ */
 data class JobSettingViolation(
     val field: String,
-    val reason: String
+    val reason: String,
+    val params: Map<String, String> = emptyMap()
 )
 
 object JobSettingsValidator {
@@ -438,21 +449,27 @@ object JobSettingsValidator {
     fun validate(request: JobSettingsRequest, limits: JobSettingLimits): List<JobSettingViolation> = buildList {
         // Zero or negative copies is wrong whatever the printer reports.
         if (request.copies < 1) {
-            add(JobSettingViolation("copies", "عدد النسخ يجب أن يكون 1 على الأقل."))
+            add(JobSettingViolation("copies", "COPIES_AT_LEAST_ONE"))
         } else {
             val min = limits.copiesMin
             val max = limits.copiesMax
             if (min != null && request.copies < min) {
-                add(JobSettingViolation("copies", "الحد الأدنى لعدد النسخ في هذه الطابعة هو $min."))
+                add(JobSettingViolation("copies", "COPIES_BELOW_MIN", mapOf("min" to min.toString())))
             } else if (max != null && request.copies > max) {
-                add(JobSettingViolation("copies", "الحد الأقصى لعدد النسخ في هذه الطابعة هو $max."))
+                add(JobSettingViolation("copies", "COPIES_ABOVE_MAX", mapOf("max" to max.toString())))
             }
         }
 
         // 1 page per sheet means no n-up, so it is always allowed.
         val nUp = limits.pagesPerSheetSupported
         if (nUp != null && request.pagesPerSheet != 1 && request.pagesPerSheet !in nUp) {
-            add(JobSettingViolation("pagesPerSheet", "هذه الطابعة لا تدعم ${request.pagesPerSheet} صفحات في الورقة الواحدة."))
+            add(
+                JobSettingViolation(
+                    "pagesPerSheet",
+                    "PAGES_PER_SHEET_UNSUPPORTED",
+                    mapOf("pagesPerSheet" to request.pagesPerSheet.toString())
+                )
+            )
         }
 
         // 6.27: collation is deliberately not a refusal. The payload carries the setting and an IPP
@@ -467,7 +484,7 @@ object JobSettingsValidator {
         // 6.20: a job that asks for borderless on a printer whose own margins rule it out is refused
         // here, before it is queued. null is "nobody read the margins" and refuses nothing.
         if (request.borderless && limits.borderlessSupported == false) {
-            add(JobSettingViolation("borderless", "هذه الطابعة لا تدعم الطباعة بلا حدود."))
+            add(JobSettingViolation("borderless", "BORDERLESS_UNSUPPORTED"))
         }
 
         addAll(listChecks(request, limits))
@@ -475,7 +492,12 @@ object JobSettingsValidator {
         // Spec 7.3: page range. Needs no printer evidence: a malformed range is wrong on any printer.
         val range = request.pageRange?.trim().orEmpty()
         if (range.isNotEmpty() && !range.equals("all", ignoreCase = true)) {
-            PrintSettingsValidator.pageRangeProblem(range, null)?.let { add(JobSettingViolation("pageRange", it)) }
+            // 50.85: pageRangeProblem stays the predicate - a malformed range is refused - but its wording
+            // is Arabic prose in another file, so the key is what a screen words and the typed range travels
+            // as the value.
+            PrintSettingsValidator.pageRangeProblem(range, null)?.let { problem ->
+                add(JobSettingViolation("pageRange", problem.code, problem.params + mapOf("range" to range)))
+            }
         }
     }
 
@@ -491,7 +513,7 @@ object JobSettingsValidator {
         if (size != null && size != PaperSize.UNKNOWN && sizes.isNotEmpty() &&
             sizes.none { PresetValidator.matchesPaperSize(it, size) }
         ) {
-            add(JobSettingViolation("paperSize", "هذه الطابعة لا تُبلّغ عن دعم حجم الورق ${size.label}."))
+            add(JobSettingViolation("paperSize", "PAPER_SIZE_UNSUPPORTED", mapOf("paperSize" to size.name)))
         }
 
         val sources = PresetValidator.supportedTokens(limits.paperSourcesRaw.orEmpty())
@@ -499,14 +521,14 @@ object JobSettingsValidator {
         if (source != null && source != PaperSource.AUTO && sources.isNotEmpty() &&
             sources.none { PresetValidator.matchesPaperSource(it, source) }
         ) {
-            add(JobSettingViolation("paperSource", "هذه الطابعة لا تُبلّغ عن دعم هذا الدرج."))
+            add(JobSettingViolation("paperSource", "PAPER_SOURCE_UNSUPPORTED", mapOf("paperSource" to source.name)))
         }
 
         val colors = PresetValidator.supportedTokens(limits.colorModesRaw.orEmpty())
         if (request.colorMode == ColorMode.COLOR && colors.isNotEmpty() &&
             colors.none { PresetValidator.matchesColorMode(it, ColorMode.COLOR) }
         ) {
-            add(JobSettingViolation("colorMode", "هذه الطابعة لا تُبلّغ عن دعم الطباعة الملوّنة."))
+            add(JobSettingViolation("colorMode", "COLOR_MODE_UNSUPPORTED", mapOf("colorMode" to ColorMode.COLOR.name)))
         }
 
         val duplexes = PresetValidator.supportedTokens(limits.duplexModesRaw.orEmpty())
@@ -514,7 +536,7 @@ object JobSettingsValidator {
         if ((duplex == DuplexMode.DUPLEX_LONG || duplex == DuplexMode.DUPLEX_SHORT) && duplexes.isNotEmpty() &&
             duplexes.none { it.trim().lowercase(Locale.US) in GENERIC_DUPLEX || PresetValidator.matchesDuplexMode(it, duplex) }
         ) {
-            add(JobSettingViolation("duplexMode", "هذه الطابعة لا تُبلّغ عن دعم هذا النوع من الطباعة على الوجهين."))
+            add(JobSettingViolation("duplexMode", "DUPLEX_UNSUPPORTED", mapOf("duplex" to duplex.name)))
         }
 
         val qualities = PresetValidator.supportedTokens(limits.qualitiesRaw.orEmpty())
@@ -522,7 +544,7 @@ object JobSettingsValidator {
         if (quality != null && quality != PrintQuality.UNKNOWN && qualities.isNotEmpty() &&
             qualities.none { matchesQuality(it, quality) }
         ) {
-            add(JobSettingViolation("quality", "هذه الطابعة لا تُبلّغ عن دعم جودة الطباعة ${quality.label}."))
+            add(JobSettingViolation("quality", "QUALITY_UNSUPPORTED", mapOf("quality" to quality.name)))
         }
 
         val types = PresetValidator.supportedTokens(limits.mediaTypesRaw.orEmpty())
@@ -530,7 +552,7 @@ object JobSettingsValidator {
         if (type.isNotEmpty() && !type.equals("auto", ignoreCase = true) && types.isNotEmpty() &&
             types.none { normaliseToken(it) == normaliseToken(type) }
         ) {
-            add(JobSettingViolation("mediaType", "هذه الطابعة لا تُبلّغ عن دعم نوع الورق $type."))
+            add(JobSettingViolation("mediaType", "MEDIA_TYPE_UNSUPPORTED", mapOf("mediaType" to type)))
         }
     }
 
@@ -579,7 +601,8 @@ enum class PresetCapabilityCheck {
  */
 object PresetCapabilityStamp {
 
-    const val CHANGED_REASON = "قدرات هذه الطابعة تغيّرت منذ حفظ هذا الإعداد؛ راجع الإعدادات قبل الطباعة."
+    /** 50.85: the key for "the printer's capabilities changed since this preset was saved". */
+    const val CHANGED_REASON = "PRESET_CAPABILITIES_CHANGED"
 
     fun of(caps: PrinterCapabilityStrings): String {
         val parts = listOf(caps.paperSources, caps.paperSizes, caps.colorModes, caps.duplexModes).map(::normalise)

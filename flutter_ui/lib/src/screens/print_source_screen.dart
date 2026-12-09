@@ -1,4 +1,5 @@
 import '../models/last_document.dart';
+import '../models/office_note_text.dart';
 import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -272,7 +273,15 @@ class _PrintSourceScreenState extends State<PrintSourceScreen> {
                       // what the screen shows, verbatim. The screen's own reading of the extension
                       // is only the fallback for a file the host has no note for.
                       final hostNote = widget.bridge.officeNote;
-                      final shownNote = hostNote.isNotEmpty ? hostNote : support.message;
+                      // Row 50.85: the host's note in the language in use when the app can word the
+                      // route the host named; the host's own words when it cannot. Never invented.
+                      final wordedNote = OfficeNoteText.forRoute(
+                        l10n.localeName,
+                        widget.bridge.officeRoute,
+                        needsUserApproval: widget.bridge.officeNeedsApproval,
+                      );
+                      final shownNote =
+                          wordedNote ?? (hostNote.isNotEmpty ? hostNote : support.message);
                       final blocked = support.level == DocumentSupport.unsupported;
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -7,6 +7,15 @@ library;
 
 enum HoldKind { network, place, time }
 
+/// A time from a host record: epoch milliseconds, or an ISO string the app
+/// itself sent back unchanged. Null when it is neither, so an unreadable time
+/// is a missing fact rather than the epoch.
+DateTime? _hostTime(Object? v) {
+  if (v is int) return DateTime.fromMillisecondsSinceEpoch(v, isUtc: true);
+  if (v is String && v.isNotEmpty) return DateTime.tryParse(v)?.toUtc();
+  return null;
+}
+
 enum HoldStatus {
   /// Waiting for the stated condition. Nothing was sent.
   waiting,
@@ -88,6 +97,86 @@ class ArrivalHold {
     this.timeout = const Duration(hours: 2),
   })  : assert(condition.isExplicit),
         _log = [HoldLogEntry(createdAt, 'held')];
+
+  /// A hold rebuilt from the record the host answers with (50.93).
+  ///
+  /// The host keeps the record and the app keeps the decision, so the status
+  /// and the log come back with it instead of being replayed: nothing here
+  /// infers that a condition was met.
+  ArrivalHold.fromHostRecord({
+    required this.id,
+    required this.condition,
+    required this.createdAt,
+    required this.timeout,
+    required HoldStatus status,
+    DateTime? metAt,
+    required List<HoldLogEntry> log,
+  })  : assert(condition.isExplicit),
+        _log = List<HoldLogEntry>.of(log) {
+    _status = status;
+    _metAt = metAt;
+  }
+
+  /// The record `getArrivalHolds` answers with, read into the state machine, or
+  /// null when the record cannot describe a hold.
+  ///
+  /// Null, never a guess: no id, a kind the model does not know, a network or
+  /// place condition with no name, a time condition with no clock, a status
+  /// word this model does not know, no creation time, or a timeout that is not
+  /// a positive number of minutes. A hold rebuilt from a guessed condition
+  /// would release on the first signal and print something nobody agreed to.
+  ///
+  /// Every time the host made is epoch milliseconds; `holdAt` is the string the
+  /// app itself sent and comes back unchanged.
+  static ArrivalHold? fromHost(Map<String, dynamic> row) {
+    final id = '${row['holdId'] ?? ''}';
+    if (id.isEmpty) return null;
+    final createdAt = _hostTime(row['createdAt']);
+    if (createdAt == null) return null;
+    final minutes = row['holdTimeoutMinutes'];
+    if (minutes is! int || minutes <= 0) return null;
+    final value = '${row['holdValue'] ?? ''}';
+    final condition = switch ('${row['holdKind'] ?? ''}') {
+      'network' => value.isEmpty ? null : HoldCondition.network(value),
+      'place' => value.isEmpty ? null : HoldCondition.place(value),
+      'time' => switch (_hostTime(row['holdAt'])) {
+          null => null,
+          final at => HoldCondition.time(at),
+        },
+      _ => null,
+    };
+    if (condition == null) return null;
+    final status = switch ('${row['status'] ?? ''}') {
+      'waiting' => HoldStatus.waiting,
+      'sending' => HoldStatus.sending,
+      'needsDecision' => HoldStatus.needsDecision,
+      'canceled' => HoldStatus.canceled,
+      'sent' => HoldStatus.sent,
+      _ => null,
+    };
+    if (status == null) return null;
+    final log = <HoldLogEntry>[];
+    final rows = row['log'];
+    if (rows is List) {
+      for (final e in rows) {
+        if (e is! Map) continue;
+        final at = _hostTime(e['at']);
+        final event = '${e['event'] ?? ''}';
+        if (at == null || event.isEmpty) continue;
+        log.add(HoldLogEntry(at, event, '${e['detail'] ?? ''}'));
+      }
+    }
+    if (log.isEmpty) log.add(HoldLogEntry(createdAt, 'held'));
+    return ArrivalHold.fromHostRecord(
+      id: id,
+      condition: condition,
+      createdAt: createdAt,
+      timeout: Duration(minutes: minutes),
+      status: status,
+      metAt: _hostTime(row['metAt']),
+      log: log,
+    );
+  }
 
   final String id;
   final HoldCondition condition;

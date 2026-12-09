@@ -308,7 +308,7 @@ void main() {
         'state': held ? 'PAUSED' : 'QUEUED',
         'estimateConfidence': 'UNKNOWN',
         'heldByUser': held,
-        if (held) 'heldReason': 'Held by you',
+        if (held) 'heldReason': queueHoldReasonUser,
       };
 
   Future<void> pumpTall(WidgetTester t) async {
@@ -331,7 +331,7 @@ void main() {
           return {'rows': [heldRow(held: held)]};
         case 'holdPrintJob':
           final args = c.arguments as Map? ?? const {};
-          held = args['jobId'] == 'j1' && args['holdReason'] == 'Held by you';
+          held = args['jobId'] == 'j1' && args['holdReason'] == queueHoldReasonUser;
           return {'ok': held};
         case 'releasePrintJob':
           held = false;
@@ -348,7 +348,7 @@ void main() {
     final holdCalls = calls.where((c) => c.method == 'holdPrintJob').toList();
     expect(holdCalls.length, 1);
     expect((holdCalls.single.arguments as Map)['jobId'], 'j1');
-    expect((holdCalls.single.arguments as Map)['holdReason'], 'Held by you');
+    expect((holdCalls.single.arguments as Map)['holdReason'], queueHoldReasonUser);
     await t.pumpAndSettle();
     // The row shows the host's answer: held, with its reason, and the release where the hold was.
     expect(find.byKey(const ValueKey('queue-hold-action-j1')), findsNothing);

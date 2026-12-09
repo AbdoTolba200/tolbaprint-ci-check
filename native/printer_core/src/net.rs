@@ -248,6 +248,30 @@ pub fn tcp_send(host: &str, port: i32, payload: &[u8], timeout_ms: i32) -> TcpSe
     result
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Test-only: the TCP port `lpd_send` connects to instead of 515, so a fake server can bind an
+    /// unprivileged port. Production always uses 515.
+    static TEST_LPD_PORT: std::cell::Cell<Option<u16>> = std::cell::Cell::new(None);
+}
+
+/// Test-only: aim `lpd_send` on this thread at `port` (`None` returns it to 515). The fake LPD
+/// servers call this from their constructor and clear it when they drop; production never sees it.
+#[cfg(test)]
+pub fn set_test_lpd_port(port: Option<u16>) {
+    TEST_LPD_PORT.with(|slot| slot.set(port));
+}
+
+fn lpd_port() -> i32 {
+    #[cfg(test)]
+    {
+        if let Some(port) = TEST_LPD_PORT.with(|slot| slot.get()) {
+            return port as i32;
+        }
+    }
+    515
+}
+
 pub fn lpd_send(
     host: &str,
     queue: &str,
@@ -293,7 +317,7 @@ pub fn lpd_send(
         return result;
     }
 
-    let addr = match resolve_socket_addr(&safe_host, 515) {
+    let addr = match resolve_socket_addr(&safe_host, lpd_port()) {
         Ok(addr) => addr,
         Err(error) => {
             result.reason = format!("DNS resolve failed: {error}");

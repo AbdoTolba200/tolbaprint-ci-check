@@ -40,8 +40,14 @@ class PrinterProfileWriterTest {
     }
 
     private fun cachePhoto(bytes: String = "jpeg-bytes"): File {
-        val cache = tmp.newFolder("cache")
-        return File(cache, "capture-1.jpg").apply { writeBytes(bytes.toByteArray()) }
+        // One cache folder, a new file in it per call: the camera writes every capture into the same
+        // directory, and TemporaryFolder refuses a folder name it has already made. The first run of
+        // this class died there (48366001770: "a folder with the path 'cache' already exists") on the
+        // one test that captures twice - a defect in this fixture, not in the writer, which never asks
+        // for a folder twice. The assertion that test makes is untouched: two printers, two files.
+        val cache = File(tmp.root, "cache").apply { mkdirs() }
+        val name = "capture-%d.jpg".format((cache.listFiles()?.size ?: 0) + 1)
+        return File(cache, name).apply { writeBytes(bytes.toByteArray()) }
     }
 
     private fun writer(dao: PrinterProfileDao, now: () -> Long = { 1_700_000_000_000L }): PrinterProfileWriter =

@@ -46,21 +46,13 @@ use support::{
     ByteServerBehavior, HttpBehavior, IppJobOptions, LpdScript,
 };
 use std::net::TcpListener;
-use std::sync::{Mutex, MutexGuard, OnceLock};
 
 const TRACE: &str = "row10-test";
 const DOC: &[u8] = b"%PDF-1.7 row10";
 
 // The LPD engine hardcodes port 515, so the fake LPD server binds 127.0.0.1:515
 // and the two LPD tests in this binary are serialized with a process-wide lock.
-static LPD_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
-fn lpd_guard() -> MutexGuard<'static, ()> {
-    LPD_LOCK
-        .get_or_init(|| Mutex::new(()))
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
 
 /// A port that is guaranteed closed: bound once, then released before use.
 fn closed_port() -> u16 {
@@ -195,7 +187,6 @@ fn row_10_3_ipp_uncertain_outcome_is_not_retried() {
 /// duplicate and must not happen inside the engine.
 #[test]
 fn row_10_3_lpd_uncertain_final_ack_is_not_retried() {
-    let _guard = lpd_guard();
     let mut server = spawn_fake_lpd_server(1, LpdScript::DropAfterData);
     let result = lpd_send("127.0.0.1", "lp", "Row10", DOC, 2000);
     let log = server.snapshot();
@@ -263,7 +254,6 @@ fn row_10_4_tcp_send_success_is_not_print_completion() {
 /// confirmation limit explicit ("none") and no outcome claims the job printed.
 #[test]
 fn row_10_4_lpd_success_shows_its_confirmation_level() {
-    let _guard = lpd_guard();
     let mut server = spawn_fake_lpd_server(1, LpdScript::HappyPath);
     let result = lpd_send("127.0.0.1", "lp", "Row10", DOC, 2000);
     server.join();

@@ -152,9 +152,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     final hold = seen.where((c) => c.method == 'holdPrintJob').single;
     expect((hold.arguments as Map)['jobId'], 'k1');
-    expect((hold.arguments as Map)['holdReason'], 'Held by you');
+    expect((hold.arguments as Map)['holdReason'], queueHoldReasonUser,
+        reason: 'a language-free code, so the row reads in whichever language is on screen');
     expect(seen.where((c) => c.method == 'releasePrintJob'), isEmpty);
-    expect(heldText('k1'), 'Held by you: Held by you');
+    expect(heldText('k1'), 'Held by you', reason: 'the line says the job is held, once');
     expect(find.byKey(const ValueKey('queue-release-action-k1')), findsOneWidget);
 
     // Release k2: the host is told the job, and the held text goes away because the host says it is no longer held.

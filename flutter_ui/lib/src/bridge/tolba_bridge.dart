@@ -1467,6 +1467,27 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// Row 51.24: the labels the host will accept for a correction, in the order it lists them.
+  ///
+  /// The host is the authority on which labels it accepts: a label it does not know is refused. An
+  /// empty list means the host did not send them at all (an older host), which is not the same as
+  /// "no label is valid", so the caller falls back to its built-in list rather than offering nothing.
+  Future<List<String>> getCorrectionLabels() async {
+    if (kIsWeb) return const [];
+    try {
+      final raw = await _channel.invokeMethod<Object?>('getDeviceClassifications');
+      if (raw is! Map) return const [];
+      final labels = raw['validLabels'];
+      if (labels is! List) return const [];
+      return [
+        for (final e in labels)
+          if (e != null && e.toString().trim().isNotEmpty) e.toString().trim()
+      ];
+    } catch (_) {
+      return const [];
+    }
+  }
+
   /// Row 51.22: the evidence behind one classification. Null when the host has none.
   Future<ClassificationExplanationVm?> getClassificationExplanation(String printerId) async {
     if (kIsWeb || printerId.isEmpty) return null;
