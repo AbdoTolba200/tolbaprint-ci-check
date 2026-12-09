@@ -287,6 +287,291 @@ pub fn parse_response(bytes: &[u8]) -> Vec<MdnRecord> {
     out
 }
 
+// --- the listener -------------------------------------------------------------------------------
+//
+// The distinction this section exists to keep: "I could not listen" and "I listened and heard
+// nothing" are different answers, and the app has shipped the confusion twice - once in the network
+// trust read and once in the status pill, both times telling the user something that had not been
+// observed. `listened` says whether the engine actually had a socket on 5353 and sent a query. When
+// it is false, `reason` says why, and `records` is empty because nothing was heard, not because
+// nothing answered.
+
+use crate::discovery::mdns::ResolvedService;
+use std::net::UdpSocket;
+use std::time::{Duration, Instant};
+
+/// What a discovery run came back with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListenOutcome {
+    /// True only when the engine held a socket on the mDNS port and sent the query.
+    pub listened: bool,
+    /// True only when the answer can be trusted: listened, and nothing went wrong reading.
+    pub ok: bool,
+    /// Why it could not listen, or why the read failed. Empty when the run was clean.
+    pub reason: String,
+    /// Every record heard, in arrival order.
+    pub records: Vec<MdnRecord>,
+    /// What those records say about printers, ready for `mdns::merge_by_service_name`.
+    pub services: Vec<ResolvedService>,
+}
+
+/// The answer for a run that never listened. Pure, and tested, because this is the branch that has
+/// been wrong before.
+pub fn not_listened(reason: &str) -> ListenOutcome {
+    ListenOutcome {
+        listened: false,
+        ok: false,
+        reason: if reason.trim().is_empty() {
+            "Discovery could not listen and gave no reason.".to_string()
+        } else {
+            reason.to_string()
+        },
+        records: Vec::new(),
+        services: Vec::new(),
+    }
+}
+
+/// The TXT strings as key/value pairs, split at the first '='. A string with no '=' is a key with an
+/// empty value, which is what the record means, not a string to throw away.
+pub fn txt_pairs(strings: &[String]) -> Vec<(String, String)> {
+    strings
+        .iter()
+        .map(|entry| match entry.split_once('=') {
+            Some((key, value)) => (key.to_string(), value.to_string()),
+            None => (entry.clone(), String::new()),
+        })
+        .collect()
+}
+
+/// Turns the records a response carried into resolved services: the PTR names the instance, the SRV
+/// on that instance gives the host and port, the TXT on that instance gives the attributes, and the A
+/// on the SRV's target gives the address. An instance with no SRV is not a service yet and is left
+/// out rather than reported with port 0.
+pub fn services_from_records(records: &[MdnRecord]) -> Vec<ResolvedService> {
+    let mut out: Vec<ResolvedService> = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    for record in records {
+        let instance = match &record.data {
+            RecordData::Pointer(instance) => instance.clone(),
+            _ => continue,
+        };
+        if seen.iter().any(|name| name.eq_ignore_ascii_case(&instance)) {
+            continue;
+        }
+        let service = records.iter().find_map(|candidate| {
+            if !candidate.name.eq_ignore_ascii_case(&instance) {
+                return None;
+            }
+            match &candidate.data {
+                RecordData::Service {
+                    port, target, ..
+                } => Some((*port, target.clone())),
+                _ => None,
+            }
+        });
+        let (port, target) = match service {
+            Some(pair) => pair,
+            None => continue,
+        };
+        let address = records
+            .iter()
+            .find_map(|candidate| {
+                if !candidate.name.eq_ignore_ascii_case(&target) {
+                    return None;
+                }
+                match &candidate.data {
+                    RecordData::Address(bytes) => Some(format!(
+                        "{}.{}.{}.{}",
+                        bytes[0], bytes[1], bytes[2], bytes[3]
+                    )),
+                    _ => None,
+                }
+            })
+            .unwrap_or_default();
+        let txt = records
+            .iter()
+            .find_map(|candidate| {
+                if !candidate.name.eq_ignore_ascii_case(&instance) {
+                    return None;
+                }
+                match &candidate.data {
+                    RecordData::Text(strings) => Some(txt_pairs(strings)),
+                    _ => None,
+                }
+            })
+            .unwrap_or_default();
+        seen.push(instance.clone());
+        out.push(ResolvedService {
+            service_name: instance,
+            service_type: record.name.trim_end_matches('.').to_string(),
+            host_address: address,
+            port: i32::from(port),
+            txt,
+        });
+    }
+    out
+}
+
+/// A discovery run: bind 5353 with the reuse flags, join the multicast group, ask, and read for the
+/// budget.
+///
+/// `interface_address` is the address of the interface the caller wants to listen on - on Android the
+/// bridge passes the address of the network it holds the multicast lock for. An empty address asks the
+/// system to choose.
+pub fn discover(service_types: &[String], timeout_ms: i32, interface_address: &str) -> ListenOutcome {
+    if service_types.iter().all(|service| service.trim().is_empty()) {
+        return not_listened("No service type was given, so no query could be asked.");
+    }
+    let safe_timeout = timeout_ms.clamp(200, 5000);
+    let socket = match bind_multicast_socket(interface_address) {
+        Ok(socket) => socket,
+        Err(reason) => return not_listened(&reason),
+    };
+    let query = build_query(service_types);
+    let target: std::net::SocketAddr = match format!("{MDNS_GROUP}:{MDNS_PORT}").parse() {
+        Ok(target) => target,
+        Err(_) => return not_listened("The mDNS group address could not be parsed."),
+    };
+    if let Err(error) = socket.send_to(&query, target) {
+        return not_listened(&format!("The mDNS query could not be sent: {error}"));
+    }
+    let deadline = Instant::now() + Duration::from_millis(safe_timeout as u64);
+    let mut records: Vec<MdnRecord> = Vec::new();
+    let mut buffer = [0u8; 4096];
+    let mut read_failure = String::new();
+    while Instant::now() < deadline {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let _ = socket.set_read_timeout(Some(remaining.min(Duration::from_millis(200))));
+        match socket.recv_from(&mut buffer) {
+            Ok((length, _)) => {
+                if length > 0 {
+                    for record in parse_response(&buffer[..length]) {
+                        if !records.contains(&record) {
+                            records.push(record);
+                        }
+                    }
+                }
+            }
+            Err(error) => match error.kind() {
+                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => continue,
+                _ => {
+                    read_failure = format!("Reading the mDNS answers failed: {error}");
+                    break;
+                }
+            },
+        }
+    }
+    let services = services_from_records(&records);
+    ListenOutcome {
+        listened: true,
+        ok: read_failure.is_empty(),
+        reason: read_failure,
+        records,
+        services,
+    }
+}
+
+/// Binds 5353 with SO_REUSEADDR (and SO_REUSEPORT where the platform has it) and joins the mDNS
+/// group. The socket has to be created by hand: `UdpSocket::bind` cannot set a reuse flag before the
+/// bind, and without one a phone whose mDNS daemon already holds 5353 would refuse.
+#[cfg(unix)]
+fn bind_multicast_socket(interface_address: &str) -> Result<UdpSocket, String> {
+    use std::os::unix::io::FromRawFd;
+
+    const SOL_SOCKET: i32 = 1;
+    const SO_REUSEADDR: i32 = 2;
+    const SO_REUSEPORT: i32 = 15;
+    const AF_INET: i32 = 2;
+    const SOCK_DGRAM: i32 = 2;
+
+    #[repr(C)]
+    struct SockAddrIn {
+        sin_family: u16,
+        sin_port: u16,
+        sin_addr: u32,
+        sin_zero: [u8; 8],
+    }
+
+    extern "C" {
+        fn socket(domain: i32, kind: i32, protocol: i32) -> i32;
+        fn setsockopt(fd: i32, level: i32, name: i32, value: *const u8, length: u32) -> i32;
+        fn bind(fd: i32, addr: *const SockAddrIn, length: u32) -> i32;
+        fn close(fd: i32) -> i32;
+    }
+
+    let fd = unsafe { socket(AF_INET, SOCK_DGRAM, 0) };
+    if fd < 0 {
+        return Err(format!(
+            "The mDNS socket could not be created: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    let one: i32 = 1;
+    unsafe {
+        setsockopt(
+            fd,
+            SOL_SOCKET,
+            SO_REUSEADDR,
+            &one as *const i32 as *const u8,
+            std::mem::size_of::<i32>() as u32,
+        );
+        // Not every Android kernel has SO_REUSEPORT; a refusal here is not a failure, the bind below
+        // is what decides.
+        setsockopt(
+            fd,
+            SOL_SOCKET,
+            SO_REUSEPORT,
+            &one as *const i32 as *const u8,
+            std::mem::size_of::<i32>() as u32,
+        );
+    }
+    let address = SockAddrIn {
+        sin_family: AF_INET as u16,
+        sin_port: MDNS_PORT.to_be(),
+        sin_addr: 0,
+        sin_zero: [0; 8],
+    };
+    let bound = unsafe {
+        bind(
+            fd,
+            &address,
+            std::mem::size_of::<SockAddrIn>() as u32,
+        )
+    };
+    if bound != 0 {
+        let error = std::io::Error::last_os_error();
+        unsafe { close(fd) };
+        return Err(format!(
+            "Port {MDNS_PORT} could not be bound for mDNS ({error}); discovery did not run."
+        ));
+    }
+    let socket = unsafe { UdpSocket::from_raw_fd(fd) };
+    let group = match MDNS_GROUP.parse() {
+        Ok(group) => group,
+        Err(_) => return Err("The mDNS group address could not be parsed.".to_string()),
+    };
+    let interface = if interface_address.trim().is_empty() {
+        std::net::Ipv4Addr::UNSPECIFIED
+    } else {
+        match interface_address.trim().parse::<std::net::Ipv4Addr>() {
+            Ok(address) => address,
+            Err(_) => std::net::Ipv4Addr::UNSPECIFIED,
+        }
+    };
+    if let Err(error) = socket.join_multicast_v4(&group, &interface) {
+        return Err(format!(
+            "The mDNS group could not be joined ({error}); discovery did not run."
+        ));
+    }
+    let _ = socket.set_multicast_ttl_v4(255);
+    Ok(socket)
+}
+
+#[cfg(not(unix))]
+fn bind_multicast_socket(_interface_address: &str) -> Result<UdpSocket, String> {
+    Err("mDNS listening is not available on this platform.".to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -474,5 +759,118 @@ mod tests {
     fn an_empty_message_yields_nothing() {
         assert!(parse_response(&[]).is_empty());
         assert!(parse_response(&[0, 0]).is_empty());
+    }
+
+    #[test]
+    fn a_run_that_could_not_listen_never_looks_like_a_run_that_found_nothing() {
+        let outcome = not_listened("Port 5353 could not be bound for mDNS (address in use).");
+        assert!(!outcome.listened);
+        assert!(!outcome.ok);
+        assert!(outcome.reason.contains("5353"));
+        assert!(outcome.records.is_empty());
+        assert!(outcome.services.is_empty());
+    }
+
+    #[test]
+    fn a_failure_with_no_reason_still_says_it_could_not_listen() {
+        let outcome = not_listened("   ");
+        assert!(!outcome.listened);
+        assert!(!outcome.reason.trim().is_empty());
+    }
+
+    #[test]
+    fn a_run_with_no_service_type_does_not_listen_and_says_so() {
+        let outcome = discover(&["".to_string()], 200, "");
+        assert!(!outcome.listened);
+        assert!(!outcome.ok);
+        assert!(outcome.reason.contains("service type"));
+    }
+
+    #[test]
+    fn a_run_either_listens_or_says_why_it_did_not() {
+        let outcome = discover(&["_ipp._tcp.local".to_string()], 250, "");
+        if outcome.listened {
+            assert!(outcome.reason.is_empty() || !outcome.ok);
+        } else {
+            assert!(!outcome.ok, "a run that did not listen cannot be ok");
+            assert!(!outcome.reason.trim().is_empty(), "and it must say why");
+        }
+    }
+
+    #[test]
+    fn txt_strings_split_at_the_first_equals_and_keep_a_key_with_no_value() {
+        let pairs = txt_pairs(&[
+            "rp=ipp/print".to_string(),
+            "ty=HP LaserJet".to_string(),
+            "duplex".to_string(),
+            "note=a=b".to_string(),
+        ]);
+        assert_eq!(
+            pairs,
+            vec![
+                ("rp".to_string(), "ipp/print".to_string()),
+                ("ty".to_string(), "HP LaserJet".to_string()),
+                ("duplex".to_string(), String::new()),
+                ("note".to_string(), "a=b".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_instance_with_ptr_srv_txt_and_address_becomes_one_service() {
+        let records = vec![
+            MdnRecord {
+                name: "_ipp._tcp.local".to_string(),
+                record_type: TYPE_PTR,
+                class: CLASS_IN,
+                ttl: 120,
+                data: RecordData::Pointer("HP LaserJet._ipp._tcp.local".to_string()),
+            },
+            MdnRecord {
+                name: "HP LaserJet._ipp._tcp.local".to_string(),
+                record_type: TYPE_SRV,
+                class: CLASS_IN,
+                ttl: 120,
+                data: RecordData::Service {
+                    priority: 0,
+                    weight: 0,
+                    port: 631,
+                    target: "hp.local".to_string(),
+                },
+            },
+            MdnRecord {
+                name: "HP LaserJet._ipp._tcp.local".to_string(),
+                record_type: TYPE_TXT,
+                class: CLASS_IN,
+                ttl: 120,
+                data: RecordData::Text(vec!["rp=ipp/print".to_string()]),
+            },
+            MdnRecord {
+                name: "hp.local".to_string(),
+                record_type: TYPE_A,
+                class: CLASS_IN,
+                ttl: 120,
+                data: RecordData::Address([192, 168, 1, 42]),
+            },
+        ];
+        let services = services_from_records(&records);
+        assert_eq!(services.len(), 1);
+        assert_eq!(services[0].service_name, "HP LaserJet._ipp._tcp.local");
+        assert_eq!(services[0].service_type, "_ipp._tcp.local");
+        assert_eq!(services[0].host_address, "192.168.1.42");
+        assert_eq!(services[0].port, 631);
+        assert_eq!(services[0].txt, vec![("rp".to_string(), "ipp/print".to_string())]);
+    }
+
+    #[test]
+    fn an_instance_with_no_service_record_is_not_a_service_yet() {
+        let records = vec![MdnRecord {
+            name: "_ipp._tcp.local".to_string(),
+            record_type: TYPE_PTR,
+            class: CLASS_IN,
+            ttl: 120,
+            data: RecordData::Pointer("Lonely._ipp._tcp.local".to_string()),
+        }];
+        assert!(services_from_records(&records).is_empty());
     }
 }
