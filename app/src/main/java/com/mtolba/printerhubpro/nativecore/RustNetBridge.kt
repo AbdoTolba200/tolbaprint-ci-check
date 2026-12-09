@@ -319,6 +319,19 @@ object RustNetBridge {
         val reason: String
     )
 
+    /**
+     * One consumable the printer reported about itself over IPP. [kind] is the printer's own word,
+     * mapped to INK / TONER / DRUM / FUSER / WASTE_TONER / MAINTENANCE_KIT / OTHER by the engine, and
+     * [levelPercent] is null when the device reported no usable level - never 0.
+     */
+    data class MarkerSupply(
+        val channel: String,
+        val kind: String,
+        val levelPercent: Int?,
+        val source: String,
+        val name: String?
+    )
+
     /** The canonical name of a host, or [name] blank when there is none to report. */
     data class ReverseDnsResult(
         val host: String,
@@ -733,6 +746,13 @@ object RustNetBridge {
     private external fun nativeResolveHost(host: String): String
     private external fun nativeReverseDns(host: String): String
     private external fun nativeReachability(host: String, timeoutMs: Int): String
+    private external fun nativeMarkerSupplies(attributesJson: String): String
+    private external fun nativeStoredMarkerSupplies(capabilitiesJson: String): String
+    private external fun nativeMarkerSuppliesInto(
+        capabilitiesJson: String,
+        attributesJson: String,
+        verifiedAtMs: Long
+    ): String
     private external fun nativeLpdSend(
         host: String,
         queue: String,
@@ -1445,6 +1465,81 @@ object RustNetBridge {
             ok = obj.optBoolean("ok", false),
             reason = obj.optString("reason")
         )
+    }
+
+    /**
+     * The markers a Get-Printer-Attributes answer reported, or null when it reported no usable
+     * marker-levels at all - which is not the same as reporting none.
+     */
+    fun markerSupplies(attributes: List<Pair<String, String>>): List<MarkerSupply>? {
+        requireRuntimeActive()
+        val rawJson = nativeMarkerSupplies(attributesJson = markerAttributesJson(attributes))
+        val obj = runCatching { JSONObject(rawJson) }.getOrNull() ?: return null
+        return parseMarkerSupplies(obj)
+    }
+
+    /** The stored marker answer, or null when none was ever stored. */
+    fun storedMarkerSupplies(capabilitiesJson: String): List<MarkerSupply>? {
+        requireRuntimeActive()
+        val rawJson = nativeStoredMarkerSupplies(capabilitiesJson = capabilitiesJson)
+        val obj = runCatching { JSONObject(rawJson) }.getOrNull() ?: return null
+        return parseMarkerSupplies(obj)
+    }
+
+    /**
+     * Stores the markers these attributes report into the capabilities JSON, or null when there is
+     * nothing to store. The rest of the JSON is kept as it was.
+     */
+    fun markerSuppliesInto(
+        capabilitiesJson: String,
+        attributes: List<Pair<String, String>>,
+        verifiedAtMs: Long
+    ): String? {
+        requireRuntimeActive()
+        val rawJson = nativeMarkerSuppliesInto(
+            capabilitiesJson = capabilitiesJson,
+            attributesJson = markerAttributesJson(attributes),
+            verifiedAtMs = verifiedAtMs
+        )
+        val obj = runCatching { JSONObject(rawJson) }.getOrNull() ?: return null
+        if (!obj.has("capabilitiesJson") || obj.isNull("capabilitiesJson")) return null
+        return obj.optString("capabilitiesJson").takeIf { it.isNotBlank() }
+    }
+
+    private fun markerAttributesJson(attributes: List<Pair<String, String>>): String {
+        val array = JSONArray()
+        attributes.forEach { (name, value) ->
+            val entry = JSONObject()
+            entry.put("name", name)
+            entry.put("value", value)
+            array.put(entry)
+        }
+        return array.toString()
+    }
+
+    private fun parseMarkerSupplies(obj: JSONObject): List<MarkerSupply>? {
+        if (!obj.has("supplies") || obj.isNull("supplies")) return null
+        val array = obj.optJSONArray("supplies") ?: return null
+        val out = mutableListOf<MarkerSupply>()
+        for (index in 0 until array.length()) {
+            val entry = array.optJSONObject(index) ?: continue
+            val channel = entry.optString("channel").trim()
+            if (channel.isEmpty()) continue
+            out.add(
+                MarkerSupply(
+                    channel = channel,
+                    kind = entry.optString("kind", "OTHER"),
+                    levelPercent = if (entry.has("levelPercent") && !entry.isNull("levelPercent")) {
+                        entry.optInt("levelPercent")
+                    } else {
+                        null
+                    },
+                    source = entry.optString("source"),
+                    name = entry.optString("name").trim().takeIf { it.isNotEmpty() }
+                )
+            )
+        }
+        return out.takeIf { it.isNotEmpty() }
     }
 
     fun reachability(host: String, timeoutMs: Int): ReachabilityResult {
