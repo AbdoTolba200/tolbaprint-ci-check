@@ -1199,9 +1199,16 @@ _preview_moved() {
 }
 
 goto_setup() {
-  # goto_setup <step>: preview -> setup. Load failure is a verdict, not a crash.
-  local step="$1"
-  local i
+  # goto_setup <step>: preview -> printer selection -> setup. Load failure is a verdict, not a crash.
+  #
+  # Gate run 48188171842: the preview held the shared PDF with its forward button enabled, and the
+  # printer-selection screen one tap later said "Please pick a file to print first so you can
+  # continue" - the app had lost the document. With no source its printer card opens printer details
+  # instead of print settings, so a person who shares a PDF, previews it and chooses a printer has no
+  # route to printing. This step walks that whole journey and fails on the app's own sentence, which
+  # is the evidence, rather than timing out and blaming the printer.
+  local step="$1" i tapped
+  local dump="$ARTIFACTS/ui-setup.selectors.txt"
   for i in $(seq 1 "$WAIT"); do
     if has_text "إعدادات الطباعة" > /dev/null 2>&1 || has_text "Print settings" > /dev/null 2>&1; then
       pass "$step" "the print settings screen opened"; return 0
@@ -1211,16 +1218,51 @@ goto_setup() {
       pass "$step" "the app reported it could not load print settings from this printer"
       return 1
     fi
+    if has_text "Printer discovery" > /dev/null 2>&1 \
+       || has_text "اكتشاف الطابعات" > /dev/null 2>&1; then
+      break
+    fi
     sleep 1
   done
-  # Gate run 48188171842: the preview had a source and the printer screen that follows it said
-  # "Please pick a file to print first so you can continue", which the app draws only when its own
-  # preview state has hasSource false. The app now logs that state, debug builds only, and this is
-  # where it is kept: the failure says what the app thought of its own source, and when.
-  adb logcat -d -s TolbaPreviewDiag:I > "$ARTIFACTS/preview-source-diag.txt" 2>/dev/null || true
-  fail "$step" "tapping Continue to print produced neither the print settings screen \
-nor a load-failure message. The app's own print-source trace is in \
-artifacts/preview-source-diag.txt: $(tail -3 "$ARTIFACTS/preview-source-diag.txt" 2>/dev/null | tr '\n' ' ' | cut -c1-400)"
+  # The document has to survive the trip. The app says it did not, in its own words.
+  if has_text "Please pick a file to print first so you can continue." > /dev/null 2>&1 \
+     || has_text "يرجى اختيار ملف للطباعة أولاً لتتمكن من المتابعة." > /dev/null 2>&1; then
+    _selectors_snapshot "$dump" || true
+    fail "$step" "the app lost the shared document on the way from the preview to printer selection: \
+the printer screen says \"Please pick a file to print first so you can continue\" although the preview \
+one tap earlier held the document and its Choose a printer now was enabled. With no source, a printer \
+card opens printer details instead of print settings, so this journey has no route to printing. \
+Screen: $dump"
+    return 1
+  fi
+  # The saved printer is the way on. It can sit below the discovery header, so look, scroll, look.
+  tapped=1
+  for i in 1 2 3; do
+    if tap_any "RunnerPrinter" > /dev/null 2>&1; then tapped=0; break; fi
+    _scroll_content
+    sleep 1
+  done
+  if [ "$tapped" -ne 0 ]; then
+    _selectors_snapshot "$dump" || true
+    fail "$step" "the saved printer RunnerPrinter is not on the printer-selection screen after three \
+looks, so the journey cannot continue past choosing a printer. Screen: $dump"
+    return 1
+  fi
+  for i in $(seq 1 "$WAIT"); do
+    if has_text "إعدادات الطباعة" > /dev/null 2>&1 || has_text "Print settings" > /dev/null 2>&1; then
+      pass "$step" "tapping the saved printer opened the print settings screen"; return 0
+    fi
+    if has_text "تعذر تحميل إعدادات الطباعة" > /dev/null 2>&1 \
+       || has_text "Couldn't load print settings" > /dev/null 2>&1; then
+      pass "$step" "the app reported it could not load print settings from this printer"
+      return 1
+    fi
+    sleep 1
+  done
+  _selectors_snapshot "$dump" || true
+  fail "$step" "tapping the saved printer opened neither the print settings screen nor a load-failure \
+message. Screen: $dump"
+  return 1
 }
 
 confirm_and_start() {
