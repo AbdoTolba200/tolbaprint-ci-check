@@ -320,21 +320,13 @@ object RustNetBridge {
     )
 
     /**
-     * One printer mDNS found, in the engine's own terms. [txt] keeps the printer's strings in the
-     * order it wrote them, because two records with the same key are not a map.
-     */
-    data class MdnsService(
-        val serviceName: String,
-        val serviceType: String,
-        val hostAddress: String,
-        val port: Int,
-        val txt: List<Pair<String, String>>
-    )
-
-    /**
      * What a discovery run came back with. [listened] is the field that matters: false means the
      * engine never had a socket on 5353, so an empty [services] is not "no printers found" and must
      * never be shown as one. [reason] says why it could not listen.
+     *
+     * [services] are the same interpreted records [mdnsFinish] returns - the engine's own merge and
+     * interpretation, not a second reading of the wire - so MdnsParsing.toPrinterDevice consumes them
+     * unchanged whichever way the run was heard.
      */
     data class MdnsDiscoveryResult(
         val listened: Boolean,
@@ -1512,6 +1504,13 @@ object RustNetBridge {
      * interface address - on Android, the network its multicast lock is held for - and the engine
      * does the listening. Read [MdnsDiscoveryResult.listened] before reading [MdnsDiscoveryResult.services].
      */
+    /**
+     * Listens for mDNS answers for [timeoutMs] and returns what answered. The caller supplies the
+     * interface address - on Android, the network its multicast lock is held for - and the engine
+     * does the listening. Read [MdnsDiscoveryResult.listened] before reading
+     * [MdnsDiscoveryResult.services]: an empty list after a run that never listened is not an empty
+     * network.
+     */
     fun mdnsDiscover(
         serviceTypes: List<String>,
         timeoutMs: Int,
@@ -1532,32 +1531,9 @@ object RustNetBridge {
                 reason = "Rust mDNS run returned malformed JSON.",
                 services = emptyList()
             )
-        val services = mutableListOf<MdnsService>()
-        val array = obj.optJSONArray("services")
-        if (array != null) {
-            for (index in 0 until array.length()) {
-                val entry = array.optJSONObject(index) ?: continue
-                val name = entry.optString("serviceName").trim()
-                if (name.isEmpty()) continue
-                val txt = mutableListOf<Pair<String, String>>()
-                val txtArray = entry.optJSONArray("txt")
-                if (txtArray != null) {
-                    for (txtIndex in 0 until txtArray.length()) {
-                        val pair = txtArray.optJSONObject(txtIndex) ?: continue
-                        txt.add(pair.optString("key") to pair.optString("value"))
-                    }
-                }
-                services.add(
-                    MdnsService(
-                        serviceName = name,
-                        serviceType = entry.optString("serviceType").trim(),
-                        hostAddress = entry.optString("hostAddress").trim(),
-                        port = entry.optInt("port", 0),
-                        txt = txt
-                    )
-                )
-            }
-        }
+        val services = obj.optJSONArray("services")
+            ?.let { runCatching { parseMdnsServices(it.toString()) }.getOrDefault(emptyList()) }
+            .orEmpty()
         return MdnsDiscoveryResult(
             listened = obj.optBoolean("listened", false),
             ok = obj.optBoolean("ok", false),

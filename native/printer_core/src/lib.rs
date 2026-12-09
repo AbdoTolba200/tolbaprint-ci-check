@@ -1662,29 +1662,14 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
         let interface = to_rust_string(env, interface_address);
         let service_types: Vec<String> = serde_json::from_str(&raw_types).unwrap_or_default();
         let outcome = discovery::mdns_wire::discover(&service_types, timeout_ms, &interface);
-        let services: Vec<serde_json::Value> = outcome
-            .services
-            .iter()
-            .map(|service| {
-                let txt: Vec<serde_json::Value> = service
-                    .txt
-                    .iter()
-                    .map(|(key, value)| json!({ "key": key, "value": value }))
-                    .collect();
-                json!({
-                    "serviceName": service.service_name,
-                    "serviceType": service.service_type,
-                    "hostAddress": service.host_address,
-                    "port": service.port,
-                    "txt": txt,
-                })
-            })
-            .collect();
+        // The same merge and interpretation mdnsFinish returns, so the Kotlin side reads one shape
+        // whichever way the run was heard.
+        let interpreted = discovery::mdns::results(&outcome.services);
         let json = serde_json::to_string(&json!({
             "listened": outcome.listened,
             "ok": outcome.ok,
             "reason": outcome.reason,
-            "services": services,
+            "services": interpreted,
         }))
         .unwrap_or_else(|_| {
             safe_json_string(json!({
