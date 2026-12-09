@@ -132,9 +132,6 @@ class Row52_25AutoCropPerspectiveLightingTest {
         assertTrue(out[95] < 60)
     }
 
-    @Ignore("auto-detecting the page edges on a live camera frame needs a device")
-    @Test
-    fun edgesDetectedOnRealFrame() {}
 }
 
 class Row52_25CopyScreenOffersOnlyReportedOptionsTest {
