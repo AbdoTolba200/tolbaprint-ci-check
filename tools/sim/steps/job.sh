@@ -265,5 +265,15 @@ sleep 2
 capture "${GITHUB_RUN_ID:-local}-05-printer-details" "the printer's details: its image and its supplies"
 ui tap-desc "Jobs" > /dev/null 2>&1 || true
 sleep 2
+# The history opens on its filter chips, and on this window they fill the whole screen: run 48303275781
+# captured the chips with no job row in the frame at all, while the step passed on a selector dump that
+# holds the row below the fold. So the row is scrolled into view and looked for by the document's own
+# name before the shutter. Bounded, and the capture happens either way - this is the picture, not a proof.
+for i in $(seq 1 6); do
+  _selectors_snapshot "$ARTIFACTS/ui-history.selectors.txt" || true
+  if grep -qF "tolba-sim" "$ARTIFACTS/ui-history.selectors.txt" 2>/dev/null; then break; fi
+  _scroll_content 60
+  sleep 1
+done
 capture "${GITHUB_RUN_ID:-local}-06-job-in-history" "the job in the history with its state"
 echo "PASS job"
