@@ -1104,6 +1104,13 @@ fn build_get_request(host: &str) -> String {
 // Stage 5: RFC 1179 queue state, read-only
 // ---------------------------------------------------------------------------
 
+// The acknowledgement byte of an LPD reply is read here, as the status byte of the 6.2 answer,
+// and nowhere else. Kotlin used to carry its own `requireAck` that read the byte and threw on a
+// non-zero; it had no caller and was deleted with the rest of the dead private members in
+// PrinterNetworkTools.kt. That deletion was not because nothing called it - protocol bytes are the
+// engine's, and a second reader of the same byte in Kotlin is the thing the boundary check exists
+// to prevent. If an LPD acknowledgement ever needs reading for a print, it is read here.
+
 /// The bytes of an RFC 1179 5.1 op 03 request: the operator byte, the queue
 /// name, an LF. This and nothing else is what discovery may write to an LPD
 /// port; op 01 is an instruction to print, not a query.

@@ -8434,26 +8434,6 @@ class PrinterRepository(
         return token.toIntOrNull()
     }
 
-    private fun mergeCapabilitiesWithIppCopies(
-        baseCapabilities: String,
-        ippDiagnostic: RustNetBridge.IppOperationResult?
-    ): String {
-        val copiesValues = ippDiagnostic?.attributes
-            ?.filter { it.name.equals("copies-supported", true) }
-            ?.map { it.value.trim() }
-            ?.filter { it.isNotBlank() }
-            .orEmpty()
-        if (copiesValues.isEmpty()) return baseCapabilities
-        val maxCopies = copiesValues.mapNotNull { parseCopiesSupportedMax(it) }.maxOrNull()
-        val obj = runCatching {
-            if (baseCapabilities.isBlank()) JSONObject() else JSONObject(baseCapabilities)
-        }.getOrElse { JSONObject() }
-        obj.put("ippCopiesSupported", true)
-        obj.put("ippCopiesSupportedRaw", copiesValues.joinToString(","))
-        if (maxCopies != null) obj.put("ippCopiesSupportedMax", maxCopies)
-        return obj.toString()
-    }
-
     /**
      * 8.39 / 6.19: learn, once, which pages-per-side values this printer accepts.
      *

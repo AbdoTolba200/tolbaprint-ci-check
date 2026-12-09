@@ -1510,11 +1510,6 @@ object PrinterNetworkTools {
         file.outputStream().use { it.write(bytes) }
     }
 
-    private fun requireAck(input: InputStream) {
-        val ack = input.read()
-        if (ack != 0) error("LPD rejected job")
-    }
-
     private fun resolveUsbDevice(manager: UsbManager, vendorId: Int, productId: Int, deviceId: Int?): UsbDevice? {
         return manager.deviceList.values.firstOrNull { device ->
             (deviceId != null && device.deviceId == deviceId) ||

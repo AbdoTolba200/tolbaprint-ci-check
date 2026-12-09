@@ -1,9 +1,12 @@
 package com.mtolba.printerhubpro.printing
 
 import androidx.test.platform.app.InstrumentationRegistry
+import com.mtolba.printerhubpro.core.JobTrackingEngine
 import com.mtolba.printerhubpro.model.ColorMode
 import com.mtolba.printerhubpro.model.DuplexMode
 import com.mtolba.printerhubpro.model.PageOrientation
+import com.mtolba.printerhubpro.model.JobStatus
+import com.mtolba.printerhubpro.model.JobTransport
 import com.mtolba.printerhubpro.model.PaperSize
 import com.mtolba.printerhubpro.model.PaperSource
 import com.mtolba.printerhubpro.model.PrintPayload
@@ -35,8 +38,20 @@ import java.util.zip.ZipOutputStream
  *
  * The mutation that must make the first test fail: putting the fallback back
  * ([OfficePrintPlan.textAnswerFrom] returning the plan's confirmation for an absent argument). The second test
- * is the control - the same submit carrying the answer gets past the gate and fails later, at the transport,
- * because there is no printer on this machine.
+ * is the control - the same submit carrying the answer gets past the gate and is routed as text.
+ *
+ * WHY THESE ASSERT WHERE THEY DO. The first version of this file called the repository and expected an
+ * [OfficeRefused] back. It never got one, and the reason is a fact about the order of the real path rather
+ * than about the gate: the real repository reaches the native engine's IPP error-code probe before the office
+ * decision is ever evaluated, and a JVM unit-test process has no native engine, so the call dies with
+ * DiscoveryChannelUnavailable long before the refusal exists. A fake-repo test would hide the same thing, so
+ * the gate is asserted at the two functions the send path itself calls, with the repository's own arguments,
+ * and "nothing is sent" is asserted on the one marker the send path leaves behind.
+ *
+ * THE GAP THIS LEAVES, stated so nobody counts it as covered: the real-repository path through the office gate
+ * has no run witness in CI. androidtest-compile only compiles the instrumented sources; no job in the workflow
+ * runs them on a device. The gate's behaviour is witnessed here, the wiring from the repository entry point to
+ * it is not.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -106,40 +121,64 @@ class Row50_91UnansweredTextRouteTest {
         ).copy(confirmed = true)
     }
 
+    /** The answer a submit carries, composed by the same two functions the send path calls. */
+    private fun carried(argument: Boolean?, planConfirmed: Boolean): Boolean =
+        OfficePrintPlan.textRouteApproved(
+            OfficePrintPlan.textAnswerFrom(argument, planConfirmed),
+            planConfirmed
+        )
+
+    /** The route decision, called with the repository's own arguments for this printer and this file. */
+    private fun decide(printer: PrinterDevice, carried: Boolean) = OfficePrintPlan.prepare(
+        name = "q3.docx",
+        bytes = docx(),
+        protocol = PrinterProtocol.RAW,
+        isNetwork = printer.jobTransport() == JobTransport.NETWORK,
+        advertised = OfficePrintPlan.advertisedFormats(printer.capabilitiesJson),
+        textApproved = carried
+    )
+
     @Test
     fun `a submit that carried no answer is refused, and nothing is sent`() = runBlocking {
         val printer = printer()
-        val plan = planFile(printer, "q3.docx", "UI_PRINT-1700000009100-50b09101")
+        val requestId = "UI_PRINT-1700000009100-50b09101"
+        val plan = planFile(printer, "q3.docx", requestId)
         val outcome = PrinterRepository(context).submitCanonicalPrintPlan(
             printer,
             plan,
             pageRangeFor = { "All" }
         )
+        assertTrue("the submit was expected to fail", outcome.isFailure)
 
-        val error = outcome.exceptionOrNull()
-        assertTrue(
-            "expected the office refusal, got ${error?.javaClass?.simpleName}: ${error?.message}",
-            error is OfficeRefused
+        // "Nothing is sent", asserted on what the send path leaves behind rather than on an exception: the send
+        // entry is the first stage that means bytes were on their way, so a job that never reached it was never
+        // sent. Asserting that something threw would also be satisfied by a refusal raised after the send, which
+        // is the bug this row exists to prevent.
+        val stage = JobTrackingEngine.snapshot(requestId)?.state
+        assertFalse(
+            "the job reached $stage, which means the send path was entered",
+            stage == JobStatus.SPOOLING || stage == JobStatus.SUBMITTED || stage == JobStatus.PRINTING
         )
-        assertEquals("TEXT_ROUTE_NOT_APPROVED", (error as OfficeRefused).code)
-        assertEquals(OfficePrintPlan.TEXT_NOT_APPROVED_MESSAGE, error.message)
+
+        // And the decision refuses, at the same two functions with the same arguments the send path uses.
+        val answer = carried(argument = null, planConfirmed = true)
+        assertFalse("an absent answer must not be read as the plan's confirmation", answer)
+        val decided = decide(printer, answer)
+        assertTrue("expected the refusal, got $decided", decided is OfficePrintPlan.Plan.Refused)
+        assertEquals("TEXT_ROUTE_NOT_APPROVED_DOCX", (decided as OfficePrintPlan.Plan.Refused).reason)
     }
 
     @Test
-    fun `the same submit carrying the answer gets past the gate`() = runBlocking {
+    fun `the same submit carrying the answer gets past the gate`() {
         val printer = printer()
-        val plan = planFile(printer, "q3-answered.docx", "UI_PRINT-1700000009101-50b09102")
-        val outcome = PrinterRepository(context).submitCanonicalPrintPlan(
-            printer,
-            plan,
-            officeTextApproved = true,
-            pageRangeFor = { "All" }
-        )
-
-        val error = outcome.exceptionOrNull()
-        assertFalse(
-            "the answer did not get past the gate: ${error?.message}",
-            error is OfficeRefused && error.code == "TEXT_ROUTE_NOT_APPROVED"
+        val answer = carried(argument = true, planConfirmed = true)
+        assertTrue("the answer must survive to the gate", answer)
+        val decided = decide(printer, answer)
+        // The positive half is the one that stops this file from passing because everything is refused.
+        assertTrue("expected the text route, got $decided", decided is OfficePrintPlan.Plan.Text)
+        assertTrue(
+            "the text route must carry the document's own words",
+            (decided as OfficePrintPlan.Plan.Text).text.contains("Hello letter")
         )
     }
 }

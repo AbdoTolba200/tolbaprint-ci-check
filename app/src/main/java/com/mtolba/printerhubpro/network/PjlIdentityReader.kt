@@ -17,8 +17,6 @@ object PjlIdentityReader {
 
     private const val UEL = "\u001B%-12345X"
     private const val QUERY = "@PJL INFO ID"
-    private const val MAX_RESPONSE_BYTES = 4096
-
     /**
      * The model the device reported, or "" when the reply carries no model. What a reply means is a
      * decision (51.6), so the parse is the engine's: protocol_readers::pjl_model_from_reply. Blank
