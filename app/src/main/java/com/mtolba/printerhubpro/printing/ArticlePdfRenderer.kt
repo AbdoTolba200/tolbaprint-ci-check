@@ -7,6 +7,7 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import java.io.File
+import com.mtolba.printerhubpro.network.ReaderLayout
 import java.io.FileOutputStream
 import java.util.UUID
 
@@ -20,26 +21,36 @@ import java.util.UUID
 object ArticlePdfRenderer {
     data class Result(val file: File, val pages: Int)
 
-    private const val PAGE_W = 595 // A4 in points
-    private const val PAGE_H = 842
-    private const val MARGIN = 48
     private const val PARAGRAPH_GAP = 8f
 
-    fun render(title: String, paragraphs: List<String>, outputDir: File, pdfTypeface: Typeface): Result {
+    /**
+     * 52.19: the page is whatever [ArticlePageLayout] says it is - the person's [ReaderLayout] converted to
+     * points - instead of four constants. The default is the A4 page those constants described, so a caller
+     * that has no layout yet prints what it printed before.
+     */
+    fun render(
+        title: String,
+        paragraphs: List<String>,
+        outputDir: File,
+        pdfTypeface: Typeface,
+        layout: ReaderLayout = ReaderLayout()
+    ): Result {
         require(paragraphs.isNotEmpty()) { "No article text to render" }
+        val geometry = ArticlePageLayout.forLayout(layout)
+            ?: error("ReaderLayout $layout has no page to render")
         outputDir.mkdirs()
-        val width = PAGE_W - 2 * MARGIN
-        val bottom = (PAGE_H - MARGIN).toFloat()
+        val width = geometry.textBoxWidthPt
+        val bottom = geometry.heightPt - geometry.marginPt
 
         val titlePaint = TextPaint().apply {
             isAntiAlias = true
-            textSize = 20f
+            textSize = geometry.titleTypePt
             this.typeface = Typeface.create(pdfTypeface, Typeface.BOLD)
             color = 0xFF000000.toInt()
         }
         val bodyPaint = TextPaint().apply {
             isAntiAlias = true
-            textSize = 12f
+            textSize = geometry.bodyTypePt
             this.typeface = pdfTypeface
             color = 0xFF000000.toInt()
         }
@@ -47,9 +58,11 @@ object ArticlePdfRenderer {
         val doc = PdfDocument()
         try {
             var pageNo = 1
-            var page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNo).create())
+            var page = doc.startPage(
+                PdfDocument.PageInfo.Builder(geometry.widthPt, geometry.heightPt, pageNo).create()
+            )
             var canvas: Canvas = page.canvas
-            var y = MARGIN.toFloat()
+            var y = geometry.marginPt
 
             fun layoutFor(text: String, paint: TextPaint): StaticLayout =
                 StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
@@ -67,12 +80,14 @@ object ArticlePdfRenderer {
                     if (y + h > bottom) {
                         doc.finishPage(page)
                         pageNo++
-                        page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNo).create())
+                        page = doc.startPage(
+                            PdfDocument.PageInfo.Builder(geometry.widthPt, geometry.heightPt, pageNo).create()
+                        )
                         canvas = page.canvas
-                        y = MARGIN.toFloat()
+                        y = geometry.marginPt
                     }
                     canvas.save()
-                    canvas.translate(MARGIN.toFloat(), y - top)
+                    canvas.translate(geometry.marginPt, y - top)
                     canvas.clipRect(0f, top.toFloat(), width.toFloat(), lineBottom.toFloat())
                     layout.draw(canvas)
                     canvas.restore()
