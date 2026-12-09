@@ -342,6 +342,9 @@ dependencies {
     androidTestImplementation 'androidx.test:runner:1.5.2'
     androidTestImplementation 'androidx.test:rules:1.5.0'
     androidTestImplementation 'androidx.test.ext:junit:1.1.5'
+    // PDF text extraction for the article-PDF device witness. androidTest only: it is not on the app's
+    // classpath and does not enter the shipping APK. Apache-2.0.
+    androidTestImplementation 'com.tom-roush:pdfbox-android:2.0.27.0'
     androidTestImplementation 'androidx.room:room-ktx:2.6.1'
     androidTestImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1'
 }
