@@ -28,18 +28,52 @@ class SendPlanRecheckTest {
         duplex: DuplexMode = DuplexMode.SIMPLEX,
         color: ColorMode = ColorMode.MONO,
         mediaType: String = "Auto",
-        copies: Int = 1
+        copies: Int = 1,
+        size: PaperSize = PaperSize.A4,
+        quality: PrintQuality = PrintQuality.NORMAL
     ) = PrintPayload(
         protocol = PrinterProtocol.IPP,
         paperSource = source,
         copies = copies,
         orientation = com.mtolba.printerhubpro.model.PageOrientation.PORTRAIT,
-        paperSize = PaperSize.A4,
-        quality = PrintQuality.NORMAL,
+        paperSize = size,
+        quality = quality,
         colorMode = color,
         duplexMode = duplex,
         margins = ""
     ).copy(mediaType = mediaType)
+
+    /**
+     * The printer gate run 48218091749 served: IPP, one A4 tray at 180 of 250 sheets, A4/LETTER/LEGAL
+     * declared, mono, two-sided. Its own answer is what the send recheck recomputes from.
+     */
+    private fun a4Printer(
+        traySize: String = "A4",
+        sizes: List<String>? = listOf("A4", "LETTER", "LEGAL")
+    ) = PrinterSnapshot(
+        printerId = "p1",
+        displayName = "RunnerPrinter",
+        protocol = "IPP",
+        reachable = true,
+        operationalState = "IDLE",
+        stateReasons = listOf("none"),
+        trays = listOf(
+            ReportedTray(
+                id = "t1", name = "Tray 1", mediaSize = traySize, mediaType = null,
+                levelPercent = 72, ready = true, source = "SNMP prtInputTable", ageSeconds = 5
+            )
+        ),
+        supplies = listOf(ReportedSupply("Black toner", SupplyKind.TONER, 42, "SNMP", 5)),
+        supportedMediaSizes = sizes,
+        supportedMediaTypes = null,
+        supportsColor = false,
+        supportsDuplex = true,
+        queuedJobs = 0,
+        isDefault = true,
+        stateSource = "IPP get-printer-attributes",
+        capabilitySource = "IPP get-printer-attributes",
+        snapshotAgeSeconds = 10
+    )
 
     private fun fresh(
         printerId: String? = "p1",
@@ -133,5 +167,40 @@ class SendPlanRecheckTest {
         assertFalse(plan.needs.wantsDuplex)
         val result = PrintDecisionRevalidation.compareSend(plan, fresh(duplex = false, color = false), setOf("TRAY1"))
         assertTrue(result.valid)
+    }
+
+    @Test
+    fun `a paper size nobody chose is not a demand on the send recheck`() {
+        // Gate run 48218091749, 03:30:46: the default job carried PaperSize.UNKNOWN ("as the printer
+        // says"), the guard read it as a paper size called UNKNOWN, no tray matched, and a job the user
+        // had just confirmed was refused with `codes=NO_MATCHING_TRAY` before a byte reached the printer.
+        // The printer held A4 at 180 of 250 sheets the whole time.
+        val plan = SendPlan.of("p1", payload(source = PaperSource.AUTO, size = PaperSize.UNKNOWN, quality = PrintQuality.UNKNOWN))
+        assertNull("UNKNOWN is not a size", plan.needs.mediaSize)
+        assertNull("UNKNOWN is not a quality", plan.needs.quality)
+        val fresh = PrintDecisionEngine.decide(plan.needs, listOf(a4Printer()))
+        assertEquals("p1", fresh.chosenPrinterId)
+        assertFalse(
+            "the printer's own A4 tray matches a job that asked for no size",
+            fresh.warnings.any { it.code == "NO_MATCHING_TRAY" }
+        )
+        val result = PrintDecisionRevalidation.compareSend(plan, fresh, setOf("AUTO"), emptyList())
+        assertTrue(result.changes.map { it.code }.toString(), result.changes.isEmpty())
+        assertFalse(result.mustReaskUser)
+    }
+
+    @Test
+    fun `a paper size the user chose is still held to the printer`() {
+        // The other half of the mapping: a real choice must not be swallowed by it. A4 asked for, the
+        // printer reports only a Letter tray, so the plan no longer holds and the send is stopped.
+        val plan = SendPlan.of("p1", payload(size = PaperSize.A4))
+        assertEquals("a4", plan.needs.mediaSize)
+        val fresh = PrintDecisionEngine.decide(
+            plan.needs,
+            listOf(a4Printer(traySize = "LETTER", sizes = listOf("LETTER")))
+        )
+        assertNull(fresh.chosenPrinterId)
+        val result = PrintDecisionRevalidation.compareSend(plan, fresh, setOf("TRAY1"), emptyList())
+        assertTrue(result.mustReaskUser)
     }
 }

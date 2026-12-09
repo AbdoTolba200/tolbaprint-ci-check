@@ -1,7 +1,6 @@
 package com.mtolba.printerhubpro.printing
 
 import com.mtolba.printerhubpro.model.ColorMode
-import com.mtolba.printerhubpro.model.DuplexMode
 import com.mtolba.printerhubpro.model.PaperSource
 import com.mtolba.printerhubpro.model.PrintPayload
 
@@ -54,22 +53,24 @@ data class SendPlan(
             tray = payload.paperSource,
             // AUTO is not a duplex request: the printer still chooses, so it must not read as a request that a
             // fresh SIMPLEX decision then contradicts.
-            duplex = payload.duplexMode == DuplexMode.DUPLEX_LONG || payload.duplexMode == DuplexMode.DUPLEX_SHORT,
+            duplex = PrintJobNeedsBuilder.wantsDuplex(payload.duplexMode),
             // AUTO is not a colour request: it means the job left the choice to the printer, so the
             // recheck must not report a colour change against a decision that also said AUTO.
             color = payload.colorMode == ColorMode.COLOR,
+            // Every field here goes through the same mapping the stored record uses, because a sentinel
+            // is not a value: PaperSize.UNKNOWN is "as the printer says" and PrintQuality.UNKNOWN is
+            // the printer's own default, so neither is a demand this guard may hold a printer to.
+            // Read raw, `payload.paperSize.name` reached the engine as a paper size called "UNKNOWN",
+            // matched no tray, and refused a job the user had just confirmed with
+            // `send stopped: the plan being sent no longer holds codes=NO_MATCHING_TRAY` against a
+            // printer holding A4 at 180 of 250 sheets (gate run 48218091749, 03:30:46).
             needs = JobNeeds(
                 copies = payload.copies,
-                colorContent = when (payload.colorMode) {
-                    ColorMode.COLOR -> true
-                    ColorMode.MONO -> false
-                    ColorMode.AUTO -> null
-                },
-                wantsDuplex = payload.duplexMode == DuplexMode.DUPLEX_LONG || payload.duplexMode == DuplexMode.DUPLEX_SHORT,
-                mediaSize = payload.paperSize.name,
-                mediaType = payload.mediaType.trim()
-                    .takeIf { it.isNotEmpty() && !it.equals("Auto", ignoreCase = true) },
-                quality = payload.quality.name
+                colorContent = PrintJobNeedsBuilder.colorContentOf(payload.colorMode),
+                wantsDuplex = PrintJobNeedsBuilder.wantsDuplex(payload.duplexMode),
+                mediaSize = PrintJobNeedsBuilder.mediaSizeOf(payload.paperSize),
+                mediaType = PrintJobNeedsBuilder.mediaTypeOf(payload.mediaType),
+                quality = PrintJobNeedsBuilder.qualityOf(payload.quality)
             ),
             neededConfirmation = neededConfirmation,
             confirmed = confirmed

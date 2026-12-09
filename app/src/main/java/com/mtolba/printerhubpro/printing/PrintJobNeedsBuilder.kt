@@ -154,15 +154,24 @@ object PrintJobNeedsBuilder {
     private fun selectedPagesOf(selection: PageSelectionState): Int? =
         selection.selectedPages.size.takeIf { selection.totalPages > 0 && it > 0 }
 
+    //
+    // These five mappings are the ONE place a setup value becomes a [JobNeeds] value, and both
+    // callers use them: the stored record below and [SendPlan.of], whose needs are what the send
+    // guard holds the printer to. They were private here and duplicated in SendPlan.of, and the
+    // copy that read [PaperSize.UNKNOWN] as a paper size called "UNKNOWN" made the guard refuse an
+    // approved job with NO_MATCHING_TRAY against a printer holding A4 (gate run 48218091749,
+    // 03:30:46: `send stopped: the plan being sent no longer holds codes=NO_MATCHING_TRAY`). A
+    // second copy of a rule is how a sentinel comes back as a value.
+
     /** AUTO is "nothing chosen", and a colour claim nobody made must not become a mono claim. */
-    private fun colorContentOf(mode: ColorMode): Boolean? = when (mode) {
+    internal fun colorContentOf(mode: ColorMode): Boolean? = when (mode) {
         ColorMode.COLOR -> true
         ColorMode.MONO -> false
         ColorMode.AUTO -> null
     }
 
     /** AUTO and SIMPLEX both send no duplex requirement; only the two duplex modes ask for one. */
-    private fun wantsDuplex(mode: DuplexMode): Boolean = when (mode) {
+    internal fun wantsDuplex(mode: DuplexMode): Boolean = when (mode) {
         DuplexMode.DUPLEX_LONG, DuplexMode.DUPLEX_SHORT -> true
         DuplexMode.SIMPLEX, DuplexMode.AUTO -> false
     }
@@ -172,15 +181,15 @@ object PrintJobNeedsBuilder {
      * recovery compares "a4" against "iso_a4_210x297mm" and gets an answer instead of a false
      * mismatch. A size nobody can name stays null: it must never reject a printer later.
      */
-    private fun mediaSizeOf(size: PaperSize): String? =
+    internal fun mediaSizeOf(size: PaperSize): String? =
         if (size == PaperSize.UNKNOWN) null else MediaSizeKey.canonical(size.name)
 
     /** "Auto" is the setup's word for "nothing chosen", not a media type. */
-    private fun mediaTypeOf(mediaType: String): String? =
+    internal fun mediaTypeOf(mediaType: String): String? =
         mediaType.trim().takeIf { it.isNotEmpty() && !it.equals("auto", ignoreCase = true) }
 
     /** A stable token for the stored record, not the Arabic label the screen shows. */
-    private fun qualityOf(quality: PrintQuality): String? =
+    internal fun qualityOf(quality: PrintQuality): String? =
         if (quality == PrintQuality.UNKNOWN) null else quality.name.lowercase()
 }
 

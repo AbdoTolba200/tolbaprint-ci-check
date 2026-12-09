@@ -111,6 +111,18 @@ class PrintDecisionEngineTest {
     }
 
     @Test
+    fun `a job that asks for no size takes the printer's own tray`() {
+        // The other side of gate run 48218091749: a printer reporting one A4 tray must be able to print a
+        // job that never named a size. UNKNOWN is "as the printer says", so the needs carry no size at
+        // all - and a printer that answered must not be refused for the size nobody asked for.
+        val decision = PrintDecisionEngine.decide(JobNeeds(pages = 1, mediaSize = null), listOf(printer("p1", "P1")))
+        assertEquals("p1", decision.chosenPrinterId)
+        assertEquals("p1-t1", decision.tray.trayId)
+        assertFalse(decision.warnings.any { it.code == "NO_MATCHING_TRAY" })
+        assertFalse(decision.needsUserConfirmation)
+    }
+
+    @Test
     fun `trays that report no size leave the tray open and ask the user`() {
         val p = printer(
             "p1", "P1",

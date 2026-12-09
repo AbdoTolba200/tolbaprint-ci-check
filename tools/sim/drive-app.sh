@@ -11,6 +11,7 @@
 #   If tools/sim/steps/<scenario>.sh exists, it runs with two variables set:
 #     SIM_HOST  (default 10.0.2.2)
 #     SIM_PORT  (the scenario's IPP port, default 631)
+#     SIM_DEVICE_HOST (default 127.0.0.1 - where the RUNNER itself reaches the device)
 #   Otherwise this script only launches the app and says so. It never invents a
 #   tap: a wrong coordinate that happens to open the right screen once is worse
 #   than no step at all, because the next run looks like a regression.
@@ -25,6 +26,12 @@ PACKAGE="com.mtolba.printerhubpro"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 export SIM_HOST="${SIM_HOST:-10.0.2.2}"
 export SIM_PORT="${SIM_PORT:-631}"
+# Two addresses, because there are two readers. SIM_HOST is what the app is told: 10.0.2.2 is the
+# host's loopback as the EMULATOR sees it, and only the emulator can use it. The runner reading the
+# device back itself has to use its own loopback. Gate run 48218091749 passed SIM_HOST to
+# device-state.py, so all 150 polls of the device column read "no answer (timed out)" while the same
+# device was answering the app - a column that cannot answer is not evidence about the printer.
+export SIM_DEVICE_HOST="${SIM_DEVICE_HOST:-127.0.0.1}"
 export SIM_SCENARIO="$SCENARIO"
 
 mkdir -p "$ARTIFACTS"

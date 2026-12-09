@@ -7,6 +7,10 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 : "${ADB:=adb}"
 : "${SIM_HOST:=127.0.0.1}"
 : "${SIM_PORT:=631}"
+# The device column is read by the runner, so it uses the runner's own address for the device. SIM_HOST
+# is what the app was told (10.0.2.2 from inside the emulator) and it times out from here: gate run
+# 48218091749 read "device: no answer (timed out)" on all 150 polls for that reason alone.
+: "${SIM_DEVICE_HOST:=127.0.0.1}"
 : "${SERIAL:=$("$ADB" get-serialno 2>/dev/null | tr -d '\r\n')}"
 # The document the share hands the app. Every other scenario that shares sets this; this one did not,
 # and with `set -u` the shell died on the unbound name the moment it reached share_pdf - no row, no
@@ -77,12 +81,15 @@ print("%s|%s|stage=%s job=%s evidence=%s submitted=%s units=%s/%s detail=%s" % (
 # sides.
 poll_job_states() {
   local step="$1" seconds="${2:-300}" i stage jid appline dev line last=""
-  local saw=0 printing=0 polls=0
+  local saw=0 printing=0 polls=0 unreachable=0
   local out="$ARTIFACTS/job-states.txt"
   : > "$out"
   for i in $(seq 1 "$seconds"); do
     IFS='|' read -r stage jid appline <<< "$(journal_snapshot)"
-    dev=$(python3 "$HERE/../device-state.py" "$SIM_HOST" "$SIM_PORT" "$jid" 2>&1) || true
+    dev=$(python3 "$HERE/../device-state.py" "$SIM_DEVICE_HOST" "$SIM_PORT" "$jid" 2>&1) || true
+    # "no answer" is the harness failing to reach the device, never the device holding no job. It is
+    # counted so a run whose device column never answered cannot be read as evidence about the printer.
+    case "$dev" in "device: no answer"*) unreachable=$((unreachable + 1)) ;; esac
     line="t=${i} journal[$appline] device[$dev]"
     polls=$((polls + 1))
     printf '%s\n' "$line" >> "$out"
@@ -115,7 +122,8 @@ came with the device answering $dev"
     sleep 2
   done
   record "$step-states" PASS "recorded $polls poll lines over t=${i}s in artifacts/job-states.txt, \
-the journal and the device side by side on every one"
+the journal and the device side by side on every one (the device answered on $((polls - unreachable)) \
+of $polls)"
   if [ "$stage" = "COMPLETED" ]; then
     if printf '%s' "$dev" | grep -q "job=$jid:completed"; then
       pass "$step" "the job completed on both sides: the journal says COMPLETED and the device \
@@ -128,8 +136,13 @@ $jid: $dev - a completion the printer never confirmed is the state this app must
     fail "$step" "the job failed: $appline (device: $dev). The last lines are in \
 artifacts/job-states.txt"
   else
+    local note=""
+    if [ "$unreachable" -eq "$polls" ]; then
+      note=" The device column is not evidence either: the harness could not reach the device at \
+$SIM_DEVICE_HOST:$SIM_PORT on any of the $polls polls, so this run says nothing about the printer's side."
+    fi
     fail "$step" "the job reached no terminal state in ${seconds} polls of 2s: $appline (device: \
-$dev). The last lines are in artifacts/job-states.txt"
+$dev). The last lines are in artifacts/job-states.txt.$note"
   fi
   if ! has_text "$JOB_CONFIRMED_AR" > /dev/null 2>&1 && ! has_text "$JOB_CONFIRMED_EN" > /dev/null 2>&1; then
     fail "$step-screen" "the journal and the device agree the job finished, but the screen does not \
