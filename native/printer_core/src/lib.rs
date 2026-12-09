@@ -1545,6 +1545,24 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     })
 }
 
+/// Whether a host is on a private LAN. The rule is the engine's; Kotlin asks it here.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeIsPrivateLanHost(
+    mut env: JNIEnv,
+    _class: JClass,
+    host: JString,
+) -> jstring {
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let host_value = to_rust_string(env, host);
+        let answer = if discovery::network_trust::is_private_lan_host(&host_value) {
+            "true"
+        } else {
+            "false"
+        };
+        env.new_string(answer).unwrap().into_raw()
+    })
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeTcpSend(
     mut env: JNIEnv,
