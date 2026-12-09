@@ -387,6 +387,29 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
+  testWidgets('a sent job keeps asking when the journal has not written its stage yet', (tester) async {
+    // Gate run 48279544236: the hold turns DISPATCHED as the send begins, which can be before the
+    // journal holds the job at all. The card read that empty stage as "nothing to follow" and stopped
+    // asking for good, so it sat on "The job was sent" while the journal went to COMPLETED.
+    final calls = <String>[];
+    await pump(tester, answers: [
+      _held(),
+      sent(const {}),
+      sent({'journalStage': 'PRINTING'}),
+      sent({'journalStage': 'COMPLETED', 'journalDetail': 'IPP Get-Job-Attributes jobId=100 state=completed'}),
+    ], calls: calls);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    expect(find.text('The job was sent'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    expect(find.textContaining('printing this job'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    expect(find.text('Confirmed by printer'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+  });
+
   testWidgets('a hold with no journal stage still says only that the job was sent', (tester) async {
     final calls = <String>[];
     await pump(tester, answers: [_held(), sent(const {})], calls: calls);

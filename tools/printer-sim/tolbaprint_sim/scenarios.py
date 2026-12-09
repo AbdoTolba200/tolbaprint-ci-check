@@ -76,7 +76,14 @@ scenario(
     device=_base_device(media_types=["stationery", "photographic"],
                         job_hold_until_supported=["indefinite"],
                         printer_more_info="http://127.0.0.1:631/"),
-    policy={"complete_after": 1.5, "complete_jobs": True, "impressions": 1, "sheets": 1},
+    # processing_seconds is the device's own printing time. It was inherited from complete_after
+    # (1.5s), so a job spent about a second and a half in processing - shorter than the app's own poll
+    # interval, which made the journal skip PRINTING outright on some runs (gate run 48279544236 went
+    # ACCEPTED straight to COMPLETED) and left the card unable to show the job printing. A device that
+    # takes eight seconds over one sheet is ordinary; a device that changes state between two polls is
+    # the thing that was hiding the state machine.
+    policy={"complete_after": 1.5, "processing_seconds": 8, "complete_jobs": True,
+            "impressions": 1, "sheets": 1},
     ipp={"mode": "answer"},
     snmp={"mode": "answer", "communities": (DEFAULT_COMMUNITY,),
           "users": ({"name": DEFAULT_V3_USER, "auth": DEFAULT_V3_AUTH,
@@ -573,6 +580,9 @@ _raw_only.update(
     ipp={"mode": "closed"},
     lpd={"mode": "closed"},
     raw={"mode": "answer", "pjl": "answer"},
+    # Kept as it was: this spec copies healthy, and healthy now prints for eight seconds. Nothing here
+    # waits on a completion this device can never report, so its timing stays as written.
+    policy={"complete_after": 1.5, "complete_jobs": True, "impressions": 1, "sheets": 1},
     expected=[
         "a RAW job to this device is reported as sent, with no printer attributes claimed",
         "PJL answers are used for identity and status, and nothing beyond them is invented",

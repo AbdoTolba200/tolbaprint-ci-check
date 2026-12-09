@@ -103,6 +103,13 @@ class _UndoHoldCardState extends State<UndoHoldCard> {
   String _journalAcceptedAs = '';
   bool _followJournal = false;
 
+  // How long the card keeps asking for the journal after the job left the hold, when no stage has come
+  // back yet. The hold turns DISPATCHED as the send begins, which can be before the journal holds the
+  // job at all - gate run 48279544236 read that as "nothing to follow" and stopped asking for good, so
+  // the card sat on "The job was sent" while the journal went to COMPLETED.
+  int _journalRounds = 0;
+  static const int _maxJournalRounds = 30;
+
   @override
   void initState() {
     super.initState();
@@ -187,9 +194,20 @@ class _UndoHoldCardState extends State<UndoHoldCard> {
     if (terminal) {
       // A sent job is not the end of the story: the engine keeps the journal, and the card keeps
       // following it until the printer's own answer settles the job. Anything else stops here.
-      _followJournal = vm.kind == UndoHoldKind.dispatched && vm.journalStage.isNotEmpty;
+      _followJournal = vm.kind == UndoHoldKind.dispatched;
       if (_followJournal) {
         _applyJournal(vm);
+        // A sent job whose stage is not written yet is still worth asking about; one that never gets a
+        // stage stops after a bounded number of rounds rather than polling forever.
+        if (vm.journalStage.isEmpty) {
+          _journalRounds++;
+          if (_journalRounds >= _maxJournalRounds) {
+            _poll?.cancel();
+            _poll = null;
+          }
+        } else {
+          _journalRounds = 0;
+        }
       } else {
         _poll?.cancel();
         _poll = null;
