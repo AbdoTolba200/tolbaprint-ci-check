@@ -283,6 +283,65 @@ object RustNetBridge {
         val error: String
     )
 
+    /**
+     * The five-way answer to a connect attempt. The engine decides which of the five it is: a caller
+     * that had to read [reason] to tell "refused" from "timed out" was still making the decision in
+     * Kotlin, which is the thing item 4 of the migration moved out.
+     */
+    data class ConnectOutcomeResult(
+        val host: String,
+        val port: Int,
+        val timeoutMs: Int,
+        val outcome: String,
+        val reachable: Boolean,
+        val portOpen: Boolean,
+        val latencyMs: Int,
+        val reason: String,
+        val error: String
+    ) {
+        companion object {
+            const val OPEN = "open"
+            const val REFUSED = "refused"
+            const val TIMEOUT = "timeout"
+            const val UNREACHABLE = "unreachable"
+            const val ERROR = "error"
+        }
+    }
+
+    /**
+     * Three answers, not two: true the name resolves, false it does not, null the lookup itself could
+     * not be made. The connection test shows those differently, so a Boolean would lose a case.
+     */
+    data class HostResolutionResult(
+        val host: String,
+        val resolved: Boolean?,
+        val addresses: List<String>,
+        val reason: String
+    )
+
+    /** The canonical name of a host, or [name] blank when there is none to report. */
+    data class ReverseDnsResult(
+        val host: String,
+        val name: String,
+        val ok: Boolean,
+        val reason: String
+    )
+
+    /**
+     * Whether a host answered, and how it was asked: [method] is "icmp", "tcp-echo" or "none", and
+     * [icmp] says what the ICMP attempt did. An app may not open a raw socket, so the usual answer is
+     * the TCP echo fallback - and the result says so instead of implying a ping was answered.
+     */
+    data class ReachabilityResult(
+        val host: String,
+        val timeoutMs: Int,
+        val reachable: Boolean?,
+        val method: String,
+        val icmp: String,
+        val latencyMs: Int,
+        val reason: String
+    )
+
     data class TcpSendResult(
         val ok: Boolean,
         val host: String,
@@ -666,6 +725,14 @@ object RustNetBridge {
         timeoutMs: Int,
         payload: ByteArray
     ): String
+    private external fun nativeConnectOutcome(
+        host: String,
+        port: Int,
+        timeoutMs: Int
+    ): String
+    private external fun nativeResolveHost(host: String): String
+    private external fun nativeReverseDns(host: String): String
+    private external fun nativeReachability(host: String, timeoutMs: Int): String
     private external fun nativeLpdSend(
         host: String,
         queue: String,
@@ -1288,6 +1355,125 @@ object RustNetBridge {
             latencyMs = obj.optInt("latencyMs", 0),
             reason = obj.optString("reason"),
             error = obj.optString("error")
+        )
+    }
+
+    fun connectOutcome(
+        host: String,
+        port: Int,
+        timeoutMs: Int
+    ): ConnectOutcomeResult {
+        requireRuntimeActive()
+        val rawJson = nativeConnectOutcome(
+            host = host,
+            port = port,
+            timeoutMs = timeoutMs
+        )
+        val obj = runCatching { JSONObject(rawJson) }.getOrNull()
+        if (obj == null) {
+            return ConnectOutcomeResult(
+                host = host,
+                port = port,
+                timeoutMs = timeoutMs,
+                outcome = ConnectOutcomeResult.ERROR,
+                reachable = false,
+                portOpen = false,
+                latencyMs = 0,
+                reason = "Rust connect outcome returned malformed JSON.",
+                error = "Malformed JSON"
+            )
+        }
+        return ConnectOutcomeResult(
+            host = obj.optString("host", host),
+            port = obj.optInt("port", port),
+            timeoutMs = obj.optInt("timeoutMs", timeoutMs),
+            outcome = obj.optString("outcome", ConnectOutcomeResult.ERROR),
+            reachable = obj.optBoolean("reachable", false),
+            portOpen = obj.optBoolean("portOpen", false),
+            latencyMs = obj.optInt("latencyMs", 0),
+            reason = obj.optString("reason"),
+            error = obj.optString("error")
+        )
+    }
+
+    fun resolveHost(host: String): HostResolutionResult {
+        requireRuntimeActive()
+        val rawJson = nativeResolveHost(host = host)
+        val obj = runCatching { JSONObject(rawJson) }.getOrNull()
+        if (obj == null) {
+            return HostResolutionResult(
+                host = host,
+                resolved = null,
+                addresses = emptyList(),
+                reason = "Rust host resolution returned malformed JSON."
+            )
+        }
+        val addresses = mutableListOf<String>()
+        val array = obj.optJSONArray("addresses")
+        if (array != null) {
+            for (index in 0 until array.length()) {
+                addresses.add(array.optString(index))
+            }
+        }
+        return HostResolutionResult(
+            host = obj.optString("host", host),
+            resolved = if (obj.has("resolved") && !obj.isNull("resolved")) {
+                obj.optBoolean("resolved")
+            } else {
+                null
+            },
+            addresses = addresses,
+            reason = obj.optString("reason")
+        )
+    }
+
+    fun reverseDns(host: String): ReverseDnsResult {
+        requireRuntimeActive()
+        val rawJson = nativeReverseDns(host = host)
+        val obj = runCatching { JSONObject(rawJson) }.getOrNull()
+        if (obj == null) {
+            return ReverseDnsResult(
+                host = host,
+                name = "",
+                ok = false,
+                reason = "Rust reverse lookup returned malformed JSON."
+            )
+        }
+        return ReverseDnsResult(
+            host = obj.optString("host", host),
+            name = obj.optString("name"),
+            ok = obj.optBoolean("ok", false),
+            reason = obj.optString("reason")
+        )
+    }
+
+    fun reachability(host: String, timeoutMs: Int): ReachabilityResult {
+        requireRuntimeActive()
+        val rawJson = nativeReachability(host = host, timeoutMs = timeoutMs)
+        val obj = runCatching { JSONObject(rawJson) }.getOrNull()
+        if (obj == null) {
+            return ReachabilityResult(
+                host = host,
+                timeoutMs = timeoutMs,
+                reachable = null,
+                method = "none",
+                icmp = "not attempted",
+                latencyMs = 0,
+                reason = "Rust reachability returned malformed JSON."
+            )
+        }
+        return ReachabilityResult(
+            host = obj.optString("host", host),
+            timeoutMs = obj.optInt("timeoutMs", timeoutMs),
+            reachable = if (obj.has("reachable") && !obj.isNull("reachable")) {
+                obj.optBoolean("reachable")
+            } else {
+                null
+            },
+            method = obj.optString("method", "none"),
+            icmp = obj.optString("icmp"),
+            latencyMs = obj.optInt("latencyMs", 0),
+            reason = obj.optString("reason")
         )
     }
 
