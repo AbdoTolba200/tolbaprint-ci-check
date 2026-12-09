@@ -67,9 +67,11 @@ void main() {
     await t.pump(const Duration(milliseconds: 50));
   }
 
+  /// The bridge is handed back rather than disposed in a tear-down: the binding checks for pending
+  /// timers at the end of the test body, before tear-downs run, and bootstrap and trackHeldJob both
+  /// leave periodic timers alive.
   Future<TolbaBridge> started(WidgetTester t) async {
     final bridge = TolbaBridge();
-    addTearDown(bridge.dispose);
     await t.pumpWidget(const SizedBox());
     await bridge.bootstrap();
     await t.pump();
@@ -79,52 +81,64 @@ void main() {
   testWidgets('a flat undo_hold_failed event reaches the hold watcher', (t) async {
     mockHost();
     final bridge = await started(t);
-    bridge.trackHeldJob('h1', 'trace-1');
-    await t.pump();
-    final afterStart = polls;
-    expect(afterStart, greaterThanOrEqualTo(1), reason: 'starting a watch looks at the hold once');
+    try {
+      bridge.trackHeldJob('h1', 'trace-1');
+      await t.pump();
+      final afterStart = polls;
+      expect(afterStart, greaterThanOrEqualTo(1), reason: 'starting a watch looks at the hold once');
 
-    // Exactly the host's shape: no `data`, the three keys at the top.
-    await emit(t, <String, dynamic>{
-      'type': 'undo_hold_failed',
-      'holdId': 'h1',
-      'failureCode': 'DISPATCH_FAILED',
-    });
+      // Exactly the host's shape: no `data`, the three keys at the top.
+      await emit(t, <String, dynamic>{
+        'type': 'undo_hold_failed',
+        'holdId': 'h1',
+        'failureCode': 'DISPATCH_FAILED',
+      });
 
-    expect(bridge.undoHoldFailure.value?['holdId'], 'h1');
-    expect(bridge.undoHoldFailure.value?['failureCode'], 'DISPATCH_FAILED');
-    expect(polls, greaterThan(afterStart),
-        reason: 'the event must make the bridge look at the held job again, not wait for the ticker');
+      expect(bridge.undoHoldFailure.value?['holdId'], 'h1');
+      expect(bridge.undoHoldFailure.value?['failureCode'], 'DISPATCH_FAILED');
+      expect(polls, greaterThan(afterStart),
+          reason: 'the event must make the bridge look at the held job again, not wait for the ticker');
+    } finally {
+      bridge.dispose();
+    }
   });
 
   testWidgets('the same event nested under data still reaches it', (t) async {
     mockHost();
     final bridge = await started(t);
-    bridge.trackHeldJob('h2', 'trace-2');
-    await t.pump();
-    final afterStart = polls;
+    try {
+      bridge.trackHeldJob('h2', 'trace-2');
+      await t.pump();
+      final afterStart = polls;
 
-    await emit(t, <String, dynamic>{
-      'type': 'undo_hold_failed',
-      'data': <String, dynamic>{'holdId': 'h2', 'failureCode': 'SEND_LOST'},
-    });
+      await emit(t, <String, dynamic>{
+        'type': 'undo_hold_failed',
+        'data': <String, dynamic>{'holdId': 'h2', 'failureCode': 'SEND_LOST'},
+      });
 
-    expect(bridge.undoHoldFailure.value?['holdId'], 'h2');
-    expect(bridge.undoHoldFailure.value?['failureCode'], 'SEND_LOST');
-    expect(polls, greaterThan(afterStart));
+      expect(bridge.undoHoldFailure.value?['holdId'], 'h2');
+      expect(bridge.undoHoldFailure.value?['failureCode'], 'SEND_LOST');
+      expect(polls, greaterThan(afterStart));
+    } finally {
+      bridge.dispose();
+    }
   });
 
   testWidgets('an event with no hold id wakes nothing', (t) async {
     mockHost();
     final bridge = await started(t);
-    bridge.trackHeldJob('h3', 'trace-3');
-    await t.pump();
-    final afterStart = polls;
+    try {
+      bridge.trackHeldJob('h3', 'trace-3');
+      await t.pump();
+      final afterStart = polls;
 
-    await emit(t, <String, dynamic>{'type': 'undo_hold_failed', 'failureCode': 'DISPATCH_FAILED'});
+      await emit(t, <String, dynamic>{'type': 'undo_hold_failed', 'failureCode': 'DISPATCH_FAILED'});
 
-    expect(bridge.undoHoldFailure.value, isNull,
-        reason: 'a failure with no hold id is not the failure of any hold');
-    expect(polls, afterStart, reason: 'and it must not send the watcher looking for one');
+      expect(bridge.undoHoldFailure.value, isNull,
+          reason: 'a failure with no hold id is not the failure of any hold');
+      expect(polls, afterStart, reason: 'and it must not send the watcher looking for one');
+    } finally {
+      bridge.dispose();
+    }
   });
 }
