@@ -1213,8 +1213,14 @@ goto_setup() {
     fi
     sleep 1
   done
+  # Gate run 48188171842: the preview had a source and the printer screen that follows it said
+  # "Please pick a file to print first so you can continue", which the app draws only when its own
+  # preview state has hasSource false. The app now logs that state, debug builds only, and this is
+  # where it is kept: the failure says what the app thought of its own source, and when.
+  adb logcat -d -s TolbaPreviewDiag:I > "$ARTIFACTS/preview-source-diag.txt" 2>/dev/null || true
   fail "$step" "tapping Continue to print produced neither the print settings screen \
-nor a load-failure message"
+nor a load-failure message. The app's own print-source trace is in \
+artifacts/preview-source-diag.txt: $(tail -3 "$ARTIFACTS/preview-source-diag.txt" 2>/dev/null | tr '\n' ' ' | cut -c1-400)"
 }
 
 confirm_and_start() {

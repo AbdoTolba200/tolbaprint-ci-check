@@ -438,7 +438,9 @@ class FlutterFrontendActivity : FlutterActivity() {
     private fun handleMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             FlutterUiBridgeContract.METHOD_GET_BOOTSTRAP -> respondAsync(result) {
+                diagSource("getBootstrap:before-consume")
                 consumeExternalSourceIfNeeded()
+                diagSource("getBootstrap:after-consume")
                 val printers = repo.printers.first()
                 val jobs = repo.jobs.first()
                 val settings = repo.settings.first()
@@ -645,6 +647,7 @@ class FlutterFrontendActivity : FlutterActivity() {
             }
 
             FlutterUiBridgeContract.METHOD_GET_PREVIEW_STATE -> {
+                diagSource("getPreviewState")
                 result.success(previewStateMap(printSourceSession))
             }
 
@@ -4165,10 +4168,12 @@ class FlutterFrontendActivity : FlutterActivity() {
         val session = runCatching { preparePrintSourceSession(uri) }.getOrElse { error ->
             printSourceSession = null
             lastPreviewFailure = error.message ?: "Failed to prepare shared source"
+            diagSource("consumeExternalSource:prepare-failed")
             throw error
         }
         printSourceSession = session
         lastPreviewFailure = null
+        diagSource("consumeExternalSource:prepared")
     }
 
     /**
@@ -4206,6 +4211,26 @@ class FlutterFrontendActivity : FlutterActivity() {
     /** Identity of the selected print source; changes whenever the user picks another file. */
     private fun sourceIdOf(session: PrintSourceSession): String =
         "${session.selectedAt}:${session.sourceUri.toString().hashCode()}"
+
+    /**
+     * Debug-only trace of the print-source session.
+     *
+     * printer-sim run 48188171842: the preview showed a shared PDF with canSubmit true, and the
+     * printer-selection screen two taps later reported hasSource false - a shared document with no
+     * route to printing. This line is how the harness sees the moment the app loses it, without a
+     * debugger: every answer that carries the session writes where it was asked and what it held.
+     * Release builds write nothing.
+     */
+    private fun diagSource(where: String) {
+        val debuggable = (applicationInfo.flags and
+            android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        if (!debuggable) return
+        Log.i(
+            "TolbaPreviewDiag",
+            "$where hasSource=${printSourceSession != null} pending=${pendingExternalUris.size} " +
+                "failure=${lastPreviewFailure ?: "none"}"
+        )
+    }
 
     private fun previewStateMap(session: PrintSourceSession?): Map<String, Any?> {
         if (session == null) {
