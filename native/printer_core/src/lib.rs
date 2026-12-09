@@ -1526,6 +1526,56 @@ fn parse_reported_attributes(raw: &str) -> Vec<capabilities::ipp_extractor::Repo
     out
 }
 
+/// An mDNS discovery run: the engine listens, asks and reads, and says whether it listened.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeMdnsDiscover(
+    mut env: JNIEnv,
+    _class: JClass,
+    service_types_json: JString,
+    timeout_ms: jint,
+    interface_address: JString,
+) -> jstring {
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let raw_types = to_rust_string(env, service_types_json);
+        let interface = to_rust_string(env, interface_address);
+        let service_types: Vec<String> = serde_json::from_str(&raw_types).unwrap_or_default();
+        let outcome = discovery::mdns_wire::discover(&service_types, timeout_ms, &interface);
+        let services: Vec<serde_json::Value> = outcome
+            .services
+            .iter()
+            .map(|service| {
+                let txt: Vec<serde_json::Value> = service
+                    .txt
+                    .iter()
+                    .map(|(key, value)| json!({ "key": key, "value": value }))
+                    .collect();
+                json!({
+                    "serviceName": service.service_name,
+                    "serviceType": service.service_type,
+                    "hostAddress": service.host_address,
+                    "port": service.port,
+                    "txt": txt,
+                })
+            })
+            .collect();
+        let json = serde_json::to_string(&json!({
+            "listened": outcome.listened,
+            "ok": outcome.ok,
+            "reason": outcome.reason,
+            "services": services,
+        }))
+        .unwrap_or_else(|_| {
+            safe_json_string(json!({
+                "listened": false,
+                "ok": false,
+                "reason": "Rust JSON serialization failed for the mDNS run.",
+                "services": Vec::<serde_json::Value>::new()
+            }))
+        });
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeTcpSend(
     mut env: JNIEnv,
