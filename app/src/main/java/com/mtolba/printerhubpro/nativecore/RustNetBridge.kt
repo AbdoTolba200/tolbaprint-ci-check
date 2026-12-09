@@ -1,6 +1,7 @@
 package com.mtolba.printerhubpro.nativecore
 
 import android.util.Log
+import com.mtolba.printerhubpro.network.DocumentLanguage
 import com.mtolba.printerhubpro.network.SnmpV3Credentials
 import com.mtolba.printerhubpro.network.SnmpV3Result
 import org.json.JSONArray
@@ -506,6 +507,10 @@ object RustNetBridge {
     private external fun nativeTlsSubjectIdentity(subjectDn: String): String
     private external fun nativeEsclCapabilities(host: String, ports: String, timeoutMs: Int): String
     private external fun nativeEsclCapabilitiesFromXml(xml: String, sourceUrl: String): String
+    private external fun nativePjlPrefix(jobJson: String, language: String): ByteArray
+    private external fun nativePjlSuffix(): ByteArray
+    private external fun nativeFrameRawJob(payload: ByteArray, jobJson: String, language: String): ByteArray
+    private external fun nativeThermalJob(requestJson: String): String
     private external fun nativeTlsIdentityOf(host: String, port: Int, timeoutMs: Int): String
     private external fun nativeAnalyzeIdentity(input: String): String
     private external fun nativeDeviceKindKey(inputJson: String): String
@@ -886,6 +891,135 @@ object RustNetBridge {
     fun esclCapabilitiesFromXml(xml: String, sourceUrl: String): String {
         requireRuntimeActive()
         return nativeEsclCapabilitiesFromXml(xml, sourceUrl)
+    }
+
+    /**
+     * One PJL framing job: exactly the fields the prefix builder reads, named as `PrintPayload`
+     * holds them. [paperSourceToken] is the typed fallback for a payload that predates the wire
+     * keyword (`PaperSourceCatalog.pjlToken`); a blank [paperSourceWire] is the only thing that
+     * reads it. Every field's own rule (a setting nobody chose sends no line) lives in the engine,
+     * in `job_framing`.
+     */
+    data class PjlJobSettings(
+        val paperSourceWire: String = "",
+        val paperSourceToken: String = "",
+        val copies: Int = 1,
+        val orientationWire: String = "",
+        val paperSize: String = "UNKNOWN",
+        val quality: String = "UNKNOWN",
+        val duplexMode: String = "AUTO",
+        val colorMode: String = "AUTO"
+    ) {
+        fun toJson(): String = JSONObject()
+            .put("paperSourceWire", paperSourceWire)
+            .put("paperSourceToken", paperSourceToken)
+            .put("copies", copies)
+            .put("orientationWire", orientationWire)
+            .put("paperSize", paperSize)
+            .put("quality", quality)
+            .put("duplexMode", duplexMode)
+            .put("colorMode", colorMode)
+            .toString()
+    }
+
+    /** One thermal job's answer: the language and its bytes, or the refusal the screen shows. */
+    data class ThermalJobAnswer(
+        val ok: Boolean,
+        val language: String = "",
+        val bytes: ByteArray = ByteArray(0),
+        val code: String = "",
+        val message: String = ""
+    ) {
+        // A data class holding a ByteArray compares by identity without these.
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (other !is ThermalJobAnswer) return false
+            return ok == other.ok && language == other.language && bytes.contentEquals(other.bytes) &&
+                code == other.code && message == other.message
+        }
+
+        override fun hashCode(): Int =
+            (((ok.hashCode() * 31 + language.hashCode()) * 31 + bytes.contentHashCode()) * 31 +
+                code.hashCode()) * 31 + message.hashCode()
+    }
+
+    /**
+     * The PJL session prefix for one framed segment (RAW 9100 / USB / Bluetooth). The builder is the
+     * engine's (`job_framing::pjl_prefix`), a verbatim port of the Kotlin one it replaces, so the
+     * bytes are the same bytes. [language] is the resolved document language: [DocumentLanguage.UNKNOWN]
+     * is the same as PDF for the prefix, because neither declares a language to the printer.
+     */
+    fun pjlPrefix(job: PjlJobSettings, language: DocumentLanguage): ByteArray {
+        requireRuntimeActive()
+        return nativePjlPrefix(job.toJson(), language.name)
+    }
+
+    /** The UEL end-of-job marker every framed segment closes with. */
+    fun pjlSuffix(): ByteArray {
+        requireRuntimeActive()
+        return nativePjlSuffix()
+    }
+
+    /**
+     * The whole wire stream for one job: one prefix + payload + suffix segment per copy, with the
+     * language derived from the payload bytes when [language] is [DocumentLanguage.UNKNOWN].
+     */
+    fun frameRawJobPayload(
+        payload: ByteArray,
+        job: PjlJobSettings,
+        language: DocumentLanguage = DocumentLanguage.UNKNOWN
+    ): ByteArray {
+        requireRuntimeActive()
+        return nativeFrameRawJob(payload, job.toJson(), language.name)
+    }
+
+    /**
+     * One thermal job (ZPL, EPL2, ESC/POS): the language decision, the refusal and the bytes, all
+     * from the engine (`thermal::build_job`). [kind] is "receipt", "zpl", "epl" or "auto", where
+     * "auto" reads the printer's own CMD field out of [deviceIdClaim].
+     */
+    fun thermalJob(
+        kind: String,
+        text: String,
+        copies: Int,
+        rollWidthMm: Int,
+        autoCut: Boolean,
+        labelWidthMm: Int,
+        labelHeightMm: Int,
+        deviceIdClaim: String
+    ): ThermalJobAnswer {
+        requireRuntimeActive()
+        val request = JSONObject()
+            .put("kind", kind)
+            .put("text", text)
+            .put("copies", copies)
+            .put("rollWidthMm", rollWidthMm)
+            .put("autoCut", autoCut)
+            .put("labelWidthMm", labelWidthMm)
+            .put("labelHeightMm", labelHeightMm)
+            .put("deviceIdClaim", deviceIdClaim)
+            .toString()
+        val answer = JSONObject(nativeThermalJob(request))
+        if (!answer.optBoolean("ok", false)) {
+            return ThermalJobAnswer(
+                ok = false,
+                code = answer.optString("code"),
+                message = answer.optString("message")
+            )
+        }
+        return ThermalJobAnswer(
+            ok = true,
+            language = answer.optString("language"),
+            bytes = hexToBytes(answer.optString("bytesHex"))
+        )
+    }
+
+    /** The engine answers a byte stream as hex inside its JSON; this is the one place that is read. */
+    private fun hexToBytes(hex: String): ByteArray {
+        if (hex.length % 2 != 0) return ByteArray(0)
+        return ByteArray(hex.length / 2) { index ->
+            hex.substring(index * 2, index * 2 + 2).toIntOrNull(16)?.toByte() ?: 0
+        }
     }
 
     fun classifyEndpoint(

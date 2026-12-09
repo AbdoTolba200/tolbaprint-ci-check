@@ -65,6 +65,8 @@ mod snmp;
 mod snmp_keys;
 mod snmp_v3;
 mod escl;
+mod job_framing;
+mod thermal;
 
 use capabilities::models::*;
 use capabilities::CapabilityEngine;
@@ -97,7 +99,7 @@ use ipp::{
     secure_print_capabilities_from, set_ipp_credentials, set_tls_pin, IppEndpointInput,
 };
 use jni::objects::{JByteArray, JClass, JString};
-use jni::sys::{jboolean, jint, jlong, jstring};
+use jni::sys::{jboolean, jbyteArray, jint, jlong, jstring};
 use jni::JNIEnv;
 use net::{lpd_send, tcp_probe, tcp_send};
 use serde_json::{json, Value};
@@ -153,6 +155,38 @@ fn to_rust_string(env: &mut JNIEnv, input: JString) -> String {
 
 fn load_binary(env: &mut JNIEnv, input: JByteArray) -> Vec<u8> {
     env.convert_byte_array(input).unwrap_or_default()
+}
+
+/// A byte-array answer. A panic inside the body is an empty array, never a null the caller would
+/// dereference: these builders decide bytes, and no bytes is the honest answer to a builder that
+/// could not finish.
+fn jni_guard_bytes(env: &mut JNIEnv, body: impl FnOnce(&mut JNIEnv) -> jbyteArray) -> jbyteArray {
+    match catch_native(|| body(env)) {
+        Some(value) => value,
+        None => into_byte_array(env, &[]),
+    }
+}
+
+fn into_byte_array(env: &mut JNIEnv, bytes: &[u8]) -> jbyteArray {
+    env.byte_array_from_slice(bytes)
+        .map(|array| array.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}
+
+/// Lowercase hex, because every other bridge answer is a JSON string and a byte stream inside one
+/// has to be spelled as text. The Kotlin side decodes it; nothing else reads this spelling.
+fn hex_lower(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        out.push_str(&format!("{byte:02x}"));
+    }
+    out
+}
+
+/// One job's framing settings from the bridge. A body that does not parse is the empty job, which
+/// frames the session lines and sends no setting nobody chose - never a panic on a bad payload.
+fn job_from_json(text: &str) -> job_framing::PjlJob {
+    serde_json::from_str(text).unwrap_or_default()
 }
 
 fn ipp_input(
@@ -609,6 +643,91 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
         let capabilities = escl::parse_capabilities(&xml, &source_url);
         let json = safe_json_string(json!(capabilities));
         env.new_string(json).unwrap().into_raw()
+    })
+}
+
+/// The PJL session prefix for one framed segment on a framing transport (RAW 9100, USB host,
+/// Bluetooth SPP). Verbatim port of `PrinterNetworkTools.buildPjlPrefix`, so the bytes are the
+/// bytes the Kotlin builder wrote; see `job_framing` for the decisions it keeps.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativePjlPrefix(
+    mut env: JNIEnv,
+    _class: JClass,
+    job: JString,
+    language: JString,
+) -> jbyteArray {
+    jni_guard_bytes(&mut env, |env| {
+        let job = job_from_json(&to_rust_string(env, job));
+        let language = job_framing::DocumentLanguage::parse(&to_rust_string(env, language));
+        into_byte_array(env, &job_framing::pjl_prefix(&job, language))
+    })
+}
+
+/// The UEL end-of-job marker every framed segment closes with.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativePjlSuffix(
+    mut env: JNIEnv,
+    _class: JClass,
+) -> jbyteArray {
+    jni_guard_bytes(&mut env, |env| into_byte_array(env, &job_framing::pjl_suffix()))
+}
+
+/// The whole wire stream for one job on a framing transport: one self-contained prefix + payload +
+/// suffix segment per copy. `language` is the caller's explicit language, or "UNKNOWN" to derive it
+/// from the payload bytes (`%PDF-` header, then strict UTF-8 text, then no declaration).
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFrameRawJob(
+    mut env: JNIEnv,
+    _class: JClass,
+    payload: JByteArray,
+    job: JString,
+    language: JString,
+) -> jbyteArray {
+    jni_guard_bytes(&mut env, |env| {
+        let payload = load_binary(env, payload);
+        let job = job_from_json(&to_rust_string(env, job));
+        let language = job_framing::DocumentLanguage::parse(&to_rust_string(env, language));
+        into_byte_array(env, &job_framing::frame_raw_job(&payload, &job, language))
+    })
+}
+
+/// One thermal job: the language decision, the refusal and the bytes, all from the engine. The bytes
+/// travel as hex inside the JSON answer because every other bridge answer is a JSON string; the
+/// Kotlin wrapper decodes them and nothing else reads that spelling.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeThermalJob(
+    mut env: JNIEnv,
+    _class: JClass,
+    request: JString,
+) -> jstring {
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let request: Value = serde_json::from_str(&to_rust_string(env, request))
+            .unwrap_or_else(|_| json!({}));
+        let text_of = |key: &str| request.get(key).and_then(Value::as_str).unwrap_or("").to_string();
+        let int_of = |key: &str| request.get(key).and_then(Value::as_i64).unwrap_or(0) as i32;
+        let job = thermal::build_job(
+            &text_of("kind"),
+            &text_of("text"),
+            int_of("copies"),
+            int_of("rollWidthMm"),
+            request.get("autoCut").and_then(Value::as_bool).unwrap_or(false),
+            int_of("labelWidthMm"),
+            int_of("labelHeightMm"),
+            &text_of("deviceIdClaim"),
+        );
+        let answer = match job {
+            thermal::ThermalJob::Ready { language, bytes } => json!({
+                "ok": true,
+                "language": language.key(),
+                "bytesHex": hex_lower(&bytes),
+            }),
+            thermal::ThermalJob::Refused(refusal) => json!({
+                "ok": false,
+                "code": refusal.code,
+                "message": refusal.message,
+            }),
+        };
+        env.new_string(safe_json_string(answer)).unwrap().into_raw()
     })
 }
 
