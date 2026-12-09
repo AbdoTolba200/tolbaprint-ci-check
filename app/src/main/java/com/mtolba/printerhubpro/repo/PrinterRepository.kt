@@ -7052,10 +7052,24 @@ class PrinterRepository(
                     // 33.2: how long this send held the printer, read before the entry closes. Only a send the queue saw
                     // start (RUNNING, so startedAtMs is set) and that succeeded is a sample; see QueueRuntime.
                     val sendStartedAtMs = printJobQueue.get(key)?.startedAtMs
+                    // 50.89: a submit refused before the transport never became a job, and the queue has no
+                    // word for that. cancel() moves QUEUED or PAUSED only, and by this point the entry is
+                    // RUNNING whenever the lane took it, so cancel() would leave it exactly where it is;
+                    // close() takes DONE or FAILED, and FAILED is a claim about a print nobody asked for.
+                    // The entry is closed and purged in the same breath instead, so it never reaches the
+                    // queue screen. The alternative was a new queue state for one case.
+                    //
+                    // The purge has a side effect beyond this refusal, and it is not small: purgeFinished()
+                    // drops every finished entry, DONE and FAILED included, not only the one closed above.
+                    // It is safe here only because PrintTurnScheduler.release already calls it in the finally
+                    // of every lane turn (PrintTurnScheduler.kt:127), so a finished entry is dropped at the
+                    // next turn's end whether or not this line exists. This line makes this one vanish now
+                    // instead of then; it takes no row away that the scheduler would have kept.
                     printJobQueue.close(
                         key,
                         if (outcome.isSuccess) QueuedJobState.DONE else QueuedJobState.FAILED
                     )
+                    if (outcome.exceptionOrNull() is OfficeRefused) printJobQueue.purgeFinished()
                     if (outcome.isSuccess && sendStartedAtMs != null) {
                         com.mtolba.printerhubpro.printing.QueueRuntime.recordSendFinished(
                             printerId, System.currentTimeMillis() - sendStartedAtMs
@@ -7069,6 +7083,12 @@ class PrinterRepository(
                     // the exception's own class name, never an invented one. Nothing here can fail a
                     // print: a sample that cannot be written costs a sample, not a job.
                     runCatching {
+                        // 50.89: a refusal produced no outcome to learn from, so it produces no sample.
+                        // Recording it as succeeded=false with failureCode "OfficeRefused" taught the decision
+                        // weights that a printer failed a job it was never asked to do - the history row's
+                        // false claim, one surface over and worse, because this one changes what the app
+                        // believes about the printer.
+                        if (outcome.exceptionOrNull() is OfficeRefused) return@runCatching
                         val atMs = System.currentTimeMillis()
                         printUsageStore.record(
                             com.mtolba.printerhubpro.printing.PrintUsageLearning.Outcome(

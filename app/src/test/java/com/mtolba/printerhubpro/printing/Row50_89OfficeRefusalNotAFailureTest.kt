@@ -14,6 +14,7 @@ import com.mtolba.printerhubpro.model.PrintPayload
 import com.mtolba.printerhubpro.model.PrintQuality
 import com.mtolba.printerhubpro.model.PrinterDevice
 import com.mtolba.printerhubpro.model.PrinterProtocol
+import com.mtolba.printerhubpro.repo.PrintJobQueueHolder
 import com.mtolba.printerhubpro.repo.PrinterRepository
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -44,8 +45,10 @@ import java.util.zip.ZipOutputStream
  *  1. the refusal arrives as [OfficeRefused], with its code and its own sentence intact;
  *  2. no job row is written, so the history gains nothing for a submit that never left the device;
  *  3. the tracking record for the request is not FAILED, which is the first thing registerFailure does;
- *  4. no IPP error code was read. In this process that read throws, so an [OfficeRefused] arriving at all is
- *     the witness that the path was not entered, and the assertion names the outcome it excludes.
+ *  4. no IPP error code was read. In this JVM process that read throws, so an [OfficeRefused] arriving at all
+ *     is the witness that the path was not entered, and the assertion names the outcome it excludes. On a
+ *     device the read does not throw - it records a code - so there this assertion proves nothing and the
+ *     witnesses are the two absences below it: no row, and no learning sample.
  *
  * The mutation that must make these fail: deleting the `is OfficeRefused ->` case from either catch, which
  * puts the refusal back on the registerFailure path - the red this row was found by.
@@ -124,7 +127,12 @@ class Row50_89OfficeRefusalNotAFailureTest {
      * The three assertions the row asks for, in one place: the refusal arrives intact, the history gained no
      * row, and the request was never marked FAILED.
      */
-    private suspend fun assertRefusalNotFailure(outcome: Result<Unit>, traceId: String, label: String) {
+    private suspend fun assertRefusalNotFailure(
+        outcome: Result<Unit>,
+        printerId: String,
+        traceId: String,
+        label: String
+    ) {
         val error = outcome.exceptionOrNull()
         assertTrue(
             "$label: expected the office refusal, got ${error?.javaClass?.simpleName}: ${error?.message}",
@@ -146,24 +154,37 @@ class Row50_89OfficeRefusalNotAFailureTest {
             JobStatus.FAILED,
             JobTrackingEngine.snapshot(traceId)?.state
         )
+        assertTrue(
+            "$label: the refused submit is still sitting in the queue as a finished job",
+            PrintJobQueueHolder.queue.snapshot(printerId).isEmpty()
+        )
+        assertTrue(
+            "$label: a refused submit was written to the learning store as a failed job",
+            !usageFile().exists()
+        )
     }
+
+    /** 35.1: the file the decision weights are learned from. Deleted before each test, never written after. */
+    private fun usageFile() = File(context.filesDir, "print-usage-outcomes.tsv")
 
     @Test
     fun `a refused prepared-file submit is a refusal, not a failed job`() = runBlocking {
         val repo = PrinterRepository(context)
         AppDatabase.get(context).printJobDao().clearAll()
+        usageFile().delete()
         val printer = printer()
         val plan = planFile(printer, "refused.docx", "UI_PRINT-1700000008900-50a08901")
 
         val outcome = repo.submitCanonicalPrintPlan(printer, plan, pageRangeFor = { "All" })
 
-        assertRefusalNotFailure(outcome, plan.requestId, "prepared files")
+        assertRefusalNotFailure(outcome, printer.id, plan.requestId, "prepared files")
     }
 
     @Test
     fun `a refused file submit takes the same road through printFiles`() = runBlocking {
         val repo = PrinterRepository(context)
         AppDatabase.get(context).printJobDao().clearAll()
+        usageFile().delete()
         val printer = printer()
         val temp = docxFile()
 
@@ -175,6 +196,6 @@ class Row50_89OfficeRefusalNotAFailureTest {
             payload().copy(requestTraceId = "FILES-1700000008901-50a08902")
         )
 
-        assertRefusalNotFailure(outcome, "FILES-1700000008901-50a08902", "printFiles")
+        assertRefusalNotFailure(outcome, printer.id, "FILES-1700000008901-50a08902", "printFiles")
     }
 }
