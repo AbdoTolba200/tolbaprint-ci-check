@@ -55,10 +55,13 @@ class Row34_13_19_17_1_Test {
     private fun job(url: String = "https://x.example/f.pdf", exp: Long = 1000) = RemoteJob("j", "u", "p", url, 0, exp)
 
     @Test fun Row17_1_RemoteJobRulesRefuseExpiredInsecureOffLanAndUnauthorised() {
-        assertNull(RemotePrintPolicy.refusal(job(), "192.168.1.5", allowAll, 10))
-        assertEquals("EXPIRED", RemotePrintPolicy.refusal(job(), "192.168.1.5", allowAll, 1000))
-        assertEquals("INSECURE_TRANSFER", RemotePrintPolicy.refusal(job("http://x/f.pdf"), "192.168.1.5", allowAll, 10))
-        assertEquals("PRINTER_NOT_ON_PRIVATE_LAN", RemotePrintPolicy.refusal(job(), "8.8.8.8", allowAll, 10))
-        assertEquals("ACCESS_DENIED", RemotePrintPolicy.refusal(job(), "192.168.1.5", denyAll, 10))
+        // The private-LAN half is the engine's rule; these answers come from the shared corpus, which the
+        // engine's own test is held to as well, so this test never carries a second copy of the ranges.
+        val lan = PrivateLanHostCorpus::answer
+        assertNull(RemotePrintPolicy.refusal(job(), "192.168.1.5", allowAll, 10, lan))
+        assertEquals("EXPIRED", RemotePrintPolicy.refusal(job(), "192.168.1.5", allowAll, 1000, lan))
+        assertEquals("INSECURE_TRANSFER", RemotePrintPolicy.refusal(job("http://x/f.pdf"), "192.168.1.5", allowAll, 10, lan))
+        assertEquals("PRINTER_NOT_ON_PRIVATE_LAN", RemotePrintPolicy.refusal(job(), "8.8.8.8", allowAll, 10, lan))
+        assertEquals("ACCESS_DENIED", RemotePrintPolicy.refusal(job(), "192.168.1.5", denyAll, 10, lan))
     }
 }

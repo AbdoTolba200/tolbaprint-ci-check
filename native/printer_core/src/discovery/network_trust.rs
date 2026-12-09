@@ -421,4 +421,46 @@ mod tests {
         assert!(is_private_lan_host("fd12:3456::1"));
         assert!(!is_private_lan_host("2001:4860:4860::8888"));
     }
+
+    /// The parity corpus: the same rows Kotlin's PrivateNetworkGuard is held to, so the two copies
+    /// cannot drift while the Kotlin one is still in the tree, and so deleting it is a proven change
+    /// rather than a hopeful one.
+    const PARITY_CORPUS: &str =
+        include_str!("../../../../tools/fixtures/private_lan_hosts.json");
+
+    #[test]
+    fn every_row_of_the_parity_corpus_answers_the_same_way() {
+        let parsed: serde_json::Value = serde_json::from_str(PARITY_CORPUS).expect("corpus is json");
+        let rows = parsed["rows"].as_array().expect("rows array");
+        assert!(rows.len() >= 40, "the corpus must stay broad: {}", rows.len());
+        let mut mismatches: Vec<String> = Vec::new();
+        for row in rows {
+            let host = row["host"].as_str().expect("host");
+            let expected = row["private"].as_bool().expect("private");
+            let actual = is_private_lan_host(host);
+            if actual != expected {
+                mismatches.push(format!(
+                    "{host:?} expected {expected} got {actual} ({})",
+                    row["why"].as_str().unwrap_or("")
+                ));
+            }
+        }
+        assert!(mismatches.is_empty(), "corpus mismatches: {mismatches:#?}");
+    }
+
+    #[test]
+    fn the_corpus_covers_the_cases_that_have_bitten() {
+        let parsed: serde_json::Value = serde_json::from_str(PARITY_CORPUS).expect("corpus is json");
+        let rows = parsed["rows"].as_array().expect("rows array");
+        let hosts: Vec<&str> = rows.iter().filter_map(|row| row["host"].as_str()).collect();
+        for required in [
+            "127.0.0.1", "::1", "localhost", "256.1.1.1", "10.0.0.١", "[fe80::1]", "10.0.0.1.",
+            "169.254.10.20", "hp-printer", "printer.home.arpa",
+        ] {
+            assert!(
+                hosts.contains(&required),
+                "the corpus lost its {required} row"
+            );
+        }
+    }
 }
