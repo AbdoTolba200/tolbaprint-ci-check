@@ -73,6 +73,23 @@ class TolbaColors {
   static const Color warningOnDark = Color(0xFFFCD34D);
   static const Color info = primary;
 
+  /// 50.75: brand blue and brand green as TEXT, named for the job, not the hue.
+  /// The light variants are measured on the tinted pills the app draws behind
+  /// such text (brand colour at 8 to 15% over scaffold, white or the container
+  /// tone): worst pair 5.5:1 for [accentText] and 5.4:1 for [positiveText]
+  /// (floor 4.5). The dark theme reuses [primaryOnDark] and [successOnDark]
+  /// (worst tinted pair 4.8:1 and 6.9:1). Fills, icons and borders keep the
+  /// brand colours; only text reads these. Use [accentTextOf] and
+  /// [positiveTextOf] so the theme picks the right one.
+  static const Color accentText = Color(0xFF0558A8);
+  static const Color positiveText = Color(0xFF166534);
+
+  static Color accentTextOf(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark ? primaryOnDark : accentText;
+
+  static Color positiveTextOf(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark ? successOnDark : positiveText;
+
   /// Brand gradient for hero/highlight elements only (logo, progress ring).
   static const List<Color> brandGradient = [Color(0xFF078EFA), Color(0xFFAD89EB)];
 

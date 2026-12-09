@@ -558,10 +558,10 @@ class _StageRow extends StatelessWidget {
               ),
               child: Text(
                 devicesLabel(stage.deviceCount),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 10.5,
                   fontWeight: FontWeight.w800,
-                  color: TolbaColors.success,
+                  color: TolbaColors.positiveTextOf(context),
                 ),
               ),
             ),

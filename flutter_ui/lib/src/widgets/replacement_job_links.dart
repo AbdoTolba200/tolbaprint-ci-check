@@ -122,7 +122,7 @@ class _ReplacementJobLinksState extends State<ReplacementJobLinks> {
               if (_notice != null)
                 Padding(
                   padding: const EdgeInsets.only(top: TolbaSpacing.xs),
-                  child: Text(_notice!, style: const TextStyle(fontSize: 12, color: TolbaColors.error)),
+                  child: Text(_notice!, style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.error)),
                 ),
               if (widget.originalPrinterId.trim().isEmpty)
                 Text(

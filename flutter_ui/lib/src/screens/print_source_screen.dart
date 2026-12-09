@@ -508,10 +508,10 @@ class _MetaChip extends StatelessWidget {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 11.5,
                   fontWeight: FontWeight.w700,
-                  color: TolbaColors.primary,
+                  color: TolbaColors.accentTextOf(context),
                 ),
               ),
             ),

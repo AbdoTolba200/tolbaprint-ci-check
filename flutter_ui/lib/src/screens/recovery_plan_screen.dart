@@ -287,7 +287,7 @@ class _RecoveryPlanSheetState extends State<_RecoveryPlanSheet> {
                     onPressed: _busy ? null : () => _answer(plan, approved: false),
                     child: Text(
                       arabic ? 'إيقاف — لا تُرسل شيئًا' : 'Stop - send nothing',
-                      style: const TextStyle(color: TolbaColors.error),
+                      style: TextStyle(color: Theme.of(context).colorScheme.error),
                     ),
                   ),
                   // 50.45: the guarded second send. Present only when there is an unconfirmed unit to offer, never
@@ -301,7 +301,7 @@ class _RecoveryPlanSheetState extends State<_RecoveryPlanSheet> {
                         arabic
                             ? 'إعادة إرسال الصفحات غير المؤكدة (${UnitCountText.arSubject(plan.unknown.length)})'
                             : 'Resend the pages the printer never confirmed (${UnitCountText.en(plan.unknown.length)})',
-                        style: const TextStyle(color: TolbaColors.error),
+                        style: TextStyle(color: Theme.of(context).colorScheme.error),
                       ),
                     ),
                   ],

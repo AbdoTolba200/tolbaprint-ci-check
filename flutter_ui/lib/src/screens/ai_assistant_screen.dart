@@ -426,8 +426,8 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
             Expanded(
               child: Text(
                 l10n.aiExplainTitle,
-                style: const TextStyle(
-                  color: TolbaColors.primary,
+                style: TextStyle(
+                  color: TolbaColors.accentTextOf(context),
                   fontWeight: FontWeight.w900,
                   fontSize: 14,
                 ),

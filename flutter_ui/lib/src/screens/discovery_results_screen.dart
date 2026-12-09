@@ -1022,10 +1022,10 @@ class _DiscoveryHistorySectionState extends State<_DiscoveryHistorySection> {
                                     ),
                                     child: Text(
                                       s1(lang, 'discHistoryNew'),
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 10,
                                         fontWeight: FontWeight.w800,
-                                        color: TolbaColors.success,
+                                        color: TolbaColors.positiveTextOf(context),
                                       ),
                                     ),
                                   ),

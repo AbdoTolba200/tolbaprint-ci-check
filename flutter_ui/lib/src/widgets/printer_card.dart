@@ -765,10 +765,10 @@ class _DefaultChip extends StatelessWidget {
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 10.5,
                 fontWeight: FontWeight.w800,
-                color: TolbaColors.primary,
+                color: TolbaColors.accentTextOf(context),
               ),
             ),
           ),

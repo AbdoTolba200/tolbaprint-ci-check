@@ -1620,8 +1620,8 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
         l10n.aiHealthReady(
           isolateValue(health.providerId.isEmpty ? 'AI' : health.providerId.toUpperCase()),
         ),
-        style: const TextStyle(
-          color: TolbaColors.success,
+        style: TextStyle(
+          color: TolbaColors.positiveTextOf(context),
           fontWeight: FontWeight.w800,
           fontSize: 12,
         ),

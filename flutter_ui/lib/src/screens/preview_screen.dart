@@ -746,10 +746,10 @@ class _InfoChip extends StatelessWidget {
       ),
       child: Text(
         label,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 12,
           fontWeight: FontWeight.w900,
-          color: TolbaColors.primary,
+          color: TolbaColors.accentTextOf(context),
         ),
       ),
     );

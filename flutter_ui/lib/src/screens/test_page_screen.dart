@@ -440,8 +440,8 @@ class _TestPageScreenState extends State<TestPageScreen> {
                   _sendUnavailable
                       ? TestPageStrings.of(context, 'opUnavailable')
                       : '${TestPageStrings.of(context, 'sendFailed')}: $_sendError',
-                  style: const TextStyle(
-                    color: TolbaColors.error,
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.error,
                     fontWeight: FontWeight.w700,
                     fontSize: TolbaType.secondary,
                   ),
@@ -557,10 +557,10 @@ class _TestPageScreenState extends State<TestPageScreen> {
                   child: Text(
                     TestPageStrings.of(context, 'previewPages')
                         .replaceFirst('{n}', '${preview.pageCount}'),
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: TolbaType.caption,
                       fontWeight: FontWeight.w700,
-                      color: TolbaColors.primary,
+                      color: TolbaColors.accentTextOf(context),
                     ),
                   ),
                 ),
@@ -605,7 +605,7 @@ class _TestPageScreenState extends State<TestPageScreen> {
               ? TestPageStrings.of(context, 'previewFailed')
               : '${TestPageStrings.of(context, 'previewFailed')}: $detail',
           key: const Key('test_page_preview_error'),
-          style: const TextStyle(color: TolbaColors.error),
+          style: TextStyle(color: Theme.of(context).colorScheme.error),
         ),
       );
     }

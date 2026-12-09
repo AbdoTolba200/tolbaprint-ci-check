@@ -937,7 +937,7 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                                       style: TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.bold,
-                                        color: TolbaColors.primary.withValues(alpha: 0.8),
+                                        color: TolbaColors.accentTextOf(context),
                                       ),
                                     ),
                                     DocKindLabel(

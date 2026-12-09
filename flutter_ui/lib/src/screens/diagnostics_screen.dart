@@ -489,8 +489,8 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
                     ),
                     child: Text(
                       applyNumerals('${i + 1}', widget.bridge.numerals.value),
-                      style: const TextStyle(
-                        color: TolbaColors.primary,
+                      style: TextStyle(
+                        color: TolbaColors.accentTextOf(context),
                         fontWeight: FontWeight.w800,
                         fontSize: 12,
                       ),
@@ -520,8 +520,8 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
           padding: const EdgeInsets.only(right: 12, bottom: 10),
           child: Text(
             dc(Localizations.localeOf(context).languageCode, 'diagDomainsTitle'),
-            style: const TextStyle(
-              color: TolbaColors.primary,
+            style: TextStyle(
+              color: TolbaColors.accentTextOf(context),
               fontWeight: FontWeight.w900,
               fontSize: 14,
             ),
