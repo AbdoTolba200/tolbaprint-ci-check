@@ -236,19 +236,72 @@ _drag_until_moved() {
   return 1
 }
 
+_drag_start_y() {
+  # _drag_start_y <dump> <fallback>: a y inside the scrolling content that no interactive row owns.
+  #
+  # Run 48202548127 is why. On the print settings screen the drag started at 55% of the height, which
+  # is inside the paper-source dropdown row, and eight drags left the accessibility tree
+  # byte-identical - while the same harness, in the same run two minutes earlier, moved the preview
+  # list from a start point chosen from the dump to be off the page viewer. A row that owns a gesture
+  # eats the drag, so the start comes from the dump: the middle of the widest gap between clickable
+  # rows, inside the content area and above the tab bar.
+  python3 - "$1" "${2:-0}" <<'PY'
+import re, sys
+path, fallback = sys.argv[1], int(sys.argv[2] or 0)
+rows = []
+top = bottom = None
+for line in open(path, encoding='utf-8', errors='replace'):
+    if line.startswith('#'):
+        continue
+    m = re.search(r"clickable=(True|False) bounds=\[(\d+),(\d+)\]\[(\d+),(\d+)\]", line)
+    if not m:
+        continue
+    clickable = m.group(1) == 'True'
+    y1, y2 = int(m.group(3)), int(m.group(5))
+    if not clickable and (y2 - y1) > 600:
+        top, bottom = (y1, y2) if top is None else (min(top, y1), max(bottom, y2))
+    elif clickable:
+        rows.append((y1, y2))
+if top is None or bottom is None:
+    print(fallback)
+    raise SystemExit(0)
+lo, hi = top, bottom - (bottom - top) // 8
+rows = sorted((max(a, lo), min(b, hi)) for a, b in rows if b > lo and a < hi)
+merged = []
+for a, b in rows:
+    if merged and a <= merged[-1][1]:
+        merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+    else:
+        merged.append((a, b))
+best = (0, None)
+edge = lo
+for a, b in merged:
+    if a - edge > best[0]:
+        best = (a - edge, (edge + a) // 2)
+    edge = max(edge, b)
+if hi - edge > best[0]:
+    best = (hi - edge, (edge + hi) // 2)
+print(best[1] if best[1] is not None else fallback)
+PY
+}
+
 _scroll_content() {
-  # _scroll_content [start-percent]: one swipe up inside the page's content area. The keyboard is
-  # dismissed first for the same reason as _page_swipe: a swipe across it types into the focused
-  # field (run 70). It starts at 55% of
-  # the height by default: on the preview that is the file card, not the page image (the image's own
-  # label offers pinch and double-tap, so a swipe starting on it belongs to the image viewer), and on
-  # setup it is plain list content. It never starts at 72% or below, which on the 320x640 profile is
-  # the tab bar - run 47 swiped from the tab bar and the page never moved.
-  local pct="${1:-55}" w h
+  # _scroll_content [start-percent]: one swipe up inside the page's content area, started where no
+  # interactive row can claim the gesture. The percent is only the fallback start for when the dump
+  # cannot name a gap - never the start when one exists, because a fixed fraction lands on a row as
+  # often as on a gap (run 48202548127: eight drags from 55% left the tree byte-identical).
+  local pct="${1:-55}" w h dump y_from
   read -r w h <<< "$(screen_size)"
   [ -n "${w:-}" ] && [ -n "${h:-}" ] || return 1
+  dump="${ARTIFACTS:-$PWD}/ui-scrolltap.selectors.txt"
+  _selectors_snapshot "$dump" || true
+  y_from=$(_drag_start_y "$dump" "$((h * pct / 100))")
+  case "$y_from" in ''|*[!0-9]*) y_from=$((h * pct / 100)) ;; esac
+  local y_to=$((y_from - h * 30 / 100))
+  [ "$y_to" -ge 0 ] || y_to=0
   # A slow drag, and it has to change the screen: see _drag_until_moved for the two runs that cost.
-  _drag_until_moved "$((w / 2))" "$((h * pct / 100))" "$((h * (pct - 30) / 100))"
+  DRAG_HOW="drag ${y_from}->${y_to} on ${w}x${h}"
+  _drag_until_moved "$((w / 2))" "$y_from" "$y_to"
 }
 
 tap_scrolling() {
@@ -284,7 +337,7 @@ tap_label_scrolling() {
     if tap_scrolling "$ar"; then pass "$step" "tapped $what"; return 0; fi
   fi
   fail "$step" "could not tap $what in ${looks} looks with a swipe between them: neither \"$ar\" nor \
-\"$en\" is on screen, as text or as a content description"
+\"$en\" is on screen, as text or as a content description; last scroll attempt: ${DRAG_HOW:-none}"
 }
 
 _selectors_snapshot() {
