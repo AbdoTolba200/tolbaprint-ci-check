@@ -814,7 +814,12 @@ class JobCheckpointJournal(
         acceptedAs: String = ""
     ): Boolean =
         synchronized(lock) {
-            val cur = items[key] ?: return false
+            // The poll that moves a checkpoint runs in a different repository instance from the one that
+            // wrote it, and each instance keeps its own in-memory map over the same file. Without this
+            // merge the second instance finds no entry and writes nothing - the printer's own answer for a
+            // job this app sent would be dropped (gate run 48253756875). Newer on disk wins over older in
+            // memory, so a stale instance cannot move a checkpoint backwards.
+            val cur = items[key] ?: run { mergeFromStore(); items[key] } ?: return false
             if (cur.stage !in from) return false
             claimed.remove(key)
             val now = clock()
@@ -849,6 +854,22 @@ class JobCheckpointJournal(
             .filter { parts -> parts.all { it.stage.terminal } }
             .forEach { parts -> units += parts.maxOf { it.updatedAtMs } to parts.map { it.idempotencyKey } }
         return units
+    }
+
+    /**
+     * Takes in every entry the file holds that this instance does not, and refreshes the ones the file
+     * has a newer copy of. Used when a move names a key this instance never saw: the file is the record,
+     * and an instance that has not written since another one did is holding a stale list.
+     */
+    private fun mergeFromStore() {
+        runCatching {
+            store.load().forEach { onDisk ->
+                val here = items[onDisk.idempotencyKey]
+                if (here == null || onDisk.updatedAtMs > here.updatedAtMs) {
+                    items[onDisk.idempotencyKey] = onDisk
+                }
+            }
+        }
     }
 
     private fun persist() {

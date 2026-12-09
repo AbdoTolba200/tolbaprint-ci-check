@@ -274,6 +274,20 @@ class PrinterRepository(
 
         /** 50.9: the event kind recorded for a cancel inside the hold window. */
         const val EVENT_CANCELLED_BY_USER = "CANCELLED_BY_USER"
+
+        /**
+         * 34.1: the printer-side handles of jobs this process has been told about, keyed by
+         * [IppJobIdentity.keyOf] - the one identity the journal entry, the job row and this record share.
+         *
+         * One map for the process, because the two ends live in different repository instances: the send
+         * writes the record from the activity's instance, and the poll reads it from the live-status
+         * service's instance. An instance-scoped map made the poll ask nothing, forever, while the printer
+         * was finishing the job (gate run 48253756875). Nothing here is persisted: a new process re-learns
+         * a job's handle from the printer, and a job it cannot ask about stays ACCEPTED, which is true.
+         */
+        private val ippJobTrackingLock = Any()
+        private val ippJobTrackingByTrace = linkedMapOf<String, IppJobTrackingInfo>()
+        private const val ippJobTrackingMaxEntries = 64
     }
 
     private val db = AppDatabase.get(context)
@@ -1261,9 +1275,11 @@ class PrinterRepository(
             )
         }
 
-    private val ippJobTrackingLock = Any()
-    private val ippJobTrackingByTrace = linkedMapOf<String, IppJobTrackingInfo>()
-    private val ippJobTrackingMaxEntries = 64
+    // The IPP job tracking records are process-wide, not per repository instance, and that is the fix for
+    // gate run 48253756875: the send wrote its record on the activity's repository while the poll runs in
+    // LiveStatusMonitorService's own repository, so an instance-scoped map meant the poll could never see
+    // the record. The journal said acceptedAs=100, the device answered job=100:completed for 137 polls, and
+    // the app's own record stayed ACCEPTED. See the companion object above.
     private val ippPollIntervalActiveMs = 8_000L
     private val ippPollIntervalFailureMs = 15_000L
     private val ippPollMaxConsecutiveFailures = 8
@@ -3979,7 +3995,7 @@ class PrinterRepository(
             ?.value?.trim()?.toIntOrNull()
         val printerConfirmedComplete = mapped.terminal && !mapped.truthfulEstimate &&
             (mapped.state == JobStatus.COMPLETED || mapped.state == JobStatus.SUCCESS)
-        // MUTATION CHECK 1: recordJournalFromPrinter dropped. Expected red.
+        recordJournalFromPrinter(job, tracking, mapped, stateName, printerConfirmedComplete, impressions)
         return if (printerConfirmedComplete && sheets != null && sheets >= 0 && applied.confirmedPages == null) {
             applied.copy(confirmedPages = sheets)
         } else applied
