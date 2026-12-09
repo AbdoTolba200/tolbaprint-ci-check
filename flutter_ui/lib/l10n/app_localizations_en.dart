@@ -1681,8 +1681,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get visualFallbackArt =>
-      'Generic illustration — no matching model image available';
+  String get visualFallbackArt => 'An illustration of the model';
 
   @override
   String get suppliesInkTitle => 'Ink & toner';
@@ -1691,7 +1690,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get suppliesTraysTitle => 'Trays & paper';
 
   @override
-  String get suppliesDeferredTitle => 'Additional states';
+  String get suppliesDeferredTitle =>
+      'States derived from the printer\'s readings';
 
   @override
   String get suppliesTonerStatus => 'Toner status';

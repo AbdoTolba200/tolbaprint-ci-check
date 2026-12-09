@@ -1,7 +1,13 @@
-// REVIEW FINDINGS (tests only, no production change).
+// Honest copy, held screen by screen.
 //
-// Each test states the screen, the words a user reads, and what the app can
-// actually know. All four fail on the tree they were written against.
+// Each test names a surface, the words a user reads there, and what the app
+// can actually know from what the device reported. They were written as
+// findings against an older tree and they stay as the rule: a surface either
+// reports what the device said or says what we did not get. Nothing in
+// between.
+//
+// This is the lane's standing rule, not a snapshot: if a screen breaks one of
+// these, the screen is wrong.
 import 'dart:io';
 
 import 'package:flutter/material.dart';

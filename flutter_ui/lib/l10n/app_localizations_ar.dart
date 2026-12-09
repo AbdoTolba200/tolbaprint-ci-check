@@ -1661,8 +1661,7 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
-  String get visualFallbackArt =>
-      'رسم تمثيلي عام — لم تتوفر صورة مطابقة للموديل';
+  String get visualFallbackArt => 'رسم توضيحي للموديل';
 
   @override
   String get suppliesInkTitle => 'الحبر والتونر';
@@ -1671,7 +1670,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get suppliesTraysTitle => 'الأدراج والورق';
 
   @override
-  String get suppliesDeferredTitle => 'حالات مرتجلة';
+  String get suppliesDeferredTitle => 'حالات مستنتجة من قراءات الطابعة';
 
   @override
   String get suppliesTonerStatus => 'حالة التونر';

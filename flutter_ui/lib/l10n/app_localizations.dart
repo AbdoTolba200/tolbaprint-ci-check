@@ -3143,7 +3143,7 @@ abstract class AppLocalizations {
   /// No description provided for @visualFallbackArt.
   ///
   /// In ar, this message translates to:
-  /// **'رسم تمثيلي عام — لم تتوفر صورة مطابقة للموديل'**
+  /// **'رسم توضيحي للموديل'**
   String get visualFallbackArt;
 
   /// No description provided for @suppliesInkTitle.
@@ -3161,7 +3161,7 @@ abstract class AppLocalizations {
   /// No description provided for @suppliesDeferredTitle.
   ///
   /// In ar, this message translates to:
-  /// **'حالات مرتجلة'**
+  /// **'حالات مستنتجة من قراءات الطابعة'**
   String get suppliesDeferredTitle;
 
   /// No description provided for @suppliesTonerStatus.
