@@ -18,6 +18,7 @@ import com.mtolba.printerhubpro.repo.PrinterRepository
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -159,6 +160,13 @@ class Row50_91UnansweredTextRouteTest {
         assertFalse(
             "the job reached $stage, which means the send path was entered",
             stage == JobStatus.SPOOLING || stage == JobStatus.SUBMITTED || stage == JobStatus.PRINTING
+        )
+        // And the live entry is gone rather than resting at QUEUED. A snapshot left behind offers a queue reader a
+        // job that never became one - the same defect as the journal claiming a send, one layer down. Asserted as an
+        // absence so that a clearing call which quietly stopped working fails here.
+        assertNull(
+            "a refused submit left a live tracking entry at ${JobTrackingEngine.snapshot(requestId)?.state}",
+            JobTrackingEngine.snapshot(requestId)
         )
 
         // And the decision refuses, at the same two functions with the same arguments the send path uses.

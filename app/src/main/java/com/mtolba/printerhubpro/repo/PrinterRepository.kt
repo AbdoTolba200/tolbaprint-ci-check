@@ -4590,6 +4590,10 @@ class PrinterRepository(
                     // the transport limits, so they take the same road: no FAILED row, no tracking record
                     // marked failed, and no IPP error code read out of a sentence the app wrote itself.
                     is PrintRefused -> {
+                        // 50.91: a refused submit never became a job - nothing was sent and no history row is written - so
+                        // the live tracking entry is cleared rather than left resting at QUEUED, where a queue reader would
+                        // offer a job that does not exist.
+                        JobTrackingEngine.clearSnapshot(submissionId)
                         logRefusal(submissionKey, submissionId, "submission refused before send: reason=${cause.code}")
                     }
                     else -> {
@@ -5008,6 +5012,10 @@ class PrinterRepository(
                     // one place a refused submit stops - the Office route, printText's preflights, the transport
                     // limits and the rotation refusal all arrive here.
                     is PrintRefused -> {
+                        // 50.91: a refused submit never became a job - nothing was sent and no history row is written - so
+                        // the live tracking entry is cleared rather than left resting at QUEUED, where a queue reader would
+                        // offer a job that does not exist.
+                        JobTrackingEngine.clearSnapshot(submissionId)
                         logRefusal(submissionKey, submissionId, "submission refused before send: reason=${cause.code}")
                     }
                     else -> {
@@ -5201,6 +5209,10 @@ class PrinterRepository(
                     // 50.89: the same throw site as the prepared-files path - sendFileByProtocol refuses an
                     // Office file whose route is REFUSED - so the same rule holds here, for the same reason.
                     is PrintRefused -> {
+                        // 50.91: a refused submit never became a job - nothing was sent and no history row is written - so
+                        // the live tracking entry is cleared rather than left resting at QUEUED, where a queue reader would
+                        // offer a job that does not exist.
+                        JobTrackingEngine.clearSnapshot(submissionId)
                         logRefusal(submissionKey, submissionId, "submission refused before send: reason=${cause.code}")
                     }
                     else -> {
