@@ -4,6 +4,7 @@ import 'dart:io' show File;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../models/app_models.dart';
 import '../theme/app_theme.dart';
 import 'banner.dart';
@@ -2827,7 +2828,13 @@ class _FallbackPrinterArt extends StatelessWidget {
         ),
         const SizedBox(height: 10),
         Text(
-          label ?? 'رسم تمثيلي عام — لم تتوفر صورة مطابقة للموديل',
+          // A caption, not an apology: it says what the drawing is, and it
+          // never reports what we could not find. The frame around it is the
+          // same frame a photograph would fill.
+          label ??
+              Localizations.of<AppLocalizations>(context, AppLocalizations)
+                  ?.visualFallbackArt ??
+              'رسم توضيحي للموديل',
           textAlign: TextAlign.center,
           style: TextStyle(
             fontSize: 11,

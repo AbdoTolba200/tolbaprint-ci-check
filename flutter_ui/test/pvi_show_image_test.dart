@@ -77,6 +77,6 @@ void main() {
     );
     await tester.pump();
     expect(find.text('No verified photo of this model'), findsOneWidget);
-    expect(find.text('رسم تمثيلي عام — لم تتوفر صورة مطابقة للموديل'), findsNothing);
+    expect(find.text('رسم توضيحي للموديل'), findsNothing);
   });
 }

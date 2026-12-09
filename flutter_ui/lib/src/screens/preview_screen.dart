@@ -114,14 +114,24 @@ class _PreviewScreenState extends State<PreviewScreen> {
   /// Re-entrancy guard for the refresh button.
   bool _syncing = false;
 
+  /// Panning follows the zoom: it is on only while the page is larger than the
+  /// viewport. The controller is the only thing that knows the scale, so the
+  /// flag is read from it rather than set anywhere else.
+  void _onZoomChanged() {
+    final zoomed = _zoom.value.getMaxScaleOnAxis() > 1.01;
+    if (zoomed != _zoomed && mounted) setState(() => _zoomed = zoomed);
+  }
+
   @override
   void initState() {
     super.initState();
+    _zoom.addListener(_onZoomChanged);
     _syncState();
   }
 
   @override
   void dispose() {
+    _zoom.removeListener(_onZoomChanged);
     _rangeController.dispose();
     super.dispose();
   }

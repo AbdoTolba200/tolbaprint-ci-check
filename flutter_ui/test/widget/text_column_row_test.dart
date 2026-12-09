@@ -90,10 +90,10 @@ void main() {
                 overflow: TextOverflow.ellipsis,
               ),
               trailing: [
-                SizedBox(
-                  key: const ValueKey('field'),
+                const SizedBox(
+                  key: ValueKey('field'),
                   width: 120,
-                  child: const TextField(decoration: InputDecoration(labelText: 'Price')),
+                  child: TextField(decoration: InputDecoration(labelText: 'Price')),
                 ),
                 IconButton(onPressed: () {}, icon: const Icon(Icons.delete_outline)),
               ],

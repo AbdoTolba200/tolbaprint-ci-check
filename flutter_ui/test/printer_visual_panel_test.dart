@@ -55,7 +55,7 @@ Future<void> _pumpPanel(
 }) async {
   await tester.pumpWidget(
     MaterialApp(
-      home: Scaffold(
+        home: Scaffold(
         body: ListView(
           children: [
             PrinterVisualPanel(printer: printer, heroImageOverride: heroImageOverride),
@@ -125,7 +125,7 @@ void main() {
     await _pumpPanel(tester, printer);
 
     // The honest general-art note must be present.
-    expect(find.textContaining('رسم تمثيلي عام'), findsOneWidget);
+    expect(find.textContaining('رسم توضيحي للموديل'), findsOneWidget);
     // No interactive dot tooltip: the component goes to the list instead.
     expect(find.byTooltip('تونر'), findsNothing);
     // Component list entry exists (opens the sheet on tap).

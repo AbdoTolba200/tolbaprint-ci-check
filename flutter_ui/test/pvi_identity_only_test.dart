@@ -47,7 +47,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
+        home: Scaffold(
         body: ListView(children: [
           PrinterVisualPanel(printer: identityOnlyPrinter(), profile: noProfile()),
         ]),
@@ -65,7 +65,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
+        home: Scaffold(
         body: ListView(children: [
           PrinterVisualPanel(printer: identityOnlyPrinter()),
         ]),
@@ -74,6 +74,6 @@ void main() {
     await tester.pump();
 
     expect(find.byType(Image), findsNothing);
-    expect(find.textContaining('رسم تمثيلي عام'), findsOneWidget);
+    expect(find.textContaining('رسم توضيحي للموديل'), findsOneWidget);
   });
 }

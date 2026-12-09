@@ -630,7 +630,7 @@ void main() {
       (tester) async {
     // No model picture at all → the general art says exactly that.
     await pumpPanel(tester, VisualProfileVm.fromMap(profile(hasImage: false)));
-    expect(find.text('رسم تمثيلي عام — لم تتوفر صورة مطابقة للموديل'), findsOneWidget);
+    expect(find.text('رسم توضيحي للموديل'), findsOneWidget);
 
     // A catalog picture that stands in for the model is badged as such.
     await pumpPanel(tester, VisualProfileVm.fromMap(profile(representative: true)));
