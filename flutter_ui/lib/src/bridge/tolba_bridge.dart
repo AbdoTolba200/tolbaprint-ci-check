@@ -3324,12 +3324,24 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
 
   /// `saveManualPrinter` — adds a user-typed printer through the real
   /// repository path so identity/profile enrichment runs on it.
+  /// Row 50.27: [roomOrRole] and [placePhotoPath] are the two things the printer's own profile holds
+  /// that have no column on the printers row - where the printer stands, in the person's words, and a
+  /// photo of the spot. Both travel with the save so a printer is never stored without them and a
+  /// second call cannot fail after the printer exists. Empty means the person left it out, and the key
+  /// is then absent rather than an empty string, so the host stores null instead of "".
+  ///
+  /// [notes] keeps travelling as it always did, and the host writes it to both printers.notes and the
+  /// profile note. That is transitional and deliberately so: the profile is the source of truth for the
+  /// note from 50.27 on, and printers.notes stays because the printer card still reads it. A note in one
+  /// place only would be a half-stored row.
   Future<PrinterMutationResult> saveManualPrinter({
     required String name,
     required String host,
     int? port,
     String? protocol,
     String? notes,
+    String? roomOrRole,
+    String? placePhotoPath,
   }) async {
     final outcome = await _invokeOp('saveManualPrinter', <String, dynamic>{
       'name': name,
@@ -3337,6 +3349,8 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       if (port != null && port > 0) 'port': port,
       if (protocol != null && protocol.isNotEmpty) 'protocol': protocol,
       if (notes != null && notes.isNotEmpty) 'notes': notes,
+      if (roomOrRole != null && roomOrRole.isNotEmpty) 'roomOrRole': roomOrRole,
+      if (placePhotoPath != null && placePhotoPath.isNotEmpty) 'placePhotoPath': placePhotoPath,
     });
     if (!outcome.available) {
       return PrinterMutationResult(

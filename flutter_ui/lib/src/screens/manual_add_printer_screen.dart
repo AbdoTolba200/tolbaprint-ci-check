@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:io' show File;
 
 import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/print_service_nfc.dart';
+import '../models/still_photo.dart';
 import '../models/app_models.dart';
 import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
@@ -25,9 +27,18 @@ import 's1_strings.dart';
 /// cannot reach the device the user may still save ("add anyway") — the core
 /// enriches the printer's identity later.
 class ManualAddPrinterScreen extends StatefulWidget {
-  const ManualAddPrinterScreen({super.key, required this.bridge, this.setSection});
+  const ManualAddPrinterScreen({
+    super.key,
+    required this.bridge,
+    this.setSection,
+    this.capturePhoto,
+  });
 
   final TolbaBridge bridge;
+
+  /// Row 50.27: the place photo's capture. Injected so a test can answer without a camera; the
+  /// default is the one capture path every camera feature uses, so the app has no second one.
+  final Future<StillPhotoResult> Function()? capturePhoto;
 
   /// Present when the shell passes the section setter (optional so the
   /// current app.dart call site keeps compiling); enables the jump to the
@@ -47,6 +58,13 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
   final TextEditingController _protocolController = TextEditingController();
   final TextEditingController _portController = TextEditingController();
   final TextEditingController _notesController = TextEditingController();
+  final TextEditingController _roomController = TextEditingController();
+
+  /// Row 50.27: the place photo the camera wrote, and the reason it is not there when it is not.
+  /// Empty means no photo, which is a printer saved without one rather than a photo invented.
+  String _placePhotoPath = '';
+  bool _capturingPhoto = false;
+  String? _photoError;
 
   bool _probing = false;
   bool _saving = false;
@@ -91,6 +109,7 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
     _protocolController.dispose();
     _portController.dispose();
     _notesController.dispose();
+    _roomController.dispose();
     super.dispose();
   }
 
@@ -195,9 +214,106 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
     }
   }
 
+  /// Row 50.27: one capture, and only a saved file is kept. A cancelled capture changes nothing; a
+  /// refusal or a failure says so and keeps no path, because a printer saved with a photo path to a
+  /// file the camera never wrote is a promise the details screen would have to break later.
+  Future<void> _capturePlacePhoto() async {
+    if (_capturingPhoto || _probing || _saving) return;
+    setState(() {
+      _capturingPhoto = true;
+      _photoError = null;
+    });
+    StillPhotoResult result;
+    try {
+      final capture = widget.capturePhoto ?? widget.bridge.captureStillPhoto;
+      result = await capture();
+    } catch (error) {
+      result = StillPhotoResult.failed('camera_failed', '$error');
+    }
+    if (!mounted) return;
+    final bool denied = result.code == 'camera_permission_denied' ||
+        result.code == 'camera_permission_denied_permanently';
+    final String? failure = result.status == StillPhotoStatus.failed
+        ? PrintersClusterStrings.of(context, denied ? 'placePhotoDenied' : 'placePhotoFailed')
+        : null;
+    setState(() {
+      _capturingPhoto = false;
+      if (result.isSaved) {
+        _placePhotoPath = result.path;
+      } else if (failure != null) {
+        _photoError = failure;
+      }
+    });
+  }
+
+  /// The photo the camera wrote, drawn as a thumbnail so the person can see what they attached, and
+  /// named under it. A file that is gone, or one the decoder cannot read, draws the frame's icon and
+  /// the reason instead of an empty frame: the camera writes into the cache, and the system can evict
+  /// that file between the capture and the save. What the profile keeps is the host's own copy.
+  Widget _placePhotoPreview(BuildContext context) {
+    final file = File(_placePhotoPath);
+    final exists = file.existsSync();
+    final name = _placePhotoPath.split('/').last;
+    return Container(
+      key: const Key('manual-add-place-photo-preview'),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+      ),
+      child: Row(
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: exists
+                ? Image.file(
+                    file,
+                    key: const Key('manual-add-place-photo-thumb'),
+                    width: 72,
+                    height: 72,
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stack) => _placePhotoFrame(context),
+                  )
+                : _placePhotoFrame(context),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: BidiText(
+              exists ? name : PrintersClusterStrings.of(context, 'placePhotoMissing'),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The frame drawn when there is no picture to draw: the same size as the thumbnail, so the row does
+  /// not jump, and an icon that says which of the two cases this is.
+  Widget _placePhotoFrame(BuildContext context) {
+    final exists = File(_placePhotoPath).existsSync();
+    return Container(
+      width: 72,
+      height: 72,
+      color: Theme.of(context).colorScheme.surfaceContainerHighest,
+      child: Icon(
+        exists ? Icons.broken_image_rounded : Icons.image_not_supported_rounded,
+        size: TolbaSizes.iconMd,
+        color: Theme.of(context).colorScheme.outline,
+      ),
+    );
+  }
+
   Future<void> _savePrinter() async {
     final l10n = AppLocalizations.of(context);
     if (!_formValid || _saving || _probing) return;
+    // Row 50.27: a photo whose file is gone is not sent. A path the host cannot read would store a
+    // photo that is not there, so the path is dropped and the screen says why.
+    var photoPath = _placePhotoPath;
+    if (photoPath.isNotEmpty && !File(photoPath).existsSync()) {
+      photoPath = '';
+      _photoError = PrintersClusterStrings.of(context, 'placePhotoMissing');
+    }
     setState(() {
       _saveError = null;
       _saving = true;
@@ -212,6 +328,8 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
             port: int.tryParse(_portController.text.trim()),
             protocol: _protocolController.text.trim().toUpperCase(),
             notes: _notesController.text.trim(),
+            roomOrRole: _roomController.text.trim(),
+            placePhotoPath: photoPath,
           )
           .timeout(_opTimeout, onTimeout: () => throw TimeoutException('saveManualPrinter timed out'));
     } on TimeoutException {
@@ -404,6 +522,92 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
                     decoration: InputDecoration(
                       labelText: PrintersClusterStrings.of(context, 'notesLabel'),
                     ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                // Row 50.27: where the printer stands, in the person's own words. It is stored in the
+                // printer's own profile, not folded into the note.
+                Semantics(
+                  // Same shape as the fields above: container + explicitChildNodes is what makes the
+                  // name reach the editable node, so a screen reader announces the field's own name.
+                  container: true,
+                  explicitChildNodes: true,
+                  label: PrintersClusterStrings.of(context, 'roomOrRoleLabel'),
+                  child: TextFormField(
+                    controller: _roomController,
+                    textInputAction: TextInputAction.next,
+                    decoration: InputDecoration(
+                      labelText: PrintersClusterStrings.of(context, 'roomOrRoleLabel'),
+                      helperText: PrintersClusterStrings.of(context, 'roomOrRoleHelper'),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                // Row 50.27: the photo of the place. Only a file that is really there is kept, and a
+                // refusal is said out loud rather than shown as an empty frame.
+                Semantics(
+                  container: true,
+                  explicitChildNodes: true,
+                  label: PrintersClusterStrings.of(context, 'placePhotoTitle'),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              key: const Key('manual-add-place-photo'),
+                              onPressed: (_capturingPhoto || _probing || _saving)
+                                  ? null
+                                  : _capturePlacePhoto,
+                              icon: _capturingPhoto
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(strokeWidth: 2),
+                                    )
+                                  : const Icon(Icons.add_a_photo_rounded),
+                              label: Text(
+                                _placePhotoPath.isEmpty
+                                    ? PrintersClusterStrings.of(context, 'placePhotoAdd')
+                                    : PrintersClusterStrings.of(context, 'placePhotoRetake'),
+                              ),
+                            ),
+                          ),
+                          if (_placePhotoPath.isNotEmpty) ...[
+                            const SizedBox(width: 8),
+                            TextButton(
+                              key: const Key('manual-add-place-photo-remove'),
+                              onPressed: (_probing || _saving)
+                                  ? null
+                                  : () => setState(() {
+                                        _placePhotoPath = '';
+                                        _photoError = null;
+                                      }),
+                              child: Text(
+                                PrintersClusterStrings.of(context, 'placePhotoRemove'),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        PrintersClusterStrings.of(context, 'placePhotoHelper'),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      if (_placePhotoPath.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        _placePhotoPreview(context),
+                      ],
+                      if (_photoError != null) ...[
+                        const SizedBox(height: 8),
+                        InlineBanner(
+                          variant: InlineBannerVariant.critical,
+                          message: _photoError!,
+                        ),
+                      ],
+                    ],
                   ),
                 ),
                 const SizedBox(height: 18),

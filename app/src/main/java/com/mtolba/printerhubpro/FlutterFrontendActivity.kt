@@ -1633,6 +1633,20 @@ class FlutterFrontendActivity : FlutterActivity() {
                 // steals it. One rule for both ways a printer arrives - typed here, or found by a scan
                 // - so it lives in the repository and this is the call, not a second copy of it.
                 repo.adoptDefaultIfNone(listOf(saved.id))
+                // 50.27, the missing half: the printer's own profile holds the two things the printers row has no
+                // column for - the room or role in the person's words, and a photo of the spot. Both travel with
+                // this save and are written here, in the same call that stored the printer, so a printer is never
+                // saved without them and a second call cannot fail after the printer exists. Empty means the person
+                // left it out, which the writer reads as "keep what is stored" rather than as a cleared value.
+                com.mtolba.printerhubpro.data.PrinterProfileWriter(
+                    dao = com.mtolba.printerhubpro.data.AppDatabase.get(applicationContext).printerProfileDao(),
+                    photoDir = File(cacheDir, "printer_photos")
+                ).save(
+                    printerId = saved.id,
+                    note = notes.ifBlank { null },
+                    roomOrRole = call.argument<String>(FlutterUiBridgeContract.ARG_ROOM_OR_ROLE),
+                    placePhotoSource = call.argument<String>(FlutterUiBridgeContract.ARG_PLACE_PHOTO_PATH)
+                )
                 val stored = repo.printers.first().firstOrNull { it.id == saved.id } ?: saved
                 mapOf(
                     "ok" to true,

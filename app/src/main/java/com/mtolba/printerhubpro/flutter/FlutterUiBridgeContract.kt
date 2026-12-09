@@ -552,6 +552,9 @@ object FlutterUiBridgeContract {
     const val ARG_NAME = "name"
     const val ARG_NOTES = "notes"
     const val ARG_PROTOCOL = "protocol"
+    /** Row 50.27: the room or role the user typed, and the photo path the camera wrote, for the profile. */
+    const val ARG_ROOM_OR_ROLE = "roomOrRole"
+    const val ARG_PLACE_PHOTO_PATH = "placePhotoPath"
     const val ARG_KIND = "kind"
     const val ARG_API_KEY = "apiKey"
     const val ARG_CONSENT_PROVIDER_ID = "providerId"

@@ -33,6 +33,28 @@ class PrintersClusterStrings {
       'printerDeleted' => ar ? 'تم حذف الطابعة' : 'Printer deleted',
       'opFailed' => ar ? 'تعذر تنفيذ العملية' : 'The operation failed',
       'notesLabel' => ar ? 'ملاحظات (اختياري)' : 'Notes (optional)',
+      // Row 50.27: the two things a printer's own profile adds beyond the form - where it stands and
+      // what the spot looks like.
+      'roomOrRoleLabel' => ar ? 'الدور أو الغرفة (اختياري)' : 'Role or room (optional)',
+      'roomOrRoleHelper' => ar
+          ? 'مثال: الاستقبال، الطابق الثاني، طابعة الضيوف'
+          : 'For example: reception, second floor, the guest printer',
+      'placePhotoTitle' => ar ? 'صورة للمكان' : 'Photo of the place',
+      'placePhotoHelper' => ar
+          ? 'صورة للمكان تساعدك على تمييز هذه الطابعة لاحقًا.'
+          : 'A photo of the spot helps you recognize this printer later.',
+      'placePhotoAdd' => ar ? 'التقاط صورة' : 'Take a photo',
+      'placePhotoRetake' => ar ? 'استبدال الصورة' : 'Replace photo',
+      'placePhotoRemove' => ar ? 'إزالة الصورة' : 'Remove photo',
+      'placePhotoDenied' => ar
+          ? 'لم يُسمح باستخدام الكاميرا، فلم تُحفظ صورة.'
+          : 'Camera permission was refused, so no photo was saved.',
+      'placePhotoFailed' => ar
+          ? 'تعذر التقاط الصورة، فلم تُحفظ صورة.'
+          : 'The photo could not be taken, so none was saved.',
+      'placePhotoMissing' => ar
+          ? 'ملف الصورة لم يعد موجودًا، فلن تُحفظ.'
+          : 'The photo file is gone, so it will not be saved.',
       'nameRequired' => ar ? 'يرجى إدخال اسم للطابعة' : 'Please enter a printer name',
       'addAnywayHint' => ar
           ? 'لم يستجب الجهاز للفحص. يمكنك المتابعة بالحفظ — سيتم إثراء بيانات الطابعة لاحقًا.'
