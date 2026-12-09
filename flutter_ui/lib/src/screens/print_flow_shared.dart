@@ -328,7 +328,7 @@ class PrintFlowStepper extends StatelessWidget {
           // At large text sizes five labelled nodes cannot fit one line (45.2, 200% text):
           // show the current step by name instead of letting the row overflow.
           // The same holds on a narrow screen: five labels need more than 400 px (2.5 px short at 400).
-          if (MediaQuery.textScalerOf(context).scale(14) / 14 > 1.4 || MediaQuery.sizeOf(context).width < 440)
+          if (MediaQuery.textScalerOf(context).scale(14) / 14 > TolbaTextScale.flowStackThreshold || MediaQuery.sizeOf(context).width < 440)
             Text(
               pfs(locale, _stepKey(current)),
               style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),

@@ -100,6 +100,26 @@ class TolbaRadius {
 }
 
 /// Typography scale (Part 3.3) applied on top of the bundled Cairo font.
+/// Row 50.70: how big text may get, in one place.
+///
+/// The app answered that question six times in six places, four clamps at 1.6 and two thresholds at
+/// 1.4 and 1.3, and nothing asserted any of them. The numbers are unchanged: this only gives each
+/// one a name and a reason, so a change is one decision instead of six coincidences.
+class TolbaTextScale {
+  const TolbaTextScale._();
+
+  /// The cap the ink and supply widgets put on their own labels. They draw inside a fixed-height
+  /// bar, so the label is the one thing that cannot grow past it; 1.6 is where the bar's own text
+  /// still fits.
+  static const double widgetCap = 1.6;
+
+  /// The scale above which the print flow stops putting two things side by side and stacks them.
+  static const double flowStackThreshold = 1.4;
+
+  /// The scale above which the settings list goes to one column.
+  static const double settingsStackThreshold = 1.3;
+}
+
 class TolbaType {
   static const double display = 32;
   static const double screenTitle = 24;

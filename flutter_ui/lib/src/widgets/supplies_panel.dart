@@ -208,7 +208,7 @@ class _InkBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final percent = ink.percent;
     final lang = Localizations.localeOf(context).languageCode;
-    final inkLabelScale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6);
+    final inkLabelScale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, TolbaTextScale.widgetCap);
     return Semantics(
       container: true,
       label: ink.label,

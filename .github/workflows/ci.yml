@@ -658,6 +658,42 @@ jobs:
       # named for its run outcome on purpose: an APK from a red run is useful for looking at a build that
       # compiled while a test failed, and useless for anything that needs a passing run - so it must not
       # arrive under a name that could be mistaken for the latter. This does not mean the run passed.
+      # 48.1's teeth, and Main's 20:01: the done-gate reads one thing - this job's result - so the
+      # fact "a debug APK exists" has to be in the result, not only in the artifact list. Before this
+      # step, workstream_done.py could pass a run with no APK in it: the only mention of the APK in
+      # that script is the prose of its Definition of Done, and it reads needs.<job>.result.
+      #
+      # Two failures, both named in the log with the path and the byte count, because the next person
+      # should not have to reproduce the run to find out what was missing:
+      #   * no app/build/outputs/apk/debug/*.apk at all;
+      #   * an APK below the floor. Not zero-length: a truncated upload is not an empty file, and the
+      #     floor is what catches it.
+      #
+      # The floor, and why it is this number. This app is Flutter plus a Rust core, so a per-ABI debug
+      # APK carries the Flutter engine and the Rust .so. Run 48366001770's artifact was 285,799,363
+      # bytes across three ABI splits - about 95 MiB each - so 10 MiB is an order of magnitude below
+      # what a real build produces and still far above a truncated header. If this fires on a real
+      # build, the number moves with a measurement in the same commit, not with a shrug.
+      - name: The debug APK exists and is big enough to be the app
+        if: always()
+        run: |
+          set -euo pipefail
+          floor=10485760
+          found=0
+          for apk in app/build/outputs/apk/debug/*.apk; do
+            [ -e "$apk" ] || continue
+            found=1
+            size=$(stat -c%s "$apk")
+            echo "$apk: $size bytes (floor $floor)"
+            if [ "$size" -lt "$floor" ]; then
+              echo "::error title=Debug APK too small::$apk is $size bytes, below the $floor-byte floor for a Flutter debug APK carrying the Rust core. A truncated or empty build must not read as an APK that was built."
+              exit 1
+            fi
+          done
+          if [ "$found" = 0 ]; then
+            echo "::error title=No debug APK built::app/build/outputs/apk/debug/*.apk matched nothing, so this run produced no APK to install and the artifact upload would have carried nothing."
+            exit 1
+          fi
       - name: Name the debug APK for its run outcome
         if: always()
         run: |

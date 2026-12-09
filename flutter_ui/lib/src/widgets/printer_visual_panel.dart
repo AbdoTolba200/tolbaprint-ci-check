@@ -2419,7 +2419,7 @@ class _SheetInkRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final percent = ink.percent;
-    final inkLabelScale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6);
+    final inkLabelScale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, TolbaTextScale.widgetCap);
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
@@ -2844,7 +2844,7 @@ class _NoPhotoSlot extends StatelessWidget {
     // The frame's height comes from its aspect ratio, so at a large text size the words grow into that height and end
     // up flush against the border. The padding scales with the text, and the label ellipsizes instead of stacking one
     // character per line.
-    final pad = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6);
+    final pad = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, TolbaTextScale.widgetCap);
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: 14 * pad, vertical: 12 * pad),
       child: Column(

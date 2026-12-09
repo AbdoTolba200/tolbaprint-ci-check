@@ -72,7 +72,7 @@ class InkBar extends StatelessWidget {
 
     // Fixed label/value columns grow with the user's text size so Arabic
     // labels and "Not reported" notes are not clipped at large font scales.
-    final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6);
+    final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, TolbaTextScale.widgetCap);
     final semanticsValue = switch (state) {
       InkBarState.reported => '$level%',
       InkBarState.unknown || InkBarState.notReported => note ?? '',

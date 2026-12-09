@@ -2273,7 +2273,7 @@ class CostTypeRow extends StatelessWidget {
     // one of them losing its words, so the row becomes two lines: the name gets
     // the full width and the field keeps the width its label needs. Shrinking
     // the words to fit one line is not the answer.
-    if (MediaQuery.textScalerOf(context).scale(1) > 1.3) {
+    if (MediaQuery.textScalerOf(context).scale(1) > TolbaTextScale.settingsStackThreshold) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
