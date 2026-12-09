@@ -184,6 +184,11 @@ seed_printer_without_the_form seed "$SIM_HOST" "$SIM_PORT" IPP "$SEED_PRINTER_NA
 # as a person does on the settings screen. Seeded, not proven: the settings confirm button keeps its own
 # row, and without this the send dies at the wire with NETWORK_NOT_CONFIRMED (gate run 48227347229).
 confirm_network_without_the_form seed
+# 22.1: the next gate behind 42.3. The stub device answers on plain ipp://, and a document is not sent
+# over plain ipp:// until this printer is allowed, so gate run 48233528967 was refused there with
+# PLAINTEXT_DOCUMENT_BLOCKED after the network question had been answered. Allowed here through the same
+# repository call the printer-details switch makes. Seeded, not proven: that switch keeps its own row.
+allow_plaintext_without_the_form seed
 # The form's own two steps are gone from here: the printer exists and is the default, so probing it
 # through the form and saving it again would only re-test the form. Those rows stay where the printer
 # is typed in by hand - healthy, detail, no-media, answers-nothing - so the add path keeps its test

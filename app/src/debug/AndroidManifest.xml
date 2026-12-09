@@ -15,6 +15,11 @@
   same PrinterRepository.confirmTrustedNetwork the settings confirm action calls, with the network id
   the app itself reports, and it cannot confirm a network the repository would refuse.
   ConfirmNetworkReceiverDebugOnlyTest asserts the same two halves for it.
+  AllowPlaintextReceiver is the same seam for the gate behind it: spec 22.1 refuses to send a document
+  to a printer over plain ipp:// until the user allows that printer, and the stub device answers on plain
+  ipp:// (gate run 48233528967: PLAINTEXT_DOCUMENT_BLOCKED). It calls the same
+  PrinterRepository.setPrinterPlaintextAllowance the printer-details switch calls, for the printer the
+  app holds as default. AllowPlaintextReceiverDebugOnlyTest asserts the same two halves for it.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
@@ -30,6 +35,13 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="com.mtolba.printerhubpro.CONFIRM_NETWORK" />
+            </intent-filter>
+        </receiver>
+        <receiver
+            android:name=".dev.AllowPlaintextReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.mtolba.printerhubpro.ALLOW_PLAINTEXT" />
             </intent-filter>
         </receiver>
     </application>

@@ -954,6 +954,56 @@ line, so the app never handled the broadcast. am broadcast said: $(printf '%s' "
   esac
 }
 
+allow_plaintext_without_the_form() {
+  # allow_plaintext_without_the_form <step>
+  #
+  # Spec 22.1: a document is not sent to a printer over plain ipp:// unless the user has allowed that
+  # printer. Gate run 48233528967 cleared the 42.3 network question (the receiver logged
+  # "confirm network: confirmed ...") and was then refused by this rule - PLAINTEXT_DOCUMENT_BLOCKED,
+  # "the document would travel unencrypted and the job was not sent" - because the stub device answers
+  # on plain ipp:// and this printer had never been allowed. The scenario needs the answer a person
+  # gives by turning the switch on, so it makes the same call the switch makes
+  # (PrinterRepository.setPrinterPlaintextAllowance) from a debug-only receiver, for the printer the app
+  # itself holds as default. The printer-details switch keeps its own row; nothing here proves it, and
+  # the run records this as a seed.
+  #
+  # An explicit component, like the printer seed and the network confirm: an implicit broadcast is
+  # dropped silently on API 34. The receiver's own line is asserted here, so an allowance that never
+  # landed fails here rather than at the send, where it would read as an app defect.
+  local step="$1" out log
+  out=$(adb shell am broadcast -n com.mtolba.printerhubpro/.dev.AllowPlaintextReceiver \
+      -a com.mtolba.printerhubpro.ALLOW_PLAINTEXT 2>&1 || true)
+  printf '%s\n' "am broadcast: $(printf '%s' "$out" | tr '\n' ' ')" > "$ARTIFACTS/plaintext-broadcast.txt"
+  case "$out" in
+    *"Broadcast completed"*) ;;
+    *)
+      fail "$step" "the plaintext-allowance broadcast did not complete: am broadcast said \"$(printf '%s' "$out" | tr '\n' ' ')\""
+      return 1
+      ;;
+  esac
+  sleep 3
+  log=$(adb logcat -d -s AllowPlaintext:V 2>/dev/null | tail -5 | tr -d '\r')
+  printf '%s\n' "AllowPlaintext logcat:" >> "$ARTIFACTS/plaintext-broadcast.txt"
+  printf '%s\n' "$log" >> "$ARTIFACTS/plaintext-broadcast.txt"
+  case "$log" in
+    *"allow plaintext: allowed"*)
+      pass "$step" "unencrypted sending was allowed for the default printer through the app's own \
+repository call (the printer-details switch makes the same call); no screen was tapped. The receiver \
+logged: $(printf '%s' "$log" | tail -1 | cut -c1-200)"
+      return 0
+      ;;
+    *"allow plaintext"*)
+      fail "$step" "the receiver ran and could not allow the printer: $(printf '%s' "$log" | tail -1 | cut -c1-300)"
+      return 1
+      ;;
+    *)
+      fail "$step" "the broadcast completed but the receiver logged nothing: logcat has no AllowPlaintext \
+line, so the app never handled the broadcast. am broadcast said: $(printf '%s' "$out" | tr '\n' ' ')"
+      return 1
+      ;;
+  esac
+}
+
 add_printer() {
   # add_printer <step> <host> <port> <protocol> [probe]
   #
