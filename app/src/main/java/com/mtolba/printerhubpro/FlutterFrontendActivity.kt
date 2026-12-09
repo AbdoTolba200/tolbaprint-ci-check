@@ -67,6 +67,7 @@ import com.mtolba.printerhubpro.printing.PrintExecutionPath
 import com.mtolba.printerhubpro.printing.PrintCostEstimator
 import com.mtolba.printerhubpro.core.UndoHoldRegistry
 import com.mtolba.printerhubpro.printing.UnsupportedOfficeFormat
+import com.mtolba.printerhubpro.printing.SubmitRefusalVocabulary
 import com.mtolba.printerhubpro.printing.buildCanonicalPrintPlan
 import com.mtolba.printerhubpro.printing.resolveCapabilityState
 import com.mtolba.printerhubpro.printing.IppLayoutCapabilities
@@ -4955,10 +4956,23 @@ class FlutterFrontendActivity : FlutterActivity() {
         // 32.5: the refusal the review already decided is the refusal the send answers with, rather than a
         // second decision made here from the same list. It names every blocking finding and no warning, so
         // a low-toner note cannot read as the reason a job was stopped.
-        val planRefusal = review["refusal"] as? String
+        // 32.5: the review hands back the refusal as a reason key plus a param map, so this reads the map
+        // rather than a sentence and names every blocking finding the map carries, in its own order.
+        val planRefusal = review["refusal"] as? Map<*, *>
         if (planRefusal != null) {
+            val refusalReason = planRefusal["reason"] as? String ?: SubmitRefusalVocabulary.REASON
+            val refusalParams = (planRefusal["params"] as? Map<*, *>)
+                ?.entries?.mapNotNull { (k, v) -> (k as? String)?.let { it to (v as? String ?: "") } }
+                ?.toMap()
+                .orEmpty()
+            val refusalCodes = SubmitRefusalVocabulary.codesIn(refusalParams)
+            // The gate's own sentence when it is there, so a person reads a real sentence and not a code.
+            // If it is ever absent the refusal still names every blocking finding instead of going out bare.
+            val refusalText = review["refusalMessage"] as? String
+                ?: if (refusalCodes.isEmpty()) refusalReason
+                   else "$refusalReason: ${refusalCodes.joinToString(" | ")}"
             return mapOf("submitted" to false, "error" to "PRINT_SETTINGS_INCOMPATIBLE", "review" to review,
-                "message" to planRefusal)
+                "message" to refusalText)
         }
 
         val needsFiltering = session.pageSelectionSupported &&

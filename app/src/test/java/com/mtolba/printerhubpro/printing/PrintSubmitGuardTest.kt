@@ -15,7 +15,9 @@ import org.junit.Test
  * would leave the person with a dead button and no sentence.
  *
  * What this file proves about the wiring: DocumentPlanReviewTest reads the host source and asserts the
- * submit path answers with this gate's refusal, read before the plan is built. What neither file proves:
+ * submit path answers with the refusal the review decided, read before the plan is built. Since B0's
+ * vocabulary landed, the map decides and this gate's sentence is the message that goes with it. What
+ * neither file proves:
  * that a real submit was watched refusing on a device. That needs an instrumented submit carrying a
  * blocking finding.
  */
