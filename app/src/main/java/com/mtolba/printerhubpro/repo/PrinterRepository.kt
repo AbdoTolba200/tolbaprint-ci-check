@@ -3,6 +3,7 @@ package com.mtolba.printerhubpro.repo
 import com.mtolba.printerhubpro.printing.withStoredVerdictIfMissing
 import com.mtolba.printerhubpro.printing.JobSettingLimits
 import com.mtolba.printerhubpro.printing.JobSettingsRefused
+import com.mtolba.printerhubpro.printing.OfficeRefused
 import com.mtolba.printerhubpro.printing.IppLayoutCapabilities
 import com.mtolba.printerhubpro.printing.HeldJobsView
 import com.mtolba.printerhubpro.printing.JobSettingsRequest
@@ -4978,6 +4979,15 @@ class PrinterRepository(
                             payload = trackedPayload
                         )
                     }
+                    // 50.89: a submit the app itself refused never became a send. sendFileByProtocol throws
+                    // OfficeRefused for an Office file whose route is REFUSED, and nothing was transmitted, so
+                    // nothing here is a printer failure: no FAILED row, no tracking record marked failed, and
+                    // no IPP error code read out of text that was never the printer's answer. The refusal
+                    // travels back in the Result, where BridgeErrors.codeOf turns it into the code the screen
+                    // words - the way the guard's own refusals already go out.
+                    is OfficeRefused -> {
+                        logRefusal(submissionKey, submissionId, "submission refused before send: office reason=${cause.code}")
+                    }
                     else -> {
                         logPipeline(
                             submissionId,
@@ -5160,6 +5170,11 @@ class PrinterRepository(
                             fileSizeBytes = 0L,
                             payload = trackedPayload
                         )
+                    }
+                    // 50.89: the same throw site as the prepared-files path - sendFileByProtocol refuses an
+                    // Office file whose route is REFUSED - so the same rule holds here, for the same reason.
+                    is OfficeRefused -> {
+                        logRefusal(submissionKey, submissionId, "submission refused before send: office reason=${cause.code}")
                     }
                     else -> {
                         logPipeline(submissionId, "submission finished status=FAILED error=${cause.message ?: cause.javaClass.simpleName}")
