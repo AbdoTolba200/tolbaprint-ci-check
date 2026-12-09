@@ -270,21 +270,24 @@ for i in $(seq 1 6); do
   sleep 1
 done
 capture "${GITHUB_RUN_ID:-local}-01-printer-found" "the printer the app found, under its own name"
-ui tap-text "$SEED_PRINTER_NAME" > /dev/null 2>&1 || true
+# The printer's own screen is behind the card's actions menu, not behind the card. With a document loaded
+# the card's own tap advances the print journey into setup - that is the app's rule, in its own words:
+# "a printer tap inside the print journey must advance the flow" (discovery_results_screen.dart). Runs
+# 48322218671 and 48332000703 both captured Print setup for 05 for exactly that reason, and the first of
+# them was misread as a missed tap. So: open the card's actions menu and take Details.
+ui tap-desc "Printer actions" > /dev/null 2>&1 || true
 sleep 2
-# The printer's own screen is the one with the Supplies and Capabilities tabs, and it is what says the tap
-# opened it - not the fact that a tap was sent. Run 48322218671 showed why the retry has to be guarded: the
-# first tap opened the printer's screen, the tab labels were not found in the next dump (the box was loaded
-# enough that dumpsys timed out), and the blind retry tapped the same coordinates on the screen that had
-# already replaced the list - which walked into the print flow and captured Print setup for 05. So the tree
-# is re-read while waiting, and a second tap is sent only to a screen this step has positively identified as
-# the printer list, by its own "Discovered devices" heading (the search field is a hint and is not in the
-# dump). An unreadable dump is never evidence that the tabs are absent, and it never causes a tap.
+ui tap-text "Details" --exact > /dev/null 2>&1 || true
+# The Supplies and Capabilities tabs say the printer's screen opened - not the fact that a tap was sent.
+# A second attempt is made only on a screen this step has positively identified as the printer list, by
+# its own "Discovered devices" heading; an unreadable dump is never evidence that the tabs are absent.
 for i in $(seq 1 8); do
   _selectors_snapshot "$ARTIFACTS/ui-details.selectors.txt" || true
   if grep -qE "Supplies|المستهلكات" "$ARTIFACTS/ui-details.selectors.txt" 2>/dev/null; then break; fi
   if ui has-text "Discovered devices" > /dev/null 2>&1; then
-    ui tap-text "$SEED_PRINTER_NAME" > /dev/null 2>&1 || true
+    ui tap-desc "Printer actions" > /dev/null 2>&1 || true
+    sleep 1
+    ui tap-text "Details" --exact > /dev/null 2>&1 || true
   fi
   sleep 2
 done
