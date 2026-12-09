@@ -321,8 +321,12 @@ object RustNetBridge {
     /**
      * One printer mDNS found, in the engine's own terms. [txt] keeps the printer's strings in the
      * order it wrote them, because two records with the same key are not a map.
+     *
+     * This is the record the listener heard, before the plan merges anything. The merged view the
+     * mDNS plan builds is a different type, [MdnsService], and the two are kept apart on purpose:
+     * one is what arrived on 5353, the other is what the engine concluded from all of it.
      */
-    data class MdnsService(
+    data class MdnsServiceRecord(
         val serviceName: String,
         val serviceType: String,
         val hostAddress: String,
@@ -339,7 +343,7 @@ object RustNetBridge {
         val listened: Boolean,
         val ok: Boolean,
         val reason: String,
-        val services: List<MdnsService>
+        val services: List<MdnsServiceRecord>
     )
 
     /**
@@ -1367,7 +1371,7 @@ object RustNetBridge {
                 reason = "Rust mDNS run returned malformed JSON.",
                 services = emptyList()
             )
-        val services = mutableListOf<MdnsService>()
+        val services = mutableListOf<MdnsServiceRecord>()
         val array = obj.optJSONArray("services")
         if (array != null) {
             for (index in 0 until array.length()) {
@@ -1383,7 +1387,7 @@ object RustNetBridge {
                     }
                 }
                 services.add(
-                    MdnsService(
+                    MdnsServiceRecord(
                         serviceName = name,
                         serviceType = entry.optString("serviceType").trim(),
                         hostAddress = entry.optString("hostAddress").trim(),
