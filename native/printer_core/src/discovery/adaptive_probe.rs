@@ -148,6 +148,12 @@ pub enum AnswerContent {
     /// A bare status byte with no message: the whole of what the probe gets
     /// from an LPD-style service that will not say more. An answer that said
     /// nothing identifies nothing.
+    /// The LPD acknowledgement byte, read here and nowhere else.
+    ///
+    /// Decoding this byte in the app is what this boundary exists to stop: `PrinterNetworkTools.requireAck`
+    /// used to read it in Kotlin and the engine never saw it. The probe keeps it as an answer, and
+    /// `fingerprint::signals_from_probe` is what turns it into a signal, so a second reader outside the
+    /// engine would be a second rule about what the byte means.
     LpdAck(u8),
     /// HTTP body text naming a printer model.
     WebPageModelText(String),

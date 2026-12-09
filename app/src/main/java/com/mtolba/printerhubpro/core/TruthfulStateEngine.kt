@@ -70,6 +70,11 @@ object TruthfulStateEngine {
         val capabilitiesJson = JSONObject().apply {
             put("copiesSupported", merged.capabilities.copiesSupported)
             val copiesRaw = merged.capabilities.copiesSupported
+            // This block is the only writer of ippCopiesSupported, ippCopiesSupportedRaw and
+            // ippCopiesSupportedMax. A second producer used to sit in PrinterRepository
+            // (mergeCapabilitiesWithIppCopies) and was deleted: two writers of keys that are live is how
+            // a screen ends up showing a value another screen never set. A second producer is only
+            // justified if this one stops running.
             put("ippCopiesSupported", copiesRaw.isNotBlank() && !copiesRaw.equals("NOT_REPORTED", true))
             put("ippCopiesSupportedRaw", copiesRaw)
             val copiesMax = copiesRaw.substringAfter('-', "").trim().toIntOrNull()
