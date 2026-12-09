@@ -29,6 +29,7 @@ pub mod fingerprint;
 pub mod fingerprint_answers;
 pub mod fingerprint_bridge;
 pub mod mdns;
+pub mod mdns_wire;
 pub mod network_scanner;
 pub mod network_trust;
 pub mod port_prober;
