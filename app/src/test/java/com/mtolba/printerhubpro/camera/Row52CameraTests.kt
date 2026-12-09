@@ -16,12 +16,6 @@ private class FakeStore : DeviceModelStore {
 
 private fun cand(id: String, c: Float, exact: Boolean = true) = ModelCandidate(id, "name-$id", c, "img-$id", exact)
 
-class Row52_10PhotographDeviceTest {
-    @Ignore("needs a device camera and a real printer in view")
-    @Test
-    fun cameraCapturesDevice() {}
-}
-
 /**
  * Row 52.11 (model from photo): photograph the device, then match it and show the best three candidates
  * with a confidence for each. These tests cover the top three and the confidence range. Filed before
