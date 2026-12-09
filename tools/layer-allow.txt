@@ -1,0 +1,41 @@
+# What the layer boundary allows today, and why. Read by tools/check-layers.py.
+#
+# Format: path | rules | kind | reason
+#   path    one file, relative to the repository root. No prefixes, no globs: a new file is never
+#           covered by an old entry.
+#   rules   comma-separated rule ids, or * for every rule that fires on that file.
+#   kind    debt        work the migration has not moved yet; the reason names the item that does
+#           exception   justified permanently; the reason says why the split allows it
+#   reason  one line. For debt, name the item. For an exception, name the reason.
+#
+# An entry that matches nothing fails the check: the list cannot outlive its reasons, and it
+# shrinks by itself as each site moves. The list must never grow except with new debt that a
+# reviewer sees in a diff, and every debt line names the item that deletes it.
+#
+# The charter is docs/LAYERS.md.
+
+# --- debt on the migration list main set, in its order ------------------------------------------
+app/src/main/java/com/mtolba/printerhubpro/network/PrinterNetworkTools.kt | kotlin-socket, kotlin-http, kotlin-protocol-bytes | debt | items 1-4: the framing, model and port call sites swap after the print gate closes, and the socket, ICMP and DNS test probes are item 4
+app/src/main/java/com/mtolba/printerhubpro/network/ThermalPrint.kt | kotlin-protocol-bytes | debt | item 1: the builders are already in thermal.rs, the call site swaps after the print gate closes
+app/src/main/java/com/mtolba/printerhubpro/scan/EslScanPlan.kt | kotlin-protocol-bytes | debt | the eSCL item: the ScanSettings document is still assembled here rather than from escl.rs scan_settings_xml
+app/src/main/java/com/mtolba/printerhubpro/scan/EslScanTransport.kt | kotlin-http, kotlin-protocol-bytes | debt | the eSCL item: the scan job drives POST /eSCL/ScanJobs and NextDocument over its own HTTP; escl.rs run_scan_job already does the job
+app/src/main/java/com/mtolba/printerhubpro/intake/PrinterTestRunner.kt | kotlin-socket | debt | item 4: the Socket, ICMP and DNS connection test opens its own socket instead of asking the engine
+app/src/main/java/com/mtolba/printerhubpro/core/MdnsDiscovery.kt | kotlin-nsd | debt | item 6: NsdManager does the mDNS wire work until mdns.rs has its own listener
+app/src/main/java/com/mtolba/printerhubpro/network/DiscoveryProbeGuard.kt | kotlin-protocol-bytes | debt | item 7: the allowed probe bytes are a second copy of probe_guard.rs, kept until main rules which side is authoritative
+app/src/main/java/com/mtolba/printerhubpro/network/PjlIdentityReader.kt | kotlin-protocol-bytes | debt | the "@PJL INFO ID" request text is built here; the read and the reply parse are the engine's already, the request bytes move with item 4
+
+# --- debt the ruling covers and the migration list has not reached yet --------------------------
+app/src/main/java/com/mtolba/printerhubpro/network/UrlPrintFetcher.kt | kotlin-socket, kotlin-http | debt | not scheduled: fetching a link to print is a network read in Kotlin; the ruling puts it in the engine
+app/src/main/java/com/mtolba/printerhubpro/faults/web/HttpDocFetcher.kt | kotlin-socket, kotlin-http | debt | not scheduled: the same link fetch, second copy for the faults path
+app/src/main/java/com/mtolba/printerhubpro/core/OnlinePrinterIdentityResolver.kt | kotlin-http | debt | not scheduled: the online identity lookup is a network read in Kotlin
+app/src/main/java/com/mtolba/printerhubpro/core/catalog/CatalogHttp.kt | kotlin-http | debt | not scheduled: catalog downloads are HTTP from Kotlin
+app/src/main/java/com/mtolba/printerhubpro/repo/DeviceIconSources.kt | kotlin-http | debt | not scheduled: device icons are fetched over HTTP from Kotlin
+app/src/main/java/com/mtolba/printerhubpro/flutter/PrinterVisualProfileBuilder.kt | kotlin-http | debt | not scheduled: the visual profile fetches over HTTP from Kotlin
+app/src/main/java/com/mtolba/printerhubpro/ui/components/Common.kt | kotlin-http | debt | not scheduled: a Compose component fetches over HTTP itself, which is the worst place for it
+app/src/main/java/com/mtolba/printerhubpro/ai/AnthropicAiProvider.kt | kotlin-http | debt | not scheduled: the AI layer's own HTTP; the ruling puts network in the engine, the AI layer is a separate decision
+app/src/main/java/com/mtolba/printerhubpro/ai/GeminiAiProvider.kt | kotlin-http | debt | not scheduled: the AI layer's own HTTP, same note as the Anthropic provider
+app/src/main/java/com/mtolba/printerhubpro/ai/OpenAiCompatibleAiProvider.kt | kotlin-http | debt | not scheduled: the AI layer's own HTTP, same note as the Anthropic provider
+flutter_ui/lib/src/bridge/tolba_bridge.dart | dart-port-decision | debt | not scheduled: the protocol label is derived from a port number in Dart; the engine's port_plan prior already answers that question
+
+# --- exceptions: the split itself names these ------------------------------------------------
+app/src/main/java/com/mtolba/printerhubpro/core/web/LocalWebServiceBackend.kt | kotlin-socket | exception | the local web service is named as Kotlin's own in the split: it serves the phone's console to the LAN, and it is the one socket Kotlin keeps

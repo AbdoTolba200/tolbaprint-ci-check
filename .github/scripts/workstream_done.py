@@ -66,6 +66,15 @@ WORKSTREAMS = [
         "done": "python3 -m unittest discover in tools/printer-sim exits 0",
     },
     {
+        "job": "layer-boundary",
+        "name": "The layer boundary",
+        "done": "tools/check-layers.py --selftest proves every rule still fires and that comments do "
+                "not trip it, and tools/check-layers.py exits 0 over every production Kotlin and Dart "
+                "file: no Kotlin socket, HTTP request, NsdManager or protocol bytes outside the "
+                "allowlist, and no Dart protocol bytes or port decision. The allowlist is debt, and an "
+                "entry that matches nothing fails the same check, so it cannot outlive its reason",
+    },
+    {
         "job": "workflow-lint",
         "name": "Workflow lint",
         "done": "actionlint 1.7.7 lints every file under .github/workflows with no error, which is "

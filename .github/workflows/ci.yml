@@ -748,6 +748,24 @@ jobs:
         # reports no result. rc=124 at least says the walk ran out of time.
         run: timeout 1800 python3 -m tolbaprint_sim.selftest
 
+  # The owner's rule of 13:07 on 9 Dec 2026: each language does one job, and the separation is real.
+  # docs/LAYERS.md is the charter; this job is what makes it true. It reads the production sources of
+  # both layers and refuses a Kotlin socket, HTTP request, NsdManager or protocol byte stream, and a
+  # Dart file that carries protocol vocabulary or decides a port. tools/layer-allow.txt is the debt,
+  # one file per line with the item that deletes it, and an entry that matches nothing fails the
+  # check too - so the list shrinks by itself and cannot outlive its reasons.
+  layer-boundary:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # The check is a source scan, so a rule that quietly stopped matching would report green for
+      # ever. This proves every rule still fires on a line that breaks it, that a comment naming a
+      # token does not trip it, and that a "//" inside a string does not swallow the rest of a line.
+      - name: The rules still fire, and comments still do not
+        run: python3 tools/check-layers.py --selftest
+      - name: The layer boundary
+        run: python3 tools/check-layers.py
+
   # A workflow file is the only file in this tree whose mistakes no test in the tree can catch: nothing
   # runs .github/workflows/*.yml until GitHub runs it, and a bad one fails before a single step starts.
   # That is what happened on 7 Dec 2026, when the rig's start step was given an argument its script never
@@ -820,6 +838,7 @@ jobs:
       - kotlin-compile
       - android-unit-tests
       - python-tests
+      - layer-boundary
       - workflow-lint
     if: always()
     steps:
