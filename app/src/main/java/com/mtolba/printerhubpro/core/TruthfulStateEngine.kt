@@ -70,6 +70,10 @@ object TruthfulStateEngine {
         val capabilitiesJson = JSONObject().apply {
             put("copiesSupported", merged.capabilities.copiesSupported)
             val copiesRaw = merged.capabilities.copiesSupported
+            // The only writer of these three keys. PresetValidator and PrintFlowModels read them,
+            // and a second producer used to exist in PrinterRepository (mergeCapabilitiesWithIppCopies)
+            // until it was deleted as dead code: if a field here looks wrong, this is the one place
+            // that decides it, not one of two.
             put("ippCopiesSupported", copiesRaw.isNotBlank() && !copiesRaw.equals("NOT_REPORTED", true))
             put("ippCopiesSupportedRaw", copiesRaw)
             val copiesMax = copiesRaw.substringAfter('-', "").trim().toIntOrNull()
