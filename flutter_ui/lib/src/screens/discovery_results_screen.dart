@@ -414,11 +414,17 @@ class _DiscoveryResultsScreenState extends State<DiscoveryResultsScreen> {
                     ),
               ),
             ),
-            IconButton(
-              tooltip: l10n.refreshSearch,
-              onPressed: _scanStarting ? null : _startScan,
-              icon: const Icon(Icons.refresh_rounded),
-              visualDensity: VisualDensity.compact,
+            // 48dp square: the tap-target floor is a floor, not a style note,
+            // and a compact icon button fell under it.
+            SizedBox(
+              width: 48,
+              height: 48,
+              child: IconButton(
+                tooltip: l10n.refreshSearch,
+                onPressed: _scanStarting ? null : _startScan,
+                icon: const Icon(Icons.refresh_rounded),
+                padding: EdgeInsets.zero,
+              ),
             ),
           ],
         );

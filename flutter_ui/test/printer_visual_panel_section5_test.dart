@@ -223,8 +223,14 @@ void main() {
     );
     await _pumpPanel(tester, printer);
 
-    // Either the representative badge or the general-art note must say so.
-    expect(find.textContaining('تمثيلي'), findsWidgets);
+    // Either the representative badge or the caption must say the picture is
+    // not a photograph of this model. The wording changes when the photo path
+    // lands; what must hold is that the drawing never passes itself off as one.
+    expect(
+      find.textContaining('تمثيلي').evaluate().isNotEmpty ||
+          find.textContaining('رسم توضيحي للموديل').evaluate().isNotEmpty,
+      isTrue,
+    );
     // The representative path does not invent markers for components it cannot place.
     expect(find.byTooltip('درج الإخراج'), findsNothing);
     expect(find.byTooltip('وحدة الصيانة'), findsNothing);
