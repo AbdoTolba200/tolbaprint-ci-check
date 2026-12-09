@@ -4884,9 +4884,9 @@ class FlutterFrontendActivity : FlutterActivity() {
             call.argument<Boolean>(FlutterUiBridgeContract.ARG_PLAN_NEEDS_CONFIRMATION) == true
 
         // 38.21: the answer the screen recorded to the office text-route question. Null when Dart did not send
-        // it, which is not false: the repository's OfficePrintPlan.textAnswerFrom falls back to the plan's own
-        // confirmation, because today the only consent that exists is the person pressing print. The ask row
-        // (38.21's screen half) replaces that with a real answer, and then the argument is always present.
+        // it, which is not false and is no longer a fallback: absent means the app has no answer to send, and
+        // the engine refuses a text route that carries no answer (50.91). The screen always sends a real
+        // boolean, so the asking path is unaffected.
         val officeTextApproved =
             call.argument<Boolean>(FlutterUiBridgeContract.ARG_OFFICE_TEXT_APPROVED)
 

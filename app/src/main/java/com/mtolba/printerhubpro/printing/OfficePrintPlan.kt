@@ -166,17 +166,19 @@ object OfficePrintPlan {
         officeTextApproved && planConfirmed
 
     /**
-     * 38.21: the answer a submit carries when its argument is absent.
+     * 38.21 / 50.91: the answer a submit carries, and nothing standing in for one.
      *
-     * DELIBERATE AND TEMPORARY. Today the only consent that exists is pressing print on the plan, so an
-     * absent argument falls back to [planConfirmed] and the gate is behaviourally "the plan was confirmed".
-     * The ask row (text-route ask on the confirm screen, with a recorded answer the send reads) replaces
-     * this with a real answer; when it lands the argument is always present and this fallback never fires.
-     * What the fallback buys today is the seam and the refusal, tested, so that landing the ask is one line
-     * at the source rather than a new gate.
+     * This used to read the other way round. An absent argument fell back to [planConfirmed], which made the
+     * gate behaviourally "the plan was confirmed", so a path that never showed the question printed the
+     * extracted text in place of the file. The ask has landed - the confirm screen sends the answer as true or
+     * false - so the fallback has no caller left that needs it, and one that must not have it: a submit with
+     * no answer is a submit nobody asked, and the text route it reaches is refused.
+     *
+     * [planConfirmed] stays in the signature because it is the second condition in [textRouteApproved] - a
+     * plan nobody confirmed prints nothing either way - and never a substitute for the answer.
      */
     fun textAnswerFrom(officeTextApproved: Boolean?, planConfirmed: Boolean): Boolean =
-        officeTextApproved ?: planConfirmed
+        officeTextApproved ?: false
 
     /** document-format-supported values stored from a real answer; empty when the printer never said. */
     fun advertisedFormats(capabilitiesJson: String): List<String> {

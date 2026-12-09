@@ -15,11 +15,11 @@ import java.util.zip.ZipOutputStream
  * 38.21, the hard gate: a text route that asked for the user's answer prints nothing until that answer
  * exists.
  *
- * The answer is the submit argument officeTextApproved, resolved by [OfficePrintPlan.textAnswerFrom] (absent
- * falls back to the plan's confirmation, deliberately and temporarily - see that function) and combined with
- * the confirmation by [OfficePrintPlan.textRouteApproved]. The live paths that already showed a person this
- * document as text pass the answer explicitly: reprint, a recovery part, and the web/legacy submit. The dead
- * favourites path passes nothing and stays refused.
+ * The answer is the submit argument officeTextApproved, resolved by [OfficePrintPlan.textAnswerFrom] (an
+ * absent answer is no answer - see that function) and combined with the confirmation by
+ * [OfficePrintPlan.textRouteApproved]. The live paths that already showed a person this document as text pass
+ * the answer explicitly: reprint, a recovery part, and the web/legacy submit. Every other path passes nothing
+ * and is refused, which is the row's rule rather than a regression.
  *
  * Being plain about the limit: these cases drive the decision the send makes, from the answers those paths
  * supply. They do not execute the repository methods themselves (Android), so a later change to what a path
@@ -93,8 +93,10 @@ class Row38_21OfficeTextApprovalTest {
     }
 
     @Test
-    fun `an absent argument falls back to the plan's confirmation`() {
-        assertTrue(carried(argument = null, planConfirmed = true))
+    fun `an absent argument is not an answer, and the text route is refused`() {
+        // 50.91: this used to fall back to the plan's confirmation, which is how a submit that never showed
+        // the question printed the extracted text. No answer now means no answer.
+        assertFalse(carried(argument = null, planConfirmed = true))
         assertFalse(carried(argument = null, planConfirmed = false))
     }
 
