@@ -243,6 +243,25 @@ sealed class JobSettingsCheck {
 private const val NO_PROTOCOL_KNOWN_MESSAGE =
     "No print protocol is known for this printer (it reported none of IPP, RAW or LPD). Refresh the printer or choose a protocol manually."
 
+/**
+ * 34.1: the one identity a submitted job carries.
+ *
+ * The journal entry, the job row and the IPP tracking record are all keyed by this string. When a send
+ * was journaled, that is the submission key [JobCheckpointJournal] wrote it under; a path with no
+ * journal key falls back to the transport's own submission id, which is all it has.
+ *
+ * Why this exists as one function rather than two call sites: gate run 48239775713 printed the document
+ * (Print-Job accepted id=100, successful-ok) and the app's own record never said so. The tracking record
+ * was keyed by the transport's submission id while the job row was keyed by a fresh JOB_TRACE id, so
+ * reconcileLiveJobs found no tracking record for the row, issued no Get-Job-Attributes, and the journal
+ * stayed ACCEPTED for 150 polls. Two ids that are "reconciled" by a second lookup produce a job that
+ * completes by accident; one key produces a job whose every state can be explained.
+ */
+internal object IppJobIdentity {
+    fun keyOf(submissionKey: String, submissionId: String): String =
+        submissionKey.trim().ifBlank { submissionId.trim() }
+}
+
 class PrinterRepository(
     private val context: Context,
     // S-1 (spec §22): every authPassword write passes through this vault before
@@ -5941,9 +5960,13 @@ class PrinterRepository(
          */
         submissionKey: String = ""
     ) {
-        val traceId = payload.requestTraceId.ifBlank { nextSubmissionId("JOB_TRACE") }
+        // One identity: when this send was journaled the row carries the same key the journal entry and
+        // the tracking record use, so the poll that runs from the live-status service reaches the
+        // tracking record from the row alone. A path with no journal key keeps its request trace.
+        val pipelineTrace = payload.requestTraceId.ifBlank { nextSubmissionId("JOB_TRACE") }
+        val traceId = IppJobIdentity.keyOf(submissionKey, pipelineTrace)
         // 6.3/32.3: when the scaling ladder substituted a mode, the row says so in the app's own words.
-        val planSentence = takeIppPlanSentence(traceId)
+        val planSentence = takeIppPlanSentence(pipelineTrace)
         fun withPlanSentence(base: String): String = if (planSentence.isBlank()) base else "$base $planSentence"
         // 34.1: the same classifier the send dispatch used, on the same printer row.
         val transport = printer.jobTransport()
@@ -6943,6 +6966,10 @@ class PrinterRepository(
                             needs = needs,
                             groupKey = groupKey,
                             partIndex = partIndex,
+                            // 34.4: the printer's own handle for this job, from the tracking record the
+                            // transport wrote under this same key. The journal records it, and the poll
+                            // that follows asks the device about exactly that id.
+                            acceptedJobId = { peekIppJobTracking(key)?.jobId?.toString().orEmpty() },
                             onProceed = {
                                 // RUNNING on evidence, not on intent: this runs after markSending, so the
                                 // job really is on its way out. takeNext starts the printer's next queued
@@ -8039,7 +8066,10 @@ class PrinterRepository(
         /** 34.1: the journal's key for this submission, so the poll can move the checkpoint on printer evidence. */
         submissionKey: String = ""
     ) {
-        if (jobId <= 0 || submissionId.isBlank()) return
+        // 34.1: the one identity this job is known by - the key the journal and the row use. The
+        // transport's submission id is only the fallback for a send that was never journaled.
+        val trackingKey = IppJobIdentity.keyOf(submissionKey, submissionId)
+        if (jobId <= 0 || trackingKey.isBlank()) return
         // A poll dials this host. Recording a value that is not an address would move the poll onto a
         // host that cannot answer, so a submission with no usable answer host is not tracked at all,
         // and the absence is logged here instead of being found later as a job that never moves.
@@ -8050,7 +8080,7 @@ class PrinterRepository(
         }
         synchronized(ippJobTrackingLock) {
             pruneIppJobTrackingLocked(System.currentTimeMillis())
-            ippJobTrackingByTrace[submissionId] = IppJobTrackingInfo(
+            ippJobTrackingByTrace[trackingKey] = IppJobTrackingInfo(
                 jobId = jobId,
                 submissionKey = submissionKey,
                 host = trackedHost,
@@ -8067,7 +8097,7 @@ class PrinterRepository(
         }
         logPipeline(
             submissionId,
-            "ipp job tracking captured printerJobId=$jobId endpoint=${endpoint.host}:${endpoint.port}${endpoint.path} polling=candidate"
+            "ipp job tracking captured printerJobId=$jobId endpoint=${endpoint.host}:${endpoint.port}${endpoint.path} key=$trackingKey polling=candidate"
         )
     }
 

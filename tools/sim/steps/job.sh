@@ -46,7 +46,7 @@ journal_json() {
 # One adb call and one parse per poll: "stage|jobId|the line a person reads".
 journal_snapshot() {
   journal_json | python3 -c '
-import json, sys
+import datetime, json, sys
 raw = sys.stdin.read().strip()
 if not raw:
     print("none||no journal file yet")
@@ -66,10 +66,17 @@ for reply in (newest.get("acceptanceReplies") or []):
         job = reply["printerJobId"]
 progress = newest.get("progress") or {}
 pages = (progress.get("copies") or 0) * (progress.get("pagesPerCopy") or 0)
-print("%s|%s|stage=%s job=%s evidence=%s submitted=%s units=%s/%s detail=%s" % (
-    newest.get("stage", ""), job, newest.get("stage", ""), job or "-",
+accepted = ""
+for reply in (newest.get("acceptanceReplies") or []):
+    if reply.get("printerJobId"):
+        accepted = reply["printerJobId"]
+at = newest.get("updatedAtMs") or 0
+atiso = datetime.datetime.fromtimestamp(at / 1000.0).strftime("%H:%M:%S") if at else "-"
+detail = (newest.get("detail") or "").replace("|", "/")
+print("%s|%s|stage=%s job=%s acceptedAs=%s at=%s evidence=%s submitted=%s units=%s/%s detail=%s|%s|%s" % (
+    newest.get("stage", ""), job, newest.get("stage", ""), job or "-", accepted or "-", atiso,
     newest.get("evidenceSource") or "-", "yes" if newest.get("submittedAtMs") else "no",
-    progress.get("lastConfirmedUnit", 0), pages or "-", (newest.get("detail") or "-")[:70]))
+    progress.get("lastConfirmedUnit", 0), pages or "-", detail[:70], atiso, detail))
 '
 }
 
@@ -81,7 +88,7 @@ print("%s|%s|stage=%s job=%s evidence=%s submitted=%s units=%s/%s detail=%s" % (
 # sides.
 poll_job_states() {
   local step="$1" seconds="${2:-300}" i stage jid appline dev line last=""
-  local saw=0 printing=0 polls=0 unreachable=0
+  local saw=0 printing=0 polls=0 unreachable=0 laststage=""
   local out="$ARTIFACTS/job-states.txt"
   # The device column has to answer before this row can mean anything. A run whose device never answered
   # is not a green and it is not a red about the app either: it is a harness that cannot see the printer.
@@ -98,12 +105,22 @@ unreachable from here." ;;
   esac
   : > "$out"
   for i in $(seq 1 "$seconds"); do
-    IFS='|' read -r stage jid appline <<< "$(journal_snapshot)"
+    IFS='|' read -r stage jid appline atiso evid <<< "$(journal_snapshot)"
     dev=$(python3 "$HERE/../device-state.py" "$SIM_DEVICE_HOST" "$SIM_PORT" "$jid" 2>&1) || true
     # "no answer" is the harness failing to reach the device, never the device holding no job. It is
     # counted so a run whose device column never answered cannot be read as evidence about the printer.
     case "$dev" in "device: no answer"*) unreachable=$((unreachable + 1)) ;; esac
-    line="t=${i} journal[$appline] device[$dev]"
+    # The device column names the id it asked about: a line that says "the device holds nothing" has to
+    # say which job it asked for, or it cannot be told apart from a question nobody asked.
+    line="t=${i} journal[$appline] device[asked=${jid:-none} $dev]"
+    # A transition is a row of its own: the state, the moment the journal recorded it, and the sentence
+    # the record rests on. Main, 08:38: the states come from the device's answers, so the evidence that
+    # moved the record has to be readable beside the state it produced.
+    if [ "$stage" != "$laststage" ] && [ -n "$stage" ]; then
+      laststage="$stage"
+      record "$step-transition-$(printf '%s' "$stage" | tr 'A-Z' 'a-z')" PASS \
+        "the journal moved to $stage at $atiso, resting on: $(printf '%s' "$evid" | cut -c1-220)"
+    fi
     polls=$((polls + 1))
     printf '%s\n' "$line" >> "$out"
     if [ "$line" != "$last" ]; then

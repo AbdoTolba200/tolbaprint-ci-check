@@ -37,6 +37,11 @@ suspend fun <T> JobCheckpointJournal.runJournaled(
     groupKey: String? = null,
     /** 36.4: this part's position inside [groupKey]. */
     partIndex: Int? = null,
+    /**
+     * 34.4: the printer's own handle for this job, read after the block ran. Empty when the transport
+     * answered without one: the ACCEPTED entry then records no id, and nothing is invented to fill it.
+     */
+    acceptedJobId: () -> String = { "" },
     block: suspend () -> Result<T>
 ): Result<T> {
     when (begin(key, printerId, groupKey, partIndex)) {
@@ -89,7 +94,7 @@ suspend fun <T> JobCheckpointJournal.runJournaled(
             // over showed as finished. Completion is recorded only from evidence that the printer
             // actually finished it - markCompletedConfirmed - and an accepted job stays resumable
             // until that evidence arrives.
-            markAccepted(key)
+            markAccepted(key, printerJobId = acceptedJobId(), source = "IPP_PRINT_JOB_RESPONSE")
         },
         onFailure = { e ->
             if (e is PrintOutcomeUncertainException) markUncertain(key, e.message ?: "Uncertain outcome")
