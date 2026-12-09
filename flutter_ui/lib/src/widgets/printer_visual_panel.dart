@@ -385,7 +385,7 @@ class PrinterVisualPanel extends StatefulWidget {
   State<PrinterVisualPanel> createState() => _PrinterVisualPanelState();
 }
 
-class _PrinterVisualPanelState extends State<PrinterVisualPanel> {
+class _PrinterVisualPanelState extends State<PrinterVisualPanel> with SingleTickerProviderStateMixin {
   String? _selectedPviComponentId;
   ComponentHotspotVm? _activeHotspot;
 
@@ -400,6 +400,47 @@ class _PrinterVisualPanelState extends State<PrinterVisualPanel> {
   /// it waits for one: a record reading "Open Icecat, checked 2026-12-09" under an empty frame is a claim about a
   /// photograph nobody can see, which is the same defect as a drawing standing in for one.
   final ValueNotifier<bool> _photoPainted = ValueNotifier<bool>(false);
+
+  /// The bound on "not painted yet". It is measured in frames, not wall-clock time: a controller advances only while
+  /// the engine is drawing, so the bound measures whether anything is happening rather than how patient the machine
+  /// is, and a test can pump past it deliberately. When it expires the frame stops waiting and says the picture
+  /// arrived and could not be shown, which is a fact a person can read instead of an empty box with no exit.
+  late final AnimationController _photoDeadline = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 6),
+  )..addStatusListener((status) {
+      if (status == AnimationStatus.completed && mounted && !_photoPainted.value) {
+        setState(() => _photoGaveUp = true);
+      }
+    });
+
+  bool _photoGaveUp = false;
+
+  /// True when this profile asks the frame to draw a picture at all.
+  bool get _expectsPhoto {
+    final image = widget.profile?.image;
+    if (image == null) return false;
+    return (image.localPath?.isNotEmpty ?? false) || (image.remoteUrl?.isNotEmpty ?? false);
+  }
+
+  void _armPhotoDeadline() {
+    if (!_expectsPhoto || _photoPainted.value || _photoGaveUp) {
+      if (_photoDeadline.isAnimating) _photoDeadline.stop();
+      return;
+    }
+    if (!_photoDeadline.isAnimating) _photoDeadline.forward(from: 0);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _photoPainted.addListener(_onPhotoPainted);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _armPhotoDeadline());
+  }
+
+  void _onPhotoPainted() {
+    if (_photoPainted.value && _photoDeadline.isAnimating) _photoDeadline.stop();
+  }
 
   void _notePhotoPainted() {
     if (_photoPainted.value) return;
@@ -416,11 +457,15 @@ class _PrinterVisualPanelState extends State<PrinterVisualPanel> {
     final now = widget.profile?.image;
     if (before?.localPath != now?.localPath || before?.remoteUrl != now?.remoteUrl) {
       _photoPainted.value = false;
+      _photoGaveUp = false;
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _armPhotoDeadline());
   }
 
   @override
   void dispose() {
+    _photoPainted.removeListener(_onPhotoPainted);
+    _photoDeadline.dispose();
     _photoPainted.dispose();
     super.dispose();
   }
@@ -456,6 +501,7 @@ class _PrinterVisualPanelState extends State<PrinterVisualPanel> {
           showApproximateBadge: approximate,
           photoPainted: _photoPainted,
           onPhotoPainted: _notePhotoPainted,
+          photoGaveUp: _photoGaveUp,
           onComponentTap: (component) {
             setState(() => _selectedPviComponentId = component.id);
             PviComponentSheet.show(context, component, modelProfile: modelProfile);
@@ -739,6 +785,7 @@ class _PviCanvas extends StatelessWidget {
     required this.onComponentTap,
     required this.photoPainted,
     required this.onPhotoPainted,
+    required this.photoGaveUp,
   });
 
   final VisualProfileVm profile;
@@ -749,6 +796,9 @@ class _PviCanvas extends StatelessWidget {
   /// True once this frame has painted a photograph, so the record under it describes something on the screen.
   final ValueNotifier<bool> photoPainted;
   final VoidCallback onPhotoPainted;
+
+  /// The bound expired: the picture was asked for and never arrived on the screen.
+  final bool photoGaveUp;
 
   /// 46.1 plus the owner's 2026-12-09 decision: the frame holds a photograph of the model, or it says what we did not
   /// get. The host decides whether it can vouch for a picture; the rules in [decidePrinterPhoto] then refuse anything
@@ -913,6 +963,12 @@ class _PviCanvas extends StatelessWidget {
       placeholderId: profile.image?.placeholder,
     );
     final decodePx = _pviCanvasDecodePx(context);
+
+    // The picture was asked for and the bound expired without a frame: the frame stops waiting and says so, in the
+    // app's own words, instead of leaving a box that reads as "still loading" forever.
+    if (photoGaveUp) {
+      return const _NoPhotoSlot(placeholderId: 'photo_unshowable');
+    }
 
     if (!kIsWeb && photo.localPath != null) {
       return Image.file(
@@ -2996,6 +3052,9 @@ class _NoPhotoSlot extends StatelessWidget {
     final id = (placeholderId ?? '').toLowerCase();
     if (id.contains('unreachable') || id.contains('could_not') || id.contains('failed')) {
       return l10n?.catalogueUnreachable ?? 'تعذّر الوصول إلى الكتالوج، فلا نعرف إن كانت هناك صورة.';
+    }
+    if (id.contains('unshowable') || id.contains('could_not_show')) {
+      return l10n?.photoUnshowable ?? 'وصلت الصورة، لكن التطبيق لم يستطع عرضها.';
     }
     if (id.contains('no_catalogue') || id.contains('no_catalog') || id.contains('not_found')) {
       return l10n?.noCatalogueAnswer ?? 'بحثنا في الكتالوج ولا توجد صورة لهذا الطراز.';

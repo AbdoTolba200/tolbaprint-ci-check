@@ -245,8 +245,10 @@ class _SavedPrintersScreenState extends State<SavedPrintersScreen> {
           return const SizedBox(height: 12);
         case 4:
           // Sections with honest counts baked into the labels.
+          // Wrap, not a horizontal scroller: with three labelled counts the row is wider than a phone in Arabic,
+          // and a scroller cut the last pill in half at the screen edge. Wrapping keeps every count readable.
           return PillSelector<String>(
-            scrollable: true,
+            scrollable: false,
             value: _section,
             onSelected: (key) => setState(() => _section = key),
             items: [_sectionDefault, _sectionFavorites, _sectionAll]
@@ -328,6 +330,12 @@ class _SavedPrintersScreenState extends State<SavedPrintersScreen> {
             },
             actions: _cardActions,
             busy: _busyPrinterIds.contains(printer.id),
+            // Row 50.60: Print is the card's primary action; the body still opens the printer.
+            onPrint: () {
+              widget.bridge.selectPrinter(printer.id);
+              final go = widget.setSection;
+              if (go != null) go(AppSection.printSource);
+            },
           ),
         );
       }

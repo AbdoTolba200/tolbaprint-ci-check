@@ -379,6 +379,49 @@ void main() {
     expect(find.text('100%'), findsNothing);
   });
 
+  testWidgets('a picture that never arrives stops being waited for', (tester) async {
+    // The exit the frame did not have: a file that is not there, a fetch that returns something that is not an image,
+    // a decoder that refuses it. Before the bound the frame waits in silence; after it, the frame says the picture
+    // arrived and could not be shown, which is a different fact from every other absence on this panel.
+    await tester.pumpWidget(panel(
+      printer(),
+      profile: profileWith({
+        'localPath': '/nonexistent/never-decodes.png',
+        'source': 'official',
+        'showImage': true,
+        'sourceTitle': 'Open Icecat',
+      }),
+    ));
+    await tester.pump();
+    // Still inside the bound: the frame waits, and it claims nothing.
+    expect(find.textContaining('لم يستطع عرضها'), findsNothing);
+
+    // Past the bound, measured in frames the engine actually drew.
+    await tester.pump(const Duration(seconds: 7));
+    await tester.pump();
+    expect(find.textContaining('لم يستطع عرضها'), findsOneWidget);
+    // The record described a picture nobody can see, so it is gone with it.
+    expect(find.byKey(const Key('printer-photo-provenance')), findsNothing);
+  });
+
+  testWidgets('a picture that does arrive is never called unshowable', (tester) async {
+    final path = await primePhoto(tester, 1200);
+    await tester.pumpWidget(panel(
+      printer(),
+      profile: profileWith({
+        'localPath': path,
+        'source': 'official',
+        'showImage': true,
+        'sourceTitle': 'Open Icecat',
+      }),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 7));
+    await tester.pump();
+    expect(find.textContaining('لم يستطع عرضها'), findsNothing);
+    expect(find.byKey(const Key('printer-photo-provenance')), findsOneWidget);
+  });
+
   testWidgets('the two absences are two sentences, not one', (tester) async {
     // The catalogue answered and has nothing for this model.
     await tester.pumpWidget(panel(

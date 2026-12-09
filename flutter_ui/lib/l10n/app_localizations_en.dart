@@ -1710,6 +1710,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'We got no answer about a photo of this model, so we do not know whether one exists.';
 
   @override
+  String get photoUnshowable =>
+      'The picture arrived, but the app could not show it.';
+
+  @override
   String get noModelPhoto => 'No verified photo of this model';
 
   @override
@@ -1834,6 +1838,17 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get printerMenuUnsetDefault => 'Unset default printer';
+
+  @override
+  String get pcPrint => 'Print';
+
+  @override
+  String get pcPrintOffline =>
+      'This printer is offline, so nothing is sent to it.';
+
+  @override
+  String get pcPrintNotReady =>
+      'The printer has not reported that it is ready, so nothing is sent to it.';
 
   @override
   String get printerMenuDelete => 'Delete printer';

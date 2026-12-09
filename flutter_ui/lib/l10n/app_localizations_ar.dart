@@ -1690,6 +1690,9 @@ class AppLocalizationsAr extends AppLocalizations {
       'لم يصلنا جواب عن صورة هذا الطراز، فلا نعرف إن كانت هناك صورة.';
 
   @override
+  String get photoUnshowable => 'وصلت الصورة، لكن التطبيق لم يستطع عرضها.';
+
+  @override
   String get noModelPhoto => 'لا توجد صورة موثّقة لهذا الطراز';
 
   @override
@@ -1811,6 +1814,15 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get printerMenuUnsetDefault => 'إلغاء الطابعة الافتراضية';
+
+  @override
+  String get pcPrint => 'طباعة';
+
+  @override
+  String get pcPrintOffline => 'الطابعة غير متصلة الآن، فلا نطبع عليها.';
+
+  @override
+  String get pcPrintNotReady => 'لم تُبلّغ الطابعة أنها جاهزة، فلا نطبع عليها.';
 
   @override
   String get printerMenuDelete => 'حذف الطابعة';

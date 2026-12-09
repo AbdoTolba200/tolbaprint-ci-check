@@ -393,6 +393,7 @@ class PrinterCard extends StatelessWidget {
     this.actionLabel,
     this.actions,
     this.busy = false,
+    this.onPrint,
   });
 
   final PrinterSummaryVm printer;
@@ -411,6 +412,22 @@ class PrinterCard extends StatelessWidget {
 
   /// Per-card busy state (rescan / test page in flight for this printer).
   final bool busy;
+
+  /// Row 50.60: the card's primary action is Print. The body still opens the printer - both behaviours, because a
+  /// card that makes you open a details screen and then find a menu item before you can print is the complaint the
+  /// row was written about. Null means this surface does not offer printing at all, and then nothing is drawn.
+  final VoidCallback? onPrint;
+
+  /// What the card knows about printing right now. The control is present in every state; when it is not usable the
+  /// card says why in words rather than hiding it or letting it claim readiness the printer never reported.
+  ({bool ready, String? reason}) _printState(AppLocalizations l10n) {
+    final state = printer.onlineState.toUpperCase();
+    if (state == 'ONLINE' || state == 'READY') return (ready: true, reason: null);
+    if (state.contains('OFFLINE') || state.contains('UNREACHABLE')) {
+      return (ready: false, reason: l10n.pcPrintOffline);
+    }
+    return (ready: false, reason: l10n.pcPrintNotReady);
+  }
 
   StatusBadgeVariant get _onlineVariant {
     final state = printer.onlineState.toUpperCase();
@@ -432,6 +449,9 @@ class PrinterCard extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final menuActions = actions;
     final hasMenu = menuActions != null;
+    final printState = _printState(l10n);
+    final printReady = printState.ready;
+    final printReason = printState.reason;
 
     final card = Card(
       child: InkWell(
@@ -566,6 +586,32 @@ class PrinterCard extends StatelessWidget {
                     ],
                   ],
                 ),
+                // Row 50.60: Print is the thing this card offers first. It is a real target of its own, so the body
+                // underneath still opens the printer and a tap on the body never lands on Print by accident. When the
+                // card cannot know the printer is ready, the control stays and its caption says why nothing is sent.
+                if (onPrint != null) ...[
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    height: 48,
+                    width: double.infinity,
+                    child: FilledButton.tonalIcon(
+                      key: ValueKey('card-print-${printer.id}'),
+                      onPressed: printReady ? onPrint : null,
+                      icon: const Icon(Icons.print_rounded, size: 20),
+                      label: Text(l10n.pcPrint),
+                    ),
+                  ),
+                  if (!printReady) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      printReason!,
+                      key: ValueKey('card-print-reason-${printer.id}'),
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                            color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          ),
+                    ),
+                  ],
+                ],
                 // Backend-derived recommended action (M2) — empty means the
                 // core found nothing actionable and NOTHING is rendered.
                 if (printer.recommendedAction.trim().isNotEmpty) ...[

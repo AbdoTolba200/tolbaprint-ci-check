@@ -3182,6 +3182,12 @@ abstract class AppLocalizations {
   /// **'لم يصلنا جواب عن صورة هذا الطراز، فلا نعرف إن كانت هناك صورة.'**
   String get noPhotoAnswer;
 
+  /// No description provided for @photoUnshowable.
+  ///
+  /// In ar, this message translates to:
+  /// **'وصلت الصورة، لكن التطبيق لم يستطع عرضها.'**
+  String get photoUnshowable;
+
   /// No description provided for @noModelPhoto.
   ///
   /// In ar, this message translates to:
@@ -3385,6 +3391,24 @@ abstract class AppLocalizations {
   /// In ar, this message translates to:
   /// **'إلغاء الطابعة الافتراضية'**
   String get printerMenuUnsetDefault;
+
+  /// No description provided for @pcPrint.
+  ///
+  /// In ar, this message translates to:
+  /// **'طباعة'**
+  String get pcPrint;
+
+  /// No description provided for @pcPrintOffline.
+  ///
+  /// In ar, this message translates to:
+  /// **'الطابعة غير متصلة الآن، فلا نطبع عليها.'**
+  String get pcPrintOffline;
+
+  /// No description provided for @pcPrintNotReady.
+  ///
+  /// In ar, this message translates to:
+  /// **'لم تُبلّغ الطابعة أنها جاهزة، فلا نطبع عليها.'**
+  String get pcPrintNotReady;
 
   /// No description provided for @printerMenuDelete.
   ///

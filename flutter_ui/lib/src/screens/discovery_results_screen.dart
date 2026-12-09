@@ -598,6 +598,11 @@ class _DiscoveryResultsScreenState extends State<DiscoveryResultsScreen> {
           },
           actions: _cardActions,
           busy: _busyPrinterIds.contains(printer.id),
+          // Row 50.60: Print is the card's primary action; the body still opens the printer.
+          onPrint: () {
+            widget.bridge.selectPrinter(printer.id);
+            widget.setSection(AppSection.printSource);
+          },
         ),
       );
     }

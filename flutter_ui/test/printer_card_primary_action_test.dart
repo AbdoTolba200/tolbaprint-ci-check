@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tolbaprint_flutter_ui/l10n/app_localizations.dart';
 import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
+import 'package:tolbaprint_flutter_ui/src/navigation/app_destinations.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/discovery_results_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/printer_card.dart';
 
@@ -34,13 +35,13 @@ void main() {
         .setMockMethodCallHandler(channel, null);
   });
 
-  Map<String, dynamic> printerMap({required String id, required String name}) => {
+  Map<String, dynamic> printerMap({required String id, required String name, String onlineState = 'ONLINE'}) => {
         'id': id,
         'displayName': name,
         'vendor': 'HP',
         'model': 'Laser 400',
-        'onlineState': 'ONLINE',
-        'readinessState': 'READY',
+        'onlineState': onlineState,
+        'readinessState': onlineState == 'ONLINE' ? 'READY' : 'UNKNOWN',
         'connectionKind': 'network',
         'isFavorite': false,
         'isDefault': false,
@@ -69,6 +70,62 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
   }
+
+  testWidgets('print is a real target, and the body still opens the printer', (tester) async {
+    useTallViewport(tester);
+    final bridge = await bootstrappedBridge({
+      'printers': [printerMap(id: 'p1', name: 'Office LaserJet')],
+      'jobs': const [],
+      'settings': const {},
+    });
+    var section = AppSection.dashboard;
+    await tester.pumpWidget(harness(
+      bridge,
+      (context) => DiscoveryResultsScreen(bridge: bridge, setSection: (s) => section = s),
+    ));
+    await tester.pumpAndSettle();
+
+    final print = find.byKey(const ValueKey('card-print-p1'));
+    expect(print, findsOneWidget);
+    // A person's finger needs the 48 the platform asks for, and it is the card's own height rather than a badge.
+    expect(tester.getSize(print).height, greaterThanOrEqualTo(48.0));
+
+    // The control is its own target: it starts the print journey.
+    await tester.tap(print);
+    await tester.pumpAndSettle();
+    expect(section, AppSection.printSource);
+
+    // The body underneath still opens the printer, which is the other half of the row.
+    section = AppSection.dashboard;
+    await tester.tap(find.text('Office LaserJet').first);
+    await tester.pumpAndSettle();
+    expect(section, isNot(AppSection.printSource));
+
+    bridge.dispose();
+  });
+
+  testWidgets('a card that cannot know the printer is ready keeps the control and says why', (tester) async {
+    useTallViewport(tester);
+    final bridge = await bootstrappedBridge({
+      'printers': [printerMap(id: 'p1', name: 'Desk Laser', onlineState: 'UNKNOWN')],
+      'jobs': const [],
+      'settings': const {},
+    });
+    await tester.pumpWidget(harness(
+      bridge,
+      (context) => DiscoveryResultsScreen(bridge: bridge, setSection: (_) {}),
+    ));
+    await tester.pumpAndSettle();
+
+    final print = find.byKey(const ValueKey('card-print-p1'));
+    expect(print, findsOneWidget);
+    // Present, and not claiming anything: nothing is sent to a printer that never reported it is ready.
+    final button = tester.widget<FilledButton>(print);
+    expect(button.onPressed, isNull);
+    expect(find.byKey(const ValueKey('card-print-reason-p1')), findsOneWidget);
+
+    bridge.dispose();
+  });
 
   testWidgets('one secondary menu per card, and no second action inside the card',
       (tester) async {
@@ -101,10 +158,14 @@ void main() {
         findsOneWidget,
         reason: 'each card exposes exactly one secondary menu',
       );
+      // Row 50.60 changed this: Print is promoted to the card's primary action, and it is exactly one control.
+      // The old expectation - no filled button inside the card at all - encoded the tree's earlier decision that the
+      // card tap was the only affordance. The row says print is what the card offers first, so one Print control is
+      // required, and a second one would be a second primary action.
       expect(
         find.descendant(of: card, matching: find.byType(FilledButton)),
-        findsNothing,
-        reason: 'no action may be promoted to a filled button inside the card',
+        findsOneWidget,
+        reason: 'the card offers exactly one primary action: Print',
       );
       expect(
         find.descendant(of: card, matching: find.byType(TextButton)),
