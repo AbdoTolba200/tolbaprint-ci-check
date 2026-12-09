@@ -8,7 +8,9 @@ import android.content.pm.PackageManager
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbManager
 import android.net.wifi.p2p.WifiP2pDevice
+import android.net.wifi.p2p.WifiP2pConfig
 import android.net.wifi.p2p.WifiP2pManager
+import android.net.wifi.WpsInfo
 import android.nfc.NfcAdapter
 import android.os.Build
 import androidx.core.content.ContextCompat
@@ -507,18 +509,110 @@ object AndroidDiscoveryTools {
     }
 }
 
-private fun WifiP2pDevice.toWifiDirectPrinter(): PrinterDevice {
+/**
+ * The real manager: the three platform calls, in the order the seam expects.
+ *
+ * Hardware-only. A P2P group cannot be formed on an emulator, so this class is written and compiled but no
+ * test here exercises it. The decision it feeds is WifiDirectGroupFormation's and WifiDirectPeerSession's,
+ * which are driven by a fake manager.
+ */
+private class AndroidWifiDirectGroupManager(
+    private val manager: WifiP2pManager,
+    private val channel: WifiP2pManager.Channel
+) : WifiDirectGroupManager {
+
+    override fun connect(deviceAddress: String, onResult: (Boolean) -> Unit) {
+        val config = WifiP2pConfig().apply {
+            this.deviceAddress = deviceAddress
+            // WPS push-button: a printer has no screen to type a PIN into and no keypad to press one on.
+            this.wps.setup = WpsInfo.PBC
+        }
+        runCatching {
+            manager.connect(channel, config, object : WifiP2pManager.ActionListener {
+                override fun onSuccess() = onResult(true)
+                override fun onFailure(reason: Int) {
+                    android.util.Log.w("AndroidDiscoveryTools", "Wi-Fi Direct connect failed: reason=$reason")
+                    onResult(false)
+                }
+            })
+        }.onFailure {
+            android.util.Log.w("AndroidDiscoveryTools", "Wi-Fi Direct connect threw: ${it.message}")
+            onResult(false)
+        }
+    }
+
+    override fun requestGroupInfo(onInfo: (WifiDirectGroupFormation.GroupInfo?) -> Unit) {
+        runCatching {
+            // requestConnectionInfo is the callback that carries WifiP2pInfo; groupOwnerAddress lives there
+            // and nowhere else. Discovery's requestPeers never fills it in.
+            manager.requestConnectionInfo(channel) { info ->
+                onInfo(
+                    info?.let {
+                        WifiDirectGroupFormation.GroupInfo(
+                            formed = it.groupFormed,
+                            groupOwnerAddress = it.groupOwnerAddress?.hostAddress,
+                            isGroupOwner = it.isGroupOwner
+                        )
+                    }
+                )
+            }
+        }.onFailure {
+            android.util.Log.w("AndroidDiscoveryTools", "Wi-Fi Direct group info failed: ${it.message}")
+            onInfo(null)
+        }
+    }
+}
+
+/**
+ * The one place the three platform calls are made for a peer, and the only caller of the session.
+ *
+ * The page probe is asked about the group owner's address and nothing else: the claim is built by
+ * [WifiDirectGroupFormation.claimFor], the probe is handed that claim, and the verdict goes to the row.
+ * Hardware-only, as above - nothing here claims a device produced a row.
+ */
+internal fun openWifiDirectPeerGroup(
+    context: Context,
+    peer: WifiP2pDevice,
+    onResult: (claim: WifiDirectPeerIdentity.Claim?, verdict: PageVerdict?) -> Unit
+) {
+    val manager = context.getSystemService(Context.WIFI_P2P_SERVICE) as? WifiP2pManager
+    val channel = manager?.let { runCatching { it.initialize(context, context.mainLooper, null) }.getOrNull() }
+    if (manager == null || channel == null) {
+        onResult(null, null)
+        return
+    }
+    WifiDirectPeerSession(
+        AndroidWifiDirectGroupManager(manager, channel),
+        PrinterPageProbe(PrinterNetworkTools.pageProbeTransport())
+    ).open(WifiDirectGroupFormation.Peer(peer.deviceName, peer.deviceAddress), onResult)
+}
+
+private fun WifiP2pDevice.toWifiDirectPrinter(
+    claim: WifiDirectPeerIdentity.Claim? = null,
+    verdict: PageVerdict? = null
+): PrinterDevice {
     val display = deviceName?.ifBlank { null } ?: "Wi-Fi Direct Printer"
+    // The name is worth what WifiDirectPeerIdentity says it is worth, and nothing more. A peer the group
+    // gave no address to stays the notice it has always been - a name that reads like a model is permission
+    // to probe, never a claim that a printer answered. Only a formed group with a model name gets a page.
+    // The claim comes from WifiDirectGroupFormation, which is the only thing that knows whether a group
+    // formed and what address it gave. This mapping never builds one from a bare string.
+    val page = claim?.webAddress.orEmpty()
+    // What the row is allowed to say about a page. webSupported comes from here and from nowhere else: the
+    // address is permission to ask, and only an answer that named printing turns it on.
+    val peerPage = WifiDirectPeerIdentity.pageOutcome(verdict)
     return PrinterDevice(
         id = UUID.randomUUID().toString(),
         name = display,
         customName = "P2P: $display",
-        ip = "0.0.0.0",
-        category = "Notice",
+        ip = if (claim != null) page.removePrefix("http://").trimEnd('/') else "0.0.0.0",
+        // Discovered, not Printer: the peer was found on a formed group and the group gave it an address.
+        // That is the whole of what is established here - see webSupported below.
+        category = if (claim != null) "Discovered" else "Notice",
         connectionType = "Wi-Fi Direct",
         connectionAddress = deviceAddress.orEmpty(),
         discoveryChannels = DiscoveryChannel.WIFI_DIRECT.name,
-        deviceKind = "Wi-Fi Direct peer",
+        deviceKind = if (claim != null) "Wi-Fi Direct peer ${peerPage.deviceKind}" else "Wi-Fi Direct peer",
         rawSupported = false,
         // I-1 (spec §3): a Wi-Fi Direct peer has NO confirmed protocol support —
         // the MAC address alone proves nothing about IPP. The previous fabricated
@@ -527,9 +621,16 @@ private fun WifiP2pDevice.toWifiDirectPrinter(): PrinterDevice {
         // confirms a protocol.
         ippSupported = false,
         lpdSupported = false,
-        webSupported = false,
-        healthSummary = "Wi-Fi Direct peer discovered",
-        lastStatusDetails = "Address: ${deviceAddress.orEmpty()} | Status: $status"
+        // An address to try is not a page that answered, so webSupported stays false until the probe has
+        // asked and something answered. The same standard as ippSupported and lpdSupported above: a route
+        // is not a capability. The probe sets this, and only the probe.
+        webSupported = claim != null && peerPage.webSupported,
+        healthSummary = if (claim != null) "Wi-Fi Direct peer on a formed group" else "Wi-Fi Direct peer discovered",
+        lastStatusDetails = if (claim != null) {
+            "Page to try: $page ${peerPage.deviceKind} | ${peerPage.details} | Address: ${deviceAddress.orEmpty()} | Status: $status"
+        } else {
+            "Address: ${deviceAddress.orEmpty()} | Status: $status"
+        }
     )
 }
 

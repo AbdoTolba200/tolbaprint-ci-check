@@ -1633,7 +1633,7 @@ object PrinterNetworkTools {
             }
             try {
                 val responseCode = connection.responseCode
-                if (responseCode !in 200..299) return@runCatching WebIdentity(server = connection.getHeaderField("Server").orEmpty())
+                if (responseCode !in 200..299) return@runCatching WebIdentity(server = connection.getHeaderField("Server").orEmpty(), status = responseCode)
                 val maxBytes = if (aggressive) 128 * 1024 else 24 * 1024
                 val bytes = connection.inputStream.use { input ->
                     val output = ByteArrayOutputStream()
@@ -1654,12 +1654,35 @@ object PrinterNetworkTools {
                 WebIdentity(
                     title = title.take(180),
                     server = connection.getHeaderField("Server").orEmpty().take(180),
-                    body = body.take(maxBytes)
+                    body = body.take(maxBytes),
+                    status = responseCode
                 )
             } finally {
                 connection.disconnect()
             }
         }.getOrDefault(WebIdentity())
+    }
+
+    /**
+     * The page probe's transport, on the guarded path.
+     *
+     * The probe asks a device that has not identified itself whether a printer is there, so its bytes are the
+     * bytes row 51.18 is about. They go out as the same read-only page request the discovery scan already
+     * sends - ProbeKind.HTTP_READ, method GET, no body - so: DiscoveryProbeGuard decides first (a GET with an empty body is a read; a
+     * POST, or any body at all, is refused), the probe budget clamps the timeout, the attempt is recorded, and
+     * [fetchWebIdentity] keeps CleartextPolicy's plain-http-only-to-a-LAN-host rule. This method opens no
+     * socket of its own, so there is one place in the app where a page is fetched and one guard in front of it.
+     */
+    fun pageProbeTransport(): PageTransport = PageTransport { url, timeoutMs ->
+        val runner = ProbeRunner({ System.currentTimeMillis() })
+        val outcome = runner.run(url, ProbeRequest(ProbeKind.HTTP_READ, method = "GET"), timeoutMs) { _ ->
+            val identity = fetchWebIdentity(url, aggressive = false)
+            if (identity.status > 0) ProbeOutcome.Ok(identity) else ProbeOutcome.Failed("NO_ANSWER", retryable = false)
+        }
+        when (outcome) {
+            is ProbeOutcome.Ok -> PageAnswer(outcome.value.status, outcome.value.body, null)
+            is ProbeOutcome.Failed -> PageAnswer(null, null, outcome.code)
+        }
     }
 
     private fun buildCapabilities(
@@ -2012,7 +2035,9 @@ object PrinterNetworkTools {
 data class WebIdentity(
     val title: String = "",
     val server: String = "",
-    val body: String = ""
+    val body: String = "",
+    /** The HTTP status the page answered with, or 0 when nothing answered. Read by the page probe's judge. */
+    val status: Int = 0
 )
 
 data class SnmpMetadata(

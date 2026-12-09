@@ -28,7 +28,7 @@ import java.io.File
  * not one test that proves the probe set; a single test cannot span both.
  *
  * The scan below assumes a ProbeRequest is built and handed to the guard or the runner on one line,
- * which is how all four sites are written today. A construction split across lines would slip past the
+ * which is how all five sites are written today. A construction split across lines would slip past the
  * count - if that ever happens, extend the scan rather than deleting it.
  *
  * Mutations that must turn this red: add a ProbeRequest construction in main that calls its reader
@@ -43,7 +43,10 @@ class Row51_18EveryProbeGoesThroughTheGuardTest {
 
     /** file name -> how many ProbeRequest sites it holds. */
     private val expected = mapOf(
-        "PrinterNetworkTools.kt" to 1,
+        // Two sites in PrinterNetworkTools: the discovery scan's page read, and the page probe's transport,
+        // which sends the same GET on behalf of a Wi-Fi Direct peer. Both are handed to ProbeRunner on the
+        // line that builds them, which is what the loop below checks.
+        "PrinterNetworkTools.kt" to 2,
         "TlsIdentityReader.kt" to 1,
         "PjlIdentityReader.kt" to 2
     )
@@ -69,7 +72,7 @@ class Row51_18EveryProbeGoesThroughTheGuardTest {
             }
             total += sites.size
         }
-        assertEquals("four probe sites in main", 4, total)
+        assertEquals("five probe sites in main", 5, total)
     }
 
     @Test
