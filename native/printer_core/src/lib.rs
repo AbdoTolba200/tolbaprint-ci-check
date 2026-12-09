@@ -60,6 +60,7 @@ pub fn poll_job_state(
 }
 mod merge;
 mod net;
+mod probe;
 mod pjl;
 mod snmp;
 mod snmp_keys;
@@ -1294,6 +1295,101 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
                 "latencyMs": 0,
                 "reason": "Rust JSON serialization failed for TCP probe.",
                 "error": "serialization_failed"
+            }))
+        });
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeConnectOutcome(
+    mut env: JNIEnv,
+    _class: JClass,
+    host: JString,
+    port: jint,
+    timeout_ms: jint,
+) -> jstring {
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let host_value = to_rust_string(env, host);
+        let result = probe::connect_outcome(&host_value, port, timeout_ms);
+        let json = serde_json::to_string(&result).unwrap_or_else(|_| {
+            safe_json_string(json!({
+                "host": host_value,
+                "port": port,
+                "timeoutMs": timeout_ms,
+                "outcome": "error",
+                "reachable": false,
+                "portOpen": false,
+                "latencyMs": 0,
+                "reason": "Rust JSON serialization failed for the connect outcome.",
+                "error": "serialization_failed"
+            }))
+        });
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeResolveHost(
+    mut env: JNIEnv,
+    _class: JClass,
+    host: JString,
+) -> jstring {
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let host_value = to_rust_string(env, host);
+        let result = probe::resolve_host(&host_value);
+        let json = serde_json::to_string(&result).unwrap_or_else(|_| {
+            safe_json_string(json!({
+                "host": host_value,
+                "resolved": serde_json::Value::Null,
+                "addresses": Vec::<String>::new(),
+                "reason": "Rust JSON serialization failed for the host resolution."
+            }))
+        });
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeReverseDns(
+    mut env: JNIEnv,
+    _class: JClass,
+    host: JString,
+) -> jstring {
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let host_value = to_rust_string(env, host);
+        let result = probe::reverse_dns(&host_value);
+        let json = serde_json::to_string(&result).unwrap_or_else(|_| {
+            safe_json_string(json!({
+                "host": host_value,
+                "name": "",
+                "ok": false,
+                "reason": "Rust JSON serialization failed for the reverse lookup."
+            }))
+        });
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeReachability(
+    mut env: JNIEnv,
+    _class: JClass,
+    host: JString,
+    timeout_ms: jint,
+) -> jstring {
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let host_value = to_rust_string(env, host);
+        let result = probe::reachable(&host_value, timeout_ms);
+        let json = serde_json::to_string(&result).unwrap_or_else(|_| {
+            safe_json_string(json!({
+                "host": host_value,
+                "timeoutMs": timeout_ms,
+                "reachable": serde_json::Value::Null,
+                "method": "none",
+                "icmp": "not attempted",
+                "latencyMs": 0,
+                "reason": "Rust JSON serialization failed for the reachability answer."
             }))
         });
         env.new_string(json).unwrap().into_raw()
