@@ -2417,6 +2417,42 @@ mod tests {
     }
 
     #[test]
+    fn s51_27_the_candidate_carries_the_evidence_that_made_it_one() {
+        // §51.27 says the device is shown as a candidate *with its evidence*, not only that it is
+        // one. The vendor MAC and the port prior are the two things the verdict was built from, so a
+        // verdict that dropped either - or a caller that draws the band without the lines behind it -
+        // would present a possible printer with nothing to look at.
+        let mut built = signals(&[9100]);
+        built.mac_vendor = "HP".to_string();
+        built.mac_address = "3C:52:82:11:22:33".to_string();
+        let verdict = evaluate(&built);
+        assert_eq!(verdict.band, Band::PrinterCandidate);
+        let claims: Vec<&str> = verdict.evidence.iter().map(|item| item.claim.as_str()).collect();
+        assert!(
+            claims
+                .iter()
+                .any(|claim| claim.contains("Vendor HP owns this MAC prefix")),
+            "the vendor MAC is evidence the user can read, not a silent input: {claims:?}"
+        );
+        assert!(
+            claims.iter().any(|claim| claim.contains("accept a connection only")),
+            "the port prior is evidence and says what it is worth: {claims:?}"
+        );
+        let mac = verdict
+            .evidence
+            .iter()
+            .find(|item| item.layer == Layer::MacOui)
+            .expect("the MAC line is in the list");
+        assert_eq!(mac.source, "MAC OUI 3C:52:82:11:22:33");
+        assert_eq!(mac.observed_at_ms, AT);
+        // And it is still not a printer: the evidence supports a candidate, not a confirmation.
+        // A candidate may be offered for printing after verification, so the assertion is the band
+        // and the action, not that printing is refused.
+        assert_eq!(verdict.primary_action(), DeviceAction::Verify);
+        assert_eq!(listing_for(&verdict, true), DeviceListing::ListedCandidate);
+    }
+
+    #[test]
     fn s51_29_a_silent_device_is_still_listed_with_no_type_claim() {
         let verdict = evaluate(&Signals {
             ip: "192.168.1.32".to_string(),
@@ -2449,6 +2485,40 @@ mod tests {
         assert!(verdict.looks_like_non_printer);
         assert!(!verdict.may_be_offered_for_printing());
         assert!(!verdict.evidence.is_empty());
+    }
+
+    #[test]
+    fn s51_28_a_network_camera_is_never_presented_as_a_printer() {
+        // §51.28 names a network camera as well as a file server, and says "in any state". The shape
+        // that made a camera look like a printer is the last case below: a printer vendor's MAC and
+        // 9100 open, which scores 55 - over the candidate threshold - on a device that has said what
+        // it is. The identity wins, and the card is never offered for printing in any of the three.
+        for (label, vendor_mac, ports) in [
+            ("identity only", false, vec![]),
+            ("a printer vendor MAC and 9100", true, vec![9100u16]),
+            ("a printer vendor MAC, 80, 443 and 9100", true, vec![80u16, 443, 9100]),
+        ] {
+            let mut built = signals(&ports);
+            built.responding_ports = vec![];
+            built.http_title = "Network Camera 4K".to_string();
+            built.http_server = "ipcam".to_string();
+            if vendor_mac {
+                built.mac_vendor = "HP".to_string();
+                built.mac_address = "3C:52:82:11:22:33".to_string();
+            }
+            let verdict = evaluate(&built);
+            assert!(verdict.looks_like_non_printer, "{label}: the device said what it is");
+            assert_eq!(verdict.band, Band::UnknownDevice, "{label}");
+            assert!(!verdict.is_confirmed_printer(), "{label}");
+            assert!(!verdict.may_be_offered_for_printing(), "{label}");
+            assert_eq!(verdict.primary_action(), DeviceAction::Ignore, "{label}");
+            assert_eq!(listing_for(&verdict, true), DeviceListing::ListedUnknown, "{label}");
+            assert!(
+                verdict.contradictions.iter().any(|line| line.contains("camera")),
+                "{label}: the contradiction names what the device said it is: {:?}",
+                verdict.contradictions
+            );
+        }
     }
 
     #[test]

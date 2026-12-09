@@ -148,18 +148,18 @@ mod tests {
         assert_eq!(parsed, arabic.repeat(24).trim_end());
     }
 
-    /// The one case where the two languages can disagree, recorded rather than left to be
-    /// discovered: a surrogate pair is one char here and two UTF-16 units in Kotlin, so Kotlin's
-    /// substring(0, 120) would keep 60 of these where this keeps 120. It cannot reach this function
-    /// from a device today - the Kotlin reader decodes the reply with Charsets.US_ASCII, so every
-    /// character it hands over is one UTF-16 unit - and if that decode ever changes, the cap has to
-    /// count UTF-16 units to stay identical.
+    /// §51.40: the cap counts UTF-16 units, which is what Kotlin's substring(0, 120) counted, so a
+    /// surrogate pair costs two units here as it does there. This was the one shape where the two
+    /// could disagree while the reply was decoded as US-ASCII and no such character could reach this
+    /// function; the reply is decoded as UTF-8 now, so the cap counts the way the Kotlin it replaced
+    /// counted, and the two keep the same 60 of these rather than 120.
     #[test]
-    fn a_surrogate_pair_is_the_one_shape_where_the_cap_would_differ() {
+    fn a_surrogate_pair_costs_two_utf16_units_under_the_cap() {
         let astral = "\u{1F5A8}"; // one char, two UTF-16 units
         let long: String = astral.repeat(130);
         let parsed = pjl_model_from_reply(&format!("@PJL INFO ID\r\n{long}\r\n"));
-        assert_eq!(parsed.chars().count(), 120);
+        assert_eq!(parsed.chars().count(), 60);
+        assert_eq!(parsed.encode_utf16().count(), 120);
     }
 
     #[test]

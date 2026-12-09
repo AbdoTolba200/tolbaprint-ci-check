@@ -25,7 +25,30 @@ pub struct PjlProbeResult {
 
 const UEL: &str = "\u{1b}%-12345X";
 const QUERY: &str = "@PJL INFO ID";
+/// §51.40: the cap counts UTF-16 code units, not characters. The Kotlin reader this port
+/// replaced cut with `substring(0, 120)`, which counts UTF-16 units; while that reader decoded the
+/// reply as US-ASCII every character was one unit, so the two counted the same thing. The reply is
+/// decoded as UTF-8 now, a character outside the basic plane is two units as it was there, and a cap
+/// that counted characters would keep twice as much of the name as the app used to show.
 const MAX_MODEL_CHARS: usize = 120;
+
+/// The first [limit] UTF-16 code units of [text], cut on a character boundary.
+///
+/// Kotlin's `substring(0, 120)` can end on the first half of a surrogate pair; a Rust String cannot
+/// hold that half, so a pair that would be split is dropped whole rather than half kept.
+fn take_utf16_units(text: &str, limit: usize) -> String {
+    let mut out = String::new();
+    let mut units = 0usize;
+    for character in text.chars() {
+        let width = character.len_utf16();
+        if units + width > limit {
+            break;
+        }
+        units += width;
+        out.push(character);
+    }
+    out
+}
 
 /// 51.6: the model a `@PJL INFO ID` reply carries, or "" when it carries none.
 ///
@@ -77,9 +100,8 @@ fn clean_pjl_model(raw: &str) -> String {
     if text.is_empty() || text.chars().all(|c| c.is_ascii_digit() || c.is_whitespace()) {
         return String::new();
     }
-    let chars: Vec<char> = text.chars().collect();
-    if chars.len() > MAX_MODEL_CHARS {
-        chars[..MAX_MODEL_CHARS].iter().collect::<String>().trim().to_string()
+    if text.encode_utf16().count() > MAX_MODEL_CHARS {
+        take_utf16_units(&text, MAX_MODEL_CHARS).trim().to_string()
     } else {
         text
     }
@@ -127,8 +149,15 @@ pub fn probe_identity_id(host: &str, port: i32, timeout_ms: i32) -> String {
         Ok(read) if read > 0 => read,
         _ => return String::new(),
     };
+    // §51.40: a model line that carried bytes this app cannot decode is not read, rather than shown
+    // with replacement characters in place of the name the device sent. The rest of the reply is
+    // still decoded lossily, so junk after a clean model line does not cost the model.
     let reply = String::from_utf8_lossy(&buffer[..read]).to_string();
-    pjl_model_from_reply(&reply)
+    let model = pjl_model_from_reply(&reply);
+    if model.contains('\u{FFFD}') {
+        return String::new();
+    }
+    model
 }
 
 pub fn probe(host: &str, port: i32, timeout_ms: i32, trace_id: &str) -> PjlProbeResult {
@@ -273,7 +302,17 @@ pub fn probe(host: &str, port: i32, timeout_ms: i32, trace_id: &str) -> PjlProbe
     // pjl_model_from_reply is the parser that already knows the difference (a model only follows the
     // query; a bare echo, a status number and garbage are not models), and it is what
     // probe_identity_id has used all along - one rule for identity, in both reads.
-    let identity = pjl_model_from_reply(&raw);
+    // §51.40: `raw` stays lossy for the answer lines and the PJL mark, because those are text the
+    // caller shows as text; what becomes an identity is refused if it carried undecodable bytes, so
+    // a mangled name is "not read" and never a model.
+    let identity = {
+        let model = pjl_model_from_reply(&raw);
+        if model.contains('\u{FFFD}') {
+            String::new()
+        } else {
+            model
+        }
+    };
 
     let has_pjl_mark = raw.to_ascii_uppercase().contains("@PJL") || !identity.is_empty();
     let (ok, classification, reason, error) = if has_pjl_mark {
@@ -427,5 +466,60 @@ mod tests {
         );
         assert_eq!(probe_identity_id("127.0.0.1", 1, 200), "");
         assert_eq!(probe_identity_id("", 9100, 200), "");
+    }
+
+    /// §51.40: the model name reaches the app as the printer sent it. A device that answers in
+    /// Arabic over UTF-8 must come back as that text; the US-ASCII decode this read used before
+    /// turned every byte above 0x7F into a replacement character, so the card showed a name nobody
+    /// had sent.
+    ///
+    /// Catches: a decode that is not UTF-8, on a reply read off a socket rather than a string handed
+    /// straight to the parser.
+    #[test]
+    fn s51_40_an_arabic_model_name_arrives_as_the_printer_sent_it() {
+        use std::io::{Read, Write};
+        let arabic = "طابعة المكتب";
+        let reply = format!("@PJL INFO ID\r\n{arabic}\r\n");
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("a free port");
+        let port = listener.local_addr().expect("a bound address").port();
+        let handle = thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0u8; 256];
+                let _ = stream.read(&mut buf);
+                let _ = stream.write_all(reply.as_bytes());
+                let _ = stream.flush();
+            }
+        });
+        let model = probe_identity_id("127.0.0.1", port as i32, 500);
+        drop(handle);
+        assert_eq!(model, arabic, "the name is the text the device sent, decoded");
+    }
+
+    /// §51.40: when the reply cannot be decoded, the answer is "not read", not a name made of
+    /// replacement characters. A printer that answers in a legacy single-byte encoding sends bytes
+    /// that are not UTF-8, and the card must not present the result as its model.
+    ///
+    /// Catches: showing the replacement characters as a model. A lossy decode turns these bytes into
+    /// a run of U+FFFD, which is a non-empty model name to every caller downstream.
+    #[test]
+    fn s51_40_a_reply_that_is_not_utf8_is_not_read_rather_than_guessed() {
+        use std::io::{Read, Write};
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("a free port");
+        let port = listener.local_addr().expect("a bound address").port();
+        let handle = thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0u8; 256];
+                let _ = stream.read(&mut buf);
+                let _ = stream.write_all(b"@PJL INFO ID\r\n");
+                // CP1256 bytes for an Arabic model name: 0xD8 opens a two-byte UTF-8 sequence and
+                // 0xC7 is not a continuation byte, so the reply is not UTF-8 at all.
+                let _ = stream.write_all(&[0xD8, 0xC7, 0xC8, 0xD4, 0xC9, b'\r', b'\n']);
+                let _ = stream.flush();
+            }
+        });
+        let model = probe_identity_id("127.0.0.1", port as i32, 500);
+        drop(handle);
+        assert_eq!(model, "", "a reply this app cannot decode is not read, not guessed");
+        assert!(!model.contains('\u{FFFD}'));
     }
 }
