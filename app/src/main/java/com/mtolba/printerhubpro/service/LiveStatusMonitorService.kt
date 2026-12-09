@@ -12,7 +12,6 @@ import androidx.core.app.NotificationCompat
 import com.mtolba.printerhubpro.R
 import com.mtolba.printerhubpro.flutter.FlutterUiBridgeContract
 import com.mtolba.printerhubpro.flutter.FlutterUiBridgeMapper
-import com.mtolba.printerhubpro.model.PrintJob
 import com.mtolba.printerhubpro.model.PrinterDevice
 import com.mtolba.printerhubpro.repo.PrinterRepository
 import kotlinx.coroutines.flow.collectLatest
@@ -90,22 +89,6 @@ class LiveStatusMonitorService : Service() {
 
     private fun broadcastEvent(type: String, data: Map<String, Any?>) {
         eventSink?.invoke(mapOf("type" to type, "data" to data))
-    }
-
-    private fun jobSummary(job: PrintJob): Map<String, Any?> {
-        // Shared logic with FlutterFrontendActivity - consider moving to a Mapper
-        val totalPages = job.pageCount.takeIf { it > 0 } ?: 1
-        val percent = job.progressPercent.coerceIn(0, 100)
-        val pagesPrinted = ((totalPages * percent) / 100.0).toInt().coerceIn(0, totalPages)
-        return mapOf(
-            "id" to job.id,
-            "documentName" to job.documentName,
-            "printerName" to job.printerName,
-            "status" to job.lifecycleState.ifBlank { job.status }.lowercase(),
-            "progress" to percent / 100.0,
-            "pagesPrinted" to pagesPrinted,
-            "totalPages" to totalPages
-        )
     }
 
     override fun onDestroy() {
