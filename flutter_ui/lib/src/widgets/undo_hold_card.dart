@@ -312,7 +312,12 @@ class _UndoHoldCardState extends State<UndoHoldCard> {
     // 34.2: the printer's own record wins over the hold's wording once it has something to say. The
     // confirmed label is the app's existing one (jobConfirmedFromPrinter), with the same words kept in
     // the string map for a host that renders this card without localizations.
-    final confirmedTitle = AppLocalizations.of(context)?.jobConfirmedFromPrinter ?? t('confirmedTitle');
+    // The app's own label, read without the `!` in AppLocalizations.of: this card is built in hosts that
+    // have no localizations delegate at all, and a null check there is a crash, not a missing string. The
+    // same words are kept in the card's own map, so the line reads the same either way.
+    final confirmedTitle =
+        Localizations.of<AppLocalizations>(context, AppLocalizations)?.jobConfirmedFromPrinter ??
+            t('confirmedTitle');
     final journalDetail = _journalDetail.isNotEmpty ? _journalDetail : _journalAcceptedAs;
     final journalTitle = switch (_journalStage) {
       'PRINTING' => t('printingTitle'),
