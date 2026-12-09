@@ -374,23 +374,14 @@ jobs:
             timeout 2700 bash tools/sim/drive-app.sh ${{ matrix.scenario }} artifacts 2>&1
             drive_rc=$?
             echo "$drive_rc" > artifacts/drive-exit.txt
-            if [ "$drive_rc" -eq 124 ]; then
-              # The note used to be written and then overwritten by the line above, so a killed
-              # drive left one number and no cause. And a killed drive writes no failing step at
-              # all, so the run went red naming nothing - the same defect as a job that cannot
-              # say how much is wrong. Name the step it died inside, from the last row the drive
-              # itself wrote, and add a FAIL row so steps.jsonl agrees with the exit code.
-              last=$(sed -n 's/.*"name": *"\([^"]*\)".*/\1/p' artifacts/steps.jsonl 2>/dev/null | tail -1)
-              echo "drive-app.sh exceeded 1800s and was killed inside step '${last:-unknown}'; adb may not have been answering" \
-                >> artifacts/drive-exit.txt
-              printf '{"name": "drive-timeout", "status": "FAIL", "detail": "the drive exceeded its 1800s budget and was killed inside step %s; every step before it is in this file"}\n' \
-                "${last:-unknown}" >> artifacts/steps.jsonl
-            fi
+            # Each of these is ONE line on purpose. android-emulator-runner runs this script line by
+            # line through `sh -c`, so a multi-line `if ... fi` reaches the shell with no `fi` and the
+            # step dies on a syntax error whatever the drive did: gate run 48303275781 had the drive
+            # pass every step and this step still went red with "end of file unexpected (expecting
+            # fi)". The ceiling in the message is the real one, 2700s, not the 1800s it used to name.
+            if [ "$drive_rc" -eq 124 ]; then last=$(sed -n 's/.*"name": *"\([^"]*\)".*/\1/p' artifacts/steps.jsonl 2>/dev/null | tail -1); echo "drive-app.sh exceeded 2700s and was killed inside step '${last:-unknown}'; adb may not have been answering" >> artifacts/drive-exit.txt; printf '{"name": "drive-timeout", "status": "FAIL", "detail": "the drive exceeded its 2700s budget and was killed inside step %s; every step before it is in this file"}\n' "${last:-unknown}" >> artifacts/steps.jsonl; fi
             # Restore the display even when the drive fails: the steps widen it for Manual add.
-            if [ "$drive_rc" -ne 0 ]; then
-              adb shell wm size reset
-              adb shell wm density reset
-            fi
+            if [ "$drive_rc" -ne 0 ]; then adb shell wm size reset; adb shell wm density reset; fi
             # Evidence first, failure after.
             adb exec-out screencap -p > artifacts/02-after-drive.png
             adb shell pidof com.mtolba.printerhubpro > artifacts/pid.txt || true

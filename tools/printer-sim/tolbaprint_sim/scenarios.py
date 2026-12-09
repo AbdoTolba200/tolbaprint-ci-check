@@ -78,11 +78,15 @@ scenario(
                         printer_more_info="http://127.0.0.1:631/"),
     # processing_seconds is the device's own printing time. It was inherited from complete_after
     # (1.5s), so a job spent about a second and a half in processing - shorter than the app's own poll
-    # interval, which made the journal skip PRINTING outright on some runs (gate run 48279544236 went
-    # ACCEPTED straight to COMPLETED) and left the card unable to show the job printing. A device that
-    # takes eight seconds over one sheet is ordinary; a device that changes state between two polls is
-    # the thing that was hiding the state machine.
-    policy={"complete_after": 1.5, "processing_seconds": 8, "complete_jobs": True,
+    # interval, which made the journal skip PRINTING outright (gate run 48279544236 went ACCEPTED
+    # straight to COMPLETED). Eight seconds was the first answer and it was still too short: run
+    # 48303275781 took eight seconds to print and the journal again went ACCEPTED to COMPLETED, because
+    # the app's own status polls in that run were about ten seconds apart and the whole job fell between
+    # two of them. Twenty seconds over one sheet is still an ordinary job and leaves the printing beat
+    # observable, which is the state the card has to be able to show. The eight-second case is recorded
+    # in the row as the known limit: a job that finishes inside the poll interval can only be seen
+    # accepted and then completed, and that is honest.
+    policy={"complete_after": 1.5, "processing_seconds": 20, "complete_jobs": True,
             "impressions": 1, "sheets": 1},
     ipp={"mode": "answer"},
     snmp={"mode": "answer", "communities": (DEFAULT_COMMUNITY,),
