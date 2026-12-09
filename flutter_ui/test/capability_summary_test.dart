@@ -201,11 +201,43 @@ void main() {
       ]
     }));
     await t.pumpAndSettle();
-    expect(find.byKey(const Key('capsum-trace')), findsOneWidget);
-    await t.tap(find.byKey(const Key('capsum-trace')));
+    final trace = find.byKey(const Key('capsum-trace'));
+    expect(trace, findsOneWidget);
+    await t.tap(trace);
     await t.pumpAndSettle();
     expect(find.textContaining('IPP'), findsOneWidget);
     expect(find.textContaining('المصدر أو وقت التحقق غير مسجّل بعد'), findsOneWidget);
+    // And the trace itself must not carry that sentence as well. The block
+    // above the trace is the one place it appears; this keeps the duplicate
+    // dead rather than only absent, so bringing it back fails here.
+    expect(
+        find.descendant(
+            of: trace, matching: find.textContaining('غير مسجّل بعد')),
+        findsNothing,
+        reason: 'the not-recorded sentence belongs to the unsourced block, '
+            'and the trace repeating it is the duplicate that made this card '
+            'say the same thing twice');
+  });
+
+  // And the tile itself is guarded, not only its children: when every phrase in
+  // the payload is unsourced the trace has nothing of its own to say, so it is
+  // not drawn. Removing the conditional in the card builds a tile that opens
+  // onto an empty list, and this is the test that fails when that happens.
+  testWidgets('row 19: no trace is drawn when no phrase carries a source',
+      (t) async {
+    await t.pumpWidget(host('ar', {
+      'attributes': [
+        a('trays', 'supported', '2'),
+        a('color', 'supported', 'Mono'),
+      ]
+    }));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('capsum-trace')), findsNothing,
+        reason: 'every phrase is unsourced, so the trace has nothing to add to '
+            'the unsourced block and must not be built at all');
+    expect(find.byKey(const Key('capsum-unsourced')), findsOneWidget,
+        reason: 'the sentence still has to be said once, by the block');
+    expect(find.textContaining('غير مسجّل بعد'), findsOneWidget);
   });
 
   // Row 19: the phrase the engine sent without a source is not left standing
