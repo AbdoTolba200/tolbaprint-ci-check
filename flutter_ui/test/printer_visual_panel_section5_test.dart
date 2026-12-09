@@ -228,7 +228,7 @@ void main() {
     // lands; what must hold is that the drawing never passes itself off as one.
     expect(
       find.textContaining('تمثيلي').evaluate().isNotEmpty ||
-          find.textContaining('رسم توضيحي للموديل').evaluate().isNotEmpty,
+          find.textContaining('لا توجد صورة موثّقة').evaluate().isNotEmpty,
       isTrue,
     );
     // The representative path does not invent markers for components it cannot place.

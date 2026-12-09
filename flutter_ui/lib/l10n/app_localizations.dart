@@ -3140,11 +3140,11 @@ abstract class AppLocalizations {
   /// **'المستوى: غير مبلَّغ ({raw})'**
   String visualTrayLevelNotReported(String raw);
 
-  /// No description provided for @visualFallbackArt.
+  /// No description provided for @noModelPhoto.
   ///
   /// In ar, this message translates to:
-  /// **'رسم توضيحي للموديل'**
-  String get visualFallbackArt;
+  /// **'لا توجد صورة موثّقة لهذا الطراز'**
+  String get noModelPhoto;
 
   /// No description provided for @suppliesInkTitle.
   ///

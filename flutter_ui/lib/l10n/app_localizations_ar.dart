@@ -1661,7 +1661,7 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
-  String get visualFallbackArt => 'رسم توضيحي للموديل';
+  String get noModelPhoto => 'لا توجد صورة موثّقة لهذا الطراز';
 
   @override
   String get suppliesInkTitle => 'الحبر والتونر';

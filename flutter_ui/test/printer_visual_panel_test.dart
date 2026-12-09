@@ -125,7 +125,7 @@ void main() {
     await _pumpPanel(tester, printer);
 
     // The honest general-art note must be present.
-    expect(find.textContaining('رسم توضيحي للموديل'), findsOneWidget);
+    expect(find.textContaining('لا توجد صورة موثّقة'), findsOneWidget);
     // No interactive dot tooltip: the component goes to the list instead.
     expect(find.byTooltip('تونر'), findsNothing);
     // Component list entry exists (opens the sheet on tap).

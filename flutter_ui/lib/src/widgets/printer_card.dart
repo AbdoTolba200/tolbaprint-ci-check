@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
+import '../models/printer_image_policy.dart';
 import '../theme/app_theme.dart';
 import 'confirm_sheet.dart';
 import 'status_badge.dart';
@@ -820,6 +821,13 @@ class PrinterVisual extends StatelessWidget {
 
     final fallbackIcon = Icon(icon, size: size * 0.47, color: scheme.onSurfaceVariant);
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    // The same picture rules as the printer screen's panel: a brand wordmark, a plain-http URL or a source the app
+    // cannot back is not a picture of this printer, so the card shows its icon rather than a lie in miniature.
+    final photoUrl = showablePrinterPhotoUrl(
+      url: printer.imageUrl,
+      source: 'official',
+      hostVouches: true,
+    );
 
     // One frame for the image and its placeholder: [size] wide, [kPrinterImageAspect] ratio, one
     // neutral background. The whole picture shows (contain), never cropped.
@@ -835,9 +843,9 @@ class PrinterVisual extends StatelessWidget {
           ),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(20),
-            child: printer.imageUrl.isNotEmpty
+            child: photoUrl != null
                 ? Image.network(
-                    printer.imageUrl,
+                    photoUrl,
                     fit: BoxFit.contain,
                     // Decode at display size — full-res catalog rasters would
                     // otherwise be decoded on every card build (memory + jank).

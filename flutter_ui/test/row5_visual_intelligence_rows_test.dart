@@ -623,14 +623,16 @@ void main() {
   });
 
   // -------------------------------------------------------------------------
-  // 5.14 — the general drawing says it is a drawing, not the model's photo.
+  // 5.14 — with no photograph the slot says so. Nothing is drawn to fill the space: the owner
+  // rejected drawn printers on 2026-12-09, so absence is stated, not illustrated.
   // -------------------------------------------------------------------------
 
-  testWidgets('5.14: the generic drawing is labelled representative, and so is a representative image',
+  testWidgets('5.14: no photograph means the slot says so, and no drawing stands in for the model',
       (tester) async {
-    // No model picture at all → the general art says exactly that.
+    // No model picture at all → the slot states the absence and draws no printer.
     await pumpPanel(tester, VisualProfileVm.fromMap(profile(hasImage: false)));
-    expect(find.text('رسم توضيحي للموديل'), findsOneWidget);
+    expect(find.text('لا توجد صورة موثّقة لهذا الطراز'), findsOneWidget);
+    expect(find.byType(Image), findsNothing);
 
     // A catalog picture that stands in for the model is badged as such.
     await pumpPanel(tester, VisualProfileVm.fromMap(profile(representative: true)));

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../models/app_models.dart';
+import '../models/printer_image_policy.dart';
 import '../theme/app_theme.dart';
 import 'banner.dart';
 import 'printer_card.dart' show kPrinterImageAspect;
@@ -582,7 +583,7 @@ class _PrinterVisualPanelState extends State<PrinterVisualPanel> {
                       if (widget.heroImageOverride != null)
                         widget.heroImageOverride!
                       else
-                        const _FallbackPrinterArt(),
+                        const _NoPhotoSlot(),
                       // Soft stage glow under the printer.
                       Positioned(
                         left: 0,
@@ -708,11 +709,15 @@ class _PviCanvas extends StatelessWidget {
   final bool showApproximateBadge;
   final ValueChanged<PviComponentVm> onComponentTap;
 
-  /// 46.1: whether an image may be drawn at all is the host's decision now, not this widget's guess. The host sends
-  /// showImage, and the same decision is what keeps an unvouched photo off the screen, so the panel asks instead of
-  /// re-deriving it from the path it was handed. A host that predates the flag sends nothing, and then the old local
+  /// 46.1 plus the owner's 2026-12-09 decision: the frame holds a photograph of the model, or it says what we did not
+  /// get. The host decides whether it can vouch for a picture; the rules in [decidePrinterPhoto] then refuse anything
+  /// that answer cannot make honest, which is a brand wordmark, a plain-http fetch, or a source that is not a
+  /// photograph. A refused picture is the same as no picture: the slot states the absence and draws nothing.
+  bool get showImage => _photo.hasPhoto;
+
+  /// Whether the host vouches for the picture. A host that predates the flag sends nothing, and then the old local
   /// rule stands: a confirmed source with something to render.
-  bool get showImage => profile.image?.showImage ?? _confirmedBySource;
+  bool get _hostVouches => profile.image?.showImage ?? _confirmedBySource;
 
   /// The old rule, kept for hosts that send no showImage. `remoteUrl` alone is a candidate, never the model.
   bool get _confirmedBySource =>
@@ -720,6 +725,14 @@ class _PviCanvas extends StatelessWidget {
       profile.image!.source.toLowerCase() != 'none' &&
       ((profile.image!.localPath?.isNotEmpty ?? false) ||
           (profile.image!.remoteUrl?.isNotEmpty ?? false));
+
+  /// What this slot may actually show, after the source and URL rules.
+  PrinterPhoto get _photo => decidePrinterPhoto(
+        localPath: profile.image?.localPath,
+        remoteUrl: profile.image?.remoteUrl,
+        source: profile.image?.source ?? 'none',
+        hostVouches: _hostVouches,
+      );
 
   /// Positioned markers ride only on images that can carry them honestly: the
   /// catalog/model art and the user's own photo. A device icon is a generic
@@ -755,7 +768,7 @@ class _PviCanvas extends StatelessWidget {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    if (showImage) _buildImage(context) else _FallbackPrinterArt(label: placeholderLabel),
+                    if (showImage) _buildImage(context) else _NoPhotoSlot(label: placeholderLabel),
                     if (_showsPositionedMarkers)
                       for (var i = 0; i < positioned.length; i++)
                         Positioned.fill(
@@ -834,29 +847,36 @@ class _PviCanvas extends StatelessWidget {
   }
 
   /// localPath wins (offline cache survives restarts); remoteUrl fades in and
-  /// any failure degrades to the honest fallback art — never a broken tile.
+  /// any failure degrades to the slot that says there is no photograph, never a
+  /// broken tile and never a drawing of a printer.
   /// The decode target is DPR-aware display size (capped), so the full-res
   /// catalog raster is never held in memory for the canvas.
   Widget _buildImage(BuildContext context) {
-    final image = profile.image!;
+    final photo = _photo;
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
-    const fallback = _FallbackPrinterArt();
+    final noPhoto = _NoPhotoSlot(
+      label: profile.image?.placeholderLabelFor(Localizations.localeOf(context).languageCode),
+    );
     final decodePx = _pviCanvasDecodePx(context);
 
-    if (!kIsWeb && (image.localPath?.isNotEmpty ?? false)) {
+    if (!kIsWeb && photo.localPath != null) {
       return Image.file(
-        File(image.localPath!),
+        File(photo.localPath!),
         fit: BoxFit.contain,
         cacheWidth: decodePx,
-        errorBuilder: (_, __, ___) => (image.remoteUrl?.isNotEmpty ?? false)
-            ? _networkImage(image, disableAnimations, fallback, decodePx)
-            : fallback,
+        // A frame with nothing in it reads as "still loading", and a spinner claims the picture is coming when it may
+        // never arrive. Until the first decoded frame there is a still, neutral mark that claims nothing.
+        frameBuilder: (context, child, frame, wasSyncLoaded) =>
+            wasSyncLoaded || frame != null ? child : const _PhotoPending(),
+        errorBuilder: (_, __, ___) => photo.remoteUrl != null
+            ? _networkImage(photo.remoteUrl!, disableAnimations, noPhoto, decodePx)
+            : noPhoto,
       );
     }
-    if (image.remoteUrl?.isNotEmpty ?? false) {
-      return _networkImage(image, disableAnimations, fallback, decodePx);
+    if (photo.remoteUrl != null) {
+      return _networkImage(photo.remoteUrl!, disableAnimations, noPhoto, decodePx);
     }
-    return fallback;
+    return noPhoto;
   }
 
   /// PVI canvas decode width: physical pixels of the visible canvas
@@ -867,9 +887,9 @@ class _PviCanvas extends StatelessWidget {
         .clamp(480, 1200);
   }
 
-  Widget _networkImage(PviImageVm image, bool disableAnimations, Widget fallback, int decodePx) {
+  Widget _networkImage(String url, bool disableAnimations, Widget fallback, int decodePx) {
     return Image.network(
-      image.remoteUrl!,
+      url,
       fit: BoxFit.contain,
       cacheWidth: decodePx,
       frameBuilder: disableAnimations
@@ -2793,110 +2813,68 @@ class _TrayPainter extends CustomPainter {
       oldDelegate.fill != fill || oldDelegate.accent != accent || oldDelegate.dark != dark;
 }
 
-/// Honest generic printer artwork — used ONLY when no verified model image
-/// exists. Clearly labelled as a general representation, never as the model.
-class _FallbackPrinterArt extends StatelessWidget {
-  const _FallbackPrinterArt({this.label});
-
-  /// The host's placeholder label (46.1). Null keeps the caption this panel has always shown, which is what the
-  /// legacy paths and a host that predates the flag get.
-  final String? label;
+/// The frame between "a photograph was asked for" and "the first frame is decoded": a still mark that is not a
+/// printer, not a spinner, and not the claim that no photo exists.
+class _PhotoPending extends StatelessWidget {
+  const _PhotoPending();
 
   @override
   Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    // The frame's height comes from its aspect ratio, so at a large text size
-    // the caption grows into that height and ends up flush against the border.
-    // The padding scales with the text so the card keeps air instead of losing
-    // it, and the artwork absorbs the difference by scaling down.
-    final pad = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6);
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: 8 * pad, vertical: 10 * pad),
-      child: Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        // The artwork scales down to the space left; the caption keeps its size and wraps (large text
-        // or a narrow screen used to overflow this column).
-        Flexible(
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: CustomPaint(
-              size: const Size(190, 110),
-              painter: _GenericPrinterPainter(dark: dark),
-            ),
-          ),
-        ),
-        const SizedBox(height: 10),
-        Text(
-          // A caption, not an apology: it says what the drawing is, and it
-          // never reports what we could not find. The frame around it is the
-          // same frame a photograph would fill.
-          label ??
-              Localizations.of<AppLocalizations>(context, AppLocalizations)
-                  ?.visualFallbackArt ??
-              'رسم توضيحي للموديل',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 11,
-            color: Theme.of(context).colorScheme.outline,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ],
-      ),
+    return Center(
+      child: Icon(Icons.photo_outlined, size: 26, color: Theme.of(context).colorScheme.outline),
     );
   }
 }
 
-class _GenericPrinterPainter extends CustomPainter {
-  const _GenericPrinterPainter({required this.dark});
+/// The slot with no photograph: it says what we did not get, and it draws no printer.
+///
+/// The owner rejected drawn printers on 2026-12-09. A drawing in this frame reads as the product just as surely as a
+/// wrong photograph does, so the frame holds a photograph or this: one neutral glyph that means "no picture" and the
+/// words for it. The glyph is a picture icon, deliberately not a printer, because a printer shape is the drawing the
+/// owner refused.
+class _NoPhotoSlot extends StatelessWidget {
+  const _NoPhotoSlot({this.label});
 
-  final bool dark;
+  /// The host's label (46.1), which already says no verified photo exists for this model. Null falls back to the app's
+  /// own wording, so a host that predates the flag still gets a sentence rather than an empty box.
+  final String? label;
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final bodyColor = dark ? const Color(0xFF27395B) : const Color(0xFFDCE7F7);
-    final body = Paint()..color = bodyColor;
-    final line = Paint()
-      ..color = dark ? TolbaColors.darkTextSecondary : TolbaColors.neutral
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2;
-
-    final bodyRect = Rect.fromLTWH(size.width * 0.08, size.height * 0.42, size.width * 0.84, size.height * 0.34);
-    canvas.drawRRect(RRect.fromRectAndRadius(bodyRect, const Radius.circular(10)), body);
-    canvas.drawRRect(RRect.fromRectAndRadius(bodyRect, const Radius.circular(10)), line);
-
-    final topRect = Rect.fromLTWH(size.width * 0.2, size.height * 0.24, size.width * 0.6, size.height * 0.2);
-    canvas.drawRRect(RRect.fromRectAndRadius(topRect, const Radius.circular(8)), body);
-    canvas.drawRRect(RRect.fromRectAndRadius(topRect, const Radius.circular(8)), line);
-
-    final paperPaint = Paint()..color = Colors.white;
-    final paper = Rect.fromLTWH(size.width * 0.34, size.height * 0.04, size.width * 0.32, size.height * 0.22);
-    canvas.drawRRect(RRect.fromRectAndRadius(paper, const Radius.circular(4)), paperPaint);
-    canvas.drawRRect(RRect.fromRectAndRadius(paper, const Radius.circular(4)), line);
-
-    final outRect = Rect.fromLTWH(size.width * 0.26, size.height * 0.78, size.width * 0.48, size.height * 0.12);
-    canvas.drawRRect(RRect.fromRectAndRadius(outRect, const Radius.circular(6)), body);
-    canvas.drawRRect(RRect.fromRectAndRadius(outRect, const Radius.circular(6)), line);
-
-    final dot = Paint()..color = TolbaColors.success;
-    canvas.drawCircle(Offset(size.width * 0.83, size.height * 0.5), 4, dot);
-
-    final brand = Paint()
-      ..strokeWidth = 3
-      ..strokeCap = StrokeCap.round
-      ..shader = const LinearGradient(colors: [TolbaColors.primary, TolbaColors.accent]).createShader(
-        Rect.fromLTWH(size.width * 0.12, size.height * 0.52, size.width * 0.2, 4),
-      );
-    canvas.drawLine(
-      Offset(size.width * 0.14, size.height * 0.52),
-      Offset(size.width * 0.32, size.height * 0.52),
-      brand,
+  Widget build(BuildContext context) {
+    // The frame's height comes from its aspect ratio, so at a large text size the words grow into that height and end
+    // up flush against the border. The padding scales with the text, and the label ellipsizes instead of stacking one
+    // character per line.
+    final pad = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6);
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: 14 * pad, vertical: 12 * pad),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(
+            Icons.image_not_supported_outlined,
+            size: 26,
+            color: Theme.of(context).colorScheme.outline,
+          ),
+          const SizedBox(height: 10),
+          Flexible(
+            child: Text(
+              label ??
+                  Localizations.of<AppLocalizations>(context, AppLocalizations)?.noModelPhoto ??
+                  'لا توجد صورة موثّقة لهذا الطراز',
+              textAlign: TextAlign.center,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                color: Theme.of(context).colorScheme.outline,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
-
-  @override
-  bool shouldRepaint(covariant _GenericPrinterPainter oldDelegate) => oldDelegate.dark != dark;
 }
 
 /// Small helper so gradient overlays never eat pointer events.

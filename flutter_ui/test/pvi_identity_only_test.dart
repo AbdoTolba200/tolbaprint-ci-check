@@ -74,6 +74,6 @@ void main() {
     await tester.pump();
 
     expect(find.byType(Image), findsNothing);
-    expect(find.textContaining('رسم توضيحي للموديل'), findsOneWidget);
+    expect(find.textContaining('لا توجد صورة موثّقة'), findsOneWidget);
   });
 }

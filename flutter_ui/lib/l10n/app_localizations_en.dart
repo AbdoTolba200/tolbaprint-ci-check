@@ -1681,7 +1681,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get visualFallbackArt => 'An illustration of the model';
+  String get noModelPhoto => 'No verified photo of this model';
 
   @override
   String get suppliesInkTitle => 'Ink & toner';

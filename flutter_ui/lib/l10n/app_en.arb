@@ -635,7 +635,7 @@
   "visualTrayNotReported": "Not reported by printer",
   "visualTrayLevelReported": "Reported level: {percent}%",
   "visualTrayLevelNotReported": "Level: not reported ({raw})",
-  "visualFallbackArt": "An illustration of the model",
+  "noModelPhoto": "No verified photo of this model",
   "suppliesInkTitle": "Ink & toner",
   "suppliesTraysTitle": "Trays & paper",
   "suppliesDeferredTitle": "States derived from the printer's readings",
