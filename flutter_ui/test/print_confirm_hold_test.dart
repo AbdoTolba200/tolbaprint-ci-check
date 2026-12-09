@@ -235,6 +235,10 @@ void main() {
         reason: 'held: the app still controls the job, so no second one is sent');
     expect(find.byKey(const ValueKey('hold-window-5')), findsNothing,
         reason: 'the window choice is pointless while a hold exists');
+    // Hiding the window chips must not take the undo control with them: the live window is the only
+    // place a person can stop a job, so it has to be on screen while the job is held.
+    expect(find.byKey(const ValueKey('undo-hold-undo')), findsOneWidget,
+        reason: 'while the job is held the undo control is the whole point of the window');
 
     // The engine is sending the job: still not the end.
     holdState = 'DISPATCHING';
