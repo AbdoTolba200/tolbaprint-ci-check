@@ -14,6 +14,7 @@ import '../models/engine_flags.dart';
 import '../models/office_note_text.dart';
 import '../models/interrupted_send.dart';
 import '../models/print_decision.dart';
+import '../models/print_plan_record.dart' show sheetsFor;
 import '../models/tls_pin_status.dart';
 import '../models/undo_hold.dart';
 import '../navigation/app_destinations.dart';
@@ -40,6 +41,20 @@ import '../widgets/undo_hold_strings.dart';
 import '../widgets/print_refusal.dart';
 import 'print_flow_shared.dart';
 import 'print_readiness.dart';
+
+/// The confirm screen's own sheet estimate for one document: copies × the pages
+/// actually going to print, two pages a sheet when the job is two-sided. Null
+/// when the core never reported a usable page count.
+///
+/// [sheetsFor] is the same function the waste card and the saved-plan line use.
+/// Before this the screen multiplied copies by pages and ignored duplex, so on a
+/// two-sided job it said 47 sheets where the job needs 24.
+int? confirmSheetsEstimate({
+  required int pages,
+  required int copies,
+  required bool duplex,
+}) =>
+    pages <= 0 ? null : sheetsFor(pages: pages, copies: copies, duplex: duplex);
 
 /// Step 4 of the print journey: review and submit.
 ///
@@ -640,14 +655,14 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     }
   }
 
-  /// Honest sheets estimate: copies × actually-selected pages. Returns null
-  /// (unknown) when the core never reported a usable page count.
-  int? estimateSheets(PrintSetupVm setup, int copies) {
+  /// Honest sheets estimate: copies × actually-selected pages, two pages a
+  /// sheet when the job is two-sided. Returns null (unknown) when the core
+  /// never reported a usable page count.
+  int? estimateSheets(PrintSetupVm setup, int copies, {bool duplex = false}) {
     final pages = setup.supportsPageSelection && setup.selectedPages.isNotEmpty
         ? setup.selectedPages.length
-        : (setup.pageCount > 0 ? setup.pageCount : null);
-    if (pages == null) return null;
-    return copies * pages;
+        : setup.pageCount;
+    return confirmSheetsEstimate(pages: pages, copies: copies, duplex: duplex);
   }
 
   bool _lastAttemptHadPin = false;
@@ -1642,7 +1657,10 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
           _syncJobOptions(draft, setup);
           final multiDocumentJob = _jobDocuments().length >= 2;
           final copies = _copiesFor(setup, draft);
-          final sheets = estimateSheets(setup, copies);
+          final sheets = estimateSheets(setup, copies,
+              duplex: _draftValue(draft, 'duplexMode', 'SIMPLEX')
+                  .toUpperCase()
+                  .contains('DUPLEX'));
           // A job's total is the core's own: the single-source estimate counts one document, and
           // showing it beside a job of three would be a number that is not what prints.
           final jobTotalSheets = multiDocumentJob ? widget.bridge.printJob['totalSheets'] : null;

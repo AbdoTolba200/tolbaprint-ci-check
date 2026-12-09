@@ -5,6 +5,7 @@ import 'package:tolbaprint_flutter_ui/src/models/app_models.dart';
 import 'package:tolbaprint_flutter_ui/src/models/printer_location.dart';
 import 'package:tolbaprint_flutter_ui/src/theme/app_theme.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/printer_card.dart';
+import 'package:tolbaprint_flutter_ui/src/widgets/printer_distance_card.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/printer_location_widgets.dart';
 
 Widget wrap(Widget c) => MaterialApp(home: Scaffold(body: c));
@@ -81,6 +82,48 @@ void main() {
     await t.pumpWidget(wrap(const DistanceLine(
         estimate: WalkEstimate(10), localeName: 'ar')));
     expect(find.textContaining('قريبة جدًا'), findsOneWidget);
+  });
+
+  // Row 28 asks for both numbers, not only the walking time: the line has to
+  // carry the distance and the minutes and mark both as an estimate. Asserting
+  // the whole line is what fails if either number is dropped from it.
+  testWidgets('row 28: the line carries metres, minutes and the estimate mark',
+      (t) async {
+    await t.pumpWidget(wrap(
+        const DistanceLine(estimate: WalkEstimate(300), localeName: 'ar')));
+    expect(find.text('حوالي 4 دقيقة مشيًا، نحو 300 م (تقديري)'), findsOneWidget);
+  });
+
+  // And it reaches a user: the details screen's distance card asks for the
+  // location once, explains why first, and then shows the measured line.
+  testWidgets('row 28: the distance card asks once, then shows the estimate',
+      (t) async {
+    var asked = 0;
+    await t.pumpWidget(wrap(PrinterDistanceCard(
+      printerId: 'p1',
+      lang: 'ar',
+      loadPlace: () async => const DevicePlace(printerId: 'p1', lat: 30.0, lon: 31.0),
+      locate: () async => const DeviceLocation(lat: 30.001, lon: 31.0),
+      askPermission: () async {
+        asked++;
+        return true;
+      },
+      savePlace: (DevicePlace p) async => true,
+    )));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('distance-card-action')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('location-why-dialog')), findsOneWidget,
+        reason: 'the reason comes before the system prompt');
+    await t.tap(find.byKey(const Key('location-allow')));
+    await t.pumpAndSettle();
+    expect(asked, 1);
+    expect(find.byKey(const Key('distance-line')), findsOneWidget);
+    // 0.001 degree of latitude is about 111 m: two minutes of walking, rounded
+    // to the nearest 50 m, and marked an estimate.
+    expect(find.textContaining('نحو 100 م'), findsOneWidget);
+    expect(find.textContaining('2 دقيقة'), findsOneWidget);
+    expect(find.textContaining('(تقديري)'), findsOneWidget);
   });
 
   testWidgets('row 30: why dialog explains and returns the choice', (t) async {

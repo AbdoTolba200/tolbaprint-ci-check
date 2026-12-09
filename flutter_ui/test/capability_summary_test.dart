@@ -8,6 +8,7 @@ import 'package:tolbaprint_flutter_ui/l10n/app_localizations.dart';
 import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
 import 'package:tolbaprint_flutter_ui/src/models/app_models.dart';
 import 'package:tolbaprint_flutter_ui/src/models/capability_summary.dart';
+import 'package:tolbaprint_flutter_ui/src/screens/capabilities_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/theme/app_theme.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/capability_summary_card.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/printer_card.dart';
@@ -45,6 +46,16 @@ void main() {
     expect(summarySentence('ar', s), 'أبيض وأسود فقط، ورق A4 وA5، درج واحد، طباعة على وجه واحد');
     expect(summarySentence('en', s),
         'Black and white only, Paper A4 and A5, one tray, one-sided printing');
+
+    // "From the confirmed capabilities only": an attribute the engine has not
+    // confirmed never reaches the sentence, even when its key is one the
+    // summary knows how to word. Without this, the sentence test above would
+    // stay green while an unknown capability was written as a fact.
+    final unconfirmed = buildCapabilitySummary({
+      'attributes': [a('duplex', 'unknown'), a('color', 'supported', 'Color')]
+    }, now: now);
+    expect(unconfirmed.parts.map((p) => p.fact), [CapabilityFact.color]);
+    expect(summarySentence('ar', unconfirmed).contains('وجه'), isFalse);
   });
 
   test('row 16: an unknown attribute is omitted, never written as a negation', () {
@@ -137,6 +148,84 @@ void main() {
     expect(opened, 1);
   });
 
+  // Row 18's second half: the sentence is rebuilt when the capabilities behind
+  // it change. The bridge raises its own signal when a sweep brings new
+  // capabilities, and the card has to read again instead of keeping the
+  // sentence the previous answer produced.
+  testWidgets('row 18: a capability change rebuilds the sentence', (t) async {
+    var reads = 0;
+    final bridge = TolbaBridge();
+    final answers = <Map<String, dynamic>?>[
+      {
+        'attributes': [
+          a('color', 'supported', 'Mono', {'source': 'IPP', 'lastVerifiedAt': fresh})
+        ]
+      },
+      {
+        'attributes': [
+          a('color', 'supported', 'Color', {'source': 'IPP', 'lastVerifiedAt': fresh})
+        ]
+      },
+    ];
+    await t.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: CapabilitySummaryCard(
+          bridge: bridge,
+          printerId: 'p1',
+          localeName: 'ar',
+          capabilitiesOverride: () async => answers[reads++],
+        ),
+      ),
+    ));
+    await t.pumpAndSettle();
+    expect(reads, 1);
+    expect(find.textContaining('أبيض وأسود فقط'), findsOneWidget);
+
+    bridge.capabilityTick.value++;
+    await t.pumpAndSettle();
+    expect(reads, 2, reason: 'the card read the capabilities again');
+    expect(find.textContaining('أبيض وأسود فقط'), findsNothing);
+    expect(find.textContaining('طباعة ملونة وأبيض وأسود'), findsOneWidget);
+  });
+
+  // Row 19's traceability half: each phrase can be followed back to the
+  // attribute it came from, carrying that attribute's own source and
+  // verification day, and a phrase the engine sent without either says so
+  // instead of borrowing the neighbouring phrase's source.
+  testWidgets('row 19: each phrase carries its own source and day, or says none',
+      (t) async {
+    await t.pumpWidget(host('ar', {
+      'attributes': [
+        a('color', 'supported', 'Mono', {'source': 'IPP', 'lastVerifiedAt': fresh}),
+        a('trays', 'supported', '2'),
+      ]
+    }));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('capsum-trace')), findsOneWidget);
+    await t.tap(find.byKey(const Key('capsum-trace')));
+    await t.pumpAndSettle();
+    expect(find.textContaining('IPP'), findsOneWidget);
+    expect(find.textContaining('المصدر أو وقت التحقق غير مسجّل بعد'), findsOneWidget);
+  });
+
+  // Row 19: the phrase the engine sent without a source is not left standing
+  // as a fact. It stays in the sentence and the card names it as unsourced, in
+  // the same view, without a tap.
+  testWidgets('row 19: an unsourced phrase is not shown as a fact', (t) async {
+    await t.pumpWidget(host('ar', {
+      'attributes': [
+        a('color', 'supported', 'Mono', {'source': 'IPP', 'lastVerifiedAt': fresh}),
+        a('trays', 'supported', '2'),
+      ]
+    }));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('capsum-unsourced')), findsOneWidget);
+    final line = t.widget<Text>(find.byKey(const Key('capsum-unsourced')));
+    expect(line.data, contains('2 أدراج'));
+    expect(line.data, contains('المصدر أو وقت التحقق غير مسجّل بعد'));
+    expect(line.data, isNot(contains('أبيض وأسود')));
+  });
+
   testWidgets('row 14: no confirmed data shows a note, not a sentence', (t) async {
     await t.pumpWidget(host('ar', null));
     await t.pumpAndSettle();
@@ -150,10 +239,21 @@ void main() {
             body: CapabilitySummaryCard(
                 key: ValueKey(id), bridge: TolbaBridge(), printerId: 'p', localeName: 'ar', line: true,
                 capabilitiesOverride: () async => c)));
-    await t.pumpWidget(line({'attributes': [a('duplex', 'supported', 'duplex')]}, 'x'));
+    // 50.19: the card line shows only what it can source, so the payload the
+    // host really sends carries a source and a verification time.
+    await t.pumpWidget(line({
+      'attributes': [
+        a('duplex', 'supported', 'duplex', {'source': 'IPP', 'lastVerifiedAt': fresh})
+      ]
+    }, 'x'));
     await t.pumpAndSettle();
     expect(find.byKey(const Key('capsum-line')), findsOneWidget);
     await t.pumpWidget(line({'attributes': [a('duplex', 'unknown')]}, 'y'));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('capsum-line')), findsNothing);
+    // Same phrase, but the engine sent no source: the line says nothing rather
+    // than asserting a capability nobody recorded.
+    await t.pumpWidget(line({'attributes': [a('duplex', 'supported', 'duplex')]}, 'z'));
     await t.pumpAndSettle();
     expect(find.byKey(const Key('capsum-line')), findsNothing);
   });
@@ -161,6 +261,55 @@ void main() {
   // Row 50.58: the row is about what the card shows, so this pumps the real
   // PrinterCard and not the summary component on its own. The card reads its
   // capabilities from the bridge, so the channel is answered here.
+  // Row 14: the complaint is that the matrix is accurate and unreadable to a
+  // non-technical user. The answer is one plain sentence at the top of the
+  // matrix screen itself, built from the payload that screen is showing.
+  group('row 14: the capabilities screen opens with the plain sentence', () {
+    const channel = MethodChannel('com.mtolba.printerhubpro/flutter_bridge');
+
+    void answer(Map<String, dynamic>? caps) {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'getPrinterCapabilities') return caps;
+        return null;
+      });
+    }
+
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    });
+
+    testWidgets('the sentence is on the matrix screen, above the rows',
+        (t) async {
+      t.view.physicalSize = const Size(900, 2400);
+      t.view.devicePixelRatio = 1.0;
+      addTearDown(t.view.reset);
+      answer({
+        'attributes': [
+          a('colorModes', 'supported', 'Mono',
+              {'label': 'أوضاع الألوان', 'source': 'IPP', 'lastVerifiedAt': fresh}),
+        ],
+      });
+      await t.pumpWidget(MaterialApp(
+        locale: const Locale('ar'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: CapabilitiesScreen(bridge: TolbaBridge(), printerId: 'p1'),
+      ));
+      await t.pumpAndSettle();
+
+      final summary = find.byKey(const ValueKey('capabilities-summary'));
+      expect(summary, findsOneWidget,
+          reason: 'the matrix page itself opens with the plain sentence');
+      expect(find.textContaining('أبيض وأسود فقط'), findsOneWidget);
+      final row = find.text('أوضاع الألوان');
+      expect(row, findsOneWidget, reason: 'the matrix row is below it');
+      expect(t.getTopLeft(summary).dy, lessThan(t.getTopLeft(row).dy),
+          reason: 'the sentence comes before the matrix, not after it');
+    });
+  });
+
   group('row 58: the printer card itself carries the line', () {
     const channel = MethodChannel('com.mtolba.printerhubpro/flutter_bridge');
 
@@ -220,7 +369,9 @@ void main() {
     testWidgets('confirmed capabilities put the sentence on the card',
         (t) async {
       answer({
-        'attributes': [a('color', 'supported', 'Mono')]
+        'attributes': [
+          a('color', 'supported', 'Mono', {'source': 'IPP', 'lastVerifiedAt': fresh})
+        ]
       });
       await t.pumpWidget(card('p1'));
       await t.pumpAndSettle();

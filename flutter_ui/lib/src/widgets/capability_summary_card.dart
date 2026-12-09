@@ -96,8 +96,14 @@ class _CapabilitySummaryCardState extends State<CapabilitySummaryCard> {
         }
         final s = buildCapabilitySummary(snap.data);
         if (widget.line) {
-          if (s.isEmpty) return const SizedBox.shrink();
-          return Text(summarySentence(l, s),
+          // 50.19: the compact line shows only what it can source. A phrase the
+          // engine sent without a source stays in the full summary, marked
+          // there; on a card the line says less rather than asserting something
+          // nobody recorded.
+          final sourced =
+              CapabilitySummary(s.parts.where((p) => p.traceable).toList());
+          if (sourced.isEmpty) return const SizedBox.shrink();
+          return Text(summarySentence(l, sourced),
               key: const Key('capsum-line'),
               style: Theme.of(context).textTheme.bodyMedium);
         }
@@ -111,6 +117,19 @@ class _CapabilitySummaryCardState extends State<CapabilitySummaryCard> {
               key: const Key('capsum-none')));
         } else {
           children.add(Text(summarySentence(l, s), key: const Key('capsum-sentence')));
+          // 50.19: a phrase whose source and verification time the engine never
+          // sent is not shown as a fact. It stays in the sentence, and the card
+          // names it here, in the same view, so it never reads like the phrase
+          // that did carry a source.
+          final unsourced = s.parts.where((p) => !p.traceable).toList();
+          if (unsourced.isNotEmpty) {
+            children.add(Text(
+              '${unsourced.map((p) => partText(l, p)).join('، ')}: '
+              '${capabilitySummaryText(l, 'noSource')}',
+              key: const Key('capsum-unsourced'),
+              style: Theme.of(context).textTheme.bodySmall,
+            ));
+          }
           if (s.verifiedAt != null) {
             children.add(Text(
                 capabilitySummaryText(l, 'verified', {'d': _date(s.verifiedAt!)}),

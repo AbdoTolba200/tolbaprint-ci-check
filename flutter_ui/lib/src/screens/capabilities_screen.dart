@@ -7,6 +7,7 @@ import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
 import '../theme/app_theme.dart';
 import '../widgets/banner.dart';
+import '../widgets/capability_summary_card.dart';
 import '../widgets/diagnostic_row.dart';
 import '../widgets/loading_pane.dart';
 import '../widgets/printer_visual_panel.dart';
@@ -103,6 +104,18 @@ class _CapabilitiesScreenState extends State<CapabilitiesScreen> {
               numerals: widget.bridge.numerals.value,
               capabilities: snap.data,
               legacyRows: const [],
+              // 50.14: the matrix is accurate and unreadable to anyone who is
+              // not technical, so the page opens with one plain sentence built
+              // from the capabilities it is about to list. It reads the payload
+              // this screen already fetched, never a second read that could
+              // describe a different answer than the matrix below it.
+              header: CapabilitySummaryCard(
+                key: const ValueKey('capabilities-summary'),
+                bridge: widget.bridge,
+                printerId: widget.printerId,
+                localeName: Localizations.localeOf(context).languageCode,
+                capabilitiesOverride: () async => snap.data,
+              ),
             ),
           );
         },
@@ -121,7 +134,12 @@ class CapabilitiesPanel extends StatefulWidget {
       required this.capabilities,
       required this.legacyRows,
       this.numerals = NumeralStyle.western,
-      this.onOpenStandalone});
+      this.onOpenStandalone,
+      this.header});
+
+  /// Drawn first, inside the same scroll view, above the confidence card.
+  /// 50.14 uses it for the plain sentence; null leaves the page as it was.
+  final Widget? header;
 
   /// Digit style (50.72) for the counts and the confidence figure.
   final NumeralStyle numerals;
@@ -189,6 +207,7 @@ class _CapabilitiesPanelState extends State<CapabilitiesPanel> {
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
+        if (widget.header != null) widget.header!,
         if (widget.onOpenStandalone != null)
           Align(
             alignment: AlignmentDirectional.centerStart,

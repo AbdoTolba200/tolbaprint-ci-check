@@ -13,6 +13,8 @@
 ///    pages it did not look at.
 library;
 
+import 'print_plan_record.dart' show sheetsFor;
+
 /// The engine's answer to `detectBlankPages`, parsed defensively.
 class WasteCheckVm {
   final bool ok;
@@ -160,10 +162,11 @@ class WasteCheckPlan {
   /// The page range to hand to the engine to leave the blank pages out.
   String get keptRange => compressPageRange(keptPages);
 
-  int _sheets(int pages) {
-    final perSheet = duplex ? 2 : 1;
-    return ((pages + perSheet - 1) ~/ perSheet) * copies;
-  }
+  /// Delegates to the one implementation of the rule, shared with the saved
+  /// plan line, so the confirm screen and the history screen cannot report
+  /// different savings for the same job.
+  int _sheets(int pages) =>
+      sheetsFor(pages: pages, copies: copies, duplex: duplex);
 
   /// Sheets of paper saved, a computed number (never negative).
   int get sheetsSaved {

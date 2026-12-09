@@ -116,8 +116,10 @@ const Map<String, Map<String, String>> _pfs = {
     'en': 'Estimated sheets',
   },
   'confirmEstimateNote': {
-    'ar': 'تقدير = عدد النسخ × الصفحات المحددة. قد يختلف حسب الطابعة والطباعة على الوجهين.',
-    'en': 'Estimate = copies × selected pages. Actual output may differ (duplex, printer behavior).',
+    'ar':
+        'تقدير = عدد النسخ × الصفحات المحددة، بورقتين في الورقة عند الطباعة على الوجهين. قد يختلف حسب الطابعة.',
+    'en':
+        'Estimate = copies × selected pages, two pages a sheet when two-sided. Actual output may differ (printer behavior).',
   },
   'confirmSheetsUnknown': {
     'ar': 'غير معروف — لا يمكن حساب الصفحات الحقيقية',

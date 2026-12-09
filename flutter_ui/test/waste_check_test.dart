@@ -136,6 +136,16 @@ void main() {
               .hasFindings,
           false);
     });
+
+    // Kept, not dropped: the getter is still in the model, and a patch that
+    // removes the only test pinning a live getter removes cover for it.
+    //
+    // What it proves: WasteCheckPlan.inkIsEstimate exists and answers true.
+    // What it does not prove: that the ink saving is honest, or that anything
+    // reads the getter at all. It would stay green with every guard around the
+    // saving deleted. The row-24 test below carries the real property - the ink
+    // line is labelled an estimate and carries no number - so this test is not
+    // a witness for any row and no row should cite it.
     test('ink is only ever an estimate', () {
       expect(WasteCheckPlan.empty.inkIsEstimate, true);
     });
@@ -149,6 +159,7 @@ void main() {
       bool supported = true,
       String range = 'All',
       String key = 'doc1',
+      int copies = 1,
       Future<WasteCheckVm> Function()? detect,
     }) {
       return MaterialApp(
@@ -159,7 +170,7 @@ void main() {
             selectedPages: const [],
             pageRange: range,
             pageSelectionSupported: supported,
-            copies: 1,
+            copies: copies,
             duplex: false,
             detect: detect ?? () async => scan ?? scanOf([3, 4, 5, 9]),
             applyRange: (r) async => applied.add(r),
@@ -176,7 +187,28 @@ void main() {
       expect(find.text('4 من 47 صفحة تبدو فاضية'), findsOneWidget);
       expect(find.text('استبعادها يوفّر 4 ورقة.'), findsOneWidget);
       expect(find.text('توفير الحبر تقديري فقط.'), findsOneWidget);
+      // One alert, not a stack of them: the finding is a single card.
+      expect(find.byType(Card), findsOneWidget);
       expect(applied, isEmpty);
+    });
+
+    // Row 24: the saving the user reads is a paper figure worked out from the
+    // job, and the ink remark is a label with no number in it. Changing the
+    // copies has to change the paper figure, otherwise the sentence is copy
+    // that happens to match one test.
+    testWidgets('row 24: paper is a computed number, ink carries none',
+        (tester) async {
+      await tester.pumpWidget(host());
+      await tester.pumpAndSettle();
+      expect(find.text('استبعادها يوفّر 4 ورقة.'), findsOneWidget);
+
+      await tester.pumpWidget(host(copies: 3));
+      await tester.pumpAndSettle();
+      expect(find.text('استبعادها يوفّر 12 ورقة.'), findsOneWidget);
+
+      final ink = tester.widget<Text>(find.text('توفير الحبر تقديري فقط.'));
+      expect(RegExp(r'[0-9]').hasMatch(ink.data!), isFalse,
+          reason: 'ink saving is labelled an estimate, never given a number');
     });
 
     testWidgets('exclude sends the kept range, undo restores the old one',
