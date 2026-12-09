@@ -19,6 +19,11 @@
 #    verdict about the app, not about the harness.
 
 WAIT="${WAIT:-25}"
+# The name the debug seed broadcast creates (SeedPrinterReceiver). It is data the harness hands the
+# app, like the PDF it pushes, not a string the app ships - so it lives here once and the claim
+# checker skips it, exactly as it skips the pushed fixture names. job.sh passes it to the seed and
+# goto_setup taps the card it produced.
+SEED_PRINTER_NAME="RunnerPrinter"
 PACKAGE="${PACKAGE:-com.mtolba.printerhubpro}"
 FRONTEND="${PACKAGE}/.FlutterFrontendActivity"
 PDF_REMOTE="/sdcard/Download/tolba-sim.pdf"
@@ -1238,14 +1243,14 @@ Screen: $dump"
   # The saved printer is the way on. It can sit below the discovery header, so look, scroll, look.
   tapped=1
   for i in 1 2 3; do
-    if tap_any "RunnerPrinter" > /dev/null 2>&1; then tapped=0; break; fi
+    if tap_any "$SEED_PRINTER_NAME" > /dev/null 2>&1; then tapped=0; break; fi
     _scroll_content
     sleep 1
   done
   if [ "$tapped" -ne 0 ]; then
     _selectors_snapshot "$dump" || true
-    fail "$step" "the saved printer RunnerPrinter is not on the printer-selection screen after three \
-looks, so the journey cannot continue past choosing a printer. Screen: $dump"
+    fail "$step" "the saved printer $SEED_PRINTER_NAME is not on the printer-selection screen after \
+three looks, so the journey cannot continue past choosing a printer. Screen: $dump"
     return 1
   fi
   for i in $(seq 1 "$WAIT"); do

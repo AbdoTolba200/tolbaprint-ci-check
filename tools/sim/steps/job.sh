@@ -152,7 +152,7 @@ fi
 # Setup: the printer through the app's own repository call, not through the form. See the note at the top.
 # One token, no spaces: adb shell re-parses the command on the device, so a quoted name with a space
 # arrives split and "printer" becomes a stray argument (gate run 48148936995 saved it as "Runner").
-seed_printer_without_the_form seed "$SIM_HOST" "$SIM_PORT" IPP RunnerPrinter
+seed_printer_without_the_form seed "$SIM_HOST" "$SIM_PORT" IPP "$SEED_PRINTER_NAME"
 # The form's own two steps are gone from here: the printer exists and is the default, so probing it
 # through the form and saving it again would only re-test the form. Those rows stay where the printer
 # is typed in by hand - healthy, detail, no-media, answers-nothing - so the add path keeps its test
