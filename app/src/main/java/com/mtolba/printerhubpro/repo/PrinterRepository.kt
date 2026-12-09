@@ -4512,7 +4512,6 @@ class PrinterRepository(
                 for (candidate in protocols) {
                     try {
                         retried = retried || candidate != protocols.first()
-                        JobTrackingEngine.markSubmitted(submissionId, "Submitting text through ${candidate.name}")
                         logPipeline(
                             submissionId,
                             "protocol selected attempt=${protocols.indexOf(candidate) + 1}/${protocols.size} protocol=${candidate.name}"
@@ -4896,7 +4895,6 @@ class PrinterRepository(
                     for (candidate in protocols) {
                         try {
                             retried = retried || candidate != protocols.first()
-                            JobTrackingEngine.markSubmitted(submissionId, "Submitting ${file.displayName} via ${candidate.name}")
                             logPipeline(
                                 submissionId,
                                 "protocol selected file=${file.displayName} attempt=${protocols.indexOf(candidate) + 1}/${protocols.size} protocol=${candidate.name}",
@@ -5128,7 +5126,6 @@ class PrinterRepository(
                     for (candidate in protocols) {
                         try {
                             retried = retried || candidate != protocols.first()
-                            JobTrackingEngine.markSubmitted(submissionId, "Submitting $name via ${candidate.name}")
                             logPipeline(
                                 submissionId,
                                 "protocol selected file=$name attempt=${protocols.indexOf(candidate) + 1}/${protocols.size} protocol=${candidate.name}"
@@ -7307,6 +7304,18 @@ class PrinterRepository(
         // accounts for the total after repetition.
         val textBytesForValidation = text.toByteArray(Charsets.UTF_8)
 
+        // 50.91: the limits check runs once here, for the transport this printer actually is, before the send stage
+        // is written. Each branch below still validates with its own parameters - that stays, because those are the
+        // ones its write uses - but a refusal now happens before any claim that bytes are on their way.
+        val textTransport = printer.jobTransport()
+        TransportPayloadLimits.validateOutgoingPayload(
+            bytes = textBytesForValidation,
+            isBluetooth = textTransport == JobTransport.BLUETOOTH,
+            isUsb = textTransport == JobTransport.USB,
+            framingRepetitions = copies
+        )
+        JobTrackingEngine.markSubmitted(submissionId, "Submitting text through ${protocol.name}")
+
         // CANCEL CHECKPOINT: a cancel accepted locally must stop any data push.
         JobTrackingEngine.throwIfCancelRequested(
             submissionId,
@@ -7644,6 +7653,13 @@ class PrinterRepository(
             isUsb = isUsbPrinter(printer),
             framingRepetitions = copies
         )
+
+        // 50.91: the send stage is written here, after the office decision above and after the payload limits -
+        // not by the caller before this function was ever entered. "Submitting <file> via <protocol>" is a claim
+        // that bytes are on their way, and written earlier it stood over a document the app then refused, so the
+        // journal said a send had begun that never did. Every decision that can refuse this document now happens
+        // before any stage that reads as a send.
+        JobTrackingEngine.markSubmitted(submissionId, "Submitting $name via ${protocol.name}")
 
         // CANCEL CHECKPOINT: a cancel accepted locally must stop any data push.
         JobTrackingEngine.throwIfCancelRequested(

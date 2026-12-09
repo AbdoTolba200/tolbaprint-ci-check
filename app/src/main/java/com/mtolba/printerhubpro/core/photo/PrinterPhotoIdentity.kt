@@ -119,7 +119,20 @@ object PrinterPhotoIdentityRules {
      * the device exposes them, which is the only structured form we ever get.
      */
     fun derive(model: String, mfg: String? = null, mdl: String? = null): PrinterPhotoIdentity {
-        val raw = if (model.trim().isNotEmpty()) model.trim() else mdl?.trim().orEmpty()
+        val fromModel = deriveOne(model.trim(), mfg, mdl)
+        if (fromModel.codeCandidates.isNotEmpty()) return fromModel
+        // The model field can be a marketing name with no code in it ("Office Printer") while the IEEE 1284 MDL
+        // field carries the part code. Asking about nothing while a code sits in the next field is the same
+        // absence read as an answer, so the structured field is tried before the identity gives up.
+        val mdlText = mdl?.trim().orEmpty()
+        if (mdlText.isNotEmpty() && !mdlText.equals(model.trim(), ignoreCase = true)) {
+            val fromMdl = deriveOne(mdlText, mfg, mdl)
+            if (fromMdl.codeCandidates.isNotEmpty()) return fromMdl
+        }
+        return fromModel
+    }
+
+    private fun deriveOne(raw: String, mfg: String?, mdl: String?): PrinterPhotoIdentity {
         val cleaned = cleanDeviceModel(raw)
         val brand = brandFromField(mfg) ?: brandFromModelString(cleaned) ?: brandFromField(mdl)
 

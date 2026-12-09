@@ -27,8 +27,14 @@ class PrinterPhotoIdentityTest {
     fun `a trailing series is stripped before anything is asked`() {
         val id = identity("Brother HL-L2350DW series")
         assertEquals("Brother", id.brand)
-        assertFalse(id.deviceModel.contains("series"))
+        // deviceModel keeps the string exactly as the device reported it - it is the cache key and the thing an
+        // answer ties back to - so the series word is stripped from what is ASKED, not from the record.
+        assertEquals("Brother HL-L2350DW series", id.deviceModel)
         assertTrue("expected the joined code in ${id.codeCandidates}", id.codeCandidates.contains("HL-L2350DW"))
+        assertTrue(
+            "no candidate may carry the series word: ${id.codeCandidates}",
+            id.codeCandidates.none { it.contains("series", ignoreCase = true) }
+        )
     }
 
     @Test

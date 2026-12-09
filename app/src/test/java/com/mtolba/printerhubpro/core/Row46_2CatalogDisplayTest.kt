@@ -111,15 +111,69 @@ class Row46_2CatalogDisplayTest {
         assertNull(entry.displayableImage)
     }
 
-    @Test fun theShippedCatalogShowsNoImageUntilProvenanceExists() {
+    private fun shippedModels(): List<PrinterKnowledgeCatalog.ModelEntry> {
         val candidates = listOf(
             "src/main/assets/catalog/printer_catalog.json",
             "app/src/main/assets/catalog/printer_catalog.json"
         )
         val file = candidates.map(::File).first { it.exists() }
-        val models = PrinterKnowledgeCatalog.fromJson(file.readText(Charsets.UTF_8)).allModels()
+        return PrinterKnowledgeCatalog.fromJson(file.readText(Charsets.UTF_8)).allModels()
+    }
+
+    /**
+     * The invariant, not the inventory.
+     *
+     * This test used to assert that no shipped model carried a vouched-for image, which was true while 46.1 had no
+     * sourcing route and stopped being true the moment one arrived. A rule that forbids data stops being a rule as
+     * soon as the work succeeds, and the fix for that is not to delete the test but to assert what it was standing
+     * in for: whatever ships, an image reaches the screen only with its provenance complete. It passes on an empty
+     * set, which is what makes it survive the sourcing question in either direction.
+     */
+    @Test fun everyShippedImageEitherCarriesItsFullProvenanceOrIsNotShown() {
+        val models = shippedModels()
         assertTrue("the shipped catalog has models", models.isNotEmpty())
-        val shown = models.filter { it.displayableImage != null }
-        assertEquals("no shipped model has a vouched-for image yet", emptyList<PrinterKnowledgeCatalog.ModelEntry>(), shown)
+
+        for (entry in models) {
+            val shown = entry.displayableImage
+            if (shown != null) {
+                assertTrue("${entry.canonicalName} shows an image with no source", !entry.imageSource.isNullOrBlank())
+                assertTrue("${entry.canonicalName} shows an image with no licence", !entry.imageLicense.isNullOrBlank())
+                assertTrue("${entry.canonicalName} shows an image with no checked-at date", !entry.lastVerified.isNullOrBlank())
+                assertTrue(
+                    "${entry.canonicalName} shows an image marked ${entry.confidence}",
+                    !entry.confidence.equals("unverified", ignoreCase = true)
+                )
+            }
+            // The other half: an entry that carries an image but not its provenance must show nothing, rather than
+            // handing the frame a picture it cannot attribute.
+            if (!entry.image.isNullOrBlank() && shown == null) {
+                assertTrue(
+                    "${entry.canonicalName} has an image and incomplete provenance but claims one",
+                    entry.imageSource.isNullOrBlank() ||
+                        entry.imageLicense.isNullOrBlank() ||
+                        entry.lastVerified.isNullOrBlank() ||
+                        entry.confidence.equals("unverified", ignoreCase = true)
+                )
+            }
+        }
+    }
+
+    @Test fun anEntryWithAnImageAndABlankLicenceIsNotShown() {
+        assertNull(vouched(imageLicense = "   ").displayableImage)
+    }
+
+    @Test fun anEntryWithALicenceAndNoSourceIsNotShown() {
+        assertNull(vouched(imageSource = null).displayableImage)
+    }
+
+    @Test fun anEmptyCatalogPassesAndEveryPrinterFallsToThePlaceholder() {
+        val empty = PrinterKnowledgeCatalog.fromJson("""{"schemaVersion":1,"models":[]}""")
+        assertEquals(emptyList<PrinterKnowledgeCatalog.ModelEntry>(), empty.allModels())
+        val slot = com.mtolba.printerhubpro.flutter.PrinterImagePlaceholder.slot(
+            showImage = false,
+            absence = com.mtolba.printerhubpro.flutter.PrinterImagePlaceholder.Absence.NO_PHOTO_IN_CATALOG
+        )
+        assertEquals(false, slot["showImage"])
+        assertEquals("no_photo_in_catalog", slot["placeholder"])
     }
 }
