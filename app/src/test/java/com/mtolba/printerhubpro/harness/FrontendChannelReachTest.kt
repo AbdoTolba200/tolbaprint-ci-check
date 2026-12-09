@@ -10,6 +10,8 @@ import com.mtolba.printerhubpro.model.JobStatus
 import com.mtolba.printerhubpro.model.PrintJob
 import com.mtolba.printerhubpro.model.PrinterDevice
 import com.mtolba.printerhubpro.model.endpointPortResolved
+import com.mtolba.printerhubpro.nativecore.RustNetBridge
+import com.mtolba.printerhubpro.network.PrivateLanHostCorpus
 import com.mtolba.printerhubpro.repo.PrinterRepository
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -49,12 +51,16 @@ class FrontendChannelReachTest {
 
     @Before
     fun setUp() {
+        // The private-LAN rule is the engine's and this test cannot load it. The corpus is the same fixture the
+        // engine's own parity test reads, so the answer here is the answer the phone gives.
+        RustNetBridge.privateLanHostOverrideForTest = PrivateLanHostCorpus::answer
         harness = FrontendChannelHarness.start(context)
     }
 
     @After
     fun tearDown() {
         FrontendChannelHarness.stop()
+        RustNetBridge.privateLanHostOverrideForTest = null
     }
 
     private fun jobDao() = AppDatabase.get(context).printJobDao()

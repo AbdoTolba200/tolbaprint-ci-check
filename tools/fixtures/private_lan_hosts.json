@@ -17,6 +17,7 @@
     {"host": "127.255.255.254", "private": false, "why": "all of 127/8 is loopback"},
     {"host": "0.0.0.0", "private": false, "why": "unspecified is not a printer"},
     {"host": "8.8.8.8", "private": false, "why": "public"},
+    {"host": "203.0.113.9", "private": false, "why": "TEST-NET-3, the public address the verify-device channel test must have refused"},
     {"host": "256.1.1.1", "private": false, "why": "a part over 255 is not an address"},
     {"host": "10.0.0.256", "private": false, "why": "a part over 255, later in the address"},
     {"host": "10.0.0.0001", "private": false, "why": "a part longer than three digits is refused"},
