@@ -503,6 +503,7 @@ object RustNetBridge {
     private external fun nativeDetectVendor(normalizedInput: String): String
     private external fun nativeDetectModelFamily(normalizedInput: String): String
     private external fun nativeDisplayBrand(identityText: String): String
+    private external fun nativeDisplayModel(identityText: String): String
     private external fun nativePjlModelFromReply(response: String): String
     private external fun nativeTlsSubjectIdentity(subjectDn: String): String
     private external fun nativeEsclCapabilities(host: String, ports: String, timeoutMs: Int): String
@@ -885,6 +886,16 @@ object RustNetBridge {
     fun esclCapabilities(host: String, ports: List<Int>, timeoutMs: Int = 1500): String {
         requireRuntimeActive()
         return nativeEsclCapabilities(host, ports.joinToString(","), timeoutMs)
+    }
+
+    /**
+     * The model phrase the device card shows for one joined identity string, from the engine
+     * (`discovery::display_model`). Verbatim port of the ten Kotlin patterns, so the card's model
+     * strings do not change; "" means nothing matched and is never a guessed phrase.
+     */
+    fun displayModel(identityText: String): String {
+        requireRuntimeActive()
+        return nativeDisplayModel(identityText)
     }
 
     /** 16/51: the same parse for capability XML the caller already holds. */

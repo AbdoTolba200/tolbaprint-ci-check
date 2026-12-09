@@ -73,6 +73,7 @@ use capabilities::CapabilityEngine;
 use discovery::{
     adaptive_probe::{adaptive_probe, adaptive_probe_many, ProbeReport},
     display_brand::display_brand,
+    display_model::display_model,
     adoption,
     port_prober::{PortProber, PortScanProfile},
     protocol_detector::ProtocolDetector,
@@ -728,6 +729,21 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
             }),
         };
         env.new_string(safe_json_string(answer)).unwrap().into_raw()
+    })
+}
+
+/// The device card's model phrase, from the identity text the probe joined. Verbatim port of
+/// `PrinterNetworkTools.detectModel`: same ten patterns, same order, same first-match-wins rule,
+/// same trim, so no card changes value. See `discovery::display_model`.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeDisplayModel(
+    mut env: JNIEnv,
+    _class: JClass,
+    identity_text: JString,
+) -> jstring {
+    jni_guard(&mut env, "", |env| {
+        let text = to_rust_string(env, identity_text);
+        env.new_string(display_model(&text)).unwrap().into_raw()
     })
 }
 

@@ -20,6 +20,7 @@ pub mod boundary;
 pub mod confidence_scorer;
 pub mod discovery_result;
 pub mod display_brand;
+pub mod display_model;
 pub mod evidence_model;
 // Doc 12 step 3 is a pure port: nothing calls it until the boundary entry points land,
 // so every item in it is unused today. Silenced here, at the one line that adds the
