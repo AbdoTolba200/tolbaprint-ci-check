@@ -273,13 +273,13 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
     final text = reasons.isEmpty
         ? l10n.setupValidationNotChecked
         : '${l10n.setupValidationBlocked} ${isolateValue(reasons)}';
+    // The banner beside Confirm is the refusal. It used to be a SnackBar, which is gone before a
+    // person can read it and gone before anything watching the screen can see it: gate run
+    // 48209415241 tapped Confirm, was refused, and the artifacts could not say why.
     setState(() {
       _refusal = text;
       _refusalDraft = _draftSignature();
     });
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(key: const ValueKey('setup-validation-blocked'), content: BidiText(text)));
   }
 
   String _docKind = '';

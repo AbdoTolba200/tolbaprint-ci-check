@@ -260,7 +260,7 @@ void main() {
     await pumpSetup(tester, draft: const {'paperSize': 'A5'}, hostVerdict: hostOk());
     await tapConfirm(tester);
     expect(sections, isEmpty);
-    expect(find.byKey(const ValueKey('setup-validation-blocked')), findsOneWidget);
+    expect(find.byKey(const ValueKey('setup-validation-held')), findsOneWidget);
     await finish(tester);
   });
 

@@ -226,7 +226,7 @@ void main() {
         'notCheckedFields': <String>[],
       };
 
-  testWidgets('Row7_3SendIsAllowedOnlyWhenTheHostCheckedAndSaidOk', (tester) async {
+  testWidgets('Row7_3SendIsAllowedWhenTheHostCheckedAndSaidOk', (tester) async {
     await pumpSetup(tester, () => verdict());
     await tapConfirm(tester);
     expect(tester.takeException(), isNull);
@@ -255,22 +255,30 @@ void main() {
     await tapConfirm(tester);
     expect(tester.takeException(), isNull);
     expect(sections, isEmpty);
-    expect(find.byKey(const ValueKey('setup-validation-blocked')), findsOneWidget);
+    expect(find.byKey(const ValueKey('setup-validation-held')), findsOneWidget);
     await finish(tester);
   });
 
-  testWidgets('Row7_3AnUndecidedCheckBlocksTheSend', (tester) async {
+  // Flipped: this test used to be Row7_3AnUndecidedCheckBlocksTheSend, and it was right about the
+  // code and wrong about the rule. An undecided check - the host answered that it checked nothing,
+  // because the printer reported no limits - is a gap, not a refusal. Reading it as a refusal is
+  // what stopped a healthy printer from being printed to at all (gate run 48209415241). What does
+  // refuse is a violation, a printer the host does not know, and a host that could not answer.
+  testWidgets('Row7_3AnUndecidedCheckDoesNotBlockTheSend', (tester) async {
     await pumpSetup(tester, () => verdict(checked: false, ok: null));
     await tapConfirm(tester);
-    expect(sections, isEmpty);
-    expect(find.byKey(const ValueKey('setup-validation-blocked')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    expect(sections, [AppSection.printConfirm]);
+    expect(find.byKey(const ValueKey('setup-validation-held')), findsNothing);
     await finish(tester);
   });
 
-  testWidgets('Row7_3OkTrueWithoutCheckedTrueBlocksTheSend', (tester) async {
+  // Flipped with it: ok=true without checked=true is the same gap, not a stronger refusal.
+  testWidgets('Row7_3OkTrueWithoutCheckedTrueDoesNotBlockTheSend', (tester) async {
     await pumpSetup(tester, () => verdict(checked: false, ok: true));
     await tapConfirm(tester);
-    expect(sections, isEmpty);
+    expect(tester.takeException(), isNull);
+    expect(sections, [AppSection.printConfirm]);
     await finish(tester);
   });
 
