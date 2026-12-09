@@ -125,6 +125,55 @@ class DeviceIdentityDerivedTest {
     }
 
     @Test
+    fun aUscanServiceTypeIsMetadataAndNotAScanCapability() {
+        // §51.12: the device advertised _uscan. That is a service type it announced, not a document
+        // it served, and the engine treats it as informational for the same reason.
+        val identity = DeviceIdentity.from(
+            device(ippSupported = true).copy(endpointServiceType = "_ipp._tcp. | _uscan._tcp.")
+        )
+        assertNull(
+            "a _uscan service type is metadata, not a capability the app observed",
+            identity.multifunction
+        )
+        assertEquals(DeviceIdentity.PRINTER, identity.deviceType?.value)
+    }
+
+    @Test
+    fun aDeviceNamedScannerIsNotMultifunction() {
+        // §51.12: "scanner" in a name is a word someone chose. The app does not turn it into a
+        // capability, and it does not turn it into a device type either.
+        val identity = DeviceIdentity.from(device(modelHint = "Office Scanner 9000", ippSupported = true))
+        assertNull("a name is not a capability", identity.multifunction)
+        assertEquals(DeviceIdentity.PRINTER, identity.deviceType?.value)
+    }
+
+    @Test
+    fun aCapabilityDocumentTheDeviceServedMakesItMultifunction() {
+        // The proof §51.12 asks for: an eSCL document answered on a port that proved HTTP, which
+        // the port book records with the path that answered.
+        val identity = DeviceIdentity.from(
+            device(
+                ippSupported = true,
+                lastStatusDetails = "Port answers: 80 = eSCL /eSCL/ScannerCapabilities"
+            )
+        )
+        assertEquals("true", identity.multifunction?.value)
+        assertEquals(DeviceIdentity.MFP, identity.deviceType?.value)
+        assertTrue(
+            "the source names the answer, not a mention",
+            identity.multifunction?.source?.contains("escl") == true
+        )
+    }
+
+    @Test
+    fun aDeviceThatAnsweredNothingAboutItsNameHasNoNameField() {
+        // §51.12: there is no DHCP read in the app, and a lease would be a guess about a name
+        // rather than a reading of one. A device that said nothing about itself has no name here.
+        val identity = DeviceIdentity.from(device(modelHint = "HP LaserJet Pro M404dn"))
+        assertNull(identity.hostName)
+    }
+
+    @Test
     fun anUnknownDeviceGetsNoDeviceType() {
         val identity = DeviceIdentity.from(device(modelHint = "Mystery Box 9000"))
         assertNull("nothing answered a printing protocol, so no device type", identity.deviceType)
