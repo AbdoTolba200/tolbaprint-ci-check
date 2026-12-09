@@ -177,12 +177,15 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
   /// when the host named a route this app cannot word (Route.Refused, or a TEXT route whose approval
   /// answer it did not send). The host's note is never replaced by an invented sentence.
   String _officeNoteLine(AppLocalizations l10n) {
-    final worded = OfficeNoteText.forRoute(
+    // One call: key first, then the route the host named, then the host's own sentence (OfficeNoteText.resolve).
+    return OfficeNoteText.resolve(
       l10n.localeName,
-      widget.bridge.officeRoute,
+      key: widget.bridge.officeNoteKey,
+      params: widget.bridge.officeNoteParams,
+      route: widget.bridge.officeRoute,
       needsUserApproval: widget.bridge.officeNeedsApproval,
+      hostNote: widget.bridge.officeNote,
     );
-    return worded ?? widget.bridge.officeNote;
   }
   // Whether this text route still needs the user's yes, from the host. A TEXT route
   // the host's policy already approves (needsUserApproval false) prints without a
@@ -2217,13 +2220,16 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                   // sentence - the send will refuse this file - could not reach this step at all, and
                   // this is the last screen before the send. When the route is TEXT the card prints
                   // the same sentence, so it is not repeated here.
-                  if (!_officeTextRoute && widget.bridge.officeNote.trim().isNotEmpty) ...[
+                  if (!_officeTextRoute && _officeNoteLine(l10n).trim().isNotEmpty) ...[
                     const SizedBox(height: 24),
                     GlassCard(
                       key: const ValueKey('office-note-banner'),
                       padding: const EdgeInsets.all(20),
                       child: Text(
-                        widget.bridge.officeNote,
+                        // 50.85: the same chain as the text-ask card - the key the host named, then the
+                        // route it named, then its own sentence. A refusal used to reach this banner as
+                        // the host's Arabic on an English screen.
+                        _officeNoteLine(l10n),
                         key: const ValueKey('confirm-office-note'),
                         style: Theme.of(context).textTheme.bodyMedium,
                       ),

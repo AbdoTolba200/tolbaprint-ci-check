@@ -7543,14 +7543,10 @@ class PrinterRepository(
         fileName: String,
         outcome: com.mtolba.printerhubpro.printing.OfficeRouteAttempts.Outcome
     ) {
-        officeRouteOutcomes["$printerId|${fileName.trim()}"] = mapOf(
-            "ok" to true,
-            "route" to outcome.actual,
-            "note" to outcome.note,
-            "protocol" to outcome.protocol,
-            "promised" to outcome.promised,
-            "promisedProtocol" to outcome.promisedProtocol
-        )
+        // 50.85: the recorded answer is built by the outcome itself, so the key and its values are stored
+        // with the sentence and a replay is worded by the app like a live answer.
+        officeRouteOutcomes["$printerId|${fileName.trim()}"] =
+            com.mtolba.printerhubpro.printing.OfficeRouteAttempts.replayPayload(outcome)
     }
 
     /**
@@ -7590,10 +7586,16 @@ class PrinterRepository(
         // Sent beside the route and the note so the screen asks the question the same decision produced.
         val needsAnswer = decided is com.mtolba.printerhubpro.printing.OfficePrintPlan.Route.Text &&
             decided.needsUserApproval
+        // 50.85: the key of that same sentence and the values it speaks, from the same decision. Empty when
+        // there is no key - the screen then shows [note] verbatim, because a missing key is not a licence to
+        // invent one. The names match the app's table and the replay map above, field for field.
+        val noteKey = com.mtolba.printerhubpro.printing.OfficePrintPlan.noteKeyFor(decided)
         return mapOf(
             "ok" to true,
             "route" to com.mtolba.printerhubpro.printing.OfficePrintPlan.routeName(decided),
             "note" to com.mtolba.printerhubpro.printing.OfficePrintPlan.noteFor(decided),
+            "noteKey" to (noteKey?.key ?: ""),
+            "noteParams" to (noteKey?.params ?: emptyMap<String, String>()),
             "needsUserApproval" to needsAnswer,
             "protocol" to first.name
         )

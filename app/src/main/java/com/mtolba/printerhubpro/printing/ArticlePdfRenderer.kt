@@ -29,6 +29,13 @@ object ArticlePdfRenderer {
      * points - instead of four constants. The default is the A4 page those constants described, so a caller
      * that has no layout yet prints what it printed before.
      */
+    /**
+     * 52.19b: the same page, laid out from the request the bridge call produced. One call, so the layout the
+     * person chose cannot be dropped between reading the call and starting the page.
+     */
+    fun render(request: ArticleRenderRequest, outputDir: File, pdfTypeface: Typeface): Result =
+        render(request.title, request.paragraphs, outputDir, pdfTypeface, request.layout)
+
     fun render(
         title: String,
         paragraphs: List<String>,

@@ -20,6 +20,7 @@ import '../models/interrupted_send.dart';
 import '../models/lost_waiting_jobs.dart';
 import '../models/network_trust.dart';
 import '../models/printer_location.dart';
+import '../models/reader_layout.dart';
 import '../models/last_document.dart';
 import '../models/margin_policy.dart';
 import '../models/numeral_style.dart';
@@ -243,9 +244,17 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   /// a job that already ran - and then the screen falls back to asking on any TEXT route, which is
   /// the side that cannot print something the user did not agree to.
   bool? _officeNeedsApproval;
+  /// 50.85: the name of the sentence the host wants shown, and the values that sentence speaks. The host
+  /// decides the route; this class words nothing and derives no key from the route name it was given.
+  /// Empty when the host sent no key - an older host - and the screen then words the route it named, or
+  /// shows the host's own sentence.
+  String _officeNoteKey = '';
+  Map<String, String> _officeNoteParams = const <String, String>{};
   String get officeNote => _officeNote;
   String get officeRoute => _officeRoute;
   bool? get officeNeedsApproval => _officeNeedsApproval;
+  String get officeNoteKey => _officeNoteKey;
+  Map<String, String> get officeNoteParams => _officeNoteParams;
 
   /// 8.30: ask the host for the Office route note of [fileName] on the selected printer. The host
   /// makes the decision (the same one the send makes); this class never derives a sentence from an
@@ -254,6 +263,8 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     final printerId = _selectedPrinterId ?? '';
     var note = '';
     var route = '';
+    var noteKey = '';
+    var noteParams = const <String, String>{};
     bool? needsApproval;
     if (fileName.isNotEmpty && printerId.isNotEmpty && !kIsWeb) {
       try {
@@ -268,19 +279,37 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
           // route and the note so the screen asks the question that decision produced. Absent stays
           // absent: this class never turns "the host did not say" into a policy of its own.
           needsApproval = raw['needsUserApproval'] as bool?;
+          // 50.85: the host names the sentence and sends the values it speaks; absent stays absent, so a
+          // host that words its own sentence still reaches the screen verbatim.
+          noteKey = (raw['noteKey'] as String?) ?? '';
+          final rawParams = raw['noteParams'];
+          if (rawParams is Map) {
+            noteParams = <String, String>{
+              for (final entry in rawParams.entries)
+                if (entry.value != null) '${entry.key}': '${entry.value}',
+            };
+          }
         }
       } catch (_) {
         note = '';
         route = '';
+        noteKey = '';
+        noteParams = const <String, String>{};
         needsApproval = null;
       }
     }
-    if (note == _officeNote && route == _officeRoute && needsApproval == _officeNeedsApproval) {
+    if (note == _officeNote &&
+        route == _officeRoute &&
+        needsApproval == _officeNeedsApproval &&
+        noteKey == _officeNoteKey &&
+        mapEquals(noteParams, _officeNoteParams)) {
       return;
     }
     _officeNote = note;
     _officeRoute = route;
     _officeNeedsApproval = needsApproval;
+    _officeNoteKey = noteKey;
+    _officeNoteParams = noteParams;
     _scheduleNotify();
   }
 
@@ -1366,12 +1395,21 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   /// text layout, so Arabic shapes correctly). Returns `{ok: true, outputPath,
   /// pages}`. `pages` is the page count of the PDF the host laid out; it is not
   /// a printed page count. A failure is `{ok: false, reason}`, never null.
-  Future<Map<String, dynamic>> renderArticlePdf(String title, List<String> paragraphs) async {
+  ///
+  /// 52.19b: [layout] is the page the host lays the file out on. It is sent on
+  /// this call because without it the host always printed A4: the width the
+  /// person chose reached the estimate and never the file, so the card could
+  /// promise one page count and the PDF be another.
+  Future<Map<String, dynamic>> renderArticlePdf(
+    String title,
+    List<String> paragraphs, {
+    ReaderLayout layout = const ReaderLayout(),
+  }) async {
     if (kIsWeb || paragraphs.isEmpty) return const {'ok': false, 'reason': 'NO_TEXT'};
     try {
       final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
         'renderArticleToPdf',
-        {'title': title, 'paragraphs': paragraphs},
+        {'title': title, 'paragraphs': paragraphs, ...layout.toArgs()},
       );
       return raw?.cast<String, dynamic>() ?? const {'ok': false, 'reason': 'NO_RESPONSE'};
     } catch (_) {
@@ -1388,20 +1426,20 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   /// The op and its argument names are agreed with the host side:
   /// `estimateArticlePages` takes {text, marginMm, fontPt, pageWidthMm,
   /// imagesIncluded} and answers {ok, pages, estimated, reason}.
+  ///
+  /// 52.19b: [layout] carries those three numbers, and it is the same value
+  /// [renderArticlePdf] takes, so the estimate and the file cannot be asked
+  /// about two different pages.
   Future<ArticlePageEstimate?> estimateArticlePages({
     required String text,
-    int marginMm = 15,
-    int fontPt = 11,
-    int pageWidthMm = 210,
+    ReaderLayout layout = const ReaderLayout(),
     bool imagesIncluded = true,
   }) async {
     if (kIsWeb || text.trim().isEmpty) return null;
     try {
       final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('estimateArticlePages', {
         'text': text,
-        'marginMm': marginMm,
-        'fontPt': fontPt,
-        'pageWidthMm': pageWidthMm,
+        ...layout.toArgs(),
         'imagesIncluded': imagesIncluded,
       });
       if (raw == null) return null;

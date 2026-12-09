@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
 import '../bridge/tolba_bridge.dart';
 import '../article/article_extractor.dart';
+import '../models/reader_layout.dart';
 import '../article/article_fetcher.dart';
 import 'link_print_strings.dart' show linkLocalProblem;
 
@@ -50,6 +51,7 @@ class ArticlePrintCard extends StatefulWidget {
     required this.onReady,
     this.fetch = fetchArticleHtml,
     this.estimate,
+    this.layout,
   });
 
   final ArticleFetch fetch;
@@ -60,6 +62,11 @@ class ArticlePrintCard extends StatefulWidget {
   /// Null when the caller has no estimator: the card then shows no estimate and
   /// keeps working, because a guess would be worse than silence.
   final ArticleEstimate? estimate;
+
+  /// 52.19c: the page the estimate is asked about. When it changes, a count already on screen is asked for
+  /// again, because a number taken for the old page next to a file laid out on the new one is the same defect
+  /// as the estimate and the render disagreeing, only with a smaller window.
+  final ReaderLayout? layout;
 
   @override
   State<ArticlePrintCard> createState() => _ArticlePrintCardState();
@@ -80,6 +87,31 @@ class _ArticlePrintCardState extends State<ArticlePrintCard> {
   void dispose() {
     _controller.dispose();
     super.dispose();
+  }
+
+  /// 52.19c: the page changed after a count was taken. Ask again for the same article, so the number on the
+  /// card is the number for the page in force. Nothing is cleared while the question is out: the old count
+  /// stays until the host answers, and a host that cannot answer leaves no count rather than a stale one.
+  @override
+  void didUpdateWidget(ArticlePrintCard old) {
+    super.didUpdateWidget(old);
+    if (widget.layout == old.layout) return;
+    final article = _ready;
+    final ask = widget.estimate;
+    if (article == null || ask == null) return;
+    _reask(ask, article);
+  }
+
+  Future<void> _reask(ArticleEstimate ask, ArticleText article) async {
+    ArticlePageEstimate? estimate;
+    try {
+      estimate = await ask(article.toPlainText());
+    } catch (_) {
+      estimate = null;
+    }
+    if (!mounted) return;
+    // A second change while this was in flight means this answer is for a page that is no longer in force.
+    setState(() => _estimate = estimate);
   }
 
   Future<void> _go() async {

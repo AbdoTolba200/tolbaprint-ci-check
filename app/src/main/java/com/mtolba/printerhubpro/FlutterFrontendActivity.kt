@@ -1203,19 +1203,23 @@ class FlutterFrontendActivity : FlutterActivity() {
 
             // Row 52.23: extracted article text -> PDF in the link cache; the Flutter side then
             // calls useScannedFile with the returned path. Literal name: not in FlutterUiBridgeContract.
+            // 52.19b: the call's own page settings (marginMm, fontPt, pageWidthMm - the names
+            // estimateArticlePages already uses) are read here and carried into the render. Before this the
+            // op took the text alone, so every article was laid out on A4 whatever the person had chosen.
             "renderArticleToPdf" -> respondAsync(result) {
-                val title = call.argument<String>("title").orEmpty()
-                val paragraphs = call.argument<List<String>>("paragraphs").orEmpty()
-                if (paragraphs.isEmpty()) {
-                    return@respondAsync mapOf("ok" to false, "reason" to "NO_TEXT")
+                @Suppress("UNCHECKED_CAST")
+                val args = (call.arguments as? Map<String, *>) ?: emptyMap<String, Any?>()
+                com.mtolba.printerhubpro.printing.ArticleRenderBridge.handle(args) { request ->
+                    val rendered = com.mtolba.printerhubpro.printing.ArticlePdfRenderer.render(
+                        request,
+                        File(cacheDir, "scans/links"),
+                        com.mtolba.printerhubpro.printing.BundledPdfTypeface.load(applicationContext)
+                    )
+                    com.mtolba.printerhubpro.printing.ArticleRenderReply(
+                        rendered.file.absolutePath,
+                        rendered.pages
+                    )
                 }
-                val rendered = com.mtolba.printerhubpro.printing.ArticlePdfRenderer.render(
-                    title,
-                    paragraphs,
-                    File(cacheDir, "scans/links"),
-                    com.mtolba.printerhubpro.printing.BundledPdfTypeface.load(applicationContext)
-                )
-                mapOf("ok" to true, "outputPath" to rendered.file.absolutePath, "pages" to rendered.pages)
             }
 
             FlutterUiBridgeContract.METHOD_CANCEL_URL_FETCH -> {

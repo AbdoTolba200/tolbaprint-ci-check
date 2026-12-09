@@ -29,7 +29,14 @@ object OfficeRouteAttempts {
         /** First candidate of the fallback sequence, the one the promise was made from. */
         val promisedProtocol: String,
         /** The sentence to show and to record on the job. */
-        val note: String
+        val note: String,
+        /**
+         * 50.85: the key of [note] and the values it speaks, recorded with the sentence so a replayed
+         * outcome is worded by the app like a live one. Null when the sentence has no key: the changed-route
+         * sentence names two route names and two protocols, and those names have no keys yet, so that one
+         * case still travels as prose.
+         */
+        val noteKey: OfficePrintPlan.NoteKey? = null
     ) {
         val changed: Boolean get() = promised != actual
     }
@@ -60,6 +67,28 @@ object OfficeRouteAttempts {
             "تغيّر مسار الطباعة: كان المعروض $promisedName عبر ${first.name}، ونُفّذ $actualName عبر ${last.name}. " +
                 OfficePrintPlan.noteFor(actual)
         }
-        return Outcome(promisedName, actualName, last.name, first.name, note)
+        // The unchanged sentence is the one the app can word, and [actual] is still the Route here, so the
+        // key comes from the same decision the sentence came from.
+        val unchanged = promisedName == actualName
+        return Outcome(
+            promisedName, actualName, last.name, first.name, note,
+            noteKey = if (unchanged) OfficePrintPlan.noteKeyFor(actual) else null
+        )
     }
+
+    /**
+     * 50.85: the map [com.mtolba.printerhubpro.repo.PrinterRepository.officeRouteNote] answers a replayed
+     * outcome with. The key and its values travel beside the sentence, under the same two field names the
+     * live answer uses, so the app words the second answer exactly like the first.
+     */
+    fun replayPayload(outcome: Outcome): Map<String, Any?> = mapOf(
+        "ok" to true,
+        "route" to outcome.actual,
+        "note" to outcome.note,
+        "noteKey" to (outcome.noteKey?.key ?: ""),
+        "noteParams" to (outcome.noteKey?.params ?: emptyMap<String, String>()),
+        "protocol" to outcome.protocol,
+        "promised" to outcome.promised,
+        "promisedProtocol" to outcome.promisedProtocol
+    )
 }

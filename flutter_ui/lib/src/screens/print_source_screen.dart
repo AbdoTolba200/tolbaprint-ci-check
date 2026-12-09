@@ -1,5 +1,7 @@
 import '../models/last_document.dart';
 import '../models/office_note_text.dart';
+import '../models/reader_layout.dart';
+import '../models/short_mime.dart';
 import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -11,6 +13,7 @@ import '../widgets/empty_state.dart';
 import '../widgets/link_print_card.dart';
 import '../widgets/motion.dart';
 import '../widgets/premium_widgets.dart';
+import '../widgets/reader_layout_fields.dart';
 import '../widgets/section_card.dart';
 import '../widgets/section_header.dart';
 import 'print_flow_shared.dart';
@@ -44,6 +47,11 @@ class _PrintSourceScreenState extends State<PrintSourceScreen> {
 
   /// 8.30: the file the host's Office route note was last asked for.
   String _notedFile = '';
+
+  /// 52.19b/52.19c: the one article layout this screen holds, and the control above the article card sets
+  /// it. The estimate and the render are both told this value, so the page count on the card and the page
+  /// the host lays the file out on cannot come from two different layouts.
+  ReaderLayout _articleLayout = const ReaderLayout();
 
   /// 50.2: reuse the last document in one tap instead of the four-step path.
   Future<void> _useLast() async {
@@ -220,7 +228,7 @@ class _PrintSourceScreenState extends State<PrintSourceScreen> {
                         if (preview.mimeType.isNotEmpty)
                           _MetaChip(
                             icon: Icons.category_rounded,
-                            label: preview.mimeType,
+                            label: shortMimeLabel(preview.mimeType),
                           ),
                       ],
                     ),
@@ -273,15 +281,25 @@ class _PrintSourceScreenState extends State<PrintSourceScreen> {
                       // what the screen shows, verbatim. The screen's own reading of the extension
                       // is only the fallback for a file the host has no note for.
                       final hostNote = widget.bridge.officeNote;
-                      // Row 50.85: the host's note in the language in use when the app can word the
-                      // route the host named; the host's own words when it cannot. Never invented.
-                      final wordedNote = OfficeNoteText.forRoute(
-                        l10n.localeName,
-                        widget.bridge.officeRoute,
-                        needsUserApproval: widget.bridge.officeNeedsApproval,
-                      );
-                      final shownNote =
-                          wordedNote ?? (hostNote.isNotEmpty ? hostNote : support.message);
+                      // Row 50.85: the host's note in the language in use. When the host NAMES the
+                      // sentence, the confirm step words it and this step keeps its own support sentence
+                      // instead - this step has no card body under the note, so the support sentence is
+                      // the only account of what the format loses that a person gets here. With no key
+                      // the shared chain decides: key, then route, then the host's own words.
+                      final keyed = widget.bridge.officeNoteKey.isNotEmpty;
+                      final wordedNote = keyed
+                          ? ''
+                          : OfficeNoteText.resolve(
+                              l10n.localeName,
+                              key: '',
+                              params: widget.bridge.officeNoteParams,
+                              route: widget.bridge.officeRoute,
+                              needsUserApproval: widget.bridge.officeNeedsApproval,
+                              hostNote: hostNote,
+                            );
+                      final shownNote = keyed
+                          ? support.message
+                          : (wordedNote.isNotEmpty ? wordedNote : support.message);
                       final blocked = support.level == DocumentSupport.unsupported;
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -404,12 +422,35 @@ class _PrintSourceScreenState extends State<PrintSourceScreen> {
           ),
           const SizedBox(height: 24),
           // Row 52.23: print an article page from a link (ads stripped, protected pages refused).
+          // 52.19c: the page control sits above the card, because the page has to be chosen before the
+          // article is counted and rendered - both calls read the same field, so choosing it here is what
+          // makes the count and the file agree.
+          StaggeredEntrance(
+            index: 3,
+            child: GlassCard(
+              padding: const EdgeInsets.all(20),
+              child: ReaderLayoutFields(
+                layout: _articleLayout,
+                lang: l10n.localeName,
+                onChanged: (next) => setState(() => _articleLayout = next),
+              ),
+            ),
+          ),
+          const SizedBox(height: 24),
           StaggeredEntrance(
             index: 3,
             child: ArticlePrintCard(
-              render: widget.bridge.renderArticlePdf,
+              // 52.19b: both calls are told the same [_articleLayout], so the page count the card shows and
+              // the page the host lays the file out on cannot come from two different layouts. Bound here
+              // rather than passed as a tear-off because the layout is an argument the card does not hold.
+              render: (title, paragraphs) => widget.bridge
+                  .renderArticlePdf(title, paragraphs, layout: _articleLayout),
               // Row 52.20: the engine's page estimate, shown before the render.
-              estimate: (text) => widget.bridge.estimateArticlePages(text: text),
+              estimate: (text) =>
+                  widget.bridge.estimateArticlePages(text: text, layout: _articleLayout),
+              // 52.19c: the card re-asks for a count already on screen when this changes, so the number
+              // and the file are always for the same page.
+              layout: _articleLayout,
               useFile: widget.bridge.useScannedFile,
               onReady: () {
                 if (mounted) widget.setSection(_previewOrSetup);
@@ -452,20 +493,30 @@ class _MetaChip extends StatelessWidget {
         color: TolbaColors.primary.withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(100),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 13, color: TolbaColors.primary),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w700,
-              color: TolbaColors.primary,
+      // 52.19c: the row is given at most the card's width by the Wrap above it, so a label longer than that
+      // overflowed instead of fitting. The text is flexible and ellipsized now, and the full value stays on
+      // the tooltip: shortening the label is what a phone needs, losing the value is not.
+      child: Tooltip(
+        message: label,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 13, color: TolbaColors.primary),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: TolbaColors.primary,
+                ),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
