@@ -21,7 +21,9 @@ class Row51_18ReadOnlyProbesOnlyTest {
     fun httpWritesAndBodiesAreRefused() {
         assertEquals("HTTP_METHOD_NOT_READ", refused(DiscoveryProbeGuard.check(ProbeRequest(ProbeKind.HTTP_READ, method = "POST"))))
         assertEquals("HTTP_METHOD_NOT_READ", refused(DiscoveryProbeGuard.check(ProbeRequest(ProbeKind.HTTP_READ))))
-        assertEquals("HTTP_BODY_NOT_ALLOWED", refused(DiscoveryProbeGuard.check(ProbeRequest(ProbeKind.HTTP_READ, ascii("x"), "GET"))))
+        // The bytes now decide the method, so a payload of "x" is refused for having no readable
+        // method rather than for carrying a body. It is still refused, and for a more precise reason.
+        assertEquals("HTTP_METHOD_NOT_READ", refused(DiscoveryProbeGuard.check(ProbeRequest(ProbeKind.HTTP_READ, ascii("x"), "GET"))))
         assertEquals("PAYLOAD_TOO_LARGE", refused(DiscoveryProbeGuard.check(ProbeRequest(ProbeKind.HTTP_READ, ByteArray(5000), "GET"))))
     }
 }
@@ -106,5 +108,32 @@ class Row51_20ProbeTimeoutAttemptsAndRecordTest {
         assertEquals(0, calls)
         assertEquals(ProbeOutcome.Failed("REFUSED_PJL_COMMAND_NOT_READ", false), out)
         assertEquals("REFUSED_PJL_COMMAND_NOT_READ", r.records.single().result)
+    }
+
+    @Test
+    fun anHttpReadIsJudgedFromItsBytesNotFromTheParameter() {
+        val clean = ascii("GET / HTTP/1.1\r\nHost: 192.168.1.5\r\n\r\n")
+        assertEquals(ProbeVerdict.Allowed, DiscoveryProbeGuard.check(ProbeRequest(ProbeKind.HTTP_READ, clean, "GET")))
+        // A POST written in the bytes is refused even when the parameter claims GET.
+        val post = ascii("POST /ipp/print HTTP/1.1\r\nHost: 192.168.1.5\r\n\r\n")
+        assertEquals("HTTP_METHOD_NOT_READ", refused(DiscoveryProbeGuard.check(ProbeRequest(ProbeKind.HTTP_READ, post, "GET"))))
+        // A read with a body after the blank line is refused.
+        val withBody = ascii("GET / HTTP/1.1\r\nHost: 192.168.1.5\r\n\r\nPRINT THIS")
+        assertEquals("HTTP_BODY_NOT_ALLOWED", refused(DiscoveryProbeGuard.check(ProbeRequest(ProbeKind.HTTP_READ, withBody, "GET"))))
+        // A declared length with no body in the payload is a body that would follow it: refused.
+        val declared = ascii("GET / HTTP/1.1\r\nHost: 192.168.1.5\r\nContent-Length: 11\r\n\r\n")
+        assertEquals("HTTP_BODY_NOT_ALLOWED", refused(DiscoveryProbeGuard.check(ProbeRequest(ProbeKind.HTTP_READ, declared, "GET"))))
+        // A HEAD is a read, and its zero length is not a body.
+        val head = ascii("HEAD / HTTP/1.1\r\nHost: 192.168.1.5\r\nContent-Length: 0\r\n\r\n")
+        assertEquals(ProbeVerdict.Allowed, DiscoveryProbeGuard.check(ProbeRequest(ProbeKind.HTTP_READ, head, "HEAD")))
+    }
+
+    @Test
+    fun aCallerWithNoBytesIsJudgedOnItsParameterAndThatIsTheKnownHole() {
+        // Documented rather than hidden: with an empty payload there is nothing to read, so the
+        // parameter is all there is. This closes when the discovery fetch stops building its own
+        // request inside the probe.
+        assertEquals(ProbeVerdict.Allowed, DiscoveryProbeGuard.check(ProbeRequest(ProbeKind.HTTP_READ, method = "GET")))
+        assertEquals("HTTP_METHOD_NOT_READ", refused(DiscoveryProbeGuard.check(ProbeRequest(ProbeKind.HTTP_READ))))
     }
 }
