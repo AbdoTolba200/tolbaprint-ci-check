@@ -767,600 +767,621 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
               final pageRangeEnabled =
                   _isAvailable(support['pageRange']) && setup.supportsPageSelection;
 
-              return ListView(
-                padding: const EdgeInsets.all(24),
+              // The forward action leads: the confirm row is pinned above the tab bar and the
+              // settings scroll under it. Left as the last child of the list, the control sat below
+              // the fold on first open - the settings list is taller than the viewport on a
+              // 1080x1920 screen - and run 48202548127 never got it on screen at all.
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const PrintFlowStepper(current: PrintFlowStep.setup),
-                  const SizedBox(height: 20),
-                  SectionHeader(
-                    title: l10n.setupTitle,
-                    subtitle: l10n.setupSubtitle,
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
+                  Expanded(
+                    child: ListView(
+                      padding: const EdgeInsets.all(24),
                       children: [
-                        // Row 13.3: what each option means on this printer, and what the app
-                        // will send. Local only; the sheet changes nothing.
-                        if (selectedPrinter != null)
-                          IconButton(
-                            tooltip: bs(Localizations.localeOf(context).languageCode,
-                                'options.tooltip'),
-                            onPressed: () => showPrintOptionsGuide(
-                              context,
-                              bridge: widget.bridge,
-                              printerId: selectedPrinter.id,
-                            ),
-                            icon: const Icon(Icons.help_outline_rounded),
-                          ),
-                        // Row 13.3: what the printer itself is reporting, in plain words.
-                        // Local only; the sheet changes nothing.
-                        if (selectedPrinter != null)
-                          IconButton(
-                            tooltip: bs(Localizations.localeOf(context).languageCode,
-                                'status.tooltip'),
-                            onPressed: () => showPrinterStatus(
-                              context,
-                              bridge: widget.bridge,
-                              printerId: selectedPrinter.id,
-                            ),
-                            icon: const Icon(Icons.info_outline_rounded),
-                          ),
-                        IconButton(
-                          tooltip: pfs(l10n.localeName, 'setupRefreshTooltip'),
-                          onPressed: _refreshSetup,
-                          icon: const Icon(Icons.refresh_rounded),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  // Spec 50.17: the plain summary sits at the top of the setup.
-                  if (selectedPrinter != null) ...[
-                    CapabilitySummaryCard(
-                      key: ValueKey('capsum-${selectedPrinter.id}'),
-                      bridge: widget.bridge,
-                      printerId: selectedPrinter.id,
-                      localeName: l10n.localeName,
-                      onOpenDetails: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => CapabilitiesScreen(
-                            bridge: widget.bridge,
-                            printerId: selectedPrinter.id,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                  ],
-                  if (selectedPrinter != null)
-                    SuggestionLine(
-                      key: ValueKey('suggestion-${selectedPrinter.id}'),
-                      bridge: widget.bridge,
-                      printerId: selectedPrinter.id,
-                      setup: setup,
-                      readCurrent: () => <String, String>{
-                        'paperSize': _paperSize,
-                        'colorMode': _colorMode,
-                        'duplexMode': _duplexMode,
-                        'quality': _quality,
-                      },
-                      onApply: (values) => _applySuggestedValues(setup, values),
-                      onDocKind: _setDocKind,
-                    ),
-                  if (selectedPrinter != null)
-                    PrintRequestField(
-                      bridge: widget.bridge,
-                      printerId: selectedPrinter.id,
-                      setup: setup,
-                      readCurrent: () => <String, String>{
-                        'paperSize': _paperSize,
-                        'colorMode': _colorMode,
-                        'duplexMode': _duplexMode,
-                        'quality': _quality,
-                        'paperSource': _paperSource,
-                        'copies': '$_copies',
-                      },
-                      supportsCopies: _isAvailable(setup.support['copies']),
-                      supportsTray: _isAvailable(setup.support['tray']),
-                      onApply: (values) => _applySuggestedValues(setup, values),
-                      onDocKind: _setDocKind,
-                    ),
-                  // Document + printer identity.
-                  GlassCard(
-                    padding: const EdgeInsets.all(20),
-                    child: Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            gradient: TolbaGradients.brand,
-                            borderRadius: BorderRadius.circular(TolbaRadius.md),
-                          ),
-                          child: const Icon(Icons.print_rounded, color: Colors.white),
-                        ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                        const PrintFlowStepper(current: PrintFlowStep.setup),
+                        const SizedBox(height: 20),
+                        SectionHeader(
+                          title: l10n.setupTitle,
+                          subtitle: l10n.setupSubtitle,
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              // The document's own name, as the host recorded it: Arabic-first names with a
-                              // Latin model inside them read in their own direction.
-                              BidiText(
-                                setup.fileName.isNotEmpty ? setup.fileName : l10n.setupFileUnspecified,
-                                style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              const SizedBox(height: 4),
-                              BidiText(
-                                selectedPrinter?.displayName ?? l10n.setupPrinterUnspecified,
-                                style: TextStyle(
-                                  color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
+                              // Row 13.3: what each option means on this printer, and what the app
+                              // will send. Local only; the sheet changes nothing.
+                              if (selectedPrinter != null)
+                                IconButton(
+                                  tooltip: bs(Localizations.localeOf(context).languageCode,
+                                      'options.tooltip'),
+                                  onPressed: () => showPrintOptionsGuide(
+                                    context,
+                                    bridge: widget.bridge,
+                                    printerId: selectedPrinter.id,
+                                  ),
+                                  icon: const Icon(Icons.help_outline_rounded),
                                 ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                setup.pageCount > 0
-                                    ? l10n.setupPagesCount('${setup.pageCount}')
-                                    : l10n.setupPagesUnavailable,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                  color: TolbaColors.primary.withValues(alpha: 0.8),
+                              // Row 13.3: what the printer itself is reporting, in plain words.
+                              // Local only; the sheet changes nothing.
+                              if (selectedPrinter != null)
+                                IconButton(
+                                  tooltip: bs(Localizations.localeOf(context).languageCode,
+                                      'status.tooltip'),
+                                  onPressed: () => showPrinterStatus(
+                                    context,
+                                    bridge: widget.bridge,
+                                    printerId: selectedPrinter.id,
+                                  ),
+                                  icon: const Icon(Icons.info_outline_rounded),
                                 ),
-                              ),
-                              DocKindLabel(
-                                languageCode: Localizations.localeOf(context).languageCode,
-                                docKind: _docKind,
-                              ),
-                              const SizedBox(height: 4),
-                              // Row 8.14: what the reader took off the file itself, when the host
-                              // has answered. It renders nothing before that answer.
-                              DocFactsLine(
-                                facts: widget.bridge.preview.documentFacts,
-                                locale: Localizations.localeOf(context).languageCode,
+                              IconButton(
+                                tooltip: pfs(l10n.localeName, 'setupRefreshTooltip'),
+                                onPressed: _refreshSetup,
+                                icon: const Icon(Icons.refresh_rounded),
                               ),
                             ],
                           ),
                         ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  // Copies stepper (support-gated).
-                  GlassCard(
-                    padding: const EdgeInsets.all(24),
-                    // A Wrap, not a Row: on a narrow screen the stepper drops under the title instead of overflowing.
-                    child: Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 12,
-                      runSpacing: 12,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: TolbaColors.primary.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(TolbaRadius.md),
+                        const SizedBox(height: 24),
+                        // Spec 50.17: the plain summary sits at the top of the setup.
+                        if (selectedPrinter != null) ...[
+                          CapabilitySummaryCard(
+                            key: ValueKey('capsum-${selectedPrinter.id}'),
+                            bridge: widget.bridge,
+                            printerId: selectedPrinter.id,
+                            localeName: l10n.localeName,
+                            onOpenDetails: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => CapabilitiesScreen(
+                                  bridge: widget.bridge,
+                                  printerId: selectedPrinter.id,
+                                ),
+                              ),
+                            ),
                           ),
-                          child: const Icon(Icons.file_copy_rounded, color: TolbaColors.primary),
-                        ),
-                        const SizedBox(width: 16),
-                        Flexible(child: Text(l10n.setupCopies, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18))),
-                          ],
-                        ),
-                        Container(
-                          decoration: BoxDecoration(
-                            color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.5),
-                            borderRadius: BorderRadius.circular(16),
+                          const SizedBox(height: 16),
+                        ],
+                        if (selectedPrinter != null)
+                          SuggestionLine(
+                            key: ValueKey('suggestion-${selectedPrinter.id}'),
+                            bridge: widget.bridge,
+                            printerId: selectedPrinter.id,
+                            setup: setup,
+                            readCurrent: () => <String, String>{
+                              'paperSize': _paperSize,
+                              'colorMode': _colorMode,
+                              'duplexMode': _duplexMode,
+                              'quality': _quality,
+                            },
+                            onApply: (values) => _applySuggestedValues(setup, values),
+                            onDocKind: _setDocKind,
                           ),
+                        if (selectedPrinter != null)
+                          PrintRequestField(
+                            bridge: widget.bridge,
+                            printerId: selectedPrinter.id,
+                            setup: setup,
+                            readCurrent: () => <String, String>{
+                              'paperSize': _paperSize,
+                              'colorMode': _colorMode,
+                              'duplexMode': _duplexMode,
+                              'quality': _quality,
+                              'paperSource': _paperSource,
+                              'copies': '$_copies',
+                            },
+                            supportsCopies: _isAvailable(setup.support['copies']),
+                            supportsTray: _isAvailable(setup.support['tray']),
+                            onApply: (values) => _applySuggestedValues(setup, values),
+                            onDocKind: _setDocKind,
+                          ),
+                        // Document + printer identity.
+                        GlassCard(
+                          padding: const EdgeInsets.all(20),
                           child: Row(
                             children: [
-                              IconButton(tooltip: a11yLabel(context, 'fewer'), 
-                                onPressed: _isAvailable(support['copies'])
-                                    ? () {
-                                        setState(() => _copies = (_copies - 1).clamp(1, 999));
-                                        widget.bridge.updatePrintDraftValue('copies', _copies);
-                                      }
-                                    : null,
-                                icon: const Icon(Icons.remove_rounded),
+                              Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  gradient: TolbaGradients.brand,
+                                  borderRadius: BorderRadius.circular(TolbaRadius.md),
+                                ),
+                                child: const Icon(Icons.print_rounded, color: Colors.white),
                               ),
+                              const SizedBox(width: 16),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    // The document's own name, as the host recorded it: Arabic-first names with a
+                                    // Latin model inside them read in their own direction.
+                                    BidiText(
+                                      setup.fileName.isNotEmpty ? setup.fileName : l10n.setupFileUnspecified,
+                                      style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    const SizedBox(height: 4),
+                                    BidiText(
+                                      selectedPrinter?.displayName ?? l10n.setupPrinterUnspecified,
+                                      style: TextStyle(
+                                        color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      setup.pageCount > 0
+                                          ? l10n.setupPagesCount('${setup.pageCount}')
+                                          : l10n.setupPagesUnavailable,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold,
+                                        color: TolbaColors.primary.withValues(alpha: 0.8),
+                                      ),
+                                    ),
+                                    DocKindLabel(
+                                      languageCode: Localizations.localeOf(context).languageCode,
+                                      docKind: _docKind,
+                                    ),
+                                    const SizedBox(height: 4),
+                                    // Row 8.14: what the reader took off the file itself, when the host
+                                    // has answered. It renders nothing before that answer.
+                                    DocFactsLine(
+                                      facts: widget.bridge.preview.documentFacts,
+                                      locale: Localizations.localeOf(context).languageCode,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 24),
+                        // Copies stepper (support-gated).
+                        GlassCard(
+                          padding: const EdgeInsets.all(24),
+                          // A Wrap, not a Row: on a narrow screen the stepper drops under the title instead of overflowing.
+                          child: Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 12,
+                            runSpacing: 12,
+                            children: [
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                              Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: TolbaColors.primary.withValues(alpha: 0.1),
+                                  borderRadius: BorderRadius.circular(TolbaRadius.md),
+                                ),
+                                child: const Icon(Icons.file_copy_rounded, color: TolbaColors.primary),
+                              ),
+                              const SizedBox(width: 16),
+                              Flexible(child: Text(l10n.setupCopies, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18))),
+                                ],
+                              ),
+                              Container(
+                                decoration: BoxDecoration(
+                                  color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.5),
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                                child: Row(
+                                  children: [
+                                    IconButton(tooltip: a11yLabel(context, 'fewer'), 
+                                      onPressed: _isAvailable(support['copies'])
+                                          ? () {
+                                              setState(() => _copies = (_copies - 1).clamp(1, 999));
+                                              widget.bridge.updatePrintDraftValue('copies', _copies);
+                                            }
+                                          : null,
+                                      icon: const Icon(Icons.remove_rounded),
+                                    ),
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                                      child: Semantics(
+                                        label: l10n.localeName == 'ar' ? 'عدد النسخ' : 'Copies',
+                                        value: '${_isAvailable(support['copies']) ? _copies : 1}',
+                                        excludeSemantics: true,
+                                        child: Text(
+                                          '${_isAvailable(support['copies']) ? _copies : 1}',
+                                          style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 20),
+                                        ),
+                                      ),
+                                    ),
+                                    IconButton(tooltip: a11yLabel(context, 'more'), 
+                                      onPressed: _isAvailable(support['copies'])
+                                          ? () {
+                                              setState(() => _copies = (_copies + 1).clamp(1, 999));
+                                              widget.bridge.updatePrintDraftValue('copies', _copies);
+                                            }
+                                          : null,
+                                      icon: const Icon(Icons.add_rounded),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            // 6.27: collation is a real control, not a preset-only value. It is off by
+                            // nothing and on by default, and it only means something once there is more than
+                            // one copy to put in order.
+                            SwitchListTile.adaptive(
+                              contentPadding: EdgeInsets.zero,
+                              dense: true,
+                              value: _collate,
+                              onChanged: _copies > 1
+                                  ? (v) {
+                                      setState(() => _collate = v);
+                                      widget.bridge.updatePrintDraftValue('collate', v);
+                                    }
+                                  : null,
+                              title: Text(
+                                l10n.localeName == 'ar' ? 'ترتيب النسخ' : 'Collate copies',
+                                style: const TextStyle(fontWeight: FontWeight.w800),
+                              ),
+                              subtitle: Text(
+                                l10n.localeName == 'ar'
+                                    ? 'كل نسخة بترتيب صفحاتها: 1،2،3 ثم 1،2،3.'
+                                    : 'Each copy in page order: 1,2,3 then 1,2,3.',
+                              ),
+                            ),
+                            // The one thing the person needs before sending, not after: when the copies will
+                            // not come out collated - because they turned it off, or because the printer never
+                            // reported that it can - the job still prints and this says so.
+                            if (_copies > 1 && (!_collate || setup.collationSupported != true))
                               Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 12),
-                                child: Semantics(
-                                  label: l10n.localeName == 'ar' ? 'عدد النسخ' : 'Copies',
-                                  value: '${_isAvailable(support['copies']) ? _copies : 1}',
-                                  excludeSemantics: true,
-                                  child: Text(
-                                    '${_isAvailable(support['copies']) ? _copies : 1}',
-                                    style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 20),
+                                padding: const EdgeInsets.only(bottom: 6),
+                                child: Text(
+                                  setup.collationSupported == true
+                                      ? (l10n.localeName == 'ar'
+                                          ? 'لن تُطبع النسخ مرتبة: الترتيب مُطفأ لهذا الطلب.'
+                                          : 'The copies will not come out collated: collation is off for this job.')
+                                      : (l10n.localeName == 'ar'
+                                          ? 'هذه الطابعة لم تُعلن أنها ترتّب النسخ، فلن تُطبع النسخ مرتبة. الطلب سيُطبع كما هو.'
+                                          : 'This printer did not report collation, so the copies will not come out collated. The job still prints.'),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    // Amber, not red: this job is going to print. It will print differently from
+                                    // what the person asked, and they can still send it. Red means a job failed,
+                                    // and a red that also means "works, but not exactly as you wanted" is a red
+                                    // nobody reads by the time a job really does fail.
+                                    color: Theme.of(context).brightness == Brightness.dark
+                                        ? TolbaColors.warningOnDark
+                                        : TolbaColors.warningStrong,
                                   ),
                                 ),
                               ),
-                              IconButton(tooltip: a11yLabel(context, 'more'), 
-                                onPressed: _isAvailable(support['copies'])
-                                    ? () {
-                                        setState(() => _copies = (_copies + 1).clamp(1, 999));
-                                        widget.bridge.updatePrintDraftValue('copies', _copies);
-                                      }
-                                    : null,
-                                icon: const Icon(Icons.add_rounded),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 20),
+                        // Phase 2: one-tap presets, limited to what this printer supports.
+                        SectionCard(
+                          title: l10n.localeName == 'ar' ? 'إعدادات سريعة' : 'Quick presets',
+                          subtitle: l10n.localeName == 'ar'
+                              ? 'اختر وضعًا جاهزًا، وتقدر تعدّل أي خيار بعده'
+                              : 'Pick a ready mode, then fine-tune any option',
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              PresetBar(
+                                setup: setup,
+                                locale: l10n.localeName,
+                                activePreset: _activePreset,
+                                onApply: _applyPreset,
+                              ),
+                              // Spec 7: the user's own presets for this printer.
+                              if ((widget.bridge.selectedPrinterId ?? '').isNotEmpty) ...[
+                                const SizedBox(height: 16),
+                                SavedPresetsBar(
+                                  bridge: widget.bridge,
+                                  printerId: widget.bridge.selectedPrinterId!,
+                                  locale: l10n.localeName,
+                                  currentValues: () => {
+                                    'quality': _quality,
+                                    'colorMode': _colorMode,
+                                    'duplexMode': _duplexMode,
+                                    'paperSize': _paperSize,
+                                    'paperSource': _paperSource,
+                                    'orientation': _orientation,
+                                    'mediaType': _mediaType,
+                                    'copies': _copies,
+                                  },
+                                  onApply: (preset) => _applySavedPreset(setup, preset),
+                                ),
+                                // Rows 7.3/7.4: the host's verdict per preset for this printer.
+                                const SizedBox(height: 16),
+                                PrintPresetsPanel(
+                                  bridge: widget.bridge,
+                                  printerId: widget.bridge.selectedPrinterId!,
+                                  onApply: (settings) => _applySavedPreset(setup, settings),
+                                ),
+                              ],
+                              // Row 19.1: presets are picked here, so this is where they are managed from.
+                              Align(
+                                alignment: AlignmentDirectional.centerStart,
+                                child: TextButton.icon(
+                                  key: const ValueKey('setup-open-presets'),
+                                  onPressed: () => widget.setSection(AppSection.presets),
+                                  icon: const Icon(Icons.bookmarks_outlined, size: 18),
+                                  label: Text(l10n.navPresets),
+                                ),
                               ),
                             ],
                           ),
                         ),
-                      // 6.27: collation is a real control, not a preset-only value. It is off by
-                      // nothing and on by default, and it only means something once there is more than
-                      // one copy to put in order.
-                      SwitchListTile.adaptive(
-                        contentPadding: EdgeInsets.zero,
-                        dense: true,
-                        value: _collate,
-                        onChanged: _copies > 1
-                            ? (v) {
-                                setState(() => _collate = v);
-                                widget.bridge.updatePrintDraftValue('collate', v);
-                              }
-                            : null,
-                        title: Text(
-                          l10n.localeName == 'ar' ? 'ترتيب النسخ' : 'Collate copies',
-                          style: const TextStyle(fontWeight: FontWeight.w800),
-                        ),
-                        subtitle: Text(
-                          l10n.localeName == 'ar'
-                              ? 'كل نسخة بترتيب صفحاتها: 1،2،3 ثم 1،2،3.'
-                              : 'Each copy in page order: 1,2,3 then 1,2,3.',
-                        ),
-                      ),
-                      // The one thing the person needs before sending, not after: when the copies will
-                      // not come out collated - because they turned it off, or because the printer never
-                      // reported that it can - the job still prints and this says so.
-                      if (_copies > 1 && (!_collate || setup.collationSupported != true))
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 6),
-                          child: Text(
-                            setup.collationSupported == true
-                                ? (l10n.localeName == 'ar'
-                                    ? 'لن تُطبع النسخ مرتبة: الترتيب مُطفأ لهذا الطلب.'
-                                    : 'The copies will not come out collated: collation is off for this job.')
-                                : (l10n.localeName == 'ar'
-                                    ? 'هذه الطابعة لم تُعلن أنها ترتّب النسخ، فلن تُطبع النسخ مرتبة. الطلب سيُطبع كما هو.'
-                                    : 'This printer did not report collation, so the copies will not come out collated. The job still prints.'),
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              // Amber, not red: this job is going to print. It will print differently from
-                              // what the person asked, and they can still send it. Red means a job failed,
-                              // and a red that also means "works, but not exactly as you wanted" is a red
-                              // nobody reads by the time a job really does fail.
-                              color: Theme.of(context).brightness == Brightness.dark
-                                  ? TolbaColors.warningOnDark
-                                  : TolbaColors.warningStrong,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  // Phase 2: one-tap presets, limited to what this printer supports.
-                  SectionCard(
-                    title: l10n.localeName == 'ar' ? 'إعدادات سريعة' : 'Quick presets',
-                    subtitle: l10n.localeName == 'ar'
-                        ? 'اختر وضعًا جاهزًا، وتقدر تعدّل أي خيار بعده'
-                        : 'Pick a ready mode, then fine-tune any option',
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        PresetBar(
-                          setup: setup,
-                          locale: l10n.localeName,
-                          activePreset: _activePreset,
-                          onApply: _applyPreset,
-                        ),
-                        // Spec 7: the user's own presets for this printer.
-                        if ((widget.bridge.selectedPrinterId ?? '').isNotEmpty) ...[
-                          const SizedBox(height: 16),
-                          SavedPresetsBar(
-                            bridge: widget.bridge,
-                            printerId: widget.bridge.selectedPrinterId!,
-                            locale: l10n.localeName,
-                            currentValues: () => {
-                              'quality': _quality,
-                              'colorMode': _colorMode,
-                              'duplexMode': _duplexMode,
-                              'paperSize': _paperSize,
-                              'paperSource': _paperSource,
-                              'orientation': _orientation,
-                              'mediaType': _mediaType,
-                              'copies': _copies,
-                            },
-                            onApply: (preset) => _applySavedPreset(setup, preset),
-                          ),
-                          // Rows 7.3/7.4: the host's verdict per preset for this printer.
-                          const SizedBox(height: 16),
-                          PrintPresetsPanel(
-                            bridge: widget.bridge,
-                            printerId: widget.bridge.selectedPrinterId!,
-                            onApply: (settings) => _applySavedPreset(setup, settings),
-                          ),
-                        ],
-                        // Row 19.1: presets are picked here, so this is where they are managed from.
-                        Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: TextButton.icon(
-                            key: const ValueKey('setup-open-presets'),
-                            onPressed: () => widget.setSection(AppSection.presets),
-                            icon: const Icon(Icons.bookmarks_outlined, size: 18),
-                            label: Text(l10n.navPresets),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  // Basic options — every option the payload carries, with
-                  // honest disabled states.
-                  SectionCard(
-                    title: pfs(l10n.localeName, 'setupSectionBasics'),
-                    accentHairline: true,
-                    child: Column(
-                      children: [
-                        _optionDropdown(
-                          label: l10n.setupOrientation,
-                          optionKey: 'orientation',
-                          options: setup.orientations,
-                          value: _orientation,
-                          supportState: setup.orientations.isEmpty ? 'unavailable' : 'available',
-                          onChange: (v) {
-                            _orientation = v;
-                            widget.bridge.updatePrintDraftValue('orientation', v);
-                          },
-                        ),
-                        _optionDropdown(
-                          label: l10n.setupPaperSize,
-                          optionKey: 'paperSize',
-                          options: setup.paperSizes,
-                          value: _paperSize,
-                          supportState: support['paperSize'],
-                          sentinelId: 'UNKNOWN',
-                          sentinelLabelKey: 'setupPrinterDefault',
-                          onChange: (v) {
-                            _paperSize = v;
-                            widget.bridge.updatePrintDraftValue('paperSize', v);
-                          },
-                        ),
-                        // Spec 34.26: the margin sits with the paper it is measured against. The
-                        // control asks the host what this number means on this path, and shows the
-                        // host's own sentence for the limit or the clamp.
-                        MarginField(
-                          bridge: widget.bridge,
-                          printerId: widget.bridge.selectedPrinterId ?? '',
-                          protocol: _protocol,
-                          value: _marginMm,
-                          lang: l10n.localeName,
-                          onChanged: (v) {
-                            setState(() => _marginMm = v);
-                            widget.bridge.updatePrintDraftValue('marginMm', v);
-                          },
-                        ),
-                        _optionDropdown(
-                          label: l10n.setupPaperSource,
-                          optionKey: 'paperSource',
-                          options: setup.inputTrays,
-                          value: _paperSource,
-                          supportState: support['tray'],
-                          sentinelId: 'AUTO',
-                          sentinelLabelKey: 'setupPaperSourceAuto',
-                          onChange: (v) {
-                            _paperSource = v;
-                            widget.bridge.updatePrintDraftValue('paperSource', v);
-                          },
-                        ),
-                        // 6.19: pages per sheet. The values are the ones this printer advertised,
-                        // read from the payload - nothing here is hardcoded, and a printer that
-                        // advertised nothing gets no control at all rather than a dropdown holding
-                        // one entry that says so. The system print framework cannot offer this at
-                        // all (PrintAttributes has no number-up), so this picker is for the app's
-                        // own send path only.
-                        if (setup.pagesPerSheetModes.isNotEmpty)
-                          _optionDropdown(
-                            label: l10n.setupPagesPerSheet,
-                            optionKey: 'pagesPerSheet',
-                            options: [
-                              OptionItemVm(
-                                  id: 'DEFAULT',
-                                  label: pfs(l10n.localeName, 'setupPrinterDefault')),
-                              for (final n in setup.pagesPerSheetModes)
-                                OptionItemVm(id: '$n', label: '$n'),
-                            ],
-                            value: _pagesPerSheet?.toString() ?? 'DEFAULT',
-                            supportState: 'available',
-                            sentinelId: 'DEFAULT',
-                            sentinelLabelKey: 'setupPrinterDefault',
-                            onChange: (v) {
-                              final n = int.tryParse(v);
-                              _pagesPerSheet = n;
-                              widget.bridge.updatePrintDraftValue('pagesPerSheet', n);
-                            },
-                          ),
-                        _optionDropdown(
-                          label: l10n.setupColorMode,
-                          optionKey: 'colorMode',
-                          options: setup.colorModes,
-                          value: _colorMode,
-                          supportState: support['color'],
-                          onChange: (v) {
-                            _colorMode = v;
-                            widget.bridge.updatePrintDraftValue('colorMode', v);
-                          },
-                        ),
-                        // Row 50.81: the sentence that tells the user a colour job will come out
-                        // without colour on this printer, where the colour choice is made. It draws
-                        // nothing until the document's need and the printer's answer are both in.
-                        ColourNoticeBanner(
-                          bridge: widget.bridge,
-                          locale: Localizations.localeOf(context).languageCode,
-                        ),
-                        _optionDropdown(
-                          label: l10n.setupDuplex,
-                          optionKey: 'duplexMode',
-                          options: setup.duplexModes,
-                          value: _duplexMode,
-                          supportState: support['duplex'],
-                          onChange: (v) {
-                            _duplexMode = v;
-                            widget.bridge.updatePrintDraftValue('duplexMode', v);
-                          },
-                        ),
-                        _optionDropdown(
-                          label: l10n.setupQuality,
-                          optionKey: 'quality',
-                          options: setup.qualities,
-                          value: _quality,
-                          supportState: support['quality'],
-                          onChange: (v) {
-                            _quality = v;
-                            widget.bridge.updatePrintDraftValue('quality', v);
-                          },
-                        ),
-                        if (pageRangeEnabled) ...[
-                          const SizedBox(height: 8),
-                          TextField(
-                            controller: _pageRangeController,
-                            decoration: InputDecoration(
-                              labelText: l10n.setupCustomRange,
-                              hintText: l10n.setupRangeHint,
-                              prefixIcon: const Icon(Icons.pages_rounded),
-                              suffixIcon: IconButton(tooltip: a11yLabel(context, 'apply'), 
-                                icon: const Icon(Icons.check_circle_rounded, color: TolbaColors.primary),
-                                onPressed: _applySetupRange,
+                        const SizedBox(height: 20),
+                        // Basic options — every option the payload carries, with
+                        // honest disabled states.
+                        SectionCard(
+                          title: pfs(l10n.localeName, 'setupSectionBasics'),
+                          accentHairline: true,
+                          child: Column(
+                            children: [
+                              _optionDropdown(
+                                label: l10n.setupOrientation,
+                                optionKey: 'orientation',
+                                options: setup.orientations,
+                                value: _orientation,
+                                supportState: setup.orientations.isEmpty ? 'unavailable' : 'available',
+                                onChange: (v) {
+                                  _orientation = v;
+                                  widget.bridge.updatePrintDraftValue('orientation', v);
+                                },
                               ),
-                            ),
-                          ),
-                          if (_rangeError != null) ...[
-                            const SizedBox(height: 8),
-                            InlineBanner(
-                              variant: InlineBannerVariant.critical,
-                              message: _rangeError!,
-                              dense: true,
-                            ),
-                          ],
-                        ],
-                      ],
-                    ),
-                  ),
-                  if (!simpleMode) ...[
-                    const SizedBox(height: 20),
-                    SectionCard(
-                      title: pfs(l10n.localeName, 'setupSectionAdvanced'),
-                      subtitle: l10n.setupAdvancedSub,
-                      child: Theme(
-                        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-                        child: ExpansionTile(
-                          tilePadding: EdgeInsets.zero,
-                          childrenPadding: EdgeInsets.zero,
-                          shape: const Border(),
-                          title: Text(
-                            pfs(l10n.localeName, 'setupSectionAdvanced'),
-                            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14),
-                          ),
-                          subtitle: Text(l10n.setupAdvancedSub, style: const TextStyle(fontSize: 12)),
-                          children: [
-                            _optionDropdown(
-                              label: pfs(l10n.localeName, 'setupProtocolLegacy'),
-                              optionKey: 'protocol',
-                              options: setup.protocolOptions,
-                              value: _protocol,
-                              supportState: setup.protocolOptions.isEmpty ? 'unavailable' : 'available',
-                              onChange: (v) {
-                                _protocol = v;
-                                widget.bridge.updatePrintDraftValue('protocol', v);
-                              },
-                            ),
-                            _optionDropdown(
-                              label: pfs(l10n.localeName, 'setupMediaTypeLegacy'),
-                              optionKey: 'mediaType',
-                              options: setup.mediaTypes,
-                              value: _mediaType,
-                              supportState: setup.mediaTypes.isEmpty ? 'unavailable' : 'available',
-                              onChange: (v) {
-                                _mediaType = v;
-                                widget.bridge.updatePrintDraftValue('mediaType', v);
-                              },
-                            ),
-                            // 6.20 / 8.12 / 8.21: the scaling control. The modes are the printer's own list and
-                            // nothing is invented; each state of the printer's answer reads differently
-                            // (see _scalingField).
-                            _scalingField(l10n, setup, support['scaling']),
-                            // Row 19.14: what the printer itself reported as professional options (Advanced only).
-                            if ((widget.bridge.selectedPrinterId ?? '').isNotEmpty)
-                              ProfessionalOptionsBlock(
+                              _optionDropdown(
+                                label: l10n.setupPaperSize,
+                                optionKey: 'paperSize',
+                                options: setup.paperSizes,
+                                value: _paperSize,
+                                supportState: support['paperSize'],
+                                sentinelId: 'UNKNOWN',
+                                sentinelLabelKey: 'setupPrinterDefault',
+                                onChange: (v) {
+                                  _paperSize = v;
+                                  widget.bridge.updatePrintDraftValue('paperSize', v);
+                                },
+                              ),
+                              // Spec 34.26: the margin sits with the paper it is measured against. The
+                              // control asks the host what this number means on this path, and shows the
+                              // host's own sentence for the limit or the clamp.
+                              MarginField(
                                 bridge: widget.bridge,
-                                printerId: widget.bridge.selectedPrinterId!,
+                                printerId: widget.bridge.selectedPrinterId ?? '',
+                                protocol: _protocol,
+                                value: _marginMm,
+                                lang: l10n.localeName,
+                                onChanged: (v) {
+                                  setState(() => _marginMm = v);
+                                  widget.bridge.updatePrintDraftValue('marginMm', v);
+                                },
                               ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                  // Real warnings from the capability payload.
-                  if (setup.warnings.isNotEmpty) ...[
-                    const SizedBox(height: 20),
-                    for (final warning in setup.warnings)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: InlineBanner(
-                          variant: InlineBannerVariant.warning,
-                          // 'setup_unavailable' is the bridge's own token for "the host did not
-                          // answer this question": it has no sentence of its own, so the screen
-                          // supplies the localized one. Every other warning is the host's words
-                          // and is printed as it came.
-                          message: warning == 'setup_unavailable'
-                              ? l10n.setupUnavailableWarning
-                              : warning,
-                          dense: true,
-                        ),
-                      ),
-                  ],
-                  const SizedBox(height: 32),
-                  // Row 7.3: what this send will have checked, said before the
-                  // tap rather than only after a refusal.
-                  _SetupValidationCaption(setup: setup, draft: widget.bridge.printDraft),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () => widget.setSection(AppSection.preview),
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(vertical: 20),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                              _optionDropdown(
+                                label: l10n.setupPaperSource,
+                                optionKey: 'paperSource',
+                                options: setup.inputTrays,
+                                value: _paperSource,
+                                supportState: support['tray'],
+                                sentinelId: 'AUTO',
+                                sentinelLabelKey: 'setupPaperSourceAuto',
+                                onChange: (v) {
+                                  _paperSource = v;
+                                  widget.bridge.updatePrintDraftValue('paperSource', v);
+                                },
+                              ),
+                              // 6.19: pages per sheet. The values are the ones this printer advertised,
+                              // read from the payload - nothing here is hardcoded, and a printer that
+                              // advertised nothing gets no control at all rather than a dropdown holding
+                              // one entry that says so. The system print framework cannot offer this at
+                              // all (PrintAttributes has no number-up), so this picker is for the app's
+                              // own send path only.
+                              if (setup.pagesPerSheetModes.isNotEmpty)
+                                _optionDropdown(
+                                  label: l10n.setupPagesPerSheet,
+                                  optionKey: 'pagesPerSheet',
+                                  options: [
+                                    OptionItemVm(
+                                        id: 'DEFAULT',
+                                        label: pfs(l10n.localeName, 'setupPrinterDefault')),
+                                    for (final n in setup.pagesPerSheetModes)
+                                      OptionItemVm(id: '$n', label: '$n'),
+                                  ],
+                                  value: _pagesPerSheet?.toString() ?? 'DEFAULT',
+                                  supportState: 'available',
+                                  sentinelId: 'DEFAULT',
+                                  sentinelLabelKey: 'setupPrinterDefault',
+                                  onChange: (v) {
+                                    final n = int.tryParse(v);
+                                    _pagesPerSheet = n;
+                                    widget.bridge.updatePrintDraftValue('pagesPerSheet', n);
+                                  },
+                                ),
+                              _optionDropdown(
+                                label: l10n.setupColorMode,
+                                optionKey: 'colorMode',
+                                options: setup.colorModes,
+                                value: _colorMode,
+                                supportState: support['color'],
+                                onChange: (v) {
+                                  _colorMode = v;
+                                  widget.bridge.updatePrintDraftValue('colorMode', v);
+                                },
+                              ),
+                              // Row 50.81: the sentence that tells the user a colour job will come out
+                              // without colour on this printer, where the colour choice is made. It draws
+                              // nothing until the document's need and the printer's answer are both in.
+                              ColourNoticeBanner(
+                                bridge: widget.bridge,
+                                locale: Localizations.localeOf(context).languageCode,
+                              ),
+                              _optionDropdown(
+                                label: l10n.setupDuplex,
+                                optionKey: 'duplexMode',
+                                options: setup.duplexModes,
+                                value: _duplexMode,
+                                supportState: support['duplex'],
+                                onChange: (v) {
+                                  _duplexMode = v;
+                                  widget.bridge.updatePrintDraftValue('duplexMode', v);
+                                },
+                              ),
+                              _optionDropdown(
+                                label: l10n.setupQuality,
+                                optionKey: 'quality',
+                                options: setup.qualities,
+                                value: _quality,
+                                supportState: support['quality'],
+                                onChange: (v) {
+                                  _quality = v;
+                                  widget.bridge.updatePrintDraftValue('quality', v);
+                                },
+                              ),
+                              if (pageRangeEnabled) ...[
+                                const SizedBox(height: 8),
+                                TextField(
+                                  controller: _pageRangeController,
+                                  decoration: InputDecoration(
+                                    labelText: l10n.setupCustomRange,
+                                    hintText: l10n.setupRangeHint,
+                                    prefixIcon: const Icon(Icons.pages_rounded),
+                                    suffixIcon: IconButton(tooltip: a11yLabel(context, 'apply'), 
+                                      icon: const Icon(Icons.check_circle_rounded, color: TolbaColors.primary),
+                                      onPressed: _applySetupRange,
+                                    ),
+                                  ),
+                                ),
+                                if (_rangeError != null) ...[
+                                  const SizedBox(height: 8),
+                                  InlineBanner(
+                                    variant: InlineBannerVariant.critical,
+                                    message: _rangeError!,
+                                    dense: true,
+                                  ),
+                                ],
+                              ],
+                            ],
                           ),
-                          child: Text(l10n.setupBack, style: const TextStyle(fontWeight: FontWeight.w900)),
                         ),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        flex: 2,
-                        child: PremiumButton(
-                          // canSubmit comes from the core's capability truth.
-                          onPressed: setup.canSubmit && !_validating ? () => _confirmIfValid(l10n) : null,
-                          label: l10n.setupConfirmPrint,
-                          icon: Icons.check_circle_rounded,
-                        ),
-                      ),
-                    ],
+                        if (!simpleMode) ...[
+                          const SizedBox(height: 20),
+                          SectionCard(
+                            title: pfs(l10n.localeName, 'setupSectionAdvanced'),
+                            subtitle: l10n.setupAdvancedSub,
+                            child: Theme(
+                              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                              child: ExpansionTile(
+                                tilePadding: EdgeInsets.zero,
+                                childrenPadding: EdgeInsets.zero,
+                                shape: const Border(),
+                                title: Text(
+                                  pfs(l10n.localeName, 'setupSectionAdvanced'),
+                                  style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14),
+                                ),
+                                subtitle: Text(l10n.setupAdvancedSub, style: const TextStyle(fontSize: 12)),
+                                children: [
+                                  _optionDropdown(
+                                    label: pfs(l10n.localeName, 'setupProtocolLegacy'),
+                                    optionKey: 'protocol',
+                                    options: setup.protocolOptions,
+                                    value: _protocol,
+                                    supportState: setup.protocolOptions.isEmpty ? 'unavailable' : 'available',
+                                    onChange: (v) {
+                                      _protocol = v;
+                                      widget.bridge.updatePrintDraftValue('protocol', v);
+                                    },
+                                  ),
+                                  _optionDropdown(
+                                    label: pfs(l10n.localeName, 'setupMediaTypeLegacy'),
+                                    optionKey: 'mediaType',
+                                    options: setup.mediaTypes,
+                                    value: _mediaType,
+                                    supportState: setup.mediaTypes.isEmpty ? 'unavailable' : 'available',
+                                    onChange: (v) {
+                                      _mediaType = v;
+                                      widget.bridge.updatePrintDraftValue('mediaType', v);
+                                    },
+                                  ),
+                                  // 6.20 / 8.12 / 8.21: the scaling control. The modes are the printer's own list and
+                                  // nothing is invented; each state of the printer's answer reads differently
+                                  // (see _scalingField).
+                                  _scalingField(l10n, setup, support['scaling']),
+                                  // Row 19.14: what the printer itself reported as professional options (Advanced only).
+                                  if ((widget.bridge.selectedPrinterId ?? '').isNotEmpty)
+                                    ProfessionalOptionsBlock(
+                                      bridge: widget.bridge,
+                                      printerId: widget.bridge.selectedPrinterId!,
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                        // Real warnings from the capability payload.
+                        if (setup.warnings.isNotEmpty) ...[
+                          const SizedBox(height: 20),
+                          for (final warning in setup.warnings)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: InlineBanner(
+                                variant: InlineBannerVariant.warning,
+                                // 'setup_unavailable' is the bridge's own token for "the host did not
+                                // answer this question": it has no sentence of its own, so the screen
+                                // supplies the localized one. Every other warning is the host's words
+                                // and is printed as it came.
+                                message: warning == 'setup_unavailable'
+                                    ? l10n.setupUnavailableWarning
+                                    : warning,
+                                dense: true,
+                              ),
+                            ),
+                        ],
+                        const SizedBox(height: 32),
+                        // Row 7.3: what this send will have checked, said before the
+                        // tap rather than only after a refusal.
+                        _SetupValidationCaption(setup: setup, draft: widget.bridge.printDraft),
+                        const SizedBox(height: 24),
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: 40),
+                  _setupActionBar(context, l10n, setup),
                 ],
               );
             },
           ),
         ),
       ],
+    );
+  }
+
+  /// The forward action, pinned above the tab bar so it is on screen as soon as the settings load.
+  /// The settings list keeps its own scroll, and Row 7.3's caption stays at the end of that list:
+  /// what was checked is read before the tap, and the tap itself is never something to scroll to.
+  Widget _setupActionBar(BuildContext context, AppLocalizations l10n, PrintSetupVm setup) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(24, 12, 24, 12),
+      color: Theme.of(context).colorScheme.surface,
+      child: Row(
+        children: [
+          Expanded(
+            child: OutlinedButton(
+              onPressed: () => widget.setSection(AppSection.preview),
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 20),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+              ),
+              child: Text(l10n.setupBack, style: const TextStyle(fontWeight: FontWeight.w900)),
+            ),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            flex: 2,
+            child: PremiumButton(
+              // canSubmit comes from the core's capability truth.
+              onPressed: setup.canSubmit && !_validating ? () => _confirmIfValid(l10n) : null,
+              label: l10n.setupConfirmPrint,
+              icon: Icons.check_circle_rounded,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
