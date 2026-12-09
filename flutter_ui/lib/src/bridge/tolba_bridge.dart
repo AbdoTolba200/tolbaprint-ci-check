@@ -50,6 +50,8 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   // Contract: FlutterUiBridgeContract.EVENT_CHANNEL — Kotlin pushes
   // {"type": "jobs_update", "data": {"jobs": [...]}} and
   // {"type": "monitoring_snapshot", "data": {"printersChecked", "jobsUpdated", "summary"}}.
+  // Not every event nests, though: url_fetch_progress and undo_hold_failed carry their keys at the
+  // top of the map, so a handler reads the map that has them rather than assuming `data`.
   static const _eventsChannel = EventChannel('com.mtolba.printerhubpro/events');
   static const _eventJobsUpdate = 'jobs_update';
   static const _eventMonitoringSnapshot = 'monitoring_snapshot';
@@ -485,10 +487,18 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
           _setEventsHealth(true);
           break;
         case _eventUndoHoldFailed:
-          if (data is Map) {
+          // 62c/62d: this event is sent FLAT - type, holdId and failureCode at the top of the map
+          // (FlutterFrontendActivity.kt:5089-5096) - the way url_fetch_progress above is. Reading
+          // only `data` dropped every one of them, so this listener never fired and a hold that
+          // failed during dispatch was never noticed. Read the map that carries the id, and keep
+          // the nested shape working for any sender that wraps it.
+          final holdMap = (data is Map && data['holdId'] != null) ? data : raw;
+          final failedHoldId = '${holdMap['holdId'] ?? ''}';
+          // No hold id is not a failure of any hold: it must not wake the watcher to poll for one.
+          if (failedHoldId.isNotEmpty) {
             undoHoldFailure.value = {
-              'holdId': '${data['holdId'] ?? ''}',
-              'failureCode': '${data['failureCode'] ?? ''}',
+              'holdId': failedHoldId,
+              'failureCode': '${holdMap['failureCode'] ?? ''}',
             };
           }
           _setEventsHealth(true);
