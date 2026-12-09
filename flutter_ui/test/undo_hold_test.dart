@@ -344,6 +344,73 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
+  // 34.2: the card the send leaves the user on follows the journal. Gate run 48268604097: the journal
+  // and the device agreed the job finished (ACCEPTED -> PRINTING -> COMPLETED on job=100) while the
+  // screen still said only that the engine had reported the job sent, so a person standing there could
+  // not see it happen.
+  Map<String, dynamic> sent(Map<String, dynamic> journal) => {
+        'ok': true,
+        'state': 'DISPATCHED',
+        'holdId': 'h1',
+        'printerName': 'Office HP',
+        'undoPossible': false,
+        ...journal,
+      };
+
+  testWidgets('a sent job keeps following the journal: printing, then confirmed by the printer',
+      (tester) async {
+    final calls = <String>[];
+    await pump(tester, answers: [
+      _held(),
+      sent({'journalStage': 'PRINTING', 'journalDetail': 'IPP Get-Job-Attributes jobId=100 state=processing'}),
+      sent({'journalStage': 'COMPLETED', 'journalDetail': 'IPP Get-Job-Attributes jobId=100 state=completed'}),
+    ], calls: calls);
+    expect(find.textContaining('can undo until'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    expect(find.textContaining('printing this job'), findsOneWidget,
+        reason: 'the printer reported it is running, so the card says so where the user is');
+    expect(find.textContaining('can no longer cancel'), findsOneWidget);
+    expect(find.byKey(const ValueKey('undo-hold-undo')), findsNothing);
+
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    expect(find.text('Confirmed by printer'), findsOneWidget);
+    expect(find.textContaining('jobId=100 state=completed'), findsOneWidget,
+        reason: 'the sentence the journal rested the move on travels with it');
+
+    // Settled: nothing more is coming, so the card stops asking.
+    final loads = calls.where((c) => c == 'load').length;
+    await tester.pump(const Duration(seconds: 8));
+    expect(calls.where((c) => c == 'load').length, loads);
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('a hold with no journal stage still says only that the job was sent', (tester) async {
+    final calls = <String>[];
+    await pump(tester, answers: [_held(), sent(const {})], calls: calls);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    expect(find.text('The job was sent'), findsOneWidget);
+    expect(find.text('Confirmed by printer'), findsNothing,
+        reason: 'absent is not a stage: the card must not claim a confirmation nobody reported');
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('a journal failure shows the sentence the journal recorded', (tester) async {
+    final calls = <String>[];
+    await pump(tester, answers: [
+      _held(),
+      sent({'journalStage': 'FAILED', 'journalDetail': 'the printer rejected the job'}),
+    ], calls: calls);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    expect(find.textContaining('did not finish this job'), findsOneWidget);
+    expect(find.textContaining('the printer rejected the job'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+  });
+
   testWidgets('no answer does not hide the card or invent a state', (tester) async {
     final answers = <Map<String, dynamic>?>[_held(), null];
     var index = 0;

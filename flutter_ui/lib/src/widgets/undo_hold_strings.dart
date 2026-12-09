@@ -53,6 +53,24 @@ const Map<String, Map<String, String>> _uh = {
     'ar': 'طُلب التراجع. الحالة المعروضة هي ما يُبلغ عنه المحرّك الآن.',
     'en': 'Undo was requested. The state shown is what the engine reports now.',
   },
+  // 34.2: the card the send leaves the user on follows the journal, so it says what the printer itself
+  // reported rather than freezing on "sent". confirmedTitle carries the same words as the app's own
+  // jobConfirmedFromPrinter, which the card prefers when localizations are available.
+  'printingTitle': {'ar': 'الطابعة تطبع هذه المهمة', 'en': 'The printer is printing this job'},
+  'printingBody': {
+    'ar': 'أبلغت الطابعة أن المهمة قيد التنفيذ.',
+    'en': 'The printer reported that this job is running.',
+  },
+  'confirmedTitle': {'ar': 'مؤكدة من الطابعة', 'en': 'Confirmed by printer'},
+  'confirmedBody': {
+    'ar': 'أبلغت الطابعة أن المهمة اكتملت: {e}',
+    'en': 'The printer reported the job completed: {e}',
+  },
+  'confirmedBodyPlain': {
+    'ar': 'أبلغت الطابعة أن المهمة اكتملت.',
+    'en': 'The printer reported the job completed.',
+  },
+  'journalFailedTitle': {'ar': 'لم تُكمل الطابعة هذه المهمة', 'en': 'The printer did not finish this job'},
   'failedGeneric': {
     'ar': 'لم تُقبل الوظيفة. لم يتغيّر شيء من جهة التطبيق.',
     'en': 'The job was not accepted. Nothing changed on the app side.',

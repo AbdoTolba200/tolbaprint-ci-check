@@ -102,6 +102,9 @@ class UndoHoldVm {
     this.failureKey,
     this.failureMessage = '',
     this.undoPossible = false,
+    this.journalStage = '',
+    this.journalDetail = '',
+    this.journalAcceptedAs = '',
   });
 
   final UndoHoldKind kind;
@@ -129,6 +132,29 @@ class UndoHoldVm {
   final String failureMessage;
 
   final bool undoPossible;
+
+  /// 34.2: the journal's own stage for the job this hold dispatched (ACCEPTED, PRINTING, COMPLETED,
+  /// FAILED), as the engine recorded it. Empty means the host reported none, which is not a stage: the
+  /// card then keeps the hold's own wording instead of inventing a printer state.
+  final String journalStage;
+
+  /// The sentence the journal's last move rested on, when it recorded one.
+  final String journalDetail;
+
+  /// The printer's own handle for the job, captured when it accepted it.
+  final String journalAcceptedAs;
+
+  /// The printer is running the job now.
+  bool get journalPrinting => journalStage == 'PRINTING';
+
+  /// The printer itself reported the job finished.
+  bool get journalConfirmed => journalStage == 'COMPLETED';
+
+  /// The journal recorded a failure for this job.
+  bool get journalFailed => journalStage == 'FAILED';
+
+  /// Nothing more is coming from the printer: the card can stop asking.
+  bool get journalSettled => journalConfirmed || journalFailed;
 
   bool get isHeld => kind == UndoHoldKind.held;
   bool get isDispatching => kind == UndoHoldKind.dispatching;
@@ -188,6 +214,9 @@ class UndoHoldVm {
       // Same rule for the sentence: a state that is not a failure carries no failure text.
       failureMessage: kind == UndoHoldKind.failed ? message : '',
       undoPossible: map['undoPossible'] == true && kind == UndoHoldKind.held,
+      journalStage: '${map['journalStage'] ?? ''}'.trim().toUpperCase(),
+      journalDetail: '${map['journalDetail'] ?? ''}'.trim(),
+      journalAcceptedAs: '${map['journalAcceptedAs'] ?? ''}'.trim(),
     );
   }
 }

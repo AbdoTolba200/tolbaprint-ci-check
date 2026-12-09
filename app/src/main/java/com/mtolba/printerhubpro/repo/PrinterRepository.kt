@@ -1097,6 +1097,13 @@ class PrinterRepository(
      * not split across printers. Nothing is inferred: the group key comes from the job's own
      * checkpoint, and a checkpoint with no group key is a job that ran on one printer.
      */
+    /**
+     * 34.2: the journal's own entry for [submissionKey], read-only, for a screen that follows the job it
+     * just sent. Null when the journal holds nothing under that key: absent is not a stage.
+     */
+    fun journalEntry(submissionKey: String): JobCheckpoint? =
+        if (submissionKey.isBlank()) null else jobJournal.get(submissionKey)
+
     fun jobGroupStatus(submissionKey: String): GroupStatus? {
         val checkpoint = jobJournal.get(submissionKey) ?: return null
         val groupKey = checkpoint.groupKey?.takeIf { it.isNotBlank() } ?: return null
@@ -4605,6 +4612,8 @@ class PrinterRepository(
          * [OfficePrintPlan.textAnswerFrom] falls back to the plan's confirmation.
          */
         officeTextApproved: Boolean? = null,
+        /** 34.2: the journal key of this submission, handed back as soon as it is computed. Null ignores it. */
+        onSubmissionKey: ((String) -> Unit)? = null,
         /** Spec 32/34: the job's needs, stored on the journal checkpoint before sending. Null records nothing. */
         needs: RecordedJobNeeds? = null,
         /** 36.4: set only by [startRecoveryPart]; the group this submission is one part of. Null for every ordinary job. */
@@ -4679,7 +4688,8 @@ class PrinterRepository(
             // 38.21: absent means "no answer of its own", and the plan's confirmation stands in for it.
             officeTextApproved = com.mtolba.printerhubpro.printing.OfficePrintPlan.textAnswerFrom(
                 officeTextApproved, plan.confirmed
-            )
+            ),
+            onSubmissionKey = onSubmissionKey
         )
     }
 
@@ -4759,7 +4769,12 @@ class PrinterRepository(
          * because the tap that started it is the answer.
          */
         planNeededConfirmation: Boolean = false,
-        planConfirmed: Boolean = false
+        planConfirmed: Boolean = false,
+        /**
+         * 34.2: the journal key of THIS submission, handed back the moment it is computed, so a caller
+         * can follow the job it just sent. Null means the caller does not follow it.
+         */
+        onSubmissionKey: ((String) -> Unit)? = null
     ): Result<Unit> {
         val safePayload = payload.withSafeCopies()
         val docsIdentity = files.joinToString("|") {
@@ -4778,6 +4793,7 @@ class PrinterRepository(
             payload = safePayload,
             documentIdentity = documentHash
         )
+        onSubmissionKey?.invoke(submissionKey)
         // 50.45: the user's explicit second confirmation, bound to THIS submission's key. sendIppPrintJob consumes it
         // once through the same gate an ordinary confirmed resend uses, so the guarantee is structural: the approval
         // exists for exactly one send, and no screen state has to remember anything.

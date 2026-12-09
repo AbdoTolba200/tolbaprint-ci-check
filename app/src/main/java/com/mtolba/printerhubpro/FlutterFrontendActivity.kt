@@ -764,7 +764,14 @@ class FlutterFrontendActivity : FlutterActivity() {
             }
 
             FlutterUiBridgeContract.METHOD_GET_UNDO_HOLD_STATE ->
-                result.success(UndoHoldRegistry.state(call.argument<String>("holdId").orEmpty()))
+                // 34.2: the hold's answer carries the journal's own stage for the job it dispatched, read
+                // from the repository's journal under the key the dispatch recorded. One answer, so the
+                // card follows the printer without a second channel or a second poller.
+                result.success(
+                    UndoHoldRegistry.state(call.argument<String>("holdId").orEmpty()) { key ->
+                        repo.journalEntry(key)
+                    }
+                )
 
             FlutterUiBridgeContract.METHOD_TAKE_DROPPED_UNDO_HOLDS -> respondAsync(result) {
                 UndoHoldRegistry.takeDropped(applicationContext)
@@ -5017,7 +5024,8 @@ class FlutterFrontendActivity : FlutterActivity() {
                     try {
                         repo.submitCanonicalPrintPlan(
                             printer, plan, decisionId = decisionId, needs = jobNeeds,
-                            officeTextApproved = officeTextApproved
+                            officeTextApproved = officeTextApproved,
+                            onSubmissionKey = { key -> UndoHoldRegistry.recordSubmissionKey(holdId, key) }
                         ).getOrThrow()
                         persistThumbnail()
                         // The file that was really submitted, so history records its kind (not the last suggestion's).

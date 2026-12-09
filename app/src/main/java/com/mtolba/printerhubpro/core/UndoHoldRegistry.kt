@@ -10,6 +10,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
+import com.mtolba.printerhubpro.printing.JobCheckpoint
 import org.json.JSONObject
 
 /**
@@ -58,6 +59,13 @@ object UndoHoldRegistry {
         @Volatile var finishedElapsed: Long = 0L
         /** True once the UI has read this hold's failure, so it is not pruned before it is seen. */
         @Volatile var acknowledged: Boolean = false
+
+        /**
+         * 34.2: the journal key of the job this hold dispatched, recorded by the dispatch itself, so the
+         * card can keep following the printer's own answers after the hold is over. Blank until the send
+         * has begun: a hold that was undone never sent anything and never gets a key.
+         */
+        @Volatile var submissionKey: String = ""
     }
 
     private const val PREFS = "undo_holds"
@@ -151,7 +159,13 @@ object UndoHoldRegistry {
     }
 
     /** Snapshot for the countdown. remainingMs is 0 once the boundary has passed. */
-    fun state(holdId: String): Map<String, Any?> {
+    /**
+     * 34.2: the hold's state, plus - once the job has been dispatched - the journal's own stage for it,
+     * read through [journalLookup]. The card the send leaves the user on follows these fields, so a job
+     * that is printing or confirmed by the printer says so where the person is looking. Absent means the
+     * host has no journal entry: the card then keeps the hold's own wording and invents no state.
+     */
+    fun state(holdId: String, journalLookup: ((String) -> JobCheckpoint?)? = null): Map<String, Any?> {
         val e = entries[holdId]
             ?: return UndoHoldStateView.of("UNKNOWN_HOLD", "", "", null, "", "")
         val st = e.state.get()
@@ -160,9 +174,26 @@ object UndoHoldRegistry {
         } else 0L
         // Reading the state is how the UI learns about a failure, so a read acknowledges it.
         if (st == State.FAILED) e.acknowledged = true
-        return UndoHoldStateView.of(
+        val base = UndoHoldStateView.of(
             st.name, e.failureCode, e.failureKey, remaining, e.label, e.printerName, e.failureMessage
         )
+        val key = e.submissionKey
+        if (key.isBlank() || journalLookup == null) return base
+        val cp = journalLookup(key) ?: return base
+        return base + mapOf(
+            "journalStage" to cp.stage.name,
+            "journalDetail" to cp.detail,
+            // The printer's own handle for the job, so the card can name the job the printer answered about.
+            "journalAcceptedAs" to (
+                cp.acceptanceReplies.lastOrNull { it.printerJobId.isNotBlank() }?.printerJobId ?: ""
+            )
+        )
+    }
+
+    /** Records the journal key of the job a hold dispatched. Called by the dispatch itself, never guessed. */
+    fun recordSubmissionKey(holdId: String, submissionKey: String) {
+        if (submissionKey.isBlank()) return
+        entries[holdId]?.submissionKey = submissionKey
     }
 
     /** Holds that were still HELD when the previous process died. Returned once, then cleared. */

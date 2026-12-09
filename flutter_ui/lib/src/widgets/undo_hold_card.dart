@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../l10n/app_localizations.dart';
 import 'bidi_text.dart';
 import '../models/undo_hold.dart';
 import 'undo_hold_strings.dart';
@@ -92,6 +93,15 @@ class _UndoHoldCardState extends State<UndoHoldCard> {
   // The kind the last build announced, so a screen reader hears the state when
   // it changes and not on every countdown tick.
   UndoHoldKind? _announcedKind;
+  String? _announcedJournalStage;
+
+  // 34.2: the journal's own stage for the job this hold sent. The card follows it after the hold is
+  // over, so a person standing here sees the job go from sent to printing to confirmed by the printer
+  // instead of having to go and look somewhere else to find out what became of it.
+  String _journalStage = '';
+  String _journalDetail = '';
+  String _journalAcceptedAs = '';
+  bool _followJournal = false;
 
   @override
   void initState() {
@@ -132,7 +142,14 @@ class _UndoHoldCardState extends State<UndoHoldCard> {
     // Once a final state has been shown and reported it is the answer: a later
     // reading (a pruned hold answering UNKNOWN_HOLD, a second tap answering
     // CANCELLED) must not replace "cancelled" with "sent" or with "unknown".
-    if (_terminalReported) return;
+    if (_terminalReported) {
+      // The hold's own answer stands. The only thing that may still move is the printer's record of the
+      // job it was sent, so a later reading may only update those fields - never the hold's state, and
+      // never "sent" back to something else.
+      if (!_followJournal || vm == null) return;
+      _applyJournal(vm);
+      return;
+    }
     if (_ended && (vm == null || vm.isHeld)) return;
     // No answer is not a state: keep what was last known instead of hiding a
     // hold that may still be running.
@@ -168,8 +185,15 @@ class _UndoHoldCardState extends State<UndoHoldCard> {
       _unknownRounds = 0;
     }
     if (terminal) {
-      _poll?.cancel();
-      _poll = null;
+      // A sent job is not the end of the story: the engine keeps the journal, and the card keeps
+      // following it until the printer's own answer settles the job. Anything else stops here.
+      _followJournal = vm.kind == UndoHoldKind.dispatched && vm.journalStage.isNotEmpty;
+      if (_followJournal) {
+        _applyJournal(vm);
+      } else {
+        _poll?.cancel();
+        _poll = null;
+      }
       if (!_terminalReported) {
         _terminalReported = true;
         widget.onEnded?.call(vm.kind);
@@ -184,6 +208,25 @@ class _UndoHoldCardState extends State<UndoHoldCard> {
     if (vm.needsInterruptedDecision && !_askedDecision) {
       _askedDecision = true;
       await widget.onInterrupted(vm.failureKey!);
+    }
+  }
+
+  /// Takes the journal's stage from an answer and stops asking once it has settled.
+  void _applyJournal(UndoHoldVm vm) {
+    if (vm.journalStage.isEmpty) return;
+    final changed = vm.journalStage != _journalStage ||
+        vm.journalDetail != _journalDetail ||
+        vm.journalAcceptedAs != _journalAcceptedAs;
+    if (changed) {
+      setState(() {
+        _journalStage = vm.journalStage;
+        _journalDetail = vm.journalDetail;
+        _journalAcceptedAs = vm.journalAcceptedAs;
+      });
+    }
+    if (vm.journalSettled && _poll != null) {
+      _poll?.cancel();
+      _poll = null;
     }
   }
 
@@ -266,6 +309,25 @@ class _UndoHoldCardState extends State<UndoHoldCard> {
     }
     final held = vm.isHeld;
     final seconds = (_remainingMs + 999) ~/ 1000;
+    // 34.2: the printer's own record wins over the hold's wording once it has something to say. The
+    // confirmed label is the app's existing one (jobConfirmedFromPrinter), with the same words kept in
+    // the string map for a host that renders this card without localizations.
+    final confirmedTitle = AppLocalizations.of(context)?.jobConfirmedFromPrinter ?? t('confirmedTitle');
+    final journalDetail = _journalDetail.isNotEmpty ? _journalDetail : _journalAcceptedAs;
+    final journalTitle = switch (_journalStage) {
+      'PRINTING' => t('printingTitle'),
+      'COMPLETED' => confirmedTitle,
+      'FAILED' => t('journalFailedTitle'),
+      _ => null,
+    };
+    final journalBody = switch (_journalStage) {
+      'PRINTING' => t('printingBody'),
+      'COMPLETED' => journalDetail.isEmpty
+          ? t('confirmedBodyPlain')
+          : t('confirmedBody').replaceAll('{e}', journalDetail),
+      'FAILED' => journalDetail.isEmpty ? t('failedGeneric') : journalDetail,
+      _ => null,
+    };
     final body = switch (vm.kind) {
       UndoHoldKind.held => _remainingMs > 0 ? undoHoldCountdown(lang, seconds) : t('waiting'),
       UndoHoldKind.dispatching => t('dispatchingBody'),
@@ -295,10 +357,13 @@ class _UndoHoldCardState extends State<UndoHoldCard> {
     // survives a rebuild, follows the widget's own lifetime, and is what the
     // accessibility tests can see; an imperative announcement fires into a
     // global channel and can land twice or not at all depending on timing.
-    final announce = vm.kind != _announcedKind;
+    final announce = vm.kind != _announcedKind || _journalStage != _announcedJournalStage;
     if (announce) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _announcedKind = vm.kind;
+        if (mounted) {
+          _announcedKind = vm.kind;
+          _announcedJournalStage = _journalStage;
+        }
       });
     }
     return Card(
@@ -310,12 +375,21 @@ class _UndoHoldCardState extends State<UndoHoldCard> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(children: [
-              Icon(held ? Icons.timer_outlined : Icons.info_outline, size: 20),
+              Icon(
+                _journalStage == 'COMPLETED'
+                    ? Icons.check_circle_outline
+                    : _journalStage == 'PRINTING'
+                        ? Icons.print_outlined
+                        : held
+                            ? Icons.timer_outlined
+                            : Icons.info_outline,
+                size: 20,
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Semantics(
                   header: true,
-                  child: Text(t(_titleKey(vm.kind)),
+                  child: Text(journalTitle ?? t(_titleKey(vm.kind)),
                       key: const ValueKey('undo-hold-title'),
                       style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14)),
                 ),
@@ -334,7 +408,7 @@ class _UndoHoldCardState extends State<UndoHoldCard> {
             Semantics(
               liveRegion: announce,
               child: Text(
-                body,
+                journalBody ?? body,
                 key: const ValueKey('undo-hold-body'),
                 style: const TextStyle(fontSize: 13),
               ),
@@ -351,7 +425,7 @@ class _UndoHoldCardState extends State<UndoHoldCard> {
               const SizedBox(height: 4),
               Text(t('pollStopped'), style: TextStyle(fontSize: 12, color: cs.outline)),
             ],
-            if (held || _showNoCancel(vm.kind)) ...[
+            if ((held || _showNoCancel(vm.kind)) && _journalStage != 'COMPLETED') ...[
               const SizedBox(height: 8),
               Text(
                 held ? t('note') : t('noCancel'),
