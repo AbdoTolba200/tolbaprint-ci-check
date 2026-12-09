@@ -28,7 +28,10 @@ class Row51_20ProbeRecordsPersistedTests {
         assertEquals(1, runner.records.size)
         val r = runner.records.single()
         assertEquals(ProbeKind.PJL_READ, r.kind)
-        assertEquals("NO_MODEL", r.result)
+        // 51.40: this used to expect "NO_MODEL", which recorded a refused connection as a device that
+        // answered and named nothing. The expectation was asserting the defect; the record now says what
+        // happened, and the attempt is still recorded exactly once.
+        assertEquals("UNREACHABLE", r.result)
         assertEquals(7L, r.durationMs)
         assertEquals(1, r.attempt)
     }
