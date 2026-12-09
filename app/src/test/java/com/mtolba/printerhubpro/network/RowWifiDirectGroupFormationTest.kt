@@ -1,6 +1,5 @@
 package com.mtolba.printerhubpro.network
 
-import com.sun.net.httpserver.HttpServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -98,9 +97,9 @@ class RowWifiDirectGroupFormationTest {
     @Test
     fun aGroupOwnerWhosePageAnswersAsAPrinterIsTheOnlyWayWebSupportTurnsOn() {
         // The real chain: a group formed, a claim from the group owner's address, the page asked, the row built.
-        var server: HttpServer? = null
+        var server: TestPageServer? = null
         try {
-            server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+            server = TestPageServer.create(InetSocketAddress("127.0.0.1", 0))
             server.createContext("/") { exchange ->
                 val bytes = "<html><title>HP LaserJet</title><body>Black Cartridge 62%</body></html>".toByteArray()
                 exchange.sendResponseHeaders(200, bytes.size.toLong())
@@ -112,6 +111,10 @@ class RowWifiDirectGroupFormationTest {
                 "HP LaserJet Pro M404dn", "hp", "http://127.0.0.1:${server.address.port}/"
             )
             val verdict = probeClaim(claim, PrinterPageProbe(LoopbackTransport()))
+            assertTrue(
+                "the page server served no request, so this test passed without the probe reaching it",
+                server.servedRequests > 0
+            )
             assertTrue(verdict is PageVerdict.Printer)
             assertTrue("a printer page turns web support on", WifiDirectPeerIdentity.pageOutcome(verdict).webSupported)
 

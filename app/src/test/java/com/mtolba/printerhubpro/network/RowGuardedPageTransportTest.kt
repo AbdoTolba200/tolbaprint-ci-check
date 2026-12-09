@@ -1,6 +1,5 @@
 package com.mtolba.printerhubpro.network
 
-import com.sun.net.httpserver.HttpServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -33,7 +32,7 @@ class RowGuardedPageTransportTest {
     private fun withLanPageServer(block: (base: String) -> Unit) {
         val lan = privateLanAddress()
         assumeTrue("no private LAN address on this host to bind a page server to", lan != null)
-        val server = HttpServer.create(InetSocketAddress(lan, 0), 0)
+        val server = TestPageServer.create(InetSocketAddress(lan, 0))
         fun page(path: String, status: Int, body: String) = server.createContext(path) { exchange ->
             val bytes = body.toByteArray()
             exchange.sendResponseHeaders(status, bytes.size.toLong())
@@ -45,6 +44,10 @@ class RowGuardedPageTransportTest {
         server.start()
         try {
             block("http://$lan:${server.address.port}")
+            assertTrue(
+                "the page server served no request, so this test passed without the transport reaching it",
+                server.servedRequests > 0
+            )
         } finally {
             server.stop(0)
         }

@@ -808,6 +808,16 @@ jobs:
           actionlint --version
       - name: Lint the workflow files
         run: actionlint .github/workflows/*.yml
+      # A JDK-only import compiles on a desktop JVM and not on Android's unit-test classpath, and the
+      # failure is not a named test: the whole test source set fails, the job reports "0 tests executed",
+      # and the import sits three files deep in a compiler cascade. Three files in B0's Wi-Fi Direct
+      # stack imported com.sun.net.httpserver for exactly that reason and passed a review first. This
+      # reads the files before any compile and names the file and the line.
+      - name: No JDK-only module imports in app sources or tests
+        run: |
+          echo "This job proves no source or test under app/ imports a class from a JDK module Android does not ship."
+          echo "It does not prove every other import resolves on Android."
+          python3 tools/check-jdk-only-imports.py
 
   # The simulator step files explain the app's behaviour in prose, and those explanations age: three
   # of them were still being read as measurements after the code under them had moved. This job

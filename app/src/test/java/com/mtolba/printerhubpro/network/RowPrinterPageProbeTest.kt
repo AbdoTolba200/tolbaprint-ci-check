@@ -1,6 +1,5 @@
 package com.mtolba.printerhubpro.network
 
-import com.sun.net.httpserver.HttpServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -25,7 +24,7 @@ import java.net.URL
  */
 class RowPrinterPageProbeTest {
 
-    private lateinit var server: HttpServer
+    private lateinit var server: TestPageServer
     private var port = 0
 
     private fun page(path: String, status: Int, body: String) {
@@ -38,7 +37,7 @@ class RowPrinterPageProbeTest {
 
     @Before
     fun start() {
-        server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server = TestPageServer.create(InetSocketAddress("127.0.0.1", 0))
         page("/printer", 200, """
             <html><head><title>HP LaserJet Pro M404dn</title></head>
             <body><h1>Device Status</h1>
@@ -69,33 +68,47 @@ class RowPrinterPageProbeTest {
 
     private fun probe() = PrinterPageProbe(LoopbackTransport())
 
+    /**
+     * Probe [path] and require that the server actually served the request. A server that opens and serves
+     * nothing, with a transport that also sent nothing, would otherwise let a test pass for the wrong reason.
+     */
+    private fun probeAndRequireServed(path: String, timeoutMs: Int? = null): PageVerdict {
+        val before = server.servedRequests
+        val verdict = if (timeoutMs == null) probe().probe(url(path)) else probe().probe(url(path), timeoutMs = timeoutMs)
+        assertTrue(
+            "the page server served no request, so this test passed without the transport reaching it",
+            server.servedRequests > before
+        )
+        return verdict
+    }
+
     @Test
     fun aPrinterPageIsAPrinterAndNamesTheWordThatDecidedIt() {
-        val verdict = probe().probe(url("/printer"))
+        val verdict = probeAndRequireServed("/printer")
         assertTrue("expected a printer, got $verdict", verdict is PageVerdict.Printer)
         assertEquals("cartridge", (verdict as PageVerdict.Printer).evidence)
     }
 
     @Test
     fun aPageThatAnswersWithNothingIsNotEvidenceOfAnything() {
-        assertEquals(PageVerdict.Nothing, probe().probe(url("/empty")))
+        assertEquals(PageVerdict.Nothing, probeAndRequireServed("/empty"))
     }
 
     @Test
     fun someoneElsesLoginIsNotAPrinter() {
-        val verdict = probe().probe(url("/router"))
+        val verdict = probeAndRequireServed("/router")
         assertTrue("expected not-a-printer, got $verdict", verdict is PageVerdict.NotAPrinter)
     }
 
     @Test
     fun aPageThatWantsCredentialsIsNotAPrinter() {
-        val verdict = probe().probe(url("/private"))
+        val verdict = probeAndRequireServed("/private")
         assertEquals(PageVerdict.NotAPrinter("HTTP 401: it wants credentials"), verdict)
     }
 
     @Test
     fun aServerThatNeverAnswersIsNoAnswerNotASilentNo() {
-        val verdict = probe().probe(url("/slow"), timeoutMs = 300)
+        val verdict = probeAndRequireServed("/slow", timeoutMs = 300)
         assertTrue("expected no answer, got $verdict", verdict is PageVerdict.NoAnswer)
         assertTrue((verdict as PageVerdict.NoAnswer).reason.contains("timed out"))
     }
@@ -114,7 +127,12 @@ class RowPrinterPageProbeTest {
         // The claim is what WifiDirectPeerIdentity.claimFor builds from a formed group: a model name and the
         // address the group gave. This is the probe actually being asked about a peer, not judged by hand.
         val claim = WifiDirectPeerIdentity.Claim("HP LaserJet Pro M404dn", "hp", url("/printer"))
+        val before = server.servedRequests
         val verdict = probeClaim(claim, probe())
+        assertTrue(
+            "the page server served no request, so this test passed without the transport reaching it",
+            server.servedRequests > before
+        )
         assertTrue("expected a printer, got $verdict", verdict is PageVerdict.Printer)
     }
 
