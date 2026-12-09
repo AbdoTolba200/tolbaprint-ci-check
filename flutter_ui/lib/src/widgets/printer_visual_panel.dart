@@ -1646,9 +1646,21 @@ class _PviInkSection extends StatelessWidget {
                   children: [
                     for (final ink in legacyInks)
                       ink.percent == null
-                          // The bar's value column is 46px wide: "غير معروف" came out as "غير مع…", a word cut in
-                          // the middle of a row. The bar says nothing and the dash marks the value as absent.
-                          ? InkBar.unknown(label: ink.label, note: '—')
+                          // The bar's value column is 46px wide, so the word moves under the bar where it has room.
+                          ? Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                InkBar.unknown(label: ink.label, note: '—'),
+                                Text(
+                                  PviStrings.of(context, 'pviUnknown'),
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: Theme.of(context).colorScheme.outline,
+                                  ),
+                                ),
+                              ],
+                            )
                           : InkBar(label: ink.label, color: ink.color, level: ink.percent!),
                   ],
                 )
@@ -1713,15 +1725,26 @@ class PviChannelCard extends StatelessWidget {
               level: level,
               height: 9,
             )
-          else
+          else ...[
             InkBar.unknown(
               label: pviChannelLabel(context, component.colorChannel),
-              // The badge below carries the word, where it has the width for it. Inside the bar's 46px value column
-              // "غير معروف" was cut to "غير مع…", and a word cut in the middle of a row is exactly what he circles.
-              // The bar keeps the absence mark and the dash; the word is said once, where it fits.
+              // The bar's value column is 46px wide, where "غير معروف" was cut to "غير مع…". The bar keeps the
+              // absence mark and a dash; the word that explains the dash gets its own line, at the card's width.
               note: '—',
               height: 9,
             ),
+            Text(
+              status.toUpperCase() == 'NOT_REPORTED'
+                  ? PviStrings.of(context, 'pviNotReported')
+                  : PviStrings.of(context, 'pviUnknown'),
+              maxLines: 2,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                color: Theme.of(context).colorScheme.outline,
+              ),
+            ),
+          ],
           const SizedBox(height: 8),
           Row(
             children: [
@@ -2248,8 +2271,21 @@ class _LegacyInkSection extends StatelessWidget {
               children: [
                 for (final ink in inks)
                   ink.percent == null
-                      // Same 46px value column: a dash, not a word cut in half.
-                      ? InkBar.unknown(label: ink.label, note: '—')
+                      // Same 46px value column: a dash in the bar, and the word under it where it has room.
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            InkBar.unknown(label: ink.label, note: '—'),
+                            Text(
+                              'غير معروف',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: Theme.of(context).colorScheme.outline,
+                              ),
+                            ),
+                          ],
+                        )
                       : InkBar(label: ink.label, color: ink.color, level: ink.percent!),
               ],
             ),

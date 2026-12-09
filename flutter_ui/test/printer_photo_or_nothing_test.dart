@@ -345,6 +345,40 @@ void main() {
     expect(find.textContaining('لا توجد صورة موثّقة'), findsNothing);
   });
 
+  testWidgets('a channel with no reported level still says the level is unknown', (tester) async {
+    // The printer answered that the channel is present and gave no number. A dash alone in the bar is ambiguous -
+    // it could mean "not applicable" - so the card carries the word, under the bar where it has room rather than in
+    // the 46px value column that used to cut it to "غير مع…".
+    await tester.pumpWidget(panel(
+      printer(),
+      profile: VisualProfileVm.fromMap({
+        'ok': true,
+        'printerId': 'p1',
+        'image': {'remoteUrl': 'https://images.example/x.png', 'source': 'official', 'showImage': false},
+        'components': [
+          {
+            'id': 'toner-black',
+            'type': 'toner',
+            'name': 'Black Toner',
+            'colorChannel': 'black',
+            'colorHex': '#141414',
+            'dataQuality': 'documented',
+            'hotspot': {'x': 0.5, 'y': 0.42},
+            'live': {'status': 'OK', 'source': 'SNMP', 'lastUpdated': 1699000000000},
+          },
+        ],
+      }),
+    ));
+    await tester.pump();
+
+    expect(
+      find.descendant(of: find.byType(PviChannelCard), matching: find.text('غير معروف')),
+      findsOneWidget,
+    );
+    expect(find.text('0%'), findsNothing);
+    expect(find.text('100%'), findsNothing);
+  });
+
   testWidgets('the two absences are two sentences, not one', (tester) async {
     // The catalogue answered and has nothing for this model.
     await tester.pumpWidget(panel(

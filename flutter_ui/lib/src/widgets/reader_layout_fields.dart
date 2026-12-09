@@ -173,7 +173,7 @@ class _ReaderLayoutFieldsState extends State<ReaderLayoutFields> {
           Row(
             key: const ValueKey('reader-layout-error'),
             children: <Widget>[
-              Icon(Icons.error_outline_rounded, size: 16, color: TolbaColors.warningStrong),
+              const Icon(Icons.error_outline_rounded, size: 16, color: TolbaColors.warningStrong),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
