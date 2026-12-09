@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../bridge/tolba_bridge.dart';
+import '../models/job_state_words.dart';
 import '../models/queue_health.dart';
 import '../models/queue_rows.dart';
 import 'bidi_text.dart';
@@ -64,6 +65,31 @@ const Map<String, Map<String, String>> _qs = {
   'createdUnknown': {'ar': 'وقت الإضافة غير مسجل', 'en': 'time not recorded'},
 };
 String qsText(String lang, String key) => _qs[key]![lang == 'en' ? 'en' : 'ar']!;
+
+/// The states already logged, so a rebuild does not write the same line again.
+final Set<String> _loggedUnknownStates = <String>{};
+
+/// Writes the host's own string for a state the app does not know, once per job and state.
+///
+/// 8.54: the code must not reach the screen, so this is where it goes instead. It is the only
+/// evidence of an answer nobody has seen before, and without it the evidence is a screenshot.
+void _logUnknownStateOnce(String jobId, String state) {
+  if (!_loggedUnknownStates.add('$jobId|$state')) return;
+  debugPrint('[queue] state not recognised: $state (job $jobId)');
+}
+
+/// The row title: the printer's name and the state as a word (8.54).
+///
+/// The state comes from the one table the history reads too, so one job cannot read as a code here
+/// and as a word there. The host's own string stays on the row for diagnostics, on the key, and in
+/// the log for a state the app does not know - never in the text.
+Widget _rowTitle(String lang, QueueRowVm r) {
+  if (jobStateWord(lang, r.state) == null) _logUnknownStateOnce(r.jobId, r.state);
+  return KeyedSubtree(
+    key: ValueKey('queue-state-raw-${r.jobId}-${r.state}'),
+    child: BidiText('${r.printerName} · ${jobStateText(lang, r.state)}'),
+  );
+}
 
 /// The reason the panel records for a hold the person set themselves (50.36).
 ///
@@ -285,7 +311,7 @@ class _QueuePanelState extends State<QueuePanel> {
         for (final r in rows)
           ListTile(
             key: ValueKey('queue-${r.jobId}'),
-            title: BidiText('${r.printerName} · ${r.state}'),
+            title: _rowTitle(lang, r),
             // Spec 33.1: a held job carries its own release, and a waiting job can be held. Both are the
             // user's own action; nothing here stops a job on its own.
             trailing: r.heldByUser
@@ -306,6 +332,13 @@ class _QueuePanelState extends State<QueuePanel> {
             subtitle: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // 8.54: a state the app does not know says so, and says where to look. The host's
+                // own string is never on this line - it is on the row's key and in the log.
+                if (jobStateWord(lang, r.state) == null)
+                  Text(
+                    jobStateUnknownHelpText(lang),
+                    key: ValueKey('queue-state-unknown-${r.jobId}'),
+                  ),
                 if (r.progressPercent != null)
                   LinearProgressIndicator(value: r.progressPercent! / 100)
                 else

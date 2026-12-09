@@ -2,16 +2,12 @@ import 'package:flutter/material.dart';
 
 import 'bidi_text.dart';
 import '../models/history_query.dart';
+import '../models/job_state_words.dart';
 
+// 8.54: the state words are not here. They live in models/job_state_words.dart, which the queue
+// reads too, so one job cannot read as a word on this surface and as the host's code on that one.
+// What is left here is the rest of this screen's copy: the counts, the filters and the reprint words.
 const Map<String, Map<String, String>> _hs = {
-  'confirmed': {'ar': 'تأكدت الطباعة', 'en': 'Confirmed printed'},
-  'unconfirmed': {
-    'ar': 'غير مؤكدة: أُرسلت لكن الطابعة لم تؤكد',
-    'en': 'Unconfirmed: sent, but the printer did not confirm',
-  },
-  'failed': {'ar': 'فشلت', 'en': 'Failed'},
-  'canceled': {'ar': 'أُلغيت', 'en': 'Canceled'},
-  'active': {'ar': 'قيد التنفيذ', 'en': 'In progress'},
   'times': {'ar': '{n} مرات', 'en': '{n} times'},
   'similarMore': {
     'ar': 'عرض {n} مهام مشابهة',
@@ -36,6 +32,9 @@ const Map<String, Map<String, String>> _hs = {
 };
 
 String historyText(String locale, String key, [String n = '']) {
+  // A state word comes from the one table the queue reads; everything else from this screen's copy.
+  final state = jobStateWord(locale, key);
+  if (state != null) return state.replaceAll('{n}', n);
   final t = _hs[key];
   if (t == null) return key;
   return (t[locale] ?? t['ar'] ?? key).replaceAll('{n}', n);
