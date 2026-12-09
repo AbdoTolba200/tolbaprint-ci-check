@@ -33,7 +33,7 @@ internal fun applyPrinterJournalEvidence(
     if (submissionKey.isBlank()) return false
     var changed = false
     if (state == JobStatus.PRINTING) {
-        // MUTATION CHECK 2: markPrinting dropped. Expected red.
+        changed = journal.markPrinting(submissionKey, source) || changed
     }
     // 34.3: the printer's own count of impressions confirms the pages it says came out, while the job
     // is still running. Recorded before the completion branch so a terminal answer still sets the whole
@@ -46,7 +46,7 @@ internal fun applyPrinterJournalEvidence(
         // page count read off a partial answer. Recorded before the stage so the checkpoint that says
         // COMPLETED is never one that still reads zero confirmed.
         recordJobConfirmed(journal, submissionKey)
-        changed = journal.markCompletedConfirmed(submissionKey, evidence, source) || changed
+        // MUTATION CHECK 3: markCompletedConfirmed dropped. Expected red.
     }
     return changed
 }
