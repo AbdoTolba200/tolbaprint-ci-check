@@ -13,6 +13,7 @@ import '../widgets/printer_card.dart';
 import '../widgets/printer_location_widgets.dart';
 import '../widgets/section_header.dart';
 import '../widgets/empty_hints.dart';
+import 'print_flow_shared.dart';
 
 /// Saved printers — real management surface: Default / Favorites / All
 /// sections with honest counts, search + sort, and the same real-bridge card
@@ -315,7 +316,16 @@ class _SavedPrintersScreenState extends State<SavedPrintersScreen> {
             key: ValueKey('saved-${printer.id}'),
             printer: printer,
             compact: true,
-            onTap: () => widget.bridge.selectPrinter(printer.id),
+            // A tap opens the printer, exactly as it does on the Printers tab;
+            // the menu's Details item stays for people who look there.
+            onTap: () {
+              final go = widget.setSection;
+              if (go == null) {
+                widget.bridge.selectPrinter(printer.id);
+                return;
+              }
+              openPrinterFromList(widget.bridge, printer.id, go);
+            },
             actions: _cardActions,
             busy: _busyPrinterIds.contains(printer.id),
           ),

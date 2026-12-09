@@ -405,6 +405,10 @@ void main() {
     final b = await boot();
     await t.pumpWidget(english(JobHistoryScreen(bridge: b, setSection: (_) {})));
     await t.pumpAndSettle();
+    // The filter pills sit inside the folded filter control now; open it before
+    // reading them, the assertions themselves are unchanged.
+    await t.tap(find.byKey(const Key('history-filters-toggle')));
+    await t.pumpAndSettle();
     final pills = printerPillLines(t, 'طابعة المكتب');
     expect(pills, isNotEmpty, reason: 'the printer filter shows a pill for the printer name');
     for (final w in pills) {

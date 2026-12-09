@@ -217,7 +217,7 @@ void main() {
     const closest = 'أقرب ملف تعريف — غير مؤكد أنه موديل جهازك';
     // Exact model match: named under the image, no badge about the profile.
     await pumpPanel(tester, VisualProfileVm.fromMap(profile(matchMethod: 'exact')));
-    expect(find.text('HP • LaserJet Pro M404dn'), findsOneWidget);
+    expect(find.text('HP LaserJet Pro M404dn'), findsOneWidget);
     expect(find.text(noProfile), findsNothing);
     expect(find.text(closest), findsNothing);
 
@@ -297,7 +297,7 @@ void main() {
     expect(find.text('نظرة عامة'), findsWidgets);
     expect(find.byType(PrinterVisualPanel), findsOneWidget);
     // The hero names the device and the picture under it names it again.
-    expect(find.text('HP • LaserJet Pro M404dn'), findsWidgets);
+    expect(find.text('HP LaserJet Pro M404dn'), findsWidgets);
     expect(find.byType(Image), findsWidgets);
 
     // The bridge owns a periodic ticker; cancel it so no timer outlives the test.

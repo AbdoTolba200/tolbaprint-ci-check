@@ -21,6 +21,7 @@ import '../widgets/pill_selector.dart';
 import '../widgets/premium_widgets.dart';
 import '../widgets/a11y_settings_section.dart';
 import '../widgets/section_card.dart';
+import '../widgets/text_column_row.dart';
 import '../widgets/section_header.dart';
 import '../widgets/skeleton.dart';
 import 'brain_strings.dart';
@@ -1152,28 +1153,14 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
         );
     Widget typePrice(String type, double price) => Padding(
           padding: const EdgeInsets.only(bottom: 8),
-          child: Row(children: [
-            Expanded(child: Text(type, maxLines: 1, overflow: TextOverflow.ellipsis)),
-            const SizedBox(width: 12),
-            SizedBox(
-              width: 120,
-              child: TextFormField(
-                initialValue: price == 0 ? '' : price.toString(),
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: InputDecoration(labelText: t('costPerTypePrice'), isDense: true),
-                onFieldSubmitted: (raw) {
-                  final parsed = double.tryParse(raw.trim());
-                  if (parsed == null || parsed < 0) return;
-                  _savePaperCost(type, parsed);
-                },
-              ),
-            ),
-            IconButton(
-              tooltip: t('costTypeRemove'),
-              icon: const Icon(Icons.delete_outline),
-              onPressed: () => _removePaperCost(type),
-            ),
-          ]),
+          child: CostTypeRow(
+            type: type,
+            price: price,
+            priceLabel: t('costPerTypePrice'),
+            removeTooltip: t('costTypeRemove'),
+            onPriceSubmitted: (parsed) => _savePaperCost(type, parsed),
+            onRemove: () => _removePaperCost(type),
+          ),
         );
     return SectionCard(
       title: t('costTitle'),
@@ -2240,3 +2227,74 @@ const Map<String, Map<String, String>> _clusterStrings = {
 /// Resolves a settings-cluster string for [languageCode] ('ar' fallback).
 String sc(String languageCode, String key) =>
     _clusterStrings[key]?[languageCode] ?? _clusterStrings[key]?['ar'] ?? '';
+
+/// One saved paper type and its price: the name, the price field and the
+/// remove button, in one row that has to share a phone's width three ways.
+class CostTypeRow extends StatelessWidget {
+  const CostTypeRow({
+    super.key,
+    required this.type,
+    required this.price,
+    required this.priceLabel,
+    required this.removeTooltip,
+    required this.onPriceSubmitted,
+    required this.onRemove,
+  });
+
+  final String type;
+  final double price;
+  final String priceLabel;
+  final String removeTooltip;
+  final ValueChanged<double> onPriceSubmitted;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final priceField = SizedBox(
+      width: 120,
+      child: TextFormField(
+        initialValue: price == 0 ? '' : price.toString(),
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        decoration: InputDecoration(labelText: priceLabel, isDense: true),
+        onFieldSubmitted: (raw) {
+          final parsed = double.tryParse(raw.trim());
+          if (parsed == null || parsed < 0) return;
+          onPriceSubmitted(parsed);
+        },
+      ),
+    );
+    final removeButton = IconButton(
+      tooltip: removeTooltip,
+      icon: const Icon(Icons.delete_outline),
+      onPressed: onRemove,
+    );
+
+    // At a large text size three things cannot share a phone's width without
+    // one of them losing its words, so the row becomes two lines: the name gets
+    // the full width and the field keeps the width its label needs. Shrinking
+    // the words to fit one line is not the answer.
+    if (MediaQuery.textScalerOf(context).scale(1) > 1.3) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(type, maxLines: 2, overflow: TextOverflow.ellipsis),
+          const SizedBox(height: 8),
+          Row(children: [Expanded(child: priceField), removeButton]),
+        ],
+      );
+    }
+
+    // One line at normal text sizes: TextColumnRow keeps the name a floor and
+    // lets the field give way instead of the name collapsing.
+    return TextColumnRow(
+      // 120 is what this row's field and button leave of a 360 phone, so the
+      // name keeps exactly the room it had, now as a declared floor instead of
+      // whatever happened to be left over.
+      minTextWidth: 120,
+      trailingGap: 12,
+      trailingAxis: Axis.horizontal,
+      text: Text(type, maxLines: 1, overflow: TextOverflow.ellipsis),
+      trailing: [priceField, removeButton],
+    );
+  }
+}

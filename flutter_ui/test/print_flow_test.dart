@@ -683,6 +683,11 @@ void main() {
       int docCount() => find.textContaining('Doc j-').evaluate().length;
       expect(docCount(), 3);
 
+      // The filter pills sit inside the folded filter control now; open it
+      // before tapping them, the assertions themselves are unchanged.
+      await tester.tap(find.byKey(const Key('history-filters-toggle')));
+      await tester.pumpAndSettle();
+
       // Completed filter → only the completed card.
       await tester.tap(find.text('المكتملة'));
       await tester.pumpAndSettle();

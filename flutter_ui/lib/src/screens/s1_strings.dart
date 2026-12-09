@@ -20,6 +20,12 @@ const Map<String, Map<String, String>> _s = {
     'ar': 'قائمتك المحفوظة',
     'en': 'Your saved list',
   },
+  // Shown only when the app knows how many printers are saved; the plain
+  // label stays for the case where it does not.
+  'dashQuickSavedCount': {
+    'ar': '{n} طابعات محفوظة',
+    'en': '{n} saved printers',
+  },
   'dashQuickDiagSub': {
     'ar': 'فحص صحة الاتصال',
     'en': 'Connection health check',

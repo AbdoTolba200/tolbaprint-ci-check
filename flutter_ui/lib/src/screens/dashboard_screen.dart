@@ -179,6 +179,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
       onQuickPrint: () => widget.setSection(AppSection.printSource),
       onSavedPrinters: () => widget.setSection(AppSection.savedPrinters),
       onDiagnostics: () => widget.setSection(AppSection.diagnostics),
+      // The saved-printers tile states the real count when there is one, and
+      // its plain label when there is nothing to count.
+      savedCountLabel: stats.totalPrinters > 0
+          ? widget.bridge.numeralText('${stats.totalPrinters}')
+          : null,
     );
 
     final statsStrip = _StatsStrip(
@@ -342,34 +347,41 @@ class _DefaultPrinterHeroCard extends StatelessWidget {
   final VoidCallback onRefresh;
   final VoidCallback onExplainStatus;
 
-  String _statusLabel(AppLocalizations l10n) {
-    final value = printer.readinessState.toLowerCase();
-    if (value.contains('ready') || value.contains('online') || value.contains('جاه')) {
-      return l10n.pcStatusReady;
-    }
-    if (value.contains('busy') || value.contains('printing')) return l10n.pcStatusBusy;
-    if (value.contains('offline') || value.contains('error')) return l10n.pcStatusUnavailable;
-    return l10n.pcStatusNeedsAttention;
-  }
-
-  StatusBadgeVariant _badgeVariant() {
+  /// The hero badge's word and its colour come from ONE field: the online
+  /// state the app was actually told. Readiness only refines what a printer
+  /// known to be online can do right now. Same rule as the printer card: the
+  /// hero used to take the word from readiness and the colour from the online
+  /// state, so an offline printer could read "unknown" in offline red.
+  ({String label, StatusBadgeVariant variant}) _statusBadge(AppLocalizations l10n) {
     final state = printer.onlineState.toUpperCase();
-    if (state == 'ONLINE') return StatusBadgeVariant.online;
-    if (state == 'OFFLINE' || state == 'UNREACHABLE') return StatusBadgeVariant.offline;
-    final readiness = printer.readinessState.toLowerCase();
-    if (readiness.contains('ready') || readiness.contains('online')) {
-      return StatusBadgeVariant.online;
+    if (state == 'ONLINE' || state == 'READY') {
+      final readiness = printer.readinessState.toLowerCase();
+      if (readiness.contains('busy') || readiness.contains('printing')) {
+        return (label: l10n.pcStatusBusy, variant: StatusBadgeVariant.warning);
+      }
+      if (readiness.contains('error') ||
+          readiness.contains('fault') ||
+          readiness.contains('attention')) {
+        return (label: l10n.pcStatusNeedsAttention, variant: StatusBadgeVariant.warning);
+      }
+      return (label: l10n.pcStatusReady, variant: StatusBadgeVariant.online);
     }
-    if (readiness.contains('busy') || readiness.contains('attention')) {
-      return StatusBadgeVariant.warning;
+    if (state.contains('OFFLINE') || state.contains('UNREACHABLE')) {
+      return (label: l10n.pcStatusUnavailable, variant: StatusBadgeVariant.offline);
     }
-    return StatusBadgeVariant.unknown;
+    if (state.contains('ERROR') || state.contains('FAILED')) {
+      return (label: l10n.pcStatusNeedsAttention, variant: StatusBadgeVariant.offline);
+    }
+    if (state.contains('BUSY') || state.contains('PRINTING')) {
+      return (label: l10n.pcStatusBusy, variant: StatusBadgeVariant.warning);
+    }
+    return (label: l10n.liveStatusUnknown, variant: StatusBadgeVariant.unknown);
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final modelLine = [printer.vendor, printer.model].where((e) => e.isNotEmpty).join(' • ');
+    final modelLine = [printer.vendor, printer.model].where((e) => e.isNotEmpty).join(' ');
     final lastSeen = s1LastSeen(l10n.localeName, printer.lastSeenText);
 
     return GradientHeroCard(
@@ -449,7 +461,10 @@ class _DefaultPrinterHeroCard extends StatelessWidget {
                   color: Colors.white.withValues(alpha: 0.92),
                   borderRadius: BorderRadius.circular(100),
                 ),
-                child: StatusBadge(label: _statusLabel(l10n), variant: _badgeVariant()),
+                child: Builder(builder: (context) {
+                  final badge = _statusBadge(l10n);
+                  return StatusBadge(label: badge.label, variant: badge.variant);
+                }),
               ),
               if (lastSeen != null)
                 Text(
@@ -462,25 +477,48 @@ class _DefaultPrinterHeroCard extends StatelessWidget {
             ],
           ),
           // Row 13.3: one tap says what the printer itself is reporting. The
-          // sheet is local only and changes nothing.
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
-              key: const Key('dash-hero-status'),
-              onPressed: onExplainStatus,
-              style: TextButton.styleFrom(
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                minimumSize: const Size(0, 32),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          // sheet is local only and changes nothing. It shares a line with the
+          // refresh control so the hero reads as status on the start side and
+          // the one action that re-reads it on the end side, instead of the
+          // refresh sitting alone on a line of its own.
+          Row(
+            children: [
+              Expanded(
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    key: const Key('dash-hero-status'),
+                    onPressed: onExplainStatus,
+                    style: TextButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      minimumSize: const Size(0, 32),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    icon: const Icon(Icons.fact_check_outlined, size: TolbaSizes.iconSm),
+                    label: Text(
+                      bs(Localizations.localeOf(context).languageCode, 'status.tooltip'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
               ),
-              icon: const Icon(Icons.fact_check_outlined, size: TolbaSizes.iconSm),
-              label: Text(
-                bs(Localizations.localeOf(context).languageCode, 'status.tooltip'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              const SizedBox(width: 4),
+              IconButton(
+                key: const Key('dash-hero-refresh'),
+                onPressed: onRefresh,
+                tooltip: l10n.dashRefresh,
+                visualDensity: VisualDensity.compact,
+                style: IconButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  side: BorderSide(color: Colors.white.withValues(alpha: 0.7)),
+                  minimumSize: const Size(36, 36),
+                  padding: EdgeInsets.zero,
+                ),
+                icon: const Icon(Icons.refresh_rounded, size: TolbaSizes.iconMd),
               ),
-            ),
+            ],
           ),
           if (printer.ipAddress.isNotEmpty) ...[
             const SizedBox(height: 8),
@@ -506,10 +544,16 @@ class _DefaultPrinterHeroCard extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 16),
-          Row(
+          // The hero's own column is narrow: the printer's picture takes its
+          // share beside it. Two Expanded buttons in that width left the Arabic
+          // labels one letter per line ("تأ / كد"), so the actions wrap at their
+          // natural size instead and each label reads whole.
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Expanded(
-                child: FilledButton.icon(
+              FilledButton.icon(
                   key: const Key('dash-hero-print'),
                   onPressed: onPrint,
                   style: FilledButton.styleFrom(
@@ -521,10 +565,7 @@ class _DefaultPrinterHeroCard extends StatelessWidget {
                   icon: const Icon(Icons.print_rounded, size: TolbaSizes.iconMd),
                   label: Text(l10n.dashPrint),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton.icon(
+              OutlinedButton.icon(
                   key: const Key('dash-hero-details'),
                   onPressed: onDetails,
                   style: OutlinedButton.styleFrom(
@@ -535,18 +576,6 @@ class _DefaultPrinterHeroCard extends StatelessWidget {
                   icon: const Icon(Icons.info_outline_rounded, size: TolbaSizes.iconMd),
                   label: Text(l10n.dashDetails),
                 ),
-              ),
-              const SizedBox(width: 8),
-              IconButton.outlined(
-                key: const Key('dash-hero-refresh'),
-                onPressed: onRefresh,
-                tooltip: l10n.dashRefresh,
-                style: IconButton.styleFrom(
-                  foregroundColor: Colors.white,
-                  side: BorderSide(color: Colors.white.withValues(alpha: 0.7)),
-                ),
-                icon: const Icon(Icons.refresh_rounded, size: TolbaSizes.iconMd),
-              ),
             ],
           ),
         ],
@@ -610,12 +639,17 @@ class _QuickActionsRow extends StatelessWidget {
     required this.onQuickPrint,
     required this.onSavedPrinters,
     required this.onDiagnostics,
+    this.savedCountLabel,
   });
 
   final VoidCallback onDiscover;
   final VoidCallback onQuickPrint;
   final VoidCallback onSavedPrinters;
   final VoidCallback onDiagnostics;
+
+  /// How many printers are saved, already through the app's numeral style.
+  /// Null when the app has nothing to count, so the tile never claims "0".
+  final String? savedCountLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -637,7 +671,9 @@ class _QuickActionsRow extends StatelessWidget {
       _QuickAction(
         icon: Icons.bookmark_border_rounded,
         label: l10n.navSavedPrinters,
-        subLabel: s1(lang, 'dashQuickSavedSub'),
+        subLabel: savedCountLabel == null
+            ? s1(lang, 'dashQuickSavedSub')
+            : s1(lang, 'dashQuickSavedCount').replaceFirst('{n}', savedCountLabel!),
         onTap: onSavedPrinters,
       ),
       _QuickAction(
@@ -681,7 +717,7 @@ class _QuickActionsRow extends StatelessWidget {
   }
 }
 
-class _QuickAction extends StatelessWidget {
+class _QuickAction extends StatefulWidget {
   const _QuickAction({
     required this.icon,
     required this.label,
@@ -695,11 +731,32 @@ class _QuickAction extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_QuickAction> createState() => _QuickActionState();
+}
+
+class _QuickActionState extends State<_QuickAction> {
+  // Press feedback only: the tile dips slightly under the finger so the tap
+  // reads as taken. It costs one scale transform while pressed and nothing on
+  // the first frame, and it honours reduced motion through TolbaMotion.of.
+  bool _pressed = false;
+
+  @override
   Widget build(BuildContext context) {
+    final icon = widget.icon;
+    final label = widget.label;
+    final subLabel = widget.subLabel;
+    final onTap = widget.onTap;
     return InkWell(
       onTap: onTap,
+      onHighlightChanged: (value) {
+        if (value != _pressed) setState(() => _pressed = value);
+      },
       borderRadius: BorderRadius.circular(TolbaRadius.md),
-      child: Container(
+      child: AnimatedScale(
+        scale: _pressed ? 0.97 : 1,
+        duration: TolbaMotion.of(context, TolbaMotion.instant),
+        curve: TolbaMotion.decelerate,
+        child: Container(
         padding: const EdgeInsets.symmetric(vertical: TolbaSpacing.md, horizontal: TolbaSpacing.sm),
         decoration: BoxDecoration(
           color: TolbaColors.accent.withValues(alpha: 0.08),
@@ -729,6 +786,7 @@ class _QuickAction extends StatelessWidget {
               ),
             ),
           ],
+        ),
         ),
       ),
     );

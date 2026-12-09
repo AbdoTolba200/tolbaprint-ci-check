@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../bridge/tolba_bridge.dart';
+import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
 
 /// Print-flow cluster-local bilingual strings (S4 screens: print source,
@@ -42,6 +44,12 @@ const Map<String, Map<String, String>> _pfs = {
   'previewZoomHint': {
     'ar': 'قرّب بإصبعين أو بنقرة مزدوجة لرؤية التفاصيل',
     'en': 'Pinch or double-tap to see details',
+  },
+  // The bar's action is disabled only when the host refuses the job. The why sits
+  // in the banner directly above the button, never in the button alone.
+  'previewBlockedReason': {
+    'ar': 'لا يمكن إرسال هذا الملف للطباعة الآن — السبب بالأعلى، والملف لم يتغيّر.',
+    'en': 'This file cannot be sent to print right now. The reason is above; the file is unchanged.',
   },
   // Spec 9.1: the preview's rotate control. The degrees shown are the degrees the job
   // carries, so the label says the same number the print will.
@@ -225,6 +233,16 @@ const Map<String, Map<String, String>> _pfs = {
   'historySearchHint': {
     'ar': 'ابحث باسم المستند أو الطابعة أو النوع أو التاريخ',
     'en': 'Search by document, printer, type or date',
+  },
+  // The folded filter control above the history: its label, and how many
+  // filters are narrowing the list right now.
+  'historyFiltersToggle': {
+    'ar': 'البحث والفلاتر',
+    'en': 'Search and filters',
+  },
+  'historyFiltersActive': {
+    'ar': '{n} فلاتر مطبقة',
+    'en': '{n} filters on',
   },
   'historyEmptyForFilter': {
     'ar': 'لا توجد مهام ضمن هذا التصنيف بعد.',
@@ -423,4 +441,24 @@ class _StepNode extends StatelessWidget {
       ),
     );
   }
+}
+
+
+/// What a tap on a printer means, in one place, so every list that shows
+/// printers behaves the same way.
+///
+/// The printer becomes the chosen one, and the app goes where that printer is
+/// useful right now: into the print flow when a document is already loaded,
+/// to the printer's own screen when nothing is waiting to print. Two lists
+/// each holding their own copy of this branch is how one of them ends up
+/// right and the other wrong.
+void openPrinterFromList(
+  TolbaBridge bridge,
+  String printerId,
+  void Function(AppSection) setSection,
+) {
+  bridge.selectPrinter(printerId);
+  setSection(bridge.preview.hasSource
+      ? AppSection.printSetup
+      : AppSection.printerDetails);
 }

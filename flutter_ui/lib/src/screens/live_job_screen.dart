@@ -12,6 +12,7 @@ import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
 import '../widgets/arrival_hold_section.dart';
 import '../widgets/bidi_text.dart';
+import '../widgets/text_column_row.dart';
 import '../widgets/banner.dart';
 import '../widgets/confirm_sheet.dart';
 import '../widgets/empty_state.dart';
@@ -856,29 +857,54 @@ class _StatusTimeline extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Text(timelineTitle, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
-              const Spacer(),
-              if (statusSource.isNotEmpty)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: muted.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(100),
-                  ),
-                  child: Text(
-                    '$statusSourceLabel: $statusSource',
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w800,
-                      color: muted,
-                      fontFamily: 'monospace',
-                    ),
-                  ),
-                ),
-            ],
-          ),
+          // The title and the provenance chip share this line. At a large text
+          // size they do not both fit - the chip is as wide as its text and the
+          // title has no room left - so the row measures them and puts the chip
+          // on its own line rather than overflowing or breaking the title.
+          LayoutBuilder(builder: (context, header) {
+            final chipStyle = TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w800,
+              color: muted,
+              fontFamily: 'monospace',
+            );
+            final chipLabel = '$statusSourceLabel: $statusSource';
+            final chip = Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: muted.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(100),
+              ),
+              child: Text(chipLabel, style: chipStyle),
+            );
+            final title = Text(timelineTitle,
+                style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15));
+            final titleFloor = math.min(
+              longestWordWidth(context, timelineTitle,
+                  const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
+              header.maxWidth * 0.6,
+            );
+            final chipWidth = statusSource.isEmpty
+                ? 0.0
+                : textLineWidth(context, chipLabel, chipStyle, horizontalPadding: 20);
+            if (statusSource.isEmpty || header.maxWidth - 8 >= chipWidth + titleFloor) {
+              return Row(
+                children: [
+                  title,
+                  const Spacer(),
+                  if (statusSource.isNotEmpty) chip,
+                ],
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                title,
+                const SizedBox(height: 6),
+                Align(alignment: AlignmentDirectional.centerEnd, child: chip),
+              ],
+            );
+          }),
           const SizedBox(height: 16),
           // A failed or cancelled job has no 'completed' step. The happy path stops at printing for
           // it and the failure node below carries the real last step; drawing 'completed' as a

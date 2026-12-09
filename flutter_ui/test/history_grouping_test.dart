@@ -67,6 +67,11 @@ void main() {
     ));
     await t.pumpAndSettle();
 
+    // The filter pills sit inside the folded filter control now; open it so the
+    // screen matches the state these assertions were written against.
+    await t.tap(find.byKey(const Key('history-filters-toggle')));
+    await t.pumpAndSettle();
+
     // Only a1/a2/a3 fold. Other printer, other day and unreadable times stay
     // as their own groups: nothing is folded on a guess.
     final fold = find.byKey(const Key('history-group-more-a1'));

@@ -15,7 +15,9 @@ import '../widgets/empty_state.dart';
 import '../widgets/pill_selector.dart';
 import '../widgets/printer_card.dart';
 import '../widgets/premium_widgets.dart';
+import '../widgets/section_card.dart';
 import '../widgets/section_header.dart';
+import 'print_flow_shared.dart';
 import 's1_strings.dart';
 
 /// Discovery results — search (debounced), sort, real predicate filters
@@ -49,6 +51,10 @@ class _DiscoveryResultsScreenState extends State<DiscoveryResultsScreen> {
   String _manufacturer = _anyFacet;
   String _connection = _anyFacet;
   String _sort = 'recent'; // recent | name | status
+
+  /// Whether the folded search/filter block under the printer list is open.
+  /// Closed by default so saved printers, not chrome, fill the first screen.
+  bool _filtersOpen = false;
 
   // Optimistic favorite flips (printerId → temporary flag) reconciled with
   // bridge truth by [PrinterCardActions.toggleFavorite].
@@ -249,165 +255,127 @@ class _DiscoveryResultsScreenState extends State<DiscoveryResultsScreen> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final selectedId = widget.bridge.selectedPrinterId;
-    final canContinue = widget.bridge.preview.hasSource &&
-        selectedId != null &&
-        selectedId.isNotEmpty;
+    final hasSource = widget.bridge.preview.hasSource;
+    final canContinue =
+        hasSource && selectedId != null && selectedId.isNotEmpty;
     final printers = _displayPrinters;
     final manufacturers = _facetValues(printers, (p) => p.vendor.trim());
     final connections = _facetValues(printers, (p) => p.connectionKind.trim());
     final filtered = _applyFilters(printers);
-    final hasSource = widget.bridge.preview.hasSource;
     final printersEmpty = widget.bridge.printers.isEmpty;
 
-    // Lazy card list: the header block is fixed, but the card tail grows with
-    // the printers list — cards are built on demand (ListView.builder) instead
-    // of eagerly constructing every PrinterCard on each rebuild.
-    var idx = 7;
-    final int mfgBase = manufacturers.isNotEmpty ? idx : -1;
-    if (mfgBase >= 0) idx += 4;
-    final int connBase = connections.isNotEmpty ? idx : -1;
-    if (connBase >= 0) idx += 4;
-    final int sortSpacerIdx = idx++;
-    final int sortRowIdx = idx++;
-    final int countSpacerIdx = idx++;
-    final int countIdx = idx++;
-    final int tailSpacerIdx = idx++;
-    final int tailStart = idx;
-    final int tailCount = printersEmpty || filtered.isEmpty ? 1 : filtered.length;
-    final int chooseFileIdx = hasSource ? -1 : tailStart + tailCount;
-    final int historyIdx = tailStart + tailCount + (chooseFileIdx >= 0 ? 1 : 0);
-    final int itemCount = historyIdx + 1;
+    // A saved printer is what this screen is for, so the list leads. The
+    // discovery banner and the filter rows fold behind one control below the
+    // list instead of pushing the printers off the first screen. With nothing
+    // saved yet, discovery is the only job here and it stays on top.
+    final listLeads = !printersEmpty;
 
-    Widget item(BuildContext context, int index) {
-      switch (index) {
-        case 0:
-          return SectionHeader(
-            title: l10n.discoveryTitle,
-            subtitle: l10n.discoverySubtitle,
-          );
-        case 1:
-          return const SizedBox(height: 24);
-        case 2:
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: _GlassActionButton(
-                      label: l10n.refreshSearch,
-                      icon: Icons.refresh_rounded,
-                      onTap: _scanStarting ? null : _startScan,
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: _HeroContinueButton(
-                      onTap: canContinue ? () => widget.setSection(AppSection.printSetup) : null,
-                      label: l10n.continueLabel,
-                    ),
-                  ),
-                ],
+    Widget titleSlot() => SectionHeader(
+          title: l10n.discoveryTitle,
+          subtitle: l10n.discoverySubtitle,
+        );
+
+    Widget actionsSlot() => Row(
+          children: [
+            Expanded(
+              child: _GlassActionButton(
+                label: l10n.refreshSearch,
+                icon: Icons.refresh_rounded,
+                onTap: _scanStarting ? null : _startScan,
               ),
-              // A disabled Continue says why, in words: no file yet, or no printer chosen yet.
-              if (!canContinue) ...[
-                const SizedBox(height: 8),
-                Text(
-                  hasSource ? l10n.continueNeedsPrinter : l10n.chooseFileFirst,
-                  key: const Key('discovery-continue-reason'),
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-                ),
-              ],
-            ],
-          );
-        case 3:
-          return const SizedBox(height: 24);
-        case 4:
-          return TextField(
-            controller: _searchController,
-            onChanged: _onSearchChanged,
-            decoration: InputDecoration(
-              hintText: l10n.searchHint,
-              // The hint wraps to a second line on a narrow screen instead of ending in "...".
-              hintMaxLines: 3,
-              prefixIcon: const Icon(Icons.search_rounded),
-              suffixIcon: _query.isEmpty
-                  ? null
-                  : IconButton(tooltip: a11yLabel(context, 'clear'), 
-                      icon: const Icon(Icons.close_rounded),
-                      onPressed: () {
-                        _searchDebounce?.cancel();
-                        _searchController.clear();
-                        setState(() => _query = '');
-                      },
-                    ),
             ),
-          );
-        case 5:
-          return const SizedBox(height: 12);
-        case 6:
-          return PillSelector<String>(
-            scrollable: true,
-            value: _statusFilter,
-            onSelected: (key) => setState(() => _statusFilter = key),
-            items: const ['all', 'connected', 'offline', 'favorites', 'default']
-                .map((key) => PillSelectorItem(
-                      value: key,
-                      label: _filterLabel(l10n, key),
-                      icon: switch (key) {
-                        'connected' => Icons.wifi_rounded,
-                        'offline' => Icons.wifi_off_rounded,
-                        'favorites' => Icons.star_rounded,
-                        'default' => Icons.push_pin_rounded,
-                        _ => Icons.apps_rounded,
-                      },
-                    ))
-                .toList(growable: false),
-          );
-      }
-      if (mfgBase >= 0 && index >= mfgBase && index < mfgBase + 4) {
-        switch (index - mfgBase) {
-          case 0:
-            return const SizedBox(height: 10);
-          case 1:
-            return _FacetLabel(label: PrintersClusterStrings.of(context, 'filterManufacturer'));
-          case 2:
-            return const SizedBox(height: 4);
-          case 3:
-            return PillSelector<String>(
+            const SizedBox(width: 16),
+            Expanded(
+              child: _HeroContinueButton(
+                onTap: canContinue
+                    ? () => widget.setSection(AppSection.printSetup)
+                    : null,
+                label: l10n.continueLabel,
+              ),
+            ),
+          ],
+        );
+
+    // A disabled Continue says why, in words: no file yet, or no printer
+    // chosen yet. Shown only while discovery is the top block: once a printer
+    // leads, the file step belongs to the print flow, not to this screen.
+    Widget reasonSlot() => Text(
+          hasSource ? l10n.continueNeedsPrinter : l10n.chooseFileFirst,
+          key: const Key('discovery-continue-reason'),
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+        );
+
+    Widget searchSlot() => TextField(
+          controller: _searchController,
+          onChanged: _onSearchChanged,
+          decoration: InputDecoration(
+            hintText: l10n.searchHint,
+            // The hint wraps to a second line on a narrow screen instead of ending in "...".
+            hintMaxLines: 3,
+            prefixIcon: const Icon(Icons.search_rounded),
+            suffixIcon: _query.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: a11yLabel(context, 'clear'),
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () {
+                      _searchDebounce?.cancel();
+                      _searchController.clear();
+                      setState(() => _query = '');
+                    },
+                  ),
+          ),
+        );
+
+    Widget statusSlot() => PillSelector<String>(
+          scrollable: true,
+          value: _statusFilter,
+          onSelected: (key) => setState(() => _statusFilter = key),
+          items: const ['all', 'connected', 'offline', 'favorites', 'default']
+              .map((key) => PillSelectorItem(
+                    value: key,
+                    label: _filterLabel(l10n, key),
+                    icon: switch (key) {
+                      'connected' => Icons.wifi_rounded,
+                      'offline' => Icons.wifi_off_rounded,
+                      'favorites' => Icons.star_rounded,
+                      'default' => Icons.push_pin_rounded,
+                      _ => Icons.apps_rounded,
+                    },
+                  ))
+              .toList(growable: false),
+        );
+
+    Widget facetSlot(
+      String caption,
+      List<String> values,
+      String current,
+      ValueChanged<String> onSelected, {
+      String Function(String)? label,
+    }) =>
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _FacetLabel(label: caption),
+            const SizedBox(height: 4),
+            PillSelector<String>(
               scrollable: true,
-              value: _manufacturer,
-              onSelected: (value) => setState(() => _manufacturer = value),
+              value: current,
+              onSelected: onSelected,
               items: [
                 PillSelectorItem(value: _anyFacet, label: _filterLabel(l10n, 'all')),
-                ...manufacturers.map((m) => PillSelectorItem(value: m, label: m)),
+                ...values.map((m) => PillSelectorItem(
+                      value: m,
+                      label: label?.call(m) ?? m,
+                    )),
               ],
-            );
-        }
-      }
-      if (connBase >= 0 && index >= connBase && index < connBase + 4) {
-        switch (index - connBase) {
-          case 0:
-            return const SizedBox(height: 10);
-          case 1:
-            return _FacetLabel(label: PrintersClusterStrings.of(context, 'filterConnection'));
-          case 2:
-            return const SizedBox(height: 4);
-          case 3:
-            return PillSelector<String>(
-              scrollable: true,
-              value: _connection,
-              onSelected: (value) => setState(() => _connection = value),
-              items: [
-                PillSelectorItem(value: _anyFacet, label: _filterLabel(l10n, 'all')),
-                ...connections.map((c) => PillSelectorItem(value: c, label: c)),
-              ],
-            );
-        }
-      }
-      if (index == sortSpacerIdx) return const SizedBox(height: 8);
-      if (index == sortRowIdx) {
-        return Row(
+            ),
+          ],
+        );
+
+    Widget sortSlot() => Row(
           children: [
             Text(l10n.sortLabel, style: Theme.of(context).textTheme.bodySmall),
             const SizedBox(width: 8),
@@ -418,28 +386,123 @@ class _DiscoveryResultsScreenState extends State<DiscoveryResultsScreen> {
                 isExpanded: true,
                 underline: const SizedBox(),
                 items: const ['recent', 'name', 'status']
-                    .map((key) => DropdownMenuItem(value: key, child: Text(_sortLabel(l10n, key), style: const TextStyle(fontSize: 13))))
+                    .map((key) => DropdownMenuItem(
+                          value: key,
+                          child: Text(_sortLabel(l10n, key),
+                              style: const TextStyle(fontSize: 13)),
+                        ))
                     .toList(growable: false),
                 onChanged: (value) => setState(() => _sort = value ?? 'recent'),
               ),
             ),
           ],
         );
-      }
-      if (index == countSpacerIdx) return const SizedBox(height: 20);
-      if (index == countIdx) {
-        return Text(
-          widget.bridge.numeralText(
-              l10n.discoveredCount(filtered.length, widget.bridge.printers.length)),
-          style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w900,
-                letterSpacing: -0.5,
+
+    // The count line carries the re-scan when printers are already saved: the
+    // banner that used to hold it is gone in that state, and finding a printer
+    // that is off, on another network or newly plugged in is the core job
+    // here. It sits on the content's own line, so nothing has to be opened.
+    Widget countSlot() => Row(
+          children: [
+            Expanded(
+              child: Text(
+                widget.bridge.numeralText(
+                    l10n.discoveredCount(filtered.length, widget.bridge.printers.length)),
+                style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: -0.5,
+                    ),
               ),
+            ),
+            IconButton(
+              tooltip: l10n.refreshSearch,
+              onPressed: _scanStarting ? null : _startScan,
+              icon: const Icon(Icons.refresh_rounded),
+              visualDensity: VisualDensity.compact,
+            ),
+          ],
         );
-      }
-      if (index == tailSpacerIdx) return const SizedBox(height: 16);
-      if (index >= tailStart && index < tailStart + tailCount) {
-        if (printersEmpty) {
+
+    // Search, filters and sort behind one control, so a saved printer is not
+    // buried under chrome. Collapsed by default; the header says how many
+    // filters are on, so a filtered list never reads as the whole truth.
+    Widget filtersSlot() {
+      final activeCount = [
+        _statusFilter != 'all',
+        _manufacturer.isNotEmpty,
+        _connection.isNotEmpty,
+        _query.isNotEmpty,
+      ].where((on) => on).length;
+      return SectionCard(
+        key: const Key('discovery-filters'),
+        padding: const EdgeInsetsDirectional.fromSTEB(
+            TolbaSpacing.lg, TolbaSpacing.sm, TolbaSpacing.sm, TolbaSpacing.sm),
+        title: PrintersClusterStrings.of(context, 'filtersToggle'),
+        subtitle: activeCount == 0
+            ? null
+            : PrintersClusterStrings.of(context, 'filtersActive')
+                .replaceFirst('{n}', '$activeCount'),
+        trailing: IconButton(
+          key: const Key('discovery-filters-toggle'),
+          tooltip: PrintersClusterStrings.of(context, 'filtersToggle'),
+          onPressed: () => setState(() => _filtersOpen = !_filtersOpen),
+          icon: AnimatedRotation(
+            turns: _filtersOpen ? 0.5 : 0,
+            duration: TolbaMotion.of(context, TolbaMotion.fast),
+            curve: TolbaMotion.emphasized,
+            child: const Icon(Icons.expand_more_rounded),
+          ),
+        ),
+        child: AnimatedSize(
+          duration: TolbaMotion.of(context, TolbaMotion.fast),
+          curve: TolbaMotion.emphasized,
+          alignment: Alignment.topCenter,
+          child: !_filtersOpen
+              ? const SizedBox(width: double.infinity, height: 0)
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SizedBox(height: TolbaSpacing.md),
+                    searchSlot(),
+                    const SizedBox(height: TolbaSpacing.md),
+                    statusSlot(),
+                    if (manufacturers.isNotEmpty) ...[
+                      const SizedBox(height: TolbaSpacing.md),
+                      facetSlot(
+                        PrintersClusterStrings.of(context, 'filterManufacturer'),
+                        manufacturers,
+                        _manufacturer,
+                        (v) => setState(() => _manufacturer = v),
+                      ),
+                    ],
+                    if (connections.isNotEmpty) ...[
+                      const SizedBox(height: TolbaSpacing.md),
+                      facetSlot(
+                        PrintersClusterStrings.of(context, 'filterConnection'),
+                        connections,
+                        _connection,
+                        (v) => setState(() => _connection = v),
+                      ),
+                    ],
+                    const SizedBox(height: TolbaSpacing.sm),
+                    sortSlot(),
+                    const SizedBox(height: TolbaSpacing.sm),
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: TextButton.icon(
+                        onPressed: _scanStarting ? null : _startScan,
+                        icon: const Icon(Icons.refresh_rounded, size: 18),
+                        label: Text(l10n.refreshSearch),
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+      );
+    }
+
+    Widget cardSlot(int i) {
+      if (printersEmpty) {
           // Nothing found (yet): said plainly, with the two ways forward, search again or add it by hand.
           // When the host reported what the sweep covered, the wording says that; without it, the old line stays.
           final coverage = widget.bridge.discovery.coverage;
@@ -503,52 +566,37 @@ class _DiscoveryResultsScreenState extends State<DiscoveryResultsScreen> {
               ),
             ],
           );
-        }
-        if (filtered.isEmpty) {
-          return Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: InlineBanner(
-              variant: InlineBannerVariant.info,
-              icon: Icons.filter_alt_off_outlined,
-              message: l10n.noFilterMatches,
-            ),
-          );
-        }
-        final printer = filtered[index - tailStart];
+              }
+      if (filtered.isEmpty) {
         return Padding(
-          padding: const EdgeInsets.only(bottom: 16),
-          child: PrinterCard(
-            key: ValueKey('printer-${printer.id}'),
-            printer: printer,
-            simple: true,
-            // A printer tap inside the print journey must advance the flow.
-            // Previously it only updated an invisible selected-id, leaving the user
-            // on the same screen with no response. With a document loaded we enter
-            // setup immediately; otherwise show the selected printer's details.
-            onTap: () {
-              widget.bridge.selectPrinter(printer.id);
-              widget.setSection(
-                hasSource ? AppSection.printSetup : AppSection.printerDetails,
-              );
-            },
-            actions: _cardActions,
-            busy: _busyPrinterIds.contains(printer.id),
-          ),
-        );
-      }
-      if (index == chooseFileIdx) {
-        return Padding(
-          padding: const EdgeInsets.only(top: 24),
+          padding: const EdgeInsets.symmetric(vertical: 8),
           child: InlineBanner(
             variant: InlineBannerVariant.info,
-            message: l10n.chooseFileFirst,
+            icon: Icons.filter_alt_off_outlined,
+            message: l10n.noFilterMatches,
           ),
         );
       }
-      if (index == historyIdx) {
-        // Spec §3: recorded discovery events (real getDiscoveryHistory data),
-        // below the live results. Rebuilt (and re-fetched) when a scan settles.
-        return Column(
+      final printer = filtered[i];
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: PrinterCard(
+          key: ValueKey('printer-${printer.id}'),
+          printer: printer,
+          simple: true,
+          // A printer tap inside the print journey must advance the flow.
+          // With a document loaded we enter setup immediately; otherwise show
+          // the selected printer's details.
+          onTap: () {
+            openPrinterFromList(widget.bridge, printer.id, widget.setSection);
+          },
+          actions: _cardActions,
+          busy: _busyPrinterIds.contains(printer.id),
+        ),
+      );
+    }
+
+    Widget historySlot() => Column(
           children: [
             const SizedBox(height: 24),
             // Rows 51.15-51.29: devices the core classified, each with its one action. Hides itself when empty.
@@ -565,8 +613,91 @@ class _DiscoveryResultsScreenState extends State<DiscoveryResultsScreen> {
             const SizedBox(height: 100),
           ],
         );
+
+    final lead = <Widget Function()>[];
+    final tail = <Widget Function()>[];
+
+    if (listLeads) {
+      // A saved printer is the content. The app bar already names this place,
+      // and a banner about searching the network above a list of printers it
+      // has already found is the same chrome in a smaller box. The banner is
+      // the empty state's job, where it is doing real work.
+      lead.add(countSlot);
+      lead.add(() => const SizedBox(height: 12));
+
+      tail.add(() => const SizedBox(height: 8));
+      tail.add(filtersSlot);
+      tail.add(() => const SizedBox(height: 24));
+      tail.add(actionsSlot);
+      tail.add(historySlot);
+    } else {
+      lead.add(titleSlot);
+      lead.add(() => const SizedBox(height: 24));
+      lead.add(() => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              actionsSlot(),
+              if (!canContinue) ...[
+                const SizedBox(height: 8),
+                reasonSlot(),
+              ],
+            ],
+          ));
+      lead.add(() => const SizedBox(height: 24));
+      lead.add(searchSlot);
+      lead.add(() => const SizedBox(height: 12));
+      lead.add(statusSlot);
+      if (manufacturers.isNotEmpty) {
+        lead.add(() => Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: facetSlot(
+                PrintersClusterStrings.of(context, 'filterManufacturer'),
+                manufacturers,
+                _manufacturer,
+                (v) => setState(() => _manufacturer = v),
+              ),
+            ));
       }
-      return const SizedBox(height: 100);
+      if (connections.isNotEmpty) {
+        lead.add(() => Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: facetSlot(
+                PrintersClusterStrings.of(context, 'filterConnection'),
+                connections,
+                _connection,
+                (v) => setState(() => _connection = v),
+                label: (v) => connectionFacetLabel(context, v),
+              ),
+            ));
+      }
+      lead.add(() => const SizedBox(height: 8));
+      lead.add(sortSlot);
+      lead.add(() => const SizedBox(height: 20));
+      lead.add(countSlot);
+
+      tail.add(() => const SizedBox(height: 16));
+      if (!hasSource) {
+        tail.add(() => Padding(
+              padding: const EdgeInsets.only(top: 24),
+              child: InlineBanner(
+                variant: InlineBannerVariant.info,
+                message: l10n.chooseFileFirst,
+              ),
+            ));
+      }
+      tail.add(historySlot);
+    }
+
+    // Cards stay lazy: only the lead/tail slots are built eagerly, the printer
+    // cards themselves are built on demand as the list scrolls.
+    final cardCount = printersEmpty || filtered.isEmpty ? 1 : filtered.length;
+    final itemCount = lead.length + cardCount + tail.length;
+
+    Widget item(BuildContext context, int index) {
+      if (index < lead.length) return lead[index]();
+      final cardIndex = index - lead.length;
+      if (cardIndex < cardCount) return cardSlot(cardIndex);
+      return tail[cardIndex - cardCount]();
     }
 
     return Scaffold(

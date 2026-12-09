@@ -113,6 +113,11 @@ void main() {
 
       expect(find.byType(PrinterCard), findsNWidgets(3));
 
+      // The status pills live inside the folded filter card now; the screen
+      // opens on the printers, so the card is opened before the pills are tapped.
+      await tester.tap(find.byKey(const Key('discovery-filters-toggle')));
+      await tester.pumpAndSettle();
+
       // REAL isFavorite flag drives the favorites filter.
       await tester.tap(find.text('المفضلة'));
       await tester.pumpAndSettle();
@@ -121,8 +126,12 @@ void main() {
       expect(find.text('Def Laser'), findsNothing);
       expect(find.text('Plain Tank'), findsNothing);
 
-      // REAL isDefault flag drives the default filter.
-      await tester.tap(find.text('الافتراضية').first);
+      // REAL isDefault flag drives the default filter. Scoped to the filter card:
+      // the card badge also carries the same word for a default printer.
+      await tester.tap(find.descendant(
+        of: find.byKey(const Key('discovery-filters')),
+        matching: find.text('الافتراضية'),
+      ));
       await tester.pumpAndSettle();
       expect(find.byType(PrinterCard), findsOneWidget);
       expect(find.text('Def Laser'), findsOneWidget);
@@ -159,6 +168,11 @@ void main() {
 
       await openFirstCardMenu(tester);
       await tester.tap(find.text('إضافة إلى المفضلة'));
+      await tester.pumpAndSettle();
+
+      // The status pills live inside the folded filter card now; the screen
+      // opens on the printers, so the card is opened before the pills are tapped.
+      await tester.tap(find.byKey(const Key('discovery-filters-toggle')));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('المفضلة'));

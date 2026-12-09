@@ -113,7 +113,7 @@ class _HistoryGroupTileState extends State<HistoryGroupTile> {
                 children: [
                   BidiText(e.documentName,
                       style: Theme.of(context).textTheme.titleMedium),
-                  BidiText([e.printerName, ...extra].join(' • ')),
+                  BidiText([e.printerName, ...extra].join(' ')),
                   Text(resultLabel(l, e.result),
                       key: const Key('history-result')),
                 ],

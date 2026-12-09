@@ -131,7 +131,9 @@ class PviStrings {
           ? 'لم تُبلّغ الطابعة عن مستويات الحبر (Unknown — لا نسب مختلقة).'
           : 'The printer did not report ink levels (Unknown — no invented percentages).',
       'traysTitle' => ar ? 'الأدراج والورق' : 'Trays & paper',
-      'traysSub' => ar ? 'امتلاء الرسم فقط عند ورق مُبلَّغ — otherwise honest states' : 'Diagram fills only for reported paper — honest states otherwise',
+      'traysSub' => ar
+          ? 'يمتلئ الرسم فقط عند ورق مُبلَّغ — وما عدا ذلك يُعرض كما هو، بلا تخمين.'
+          : 'Diagram fills only for reported paper — honest states otherwise',
       'traysEmpty' => ar
           ? 'لا توجد بيانات أدراج مُبلغة من الطابعة (Unknown).'
           : 'No tray data reported by the printer (Unknown).',
@@ -507,7 +509,7 @@ class _PrinterVisualPanelState extends State<PrinterVisualPanel> {
       widget.printer.model.trim(),
     ].where((part) => part.isNotEmpty).toList(growable: false);
     final text = parts.isNotEmpty
-        ? parts.join(' • ')
+        ? parts.join(' ')
         : widget.printer.displayName.trim();
     if (text.isEmpty) return const SizedBox.shrink();
     return Row(
@@ -2396,6 +2398,7 @@ class _SheetInkRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final percent = ink.percent;
+    final inkLabelScale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6);
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
@@ -2409,9 +2412,20 @@ class _SheetInkRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 12),
-          SizedBox(
-            width: 74,
-            child: Text(ink.label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+          // The label gets room to be read, then ellipsizes. A hard 74px
+          // squeezed a long ink name into a character per line on a narrow
+          // phone, and ignored the user's text size entirely.
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              minWidth: 74 * inkLabelScale,
+              maxWidth: 110 * inkLabelScale,
+            ),
+            child: Text(
+              ink.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+            ),
           ),
           Expanded(
             child: percent == null
@@ -2649,13 +2663,17 @@ class TrayVisualCard extends StatelessWidget {
     final hasLevel = level != null && level >= 0 && level <= 100;
     final state = (tray.fields['state'] ?? 'NOT_REPORTED').toUpperCase();
 
+    // READY is a tray that answered: it must not fall through to the silent
+    // branch, which would say "did not report" while a level sits beside it.
     final (stateText, stateColor) = switch (state) {
       'OK' => ('ورق متاح', TolbaColors.success),
+      'READY' => ('جاهز', TolbaColors.success),
       'LOW' => ('الورق منخفض', TolbaColors.warning),
       'EMPTY' => ('الدرج فارغ', TolbaColors.error),
       'UNSUPPORTED' => ('غير مدعوم', Theme.of(context).colorScheme.outline),
       'UNKNOWN' => ('غير معروف', Theme.of(context).colorScheme.outline),
-      _ => ('لم تُبلّغ الطابعة', Theme.of(context).colorScheme.outline),
+      'NOT_REPORTED' => ('لم تُبلّغ الطابعة', Theme.of(context).colorScheme.outline),
+      _ => ('حالة غير معروفة', Theme.of(context).colorScheme.outline),
     };
 
     final dark = Theme.of(context).brightness == Brightness.dark;
@@ -2698,7 +2716,7 @@ class TrayVisualCard extends StatelessWidget {
                 Text(
                   hasLevel
                       ? 'المستوى المُبلَّغ: $level%'
-                      : 'المستوى: غير مبلَّغ (${rawLevel ?? 'بدون بيانات'})',
+                      : 'المستوى: غير مبلَّغ (لم تُبلّغ الطابعة)',
                   style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.outline),
                 ),
               ],
@@ -2786,7 +2804,14 @@ class _FallbackPrinterArt extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    return Column(
+    // The frame's height comes from its aspect ratio, so at a large text size
+    // the caption grows into that height and ends up flush against the border.
+    // The padding scales with the text so the card keeps air instead of losing
+    // it, and the artwork absorbs the difference by scaling down.
+    final pad = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6);
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: 8 * pad, vertical: 10 * pad),
+      child: Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         // The artwork scales down to the space left; the caption keeps its size and wraps (large text
@@ -2811,6 +2836,7 @@ class _FallbackPrinterArt extends StatelessWidget {
           ),
         ),
       ],
+      ),
     );
   }
 }

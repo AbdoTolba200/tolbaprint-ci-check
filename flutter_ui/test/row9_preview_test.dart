@@ -12,6 +12,7 @@ import 'package:tolbaprint_flutter_ui/src/screens/live_job_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/print_confirm_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/print_source_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/preview_screen.dart';
+import 'package:tolbaprint_flutter_ui/src/screens/print_flow_shared.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/premium_widgets.dart';
 
 /// Print-flow cluster acceptance tests (S4): the memoized setup future (no
@@ -223,13 +224,40 @@ void main() {
   }
 
 
-  Future<AppLocalizations> pumpPreview(WidgetTester tester) async {
+  Future<AppLocalizations> pumpPreview(WidgetTester tester, {bool selectPrinter = false}) async {
     useTallViewport(tester);
     final bridge = await bootstrappedBridge(printers: [printerMap()]);
+    if (selectPrinter) bridge.selectPrinter(printerMap()['id'] as String);
     await tester.pumpWidget(harness(bridge, (context) => PreviewScreen(bridge: bridge, setSection: (_) {})));
     await tester.pump(const Duration(seconds: 1));
     return AppLocalizations.of(tester.element(find.byType(PreviewScreen)));
   }
+
+  // The title carries the name and the type is its own fact. A short tail is not
+  // a type: "تقرير.2024" is a name, and no chip may be invented for it.
+  group('Row9_1NameAndTypeAreTwoFacts', () {
+    test('a known format leaves the title and becomes the type', () {
+      expect(previewNameWithoutExtension('report.pdf'), 'report');
+      expect(previewTypeLabel('application/pdf', 'report.pdf'), 'PDF');
+      expect(previewNameWithoutExtension('محضر.الاجتماع.docx'), 'محضر.الاجتماع');
+      expect(previewTypeLabel('', 'محضر.الاجتماع.docx'), 'DOCX');
+    });
+
+    test('a year in the name is not a file type', () {
+      expect(previewNameWithoutExtension('تقرير.2024'), 'تقرير.2024');
+      expect(previewTypeLabel('', 'تقرير.2024'), '');
+    });
+
+    test('an unknown tail stays in the title and gets no chip', () {
+      expect(previewNameWithoutExtension('notes.xyz'), 'notes.xyz');
+      expect(previewTypeLabel('application/x-weird', 'notes.xyz'), '');
+    });
+
+    test('the host mime type wins when it names a format', () {
+      expect(previewTypeLabel('image/png', 'scan'), 'PNG');
+      expect(previewNameWithoutExtension('scan'), 'scan');
+    });
+  });
 
   testWidgets('Row9_1SelectedCountAndRangeAreTheHostsOwnSelection', (tester) async {
     final l = await pumpPreview(tester);
@@ -243,6 +271,21 @@ void main() {
     final l = await pumpPreview(tester);
     final b = tester.widget<PremiumButton>(find.ancestor(of: find.text(l.previewChoosePrinter), matching: find.byType(PremiumButton)));
     expect(b.onPressed, isNull);
+    // A disabled action owes the reason beside it, in the banner above the bar.
+    expect(find.text(pfs(l.localeName, 'previewBlockedReason')), findsOneWidget);
+    disposeActiveBridge();
+  });
+
+  // A chosen printer must never be asked for again: the same refused job, with a
+  // printer already selected, says the next real step and keeps it disabled.
+  testWidgets('Row9_1ChosenPrinterKeepsTheNextStepLabelWhenTheHostRefuses', (tester) async {
+    previewCanSubmit = false;
+    final l = await pumpPreview(tester, selectPrinter: true);
+    expect(find.text(l.previewChoosePrinter), findsNothing);
+    final b = tester.widget<PremiumButton>(
+        find.ancestor(of: find.text(l.previewContinueToPrint), matching: find.byType(PremiumButton)));
+    expect(b.onPressed, isNull);
+    expect(find.text(pfs(l.localeName, 'previewBlockedReason')), findsOneWidget);
     disposeActiveBridge();
   });
 

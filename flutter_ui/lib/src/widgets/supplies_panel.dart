@@ -208,6 +208,7 @@ class _InkBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final percent = ink.percent;
     final lang = Localizations.localeOf(context).languageCode;
+    final inkLabelScale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6);
     return Semantics(
       container: true,
       label: ink.label,
@@ -217,9 +218,19 @@ class _InkBar extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 10),
       child: Row(
         children: [
-          SizedBox(
-            width: 64,
-            child: Text(ink.label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+          // Room for the ink name, then an ellipsis: a fixed 64px broke long
+          // names one character per line and ignored the user's text size.
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              minWidth: 64 * inkLabelScale,
+              maxWidth: 96 * inkLabelScale,
+            ),
+            child: Text(
+              ink.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+            ),
           ),
           Expanded(
             child: percent == null
@@ -257,9 +268,53 @@ class _InkBar extends StatelessWidget {
   }
 }
 
-/// Friendly label for the two paper fields; other keys stay as received.
-String _trayFieldLabel(String lang, String key) =>
-    (key == 'mediaName' || key == 'mediaType') ? suppliesText(lang, key) : key;
+/// The fields a tray actually carries, in the order the card reads them.
+/// Nothing is dumped raw: a key the app does not model is not printed at all.
+const List<String> _trayRowKeys = [
+  'state',
+  'levelPercent',
+  'mediaName',
+  'media', // the host's own paper field, when it sends one
+  'mediaType',
+  'sourceProtocol',
+];
+
+String _trayFieldLabel(String lang, String key) => switch (key) {
+      'state' => suppliesText(lang, 'paperStatus'),
+      'levelPercent' => suppliesText(lang, 'levelLabel'),
+      // no value means the row is not a reported level, so it must not wear
+      // the word that claims it was reported.
+      'levelPercentUnreported' => suppliesText(lang, 'levelLabelPlain'),
+      'mediaName' || 'media' => suppliesText(lang, 'mediaName'),
+      'mediaType' => suppliesText(lang, 'mediaType'),
+      'sourceProtocol' => suppliesText(lang, 'protocolLabel'),
+      _ => key,
+    };
+
+String _trayFieldValue(String lang, String key, String raw) {
+  final value = raw.trim();
+  switch (key) {
+    case 'state':
+      return switch (value.toUpperCase()) {
+        'FULL' => suppliesText(lang, 'outFULL'),
+        'NEAR_FULL' => suppliesText(lang, 'outNEAR_FULL'),
+        'READY' || 'OK' => suppliesText(lang, 'outREADY'),
+        'UNKNOWN' => suppliesText(lang, 'outUNKNOWN'),
+        'NOT_REPORTED' || '' => suppliesText(lang, 'outNOT_REPORTED'),
+        _ => suppliesText(lang, 'unknown'),
+      };
+    case 'levelPercent':
+      final level = int.tryParse(value);
+      // -1 and out-of-range sensor codes are not a level, and 0 is not invented.
+      return (level != null && level >= 0 && level <= 100)
+          ? '$level%'
+          : suppliesText(lang, 'levelNotReported');
+    case 'sourceProtocol':
+      return value.isEmpty ? suppliesText(lang, 'unknown') : value.toUpperCase();
+    default:
+      return value.isEmpty ? suppliesText(lang, 'unknown') : value;
+  }
+}
 
 class OutputBinCard extends StatelessWidget {
   const OutputBinCard({required this.bin});
@@ -330,27 +385,61 @@ class _TrayCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final lang = Localizations.localeOf(context).languageCode;
+    // The card title is the name the printer gave this tray, and nothing else.
+    // It used to fall back to the read protocol (source), which is a fact about
+    // how we read the tray, not what the tray is called. When the device named
+    // no tray, the title is a plain "tray" label and the card says so in its
+    // own line instead of passing our label off as the device's name.
+    final reportedName = (tray.fields['name'] ?? '').trim();
+    final name = reportedName.isNotEmpty
+        ? reportedName
+        : '${suppliesText(lang, 'tray')} ${tray.index}';
+    final nameReported = reportedName.isNotEmpty;
+    final rows = _trayRowKeys.where(tray.fields.containsKey).toList(growable: false);
+    bool levelReported(String raw) {
+      final level = int.tryParse(raw.trim());
+      return level != null && level >= 0 && level <= 100;
+    }
+
+    String labelFor(String key) => key == 'levelPercent' &&
+            !levelReported(tray.fields[key] ?? '')
+        ? _trayFieldLabel(lang, 'levelPercentUnreported')
+        : _trayFieldLabel(lang, key);
     return GlassCard(
       padding: const EdgeInsets.all(12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('${suppliesText(Localizations.localeOf(context).languageCode, 'tray')} ${tray.index}', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13)),
-          const SizedBox(height: 6),
-          ...tray.fields.entries.map(
-            (e) => Padding(
+          Text(name, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13)),
+          if (!nameReported)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              // Our label is not the device's name, and the card says which one
+              // the user is looking at.
+              child: Text(
+                suppliesText(lang, 'trayNameNotReported'),
+                style: TextStyle(
+                    fontSize: 11, color: Theme.of(context).colorScheme.outline),
+              ),
+            ),
+          if (rows.isNotEmpty) const SizedBox(height: 6),
+          for (final key in rows)
+            Padding(
               padding: const EdgeInsets.only(bottom: 2),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('${_trayFieldLabel(Localizations.localeOf(context).languageCode, e.key)}: ',
+                  Text('${labelFor(key)}: ',
                       style: TextStyle(
                           fontSize: 12, color: Theme.of(context).colorScheme.outline)),
-                  Expanded(child: Text(e.value, style: const TextStyle(fontSize: 12))),
+                  Expanded(
+                    child: Text(_trayFieldValue(lang, key, tray.fields[key] ?? ''),
+                        style: const TextStyle(fontSize: 12)),
+                  ),
                 ],
               ),
             ),
-          ),
         ],
       ),
     );

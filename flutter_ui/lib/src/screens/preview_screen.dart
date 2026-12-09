@@ -30,6 +30,54 @@ import '../widgets/bidi_text.dart';
 /// `submitPrintPlan` sends it with the job (the direct path rewrites the PDF's own
 /// /Rotate). The picture turns because the paper will. The control appears only
 /// when the core says this source can carry a rotation.
+/// The formats this app can print, mirroring print_readiness.dart's own lists.
+/// A type is a type: a short tail that is not on this list is part of the name,
+/// not a document format.
+const Set<String> knownPreviewFileTypes = {
+  'pdf',
+  'doc', 'docx', 'odt', 'rtf',
+  'xls', 'xlsx', 'xlsm', 'ods',
+  'ppt', 'pptx', 'odp',
+  'jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp', 'tif', 'tiff',
+  'txt', 'csv',
+};
+
+const Map<String, String> _typeByMime = {
+  'application/pdf': 'PDF',
+  'image/jpeg': 'JPG',
+  'image/png': 'PNG',
+  'image/gif': 'GIF',
+  'image/bmp': 'BMP',
+  'image/webp': 'WEBP',
+  'image/tiff': 'TIFF',
+};
+
+/// The tail after the last dot, lower case, or empty when there is none.
+String previewExtensionOf(String name) {
+  final dot = name.lastIndexOf('.');
+  if (dot <= 0 || dot == name.length - 1) return '';
+  return name.substring(dot + 1).toLowerCase();
+}
+
+/// The card gives the name the whole title line and the type its own place, so a
+/// long name never has to carry ".pdf" to the edge of the line to stay truthful.
+/// Only a known print format is taken off the title; "تقرير.2024" keeps its tail,
+/// because 2024 is not a file type.
+String previewNameWithoutExtension(String name) {
+  final tail = previewExtensionOf(name);
+  if (tail.isEmpty || !knownPreviewFileTypes.contains(tail)) return name;
+  return name.substring(0, name.lastIndexOf('.'));
+}
+
+/// The type as one plain fact, or empty when it cannot be named. Never invented
+/// from a short tail the app does not recognise.
+String previewTypeLabel(String mimeType, String fileName) {
+  final fromMime = _typeByMime[mimeType.trim().toLowerCase()];
+  if (fromMime != null) return fromMime;
+  final tail = previewExtensionOf(fileName);
+  return knownPreviewFileTypes.contains(tail) ? tail.toUpperCase() : '';
+}
+
 class PreviewScreen extends StatefulWidget {
   const PreviewScreen({super.key, required this.bridge, required this.setSection});
 
@@ -57,6 +105,11 @@ class _PreviewScreenState extends State<PreviewScreen> {
 
   /// Re-entrancy guard for the rotate channel call.
   bool _rotating = false;
+
+  /// The page viewer pans only while it is zoomed. At 1.0 a one-finger drag
+  /// belongs to the page, which is how a reader gets to the rest of the screen.
+  final TransformationController _zoom = TransformationController();
+  bool _zoomed = false;
 
   /// Re-entrancy guard for the refresh button.
   bool _syncing = false;
@@ -208,6 +261,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
     final preview = widget.bridge.preview;
     _ensurePreviewSession(preview);
     final selectedPages = preview.selectedPages.toSet();
+    final typeLabel = previewTypeLabel(preview.mimeType, preview.fileName);
     final supportsSelection = preview.pageSelectionSupported;
     final supportsRotation = preview.rotationSupported;
     final quarterTurns = preview.rotationDegrees ~/ 90;
@@ -222,18 +276,61 @@ class _PreviewScreenState extends State<PreviewScreen> {
     final crossAxisCount =
         (MediaQuery.sizeOf(context).width ~/ 180).clamp(2, 5);
 
+    // One action, and its label is the next step in the flow. When the host
+    // refuses the job the action is disabled and the reason sits right above it.
+    final printerChosen = (widget.bridge.selectedPrinterId ?? '').isNotEmpty;
+    final previewProduced = preview.hasSource && canRenderPages;
+    final String barLabel;
+    final VoidCallback? barAction;
+    if (!previewProduced) {
+      barLabel = l10n.previewChooseFile;
+      barAction = () => widget.setSection(AppSection.printSource);
+    } else if (!printerChosen) {
+      // The label names the step that is actually next. It must never ask for a
+      // printer that is already chosen.
+      barLabel = l10n.previewChoosePrinter;
+      barAction = preview.canSubmit
+          ? () => widget.setSection(AppSection.discoveryResults)
+          : null;
+    } else {
+      barLabel = l10n.previewContinueToPrint;
+      barAction = preview.canSubmit
+          ? () => widget.setSection(AppSection.printSetup)
+          : null;
+    }
+    // The host's own message and any error are already on screen in the file
+    // card, so this banner says what the button cannot do and points at them
+    // rather than repeating them in a second place.
+    final blockedReason =
+        previewProduced && !preview.canSubmit ? pfs(l10n.localeName, 'previewBlockedReason') : null;
+
     return Stack(
       children: [
         const BackgroundGlows(),
         SafeArea(
           child: ListView(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.fromLTRB(24, 24, 24, 160),
             children: [
               const PrintFlowStepper(current: PrintFlowStep.preview),
               const SizedBox(height: 20),
-              SectionHeader(
-                title: l10n.previewTitle,
-                subtitle: l10n.previewSubtitle,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: SectionHeader(
+                      title: l10n.previewTitle,
+                      subtitle: l10n.previewSubtitle,
+                    ),
+                  ),
+                  // Refresh lives in the header: the bar carries one action only.
+                  IconButton.filledTonal(
+                    key: const Key('preview-refresh'),
+                    tooltip: a11yLabel(context, 'refresh'),
+                    // Re-entrancy guard: a wedged refresh cannot stack calls.
+                    onPressed: _syncing ? null : _syncState,
+                    icon: const Icon(Icons.refresh_rounded),
+                  ),
+                ],
               ),
               const SizedBox(height: 24),
               // File identity + honest error surfacing.
@@ -249,20 +346,29 @@ class _PreviewScreenState extends State<PreviewScreen> {
                         Expanded(
                           child: BidiText(
                             preview.fileName.isNotEmpty
-                                ? preview.fileName
+                                ? previewNameWithoutExtension(preview.fileName)
                                 : l10n.previewNoFileSelected,
                             style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
-                            maxLines: 1,
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
                       ],
                     ),
-                    if (preview.totalPages > 0) ...[
+                    if (typeLabel.isNotEmpty || preview.totalPages > 0) ...[
                       const SizedBox(height: 8),
-                      BidiText(
-                        l10n.setupPagesCount('${preview.totalPages}'),
-                        style: Theme.of(context).textTheme.labelSmall,
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (typeLabel.isNotEmpty) _InfoChip(label: typeLabel),
+                          if (preview.totalPages > 0)
+                            BidiText(
+                              l10n.setupPagesCount('${preview.totalPages}'),
+                              style: Theme.of(context).textTheme.labelSmall,
+                            ),
+                        ],
                       ),
                     ],
                     if (preview.userMessage.isNotEmpty) ...[
@@ -394,6 +500,8 @@ class _PreviewScreenState extends State<PreviewScreen> {
                                       )
                                     : InteractiveViewer(
                                         key: ValueKey('preview-page-$_currentPage'),
+                                        transformationController: _zoom,
+                                        panEnabled: _zoomed,
                                         minScale: 0.5,
                                         maxScale: 4.0,
                                         child: ClipRRect(
@@ -559,35 +667,53 @@ class _PreviewScreenState extends State<PreviewScreen> {
                   ),
                 ),
               ],
-              const SizedBox(height: 40),
-              Row(
+              // The way forward is the bar pinned to the bottom of the screen,
+              // so the body ends here instead of two screens below the fold.
+              SizedBox(height: 24 + MediaQuery.paddingOf(context).bottom),
+            ],
+          ),
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: SafeArea(
+            top: false,
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surface,
+                border: Border(
+                  top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+                ),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      // Re-entrancy guard: a wedged refresh cannot stack calls.
-                      onPressed: _syncing ? null : _syncState,
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 20),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-                      ),
-                      child: const Icon(Icons.refresh_rounded),
+                  if (blockedReason != null) ...[
+                    InlineBanner(
+                      variant: preview.error != null && preview.error!.isNotEmpty
+                          ? InlineBannerVariant.critical
+                          : InlineBannerVariant.info,
+                      message: blockedReason,
+                      dense: true,
                     ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    flex: 3,
+                    const SizedBox(height: 10),
+                  ],
+                  SizedBox(
+                    width: double.infinity,
                     child: PremiumButton(
-                      onPressed: preview.canSubmit
-                          ? () => widget.setSection(AppSection.discoveryResults)
-                          : null,
-                      label: l10n.previewChoosePrinter,
-                      icon: Icons.search_rounded,
+                      key: const Key('preview-primary-action'),
+                      onPressed: barAction,
+                      label: barLabel,
+                      icon: barAction == null
+                          ? Icons.block_rounded
+                          : (previewProduced ? Icons.print_rounded : Icons.upload_file_rounded),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 40),
-            ],
+            ),
           ),
         ),
       ],

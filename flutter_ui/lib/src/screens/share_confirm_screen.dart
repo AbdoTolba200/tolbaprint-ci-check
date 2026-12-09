@@ -133,7 +133,7 @@ class _ShareConfirmScreenState extends State<ShareConfirmScreen> {
     final summary = <String>[
       for (final k in const ['paperSize', 'colorMode', 'duplexMode'])
         if ((draft[k]?.toString() ?? '').isNotEmpty) draft[k].toString(),
-    ].join(' • ');
+    ].join(' ');
     final loaded = _fileLoaded && preview.hasSource;
     // 50.34: before the file is opened the card still answers the page question, from the count
     // the host read when the share landed. Run 42 measured the old answer: "Page count not known

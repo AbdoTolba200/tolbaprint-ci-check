@@ -3,7 +3,7 @@
 const Map<String, Map<String, String>> _sup = {
   'inkTitle': {'ar': 'الحبر والتونر', 'en': 'Ink and toner'},
   'trayTitle': {'ar': 'الأدراج والورق', 'en': 'Trays and paper'},
-  'statusTitle': {'ar': 'حالات مرتجلة', 'en': 'Reported states'},
+  'statusTitle': {'ar': 'حالات مستنتجة من قراءات الطابعة', 'en': 'States derived from the printer\'s readings'},
   'inkNone': {
     'ar': 'لم تُبلّغ الطابعة عن مستويات الحبر (Unknown — لا نسب مختلقة).',
     'en': 'The printer did not report ink levels (Unknown, no made-up percentages).',
@@ -20,6 +20,10 @@ const Map<String, Map<String, String>> _sup = {
     'en': 'Unknown (not reported by the printer)',
   },
   'tray': {'ar': 'الدرج', 'en': 'Tray'},
+  'trayNameNotReported': {
+    'ar': 'لم تُبلّغ الطابعة باسم لهذا الدرج',
+    'en': 'The printer reported no name for this tray',
+  },
   'mediaName': {'ar': 'الورق', 'en': 'Paper'},
   'mediaType': {'ar': 'نوع الورق', 'en': 'Paper type'},
   'outputTitle': {'ar': 'صواني الإخراج', 'en': 'Output trays'},
@@ -30,6 +34,13 @@ const Map<String, Map<String, String>> _sup = {
   'outUNKNOWN': {'ar': 'غير معروف', 'en': 'Unknown'},
   'outNOT_REPORTED': {'ar': 'لم تُبلّغ الطابعة', 'en': 'Not reported by the printer'},
   'freeSpace': {'ar': 'مساحة فارغة', 'en': 'Free space'},
+  'levelLabel': {'ar': 'المستوى المُبلَّغ', 'en': 'Reported level'},
+  'levelLabelPlain': {'ar': 'المستوى', 'en': 'Level'},
+  'levelNotReported': {
+    'ar': 'غير مبلَّغ (لم تُبلّغ الطابعة)',
+    'en': 'Not reported (the printer did not send it)',
+  },
+  'protocolLabel': {'ar': 'بروتوكول القراءة', 'en': 'Read via'},
   'K': {'ar': 'أسود', 'en': 'Black'},
   'C': {'ar': 'سماوي', 'en': 'Cyan'},
   'M': {'ar': 'أرجواني', 'en': 'Magenta'},

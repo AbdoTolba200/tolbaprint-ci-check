@@ -21,6 +21,7 @@ import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
 import '../widgets/confirm_sheet.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/section_card.dart';
 import '../widgets/motion.dart';
 import '../widgets/premium_widgets.dart';
 import '../widgets/recovery_entry.dart';
@@ -28,6 +29,7 @@ import '../widgets/pill_selector.dart';
 import '../widgets/retry_flow.dart';
 import '../widgets/section_header.dart';
 import '../widgets/status_badge.dart';
+import '../widgets/text_column_row.dart';
 import '../widgets/banner.dart';
 import 'print_flow_shared.dart';
 
@@ -75,6 +77,10 @@ class _JobHistoryScreenState extends State<JobHistoryScreen> {
   /// trip is in flight, every mutating action is disabled (no double fires,
   /// no interleaved confirm sheets).
   bool _busyAction = false;
+
+  /// Whether the folded search/filter block above the history is open.
+  /// Closed by default so the jobs, not chrome, fill the first screen.
+  bool _filtersOpen = false;
 
   @override
   void dispose() {
@@ -415,6 +421,128 @@ class _JobHistoryScreenState extends State<JobHistoryScreen> {
     }
   }
 
+
+  /// Search, the status/printer/type/date filters and the sort, as one block:
+  /// shown open when the history is empty, folded behind a single control when
+  /// it is not, so the jobs lead the screen instead of the chrome.
+  List<Widget> _filterWidgets(
+    String locale,
+    List<String> printerChoices,
+    List<String> typeChoices,
+  ) {
+    return <Widget>[
+            TextField(
+              controller: _searchController,
+              onChanged: _onSearchChanged,
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.search_rounded),
+                hintText: pfs(locale, 'historySearchHint'),
+                suffixIcon: _searchController.text.isEmpty
+                    ? null
+                    : IconButton(tooltip: a11yLabel(context, 'clear'), 
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                        onPressed: () {
+                          _searchController.clear();
+                          setState(() => _searchQuery = '');
+                        },
+                      ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            PillSelector<_JobFilter>(
+              key: const Key('history-filter-pills'),
+              value: _filter,
+              onSelected: (f) => setState(() => _filter = f),
+              items: [
+                PillSelectorItem(value: _JobFilter.all, label: pfs(locale, 'historyFilterAll')),
+                PillSelectorItem(value: _JobFilter.active, label: pfs(locale, 'historyFilterActive')),
+                PillSelectorItem(value: _JobFilter.completed, label: pfs(locale, 'historyFilterCompleted')),
+                PillSelectorItem(value: _JobFilter.failed, label: pfs(locale, 'historyFilterFailed')),
+                PillSelectorItem(value: _JobFilter.cancelled, label: pfs(locale, 'historyFilterCancelled')),
+              ],
+            ),
+            const SizedBox(height: 12),
+            // 50.65: filter by printer and by document type, using only the values the history actually holds.
+            PillSelector<String>(
+              key: const Key('history-filter-printer'),
+              value: _historyFilter.printer,
+              onSelected: (printer) => setState(
+                () => _historyFilter = _historyFilter.copyWith(printer: printer),
+              ),
+              items: [
+                PillSelectorItem(
+                  value: '',
+                  label: locale == 'ar' ? 'كل الطابعات' : 'All printers',
+                ),
+                for (final String name in printerChoices)
+                  PillSelectorItem(value: name, label: name, bidi: true),
+              ],
+            ),
+            const SizedBox(height: 12),
+            PillSelector<String>(
+              key: const Key('history-filter-doctype'),
+              value: _historyFilter.fileType,
+              onSelected: (type) => setState(
+                () => _historyFilter = _historyFilter.copyWith(fileType: type),
+              ),
+              items: [
+                PillSelectorItem(
+                  value: '',
+                  label: locale == 'ar' ? 'كل الأنواع' : 'All types',
+                ),
+                for (final String type in typeChoices)
+                  PillSelectorItem(value: type, label: type, bidi: true),
+              ],
+            ),
+            const SizedBox(height: 12),
+            // 50.65: the date filter. An unknown date is not counted as recent; see job_history_filter.dart.
+            PillSelector<JobDateRange>(
+              key: const Key('history-filter-date'),
+              value: _historyFilter.dateRange,
+              onSelected: (range) => setState(
+                () => _historyFilter = _historyFilter.copyWith(dateRange: range),
+              ),
+              items: [
+                PillSelectorItem(
+                  value: JobDateRange.any,
+                  label: locale == 'ar' ? 'كل التواريخ' : 'Any date',
+                ),
+                PillSelectorItem(
+                  value: JobDateRange.today,
+                  label: locale == 'ar' ? 'اليوم' : 'Today',
+                ),
+                PillSelectorItem(
+                  value: JobDateRange.last7Days,
+                  label: locale == 'ar' ? 'آخر ٧ أيام' : 'Last 7 days',
+                ),
+                PillSelectorItem(
+                  value: JobDateRange.last30Days,
+                  label: locale == 'ar' ? 'آخر ٣٠ يومًا' : 'Last 30 days',
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            PillSelector<_JobSort>(
+              value: _sort,
+              onSelected: (s) => setState(() => _sort = s),
+              items: [
+                PillSelectorItem(value: _JobSort.recent, label: pfs(locale, 'historySortRecent')),
+                PillSelectorItem(value: _JobSort.status, label: pfs(locale, 'historySortStatus')),
+              ],
+            ),
+    ];
+  }
+
+  /// How many filters are narrowing the list right now, so the folded control
+  /// can say it rather than making the user open it to find out.
+  int get _activeFilterCount => <bool>[
+        _filter != _JobFilter.all,
+        _searchQuery.isNotEmpty,
+        _historyFilter.printer.isNotEmpty,
+        _historyFilter.fileType.isNotEmpty,
+        _historyFilter.dateRange != JobDateRange.any,
+      ].where((on) => on).length;
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -591,106 +719,52 @@ Padding(
               ),
               RecoveryEntryCard(bridge: widget.bridge),
               _PrintPlansLoader(bridge: widget.bridge, localeName: l10n.localeName),
-              const SizedBox(height: 16),
-              TextField(
-                controller: _searchController,
-                onChanged: _onSearchChanged,
-                decoration: InputDecoration(
-                  prefixIcon: const Icon(Icons.search_rounded),
-                  hintText: pfs(locale, 'historySearchHint'),
-                  suffixIcon: _searchController.text.isEmpty
+              if (hasAnyJobs) ...[
+                const SizedBox(height: 16),
+                // The jobs are what this screen is for, so they lead. Search and
+                // the four filter rows fold behind one control above them instead
+                // of pushing every job below the first screen.
+                SectionCard(
+                  key: const Key('history-filters'),
+                  padding: const EdgeInsetsDirectional.fromSTEB(
+                      TolbaSpacing.lg, TolbaSpacing.sm, TolbaSpacing.sm, TolbaSpacing.sm),
+                  title: pfs(locale, 'historyFiltersToggle'),
+                  subtitle: _activeFilterCount == 0
                       ? null
-                      : IconButton(tooltip: a11yLabel(context, 'clear'), 
-                          icon: const Icon(Icons.close_rounded, size: 18),
-                          onPressed: () {
-                            _searchController.clear();
-                            setState(() => _searchQuery = '');
-                          },
-                        ),
+                      : pfs(locale, 'historyFiltersActive').replaceFirst(
+                          '{n}',
+                          applyNumerals(
+                              '$_activeFilterCount', widget.bridge.numerals.value)),
+                  trailing: IconButton(
+                    key: const Key('history-filters-toggle'),
+                    tooltip: pfs(locale, 'historyFiltersToggle'),
+                    onPressed: () => setState(() => _filtersOpen = !_filtersOpen),
+                    icon: AnimatedRotation(
+                      turns: _filtersOpen ? 0.5 : 0,
+                      duration: TolbaMotion.of(context, TolbaMotion.fast),
+                      curve: TolbaMotion.emphasized,
+                      child: const Icon(Icons.expand_more_rounded),
+                    ),
+                  ),
+                  child: AnimatedSize(
+                    duration: TolbaMotion.of(context, TolbaMotion.fast),
+                    curve: TolbaMotion.emphasized,
+                    alignment: Alignment.topCenter,
+                    child: !_filtersOpen
+                        ? const SizedBox(width: double.infinity, height: 0)
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              const SizedBox(height: TolbaSpacing.md),
+                              ..._filterWidgets(locale, printerChoices, typeChoices),
+                            ],
+                          ),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              PillSelector<_JobFilter>(
-                key: const Key('history-filter-pills'),
-                value: _filter,
-                onSelected: (f) => setState(() => _filter = f),
-                items: [
-                  PillSelectorItem(value: _JobFilter.all, label: pfs(locale, 'historyFilterAll')),
-                  PillSelectorItem(value: _JobFilter.active, label: pfs(locale, 'historyFilterActive')),
-                  PillSelectorItem(value: _JobFilter.completed, label: pfs(locale, 'historyFilterCompleted')),
-                  PillSelectorItem(value: _JobFilter.failed, label: pfs(locale, 'historyFilterFailed')),
-                  PillSelectorItem(value: _JobFilter.cancelled, label: pfs(locale, 'historyFilterCancelled')),
-                ],
-              ),
-              const SizedBox(height: 12),
-              // 50.65: filter by printer and by document type, using only the values the history actually holds.
-              PillSelector<String>(
-                key: const Key('history-filter-printer'),
-                value: _historyFilter.printer,
-                onSelected: (printer) => setState(
-                  () => _historyFilter = _historyFilter.copyWith(printer: printer),
-                ),
-                items: [
-                  PillSelectorItem(
-                    value: '',
-                    label: locale == 'ar' ? 'كل الطابعات' : 'All printers',
-                  ),
-                  for (final String name in printerChoices)
-                    PillSelectorItem(value: name, label: name, bidi: true),
-                ],
-              ),
-              const SizedBox(height: 12),
-              PillSelector<String>(
-                key: const Key('history-filter-doctype'),
-                value: _historyFilter.fileType,
-                onSelected: (type) => setState(
-                  () => _historyFilter = _historyFilter.copyWith(fileType: type),
-                ),
-                items: [
-                  PillSelectorItem(
-                    value: '',
-                    label: locale == 'ar' ? 'كل الأنواع' : 'All types',
-                  ),
-                  for (final String type in typeChoices)
-                    PillSelectorItem(value: type, label: type, bidi: true),
-                ],
-              ),
-              const SizedBox(height: 12),
-              // 50.65: the date filter. An unknown date is not counted as recent; see job_history_filter.dart.
-              PillSelector<JobDateRange>(
-                key: const Key('history-filter-date'),
-                value: _historyFilter.dateRange,
-                onSelected: (range) => setState(
-                  () => _historyFilter = _historyFilter.copyWith(dateRange: range),
-                ),
-                items: [
-                  PillSelectorItem(
-                    value: JobDateRange.any,
-                    label: locale == 'ar' ? 'كل التواريخ' : 'Any date',
-                  ),
-                  PillSelectorItem(
-                    value: JobDateRange.today,
-                    label: locale == 'ar' ? 'اليوم' : 'Today',
-                  ),
-                  PillSelectorItem(
-                    value: JobDateRange.last7Days,
-                    label: locale == 'ar' ? 'آخر ٧ أيام' : 'Last 7 days',
-                  ),
-                  PillSelectorItem(
-                    value: JobDateRange.last30Days,
-                    label: locale == 'ar' ? 'آخر ٣٠ يومًا' : 'Last 30 days',
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              PillSelector<_JobSort>(
-                value: _sort,
-                onSelected: (s) => setState(() => _sort = s),
-                items: [
-                  PillSelectorItem(value: _JobSort.recent, label: pfs(locale, 'historySortRecent')),
-                  PillSelectorItem(value: _JobSort.status, label: pfs(locale, 'historySortStatus')),
-                ],
-              ),
+              ] else ...[
+                const SizedBox(height: 16),
+                ..._filterWidgets(locale, printerChoices, typeChoices),
+              ],
               const SizedBox(height: 20),
               if ((_error ?? '').isNotEmpty) ...[
                 InlineBanner(
@@ -805,19 +879,149 @@ class _HistoryJobCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // The badge column is sized by its chip, so it has to be told what the row has
-            // left after the thumbnail and the gap. A flat cap was wrong at both ends: 170
-            // overflowed a 230-wide card by 20, and 140 would clip the badge on the 411dp
-            // phone he actually holds. The constraint is the row's own width, so the column
-            // sizes to its content when there is room and wraps when there is not. Flexible
-            // was tried too and made it worse (38 and 78 over): the text column is Expanded,
-            // and two flex children split the free space instead of handing this column the
-            // remainder.
+            // His layout puts the badge column beside the text. That works
+            // until the chip is long enough to leave the printer name less room
+            // than its longest word needs, and then the name breaks one
+            // character per line. So the row measures both first: while the
+            // badge column and the name's floor both fit, they sit side by side;
+            // when they do not, the badge column moves under the text at full
+            // width, which is the same design with the row given more lines
+            // instead of the words given less room.
             LayoutBuilder(builder: (context, row) {
-              final badgeMax = math.max(0.0, row.maxWidth - JobThumbnail.width - 16);
-              return Row(
+              final available = row.maxWidth - JobThumbnail.width - 16;
+              final textColumn = Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  BidiText(
+                    job.documentName,
+                    style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 4),
+                  BidiText(
+                    job.printerName,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  if (job.createdAtText.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      applyNumerals(job.createdAtText, numerals),
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
+                      ),
+                    ),
+                  ],
+                ],
+              );
+              final badgeColumn = Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  StatusBadge(label: statusLabel, variant: badgeVariant, dense: true),
+                  // 50.65: the short explanation, only for the unconfirmed state. It says why this is neither a
+                  // success nor a failure, and what to do before printing again.
+                  if (jobStatusIsUncertain(job.status)) ...[
+                    const SizedBox(height: 6),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 180),
+                      child: Text(
+                        jobUncertainExplanation(l10n.localeName),
+                        textAlign: TextAlign.end,
+                        style: TextStyle(
+                          fontSize: 11,
+                          height: 1.4,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.8),
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (_truthfulChipLabel(l10n, job) != null) ...[
+                    const SizedBox(height: 6),
+                    Builder(
+                      builder: (context) {
+                        final confirmed = job.statusSource.toUpperCase() == 'PRINTER';
+                        final chipColor = confirmed
+                            ? TolbaColors.primary
+                            : Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.6);
+                        return Container(
+                          key: const Key('job-chip'),
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: chipColor.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(100),
+                          ),
+                          child: Text(
+                            _truthfulChipLabel(l10n, job)!,
+                            style: TextStyle(color: chipColor, fontWeight: FontWeight.bold, fontSize: 10),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ],
+              );
+
+              final badgeWidth = math.max(
+                textLineWidth(
+                  context,
+                  statusLabel,
+                  const TextStyle(fontWeight: FontWeight.w700, fontSize: 11),
+                  horizontalPadding: 16,
+                ),
+                textLineWidth(
+                  context,
+                  _truthfulChipLabel(l10n, job) ?? '',
+                  const TextStyle(fontWeight: FontWeight.bold, fontSize: 10),
+                  horizontalPadding: 16,
+                ),
+              );
+              // The floor is what the printer name's longest word needs, so the
+              // name wraps between words rather than inside one.
+              final nameFloor = math.min(
+                longestWordWidth(
+                  context,
+                  job.printerName,
+                  TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                available * 0.5,
+              );
+              final sideBySide = available - 12 - nameFloor >= badgeWidth;
+
+              if (!sideBySide) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        JobThumbnail(
+                          key: Key('history-thumb-${job.id}'),
+                          thumbnail: job.thumbnail,
+                          unreadable: job.thumbnailUnreadable,
+                          notLoaded: job.thumbnailNotLoaded,
+                          localeName: l10n.localeName,
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(child: textColumn),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Align(alignment: AlignmentDirectional.centerEnd, child: badgeColumn),
+                  ],
+                );
+              }
+
+              return TextColumnRow(
+                leading: [
                   JobThumbnail(
                     key: Key('history-thumb-${job.id}'),
                     thumbnail: job.thumbnail,
@@ -825,93 +1029,13 @@ class _HistoryJobCard extends StatelessWidget {
                     notLoaded: job.thumbnailNotLoaded,
                     localeName: l10n.localeName,
                   ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        BidiText(
-                          job.documentName,
-                          style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        const SizedBox(height: 4),
-                        BidiText(
-                          job.printerName,
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        if (job.createdAtText.isNotEmpty) ...[
-                          const SizedBox(height: 2),
-                          Text(
-                            applyNumerals(job.createdAtText, numerals),
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: badgeMax),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        StatusBadge(label: statusLabel, variant: badgeVariant, dense: true),
-                    // 50.65: the short explanation, only for the unconfirmed state. It says why this is neither a
-                    // success nor a failure, and what to do before printing again.
-                    if (jobStatusIsUncertain(job.status)) ...[
-                      const SizedBox(height: 6),
-                      SizedBox(
-                        width: 180,
-                        child: Text(
-                          jobUncertainExplanation(l10n.localeName),
-                          textAlign: TextAlign.end,
-                          style: TextStyle(
-                            fontSize: 11,
-                            height: 1.4,
-                            color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.8),
-                          ),
-                        ),
-                      ),
-                    ],
-                        if (_truthfulChipLabel(l10n, job) != null) ...[
-                          const SizedBox(height: 6),
-                          Builder(
-                            builder: (context) {
-                              final confirmed = job.statusSource.toUpperCase() == 'PRINTER';
-                              final chipColor = confirmed
-                                  ? TolbaColors.primary
-                                  : Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.6);
-                              return Container(
-                                key: const Key('job-chip'),
-                                // One source of truth for how wide this may be: what the
-                                // row has left after the thumbnail and the gap.
-                                constraints: BoxConstraints(maxWidth: badgeMax),
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: chipColor.withValues(alpha: 0.12),
-                                  borderRadius: BorderRadius.circular(100),
-                                ),
-                                child: Text(
-                                  _truthfulChipLabel(l10n, job)!,
-                                  style: TextStyle(
-                                      color: chipColor, fontWeight: FontWeight.bold, fontSize: 10),
-                                ),
-                              );
-                            },
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
                 ],
+                leadingWidth: JobThumbnail.width,
+                gap: 16,
+                trailingGap: 12,
+                minTextWidth: nameFloor,
+                text: textColumn,
+                trailing: [badgeColumn],
               );
             }),
             // Progress only for genuinely active jobs.

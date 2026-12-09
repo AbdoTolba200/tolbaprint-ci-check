@@ -604,6 +604,10 @@ void main() {
         Scaffold(body: DiscoveryResultsScreen(bridge: bridge, setSection: (_) {})),
         'ar'));
     await tester.pump(const Duration(milliseconds: 700));
+    // The filter pills sit inside the folded filter control now; open it before
+    // tapping them, the assertions themselves are unchanged.
+    await tester.tap(find.byKey(const Key('discovery-filters-toggle')));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('غير متصلة'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));

@@ -16,7 +16,8 @@ import '../widgets/diagnostic_row.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/photo_source_label.dart';
 import '../widgets/live_status_line.dart';
-import '../widgets/printer_card.dart' show PrinterVisual, kPrinterImageAspect;
+import '../widgets/printer_card.dart'
+    show PrinterVisual, kPrinterImageAspect, connectionFacetLabel;
 import '../widgets/printer_credentials_card.dart';
 import '../widgets/printer_visual_panel.dart';
 import 'camera_error_flow_screen.dart';
@@ -576,12 +577,9 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
-              bottom: TabBar(
-                isScrollable: true,
-                tabAlignment: TabAlignment.start,
-                indicatorWeight: 3,
-                labelStyle:
-                    const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+              bottom: PreferredSize(
+                preferredSize: const Size.fromHeight(kTextTabBarHeight),
+                child: _FadeTabBar(
                 tabs: [
                   Tab(text: PviStrings.of(context, 'tabOverview')),
                   Tab(text: PviStrings.of(context, 'tabSupplies')),
@@ -589,6 +587,7 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
                   Tab(text: PviStrings.of(context, 'tabDiagnostics')),
                   Tab(text: PviStrings.of(context, 'tabJobs')),
                 ],
+                ),
               ),
             ),
             body: Column(
@@ -724,19 +723,10 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
                           .titleMedium
                           ?.copyWith(fontWeight: FontWeight.w900),
                     ),
-                    if ([printer.vendor, printer.model]
-                        .where((e) => e.isNotEmpty)
-                        .isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        [printer.vendor, printer.model]
-                            .where((e) => e.isNotEmpty)
-                            .join(' • '),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ],
+                    // No vendor/model line: the card title and the app bar
+                    // already state the name, and a card does not repeat a name
+                    // the surface above it has already given.
+
                     const SizedBox(height: 6),
                     Wrap(
                       spacing: 6,
@@ -769,7 +759,11 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
               // Expanded: the line wraps on a narrow screen instead of overflowing the row.
               Expanded(
                 child: BidiText(
-                  '${printer.connectionKind} • ${PviStrings.of(context, 'lastUpdate')}: $lastUpdate',
+                  // The connection as a word, not as the host's key, and no
+                  // separator glyph: the two facts are separated by a space
+                  // because the font has no bullet.
+                  '${connectionFacetLabel(context, printer.connectionKind)} '
+                  '${PviStrings.of(context, 'lastUpdate')}: $lastUpdate',
                   style: Theme.of(context).textTheme.labelSmall,
                 ),
               ),
@@ -903,6 +897,97 @@ class _DetailsBundle {
 
 /// Overview = the visual intelligence canvas + component list + channel/tray
 /// sections (all rendered by [PrinterVisualPanel]).
+/// The five tabs do not fit a phone at 1.0, so the strip scrolls. A tab sliced
+/// in half at the edge reads as a drawing fault, so the edge that still has tabs
+/// behind it fades instead. Which edges fade comes from the strip's own scroll
+/// metrics, so a strip that fits shows no fade at all.
+class _FadeTabBar extends StatefulWidget {
+  const _FadeTabBar({required this.tabs});
+
+  final List<Widget> tabs;
+
+  @override
+  State<_FadeTabBar> createState() => _FadeTabBarState();
+}
+
+class _FadeTabBarState extends State<_FadeTabBar> {
+  ScrollMetrics? _metrics;
+
+  void _remember(ScrollMetrics metrics) {
+    if (!mounted) return;
+    final last = _metrics;
+    if (last != null &&
+        last.pixels == metrics.pixels &&
+        last.maxScrollExtent == metrics.maxScrollExtent) {
+      return;
+    }
+    // Metrics arrive during layout, so the repaint waits for the next frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _metrics = metrics);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final strip = TabBar(
+      isScrollable: true,
+      tabAlignment: TabAlignment.start,
+      indicatorWeight: 3,
+      labelStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+      tabs: widget.tabs,
+    );
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (n) {
+        _remember(n.metrics);
+        return false;
+      },
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (n) {
+          _remember(n.metrics);
+          return false;
+        },
+        child: _faded(strip),
+      ),
+    );
+  }
+
+  Widget _faded(Widget strip) {
+    final metrics = _metrics;
+    if (metrics == null || metrics.maxScrollExtent <= 0.5) return strip;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final atStart = metrics.pixels <= 0.5;
+    final atEnd = metrics.pixels >= metrics.maxScrollExtent - 0.5;
+    // The strip begins at the right edge in Arabic, so the side that can hide a
+    // tab is not the same physical side.
+    final fadeRight = rtl ? !atStart : !atEnd;
+    final fadeLeft = rtl ? !atEnd : !atStart;
+    if (!fadeLeft && !fadeRight) return strip;
+    const clear = Color(0x00000000);
+    const solid = Color(0xFF000000);
+    // A fixed 24dp fade, so it reads the same at 1.0 and at 1.6 instead of
+    // shrinking to a few pixels on a wide strip.
+    const fadeWidth = 24.0;
+    return ShaderMask(
+      blendMode: BlendMode.dstIn,
+      shaderCallback: (rect) {
+        final edge = (fadeWidth / rect.width).clamp(0.0, 0.5);
+        return LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [
+            fadeLeft ? clear : solid,
+            solid,
+            solid,
+            fadeRight ? clear : solid,
+          ],
+          stops: [0.0, edge, 1 - edge, 1.0],
+        ).createShader(rect);
+      },
+      child: strip,
+    );
+  }
+}
+
 class _OverviewTab extends StatelessWidget {
   const _OverviewTab({required this.bridge, required this.printer, required this.profile, required this.modelMatcher});
 

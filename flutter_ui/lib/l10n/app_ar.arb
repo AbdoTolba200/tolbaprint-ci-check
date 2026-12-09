@@ -736,10 +736,10 @@
       }
     }
   },
-  "visualFallbackArt": "رسم تمثيلي عام — لم تتوفر صورة مطابقة للموديل",
+  "visualFallbackArt": "رسم توضيحي للموديل",
   "suppliesInkTitle": "الحبر والتونر",
   "suppliesTraysTitle": "الأدراج والورق",
-  "suppliesDeferredTitle": "حالات مرتجلة",
+  "suppliesDeferredTitle": "حالات مستنتجة من قراءات الطابعة",
   "suppliesTonerStatus": "حالة التونر",
   "suppliesPaperStatus": "حالة الورق",
   "suppliesInkUnknownNote": "لم تُبلّغ الطابعة عن مستويات الحبر (Unknown — لا نسب مختلقة).",

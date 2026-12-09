@@ -71,6 +71,11 @@ void main() {
       home: Scaffold(body: JobHistoryScreen(bridge: b, setSection: (_) {})),
     ));
     await t.pumpAndSettle();
+
+    // The filter pills sit inside the folded filter control now; open it so the
+    // screen matches the state these assertions were written against.
+    await t.tap(find.byKey(const Key('history-filters-toggle')));
+    await t.pumpAndSettle();
     int docs() => find.textContaining('Doc ').evaluate().length;
     expect(docs(), 3);
 

@@ -25,6 +25,8 @@ class PrintersClusterStrings {
     final ar = _isAr(context);
     return switch (key) {
       'favoriteAdded' => ar ? 'أُضيفت إلى المفضلة' : 'Added to favorites',
+      'filtersToggle' => ar ? 'البحث والفلاتر' : 'Search and filters',
+      'filtersActive' => ar ? '{n} فلاتر مطبقة' : '{n} filters on',
       'favoriteRemoved' => ar ? 'أُزيلت من المفضلة' : 'Removed from favorites',
       'defaultPrinterSet' => ar ? 'تم تعيين الطابعة الافتراضية' : 'Default printer set',
       'printerDeleted' => ar ? 'تم حذف الطابعة' : 'Printer deleted',
@@ -39,6 +41,13 @@ class PrintersClusterStrings {
       'scanComplete' => ar ? 'اكتملت دورة الاكتشاف.' : 'Discovery cycle finished.',
       'scanStopRequested' => ar ? 'تم إرسال طلب إيقاف الفحص.' : 'Stop request sent.',
       'filterManufacturer' => ar ? 'الشركة المصنعة' : 'Manufacturer',
+      // The connection facet's values are host enum keys. They are shown as
+      // words, never as the key: "usb" and "network" are not a user's language.
+      'connNetwork' => ar ? 'شبكة' : 'Network',
+      'connWifi' => ar ? 'شبكة لاسلكية' : 'Wi-Fi',
+      'connUsb' => 'USB',
+      'connBluetooth' => ar ? 'بلوتوث' : 'Bluetooth',
+      'connUnknown' => ar ? 'غير معروف' : 'Unknown',
       'filterConnection' => ar ? 'نوع الاتصال' : 'Connection',
       'savedEmptyFavoritesBody' => ar
           ? 'اضغط نجمة أي طابعة (أو قائمتها) لإضافتها إلى المفضلة.'
@@ -325,6 +334,31 @@ class PrinterCardActions {
   }
 }
 
+/// A connection facet value as the user reads it. Unknown kinds are titled
+/// rather than shown as the raw key.
+String connectionFacetLabel(BuildContext context, String kind) {
+  final k = kind.trim().toLowerCase();
+  final key = switch (k) {
+    'network' || 'lan' || 'ethernet' => 'connNetwork',
+    'wifi' || 'wireless' => 'connWifi',
+    'usb' => 'connUsb',
+    'bluetooth' => 'connBluetooth',
+    _ => 'connUnknown',
+  };
+  return PrintersClusterStrings.of(context, key);
+}
+
+/// The fact under a printer's name: its address when the host reported one,
+/// or the connection when that is all it knows. Empty when the host reported
+/// neither, and then the line is not drawn at all.
+String _whereLine(PrinterSummaryVm printer) {
+  final ip = printer.ipAddress.trim();
+  if (ip.isNotEmpty) return ip;
+  final kind = printer.connectionKind.trim().toLowerCase();
+  if (kind == 'usb') return 'USB';
+  return '';
+}
+
 class PrinterCard extends StatelessWidget {
   const PrinterCard({
     super.key,
@@ -396,18 +430,34 @@ class PrinterCard extends StatelessWidget {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    PrinterVisual(printer: printer),
-                    const SizedBox(width: 18),
+                    // His frame keeps the printer's picture beside the text (4:3),
+                    // so at compact width the frame shrinks rather than moving: the
+                    // text column needs the room for the name and the status label,
+                    // and a status cut to "حالة غير معرو…" is worse than a smaller
+                    // picture.
+                    PrinterVisual(
+                      printer: printer,
+                      size: MediaQuery.sizeOf(context).width < 400 ? 56 : 72,
+                    ),
+                    SizedBox(width: MediaQuery.sizeOf(context).width < 400 ? 14 : 18),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(
+                            // Top-aligned, so the favourite star sits on the
+                            // name's first line rather than floating beside the
+                            // gap between two.
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Expanded(
                                 child: BidiText(
                                   printer.displayName,
-                                  maxLines: 1,
+                                  // A printer's name is its identity: it gets a
+                                  // second line rather than being cut to "HP Smart
+                                  // Ta…" in the one place the user looks first. The
+                                  // second line is only taken when the name needs it.
+                                  maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                   style: Theme.of(context).textTheme.titleLarge?.copyWith(
                                         fontWeight: FontWeight.w900,
@@ -437,29 +487,38 @@ class PrinterCard extends StatelessWidget {
                                       : Theme.of(context).colorScheme.outline,
                                 ),
                               ),
-                              if (printer.isDefault) ...[
-                                const SizedBox(width: 6),
-                                _DefaultChip(label: l10n.filterDefault),
-                              ],
+                              // The default flag lives in the badge row below, not
+                              // next to the name: on a narrow card the fixed-width
+                              // chip left the name three characters and still pushed
+                              // the row past its width.
                             ],
                           ),
-                          const SizedBox(height: 4),
-                          BidiText(
-                            [printer.vendor, printer.model].where((e) => e.isNotEmpty).join(' • '),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                                ),
-                          ),
+                          if (_whereLine(printer).isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            // The title already names the model, so this line
+                            // carries what the title cannot: where the printer
+                            // is. It used to repeat brand and model joined by a
+                            // bullet the font has no glyph for, which rendered
+                            // as a solid square and told the user nothing.
+                            BidiText(
+                              _whereLine(printer),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                  ),
+                            ),
+                          ],
                           PrinterNoteLine(note: printer.notes, localeName: l10n.localeName),
                           const SizedBox(height: 12),
                           Wrap(
                             spacing: 8,
                             runSpacing: 8,
                             children: [
+                              if (printer.isDefault)
+                                _DefaultChip(label: l10n.filterDefault),
                               StatusBadge(
-                                label: _friendlyReadiness(l10n, printer.readinessState),
+                                label: _statusLabel(l10n),
                                 variant: _onlineVariant,
                               ),
                               if (!simple) ...[
@@ -587,6 +646,29 @@ class PrinterCard extends StatelessWidget {
   String _friendlyReadiness(AppLocalizations l10n, String raw) =>
       printerReadinessLabel(l10n, raw);
 
+  /// The status pill's word and its colour come from ONE field: the online
+  /// state the app was actually told. Readiness only refines what a printer
+  /// known to be online can do right now. Before this, the word came from
+  /// readiness and the colour from the online state, so a printer reported
+  /// offline was drawn red under the word "unknown" — the card claimed a state
+  /// the app never observed.
+  String _statusLabel(AppLocalizations l10n) {
+    final state = printer.onlineState.toUpperCase();
+    if (state == 'ONLINE' || state == 'READY') {
+      return _friendlyReadiness(l10n, printer.readinessState);
+    }
+    if (state.contains('OFFLINE') || state.contains('UNREACHABLE')) {
+      return l10n.pcStatusUnavailable;
+    }
+    if (state.contains('ERROR') || state.contains('FAILED')) {
+      return l10n.pcStatusNeedsAttention;
+    }
+    if (state.contains('BUSY') || state.contains('PRINTING')) {
+      return l10n.pcStatusBusy;
+    }
+    return l10n.liveStatusUnknown;
+  }
+
 }
 
 /// Small filled pin chip for the default printer — distinct from StatusBadge
@@ -609,12 +691,16 @@ class _DefaultChip extends StatelessWidget {
         children: [
           const Icon(Icons.push_pin_rounded, size: 12, color: TolbaColors.primary),
           const SizedBox(width: 4),
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 10.5,
-              fontWeight: FontWeight.w800,
-              color: TolbaColors.primary,
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w800,
+                color: TolbaColors.primary,
+              ),
             ),
           ),
         ],

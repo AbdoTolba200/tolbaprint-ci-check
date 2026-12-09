@@ -51,6 +51,9 @@ void main() {
       home: Scaffold(body: DiscoveryResultsScreen(bridge: b, setSection: (_) {})),
     ));
     await t.pumpAndSettle();
+    // The status pills sit inside the folded filter card now; open it first.
+    await t.tap(find.byKey(const Key('discovery-filters-toggle')));
+    await t.pumpAndSettle();
     await t.tap(find.text(label));
     await t.pumpAndSettle();
   }
