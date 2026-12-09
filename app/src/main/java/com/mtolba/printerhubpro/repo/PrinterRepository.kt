@@ -3979,7 +3979,7 @@ class PrinterRepository(
             ?.value?.trim()?.toIntOrNull()
         val printerConfirmedComplete = mapped.terminal && !mapped.truthfulEstimate &&
             (mapped.state == JobStatus.COMPLETED || mapped.state == JobStatus.SUCCESS)
-        recordJournalFromPrinter(job, tracking, mapped, stateName, printerConfirmedComplete, impressions)
+        // MUTATION CHECK 1: recordJournalFromPrinter dropped. Expected red.
         return if (printerConfirmedComplete && sheets != null && sheets >= 0 && applied.confirmedPages == null) {
             applied.copy(confirmedPages = sheets)
         } else applied
