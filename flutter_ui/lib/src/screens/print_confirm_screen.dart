@@ -147,6 +147,12 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
   // so the final state (cancelled, sent, failed) stays readable on screen.
   String? _holdId;
   String? _cardHoldId;
+
+  /// What the card on screen last reported. A job the engine says it SENT is with the printer, and a
+  /// Print button under that card is an invitation to send the same document a second time: gate run
+  /// 48313801172's printing and confirmed captures both still offered "Start printing". The journal's
+  /// own dedupe only covers a few seconds, so the screen is what has to keep the button away.
+  UndoHoldKind? _cardKind;
   PrintSetupVm? _holdSetup;
   String _holdPrinterId = '';
   // Set when the engine reported a job that may have printed (DISPATCH_FAILED or
@@ -1229,6 +1235,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
       _certStatus = null;
       // A card from the previous job describes that job, not this one.
       _cardHoldId = null;
+      _cardKind = null;
     });
     // PIN lifetime: the engine reads the PIN from its in-memory store at
     // DISPATCH, when the hold's timer fires, not inside submitPrintPlan.
@@ -1364,6 +1371,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
           _submitting = false;
           _holdId = holdId.isEmpty ? null : holdId;
           _cardHoldId = holdId.isEmpty ? null : holdId;
+          _cardKind = holdId.isEmpty ? null : UndoHoldKind.held;
           _holdSetup = setup;
           _holdPrinterId = printerId;
           if (holdId.isEmpty) {
@@ -1621,6 +1629,9 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
               printer != null &&
               !_submitting &&
               _holdId == null &&
+              // A job the engine already sent is with the printer. Sending the same document again
+              // behind it is the duplicate this screen must not offer; the card is dismissed first.
+              _cardKind != UndoHoldKind.dispatched &&
               (!_officeTextAsks || _officeTextAnswer != null);
           _publish(canSubmitNow);
 
@@ -2075,6 +2086,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                         // on screen. DISPATCHING does not come through here.
                         setState(() {
                           _holdId = null;
+                          _cardKind = kind;
                           // A state the app gave up asking about is not a safe
                           // state: the job may still be held, so Print comes back
                           // only behind the "I checked the printer" step.
@@ -2086,7 +2098,10 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                         if (!mounted) return;
                         setState(() => _needsPrinterAck = true);
                       },
-                      onDismiss: () => setState(() => _cardHoldId = null),
+                      onDismiss: () => setState(() {
+                        _cardHoldId = null;
+                        _cardKind = null;
+                      }),
                       refreshOn: widget.bridge.undoHoldFailure,
                     ),
                   ],
@@ -2221,7 +2236,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                     ),
                   ],
                   const SizedBox(height: 32),
-                  if (!widget.embedded)
+                  if (!widget.embedded && _cardKind != UndoHoldKind.dispatched)
                   Row(
                     children: [
                       Expanded(

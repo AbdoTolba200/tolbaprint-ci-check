@@ -251,7 +251,11 @@ void main() {
     holdState = 'DISPATCHED';
     await advance(tester, 3);
     expect(cardTitle(tester), undoHoldText('en', 'dispatchedTitle'));
-    expect(printButton(tester).onPressed, isNotNull);
+    // The job is with the printer. A Print button under this card would send the same document again,
+    // which is a duplicate page: gate run 48313801172's printing and confirmed captures both still
+    // offered it. It comes back when the card is dismissed.
+    expect(find.byKey(const Key('confirm-submit')), findsNothing,
+        reason: 'no second send while the card holds a job the printer already has');
     expect(find.byKey(const ValueKey('hold-window-5')), findsNothing,
         reason: 'the window choice is for the next send; under a card that reports this one it read as '
             'an undo promise for a job that had already left the app');
