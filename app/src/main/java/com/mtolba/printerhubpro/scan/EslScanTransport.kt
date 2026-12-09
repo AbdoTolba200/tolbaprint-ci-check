@@ -33,7 +33,7 @@ object EslScanTransport {
         val cleanHost = host.trim()
         if (cleanHost.isBlank()) return unavailable("HOST_MISSING")
         // Phase 1: eSCL runs over plain HTTP, so never send it beyond the local network.
-        if (!com.mtolba.printerhubpro.network.PrivateNetworkGuard.isPrivateLanHost(cleanHost)) {
+        if (!com.mtolba.printerhubpro.nativecore.RustNetBridge.isPrivateLanHost(cleanHost)) {
             return unavailable("HOST_NOT_ON_PRIVATE_NETWORK")
         }
         val safePort = port.coerceIn(1, 65535)
@@ -125,10 +125,10 @@ object EslScanTransport {
          */
         startedAtMs: Long = nowMs(),
         /**
-         * 16a14: the private-network check, injectable. Production always uses the real guard; the
+         * 16a14: the private-network check, injectable. Production asks the engine; the
          * transport tests run a fake scanner on loopback, which the guard now refuses on purpose.
          */
-        hostCheck: (String) -> Boolean = com.mtolba.printerhubpro.network.PrivateNetworkGuard::isPrivateLanHost,
+        hostCheck: (String) -> Boolean = com.mtolba.printerhubpro.nativecore.RustNetBridge::isPrivateLanHost,
         /**
          * 16a13: the per-page byte cap, or null for the one the plan implies. It is a parameter so the
          * SCAN_TOO_LARGE branch can be reached with a few kilobytes instead of a 32 MB page.
