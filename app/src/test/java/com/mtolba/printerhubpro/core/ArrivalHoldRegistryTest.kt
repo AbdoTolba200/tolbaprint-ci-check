@@ -205,7 +205,7 @@ class ArrivalHoldRegistryTest {
     }
 
     @Test
-    fun `expiry comes first: a matching network after the deadline is not a signal`() {
+    fun `expiry comes first, a matching network after the deadline is not a signal`() {
         val f = Fixture()
         val id = f.network(timeout = 60).holdId
         f.now += f.minutes(61)
