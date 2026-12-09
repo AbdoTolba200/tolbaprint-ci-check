@@ -57,14 +57,14 @@
 //!
 //! # The printer side is what answered, not what a page said
 //!
-//! §51.17 contradicts a non-printer identity with "the printer side". The Kotlin builds
-//! that side partly from `vendorTokens` (DiscoveryFingerprint.kt:527), vendor words found
-//! in any identity text, the page body included, so a page that says "HP" cleared a
-//! non-printer label - the same false positive doc 08 section 0 exists to stop. Doc 12
-//! step 3 requires the conclusion "a vendor token in a page cannot clear a label", so the
-//! tokens are not on the printer side here: the printer side is what answered. The tokens
-//! are still collected and still reported, so the word that was matched stays visible in
-//! the evidence; they just cannot outvote an identity the device stated about itself.
+//! §51.17 contradicts a non-printer identity with "the printer side". The Kotlin used to build
+//! that side partly from vendor words found in any identity text, the page body included, so a
+//! page that said "HP" cleared a non-printer label - the same false positive doc 08 section 0
+//! exists to stop. That Kotlin path is gone (4f8c79dd): the app hands the whole evaluation to
+//! this engine, and the printer side here is what answered. Doc 12 step 3 requires the conclusion
+//! "a vendor token in a page cannot clear a label", so the tokens are not on the printer side:
+//! they are still collected and still reported, so the word that was matched stays visible in the
+//! evidence, but they cannot outvote an identity the device stated about itself.
 
 use crate::discovery::adaptive_probe::AnswerContent;
 use regex::Regex;
@@ -1040,10 +1040,11 @@ pub fn evaluate(signals: &Signals) -> Verdict {
     if ssdp_type.contains("printer") {
         printer_side.push(format!("SSDP device type {}", take_chars(&ssdp_type, 40)));
     }
-    // DiscoveryFingerprint.kt:527 put every vendor word found in identity text on this
-    // side, the page body included, so a page that said "HP" cleared a non-printer label.
-    // A word in a page is not the device saying anything about itself: the printer side is
-    // what answered, and the tokens stay in the evidence list as tokens.
+    // What builds this side is an answer, and only an answer: IPP attributes, an LPD ack, a
+    // PJL greeting, a PJL INFO ID model, an mDNS printing type, an SSDP printer type. A vendor
+    // word found in identity text - the page body included - stays in the evidence list as a
+    // token and cannot land here. The Kotlin path that put it here is gone (4f8c79dd), so a
+    // page that said "HP" no longer clears a non-printer label.
     let strong_printer_evidence = !printer_side.is_empty();
 
     let mut contradictions: Vec<String> = Vec::new();
