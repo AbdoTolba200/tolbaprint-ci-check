@@ -179,6 +179,11 @@ fi
 # One token, no spaces: adb shell re-parses the command on the device, so a quoted name with a space
 # arrives split and "printer" becomes a stray argument (gate run 48148936995 saved it as "Runner").
 seed_printer_without_the_form seed "$SIM_HOST" "$SIM_PORT" IPP "$SEED_PRINTER_NAME"
+# 42.3: a direct print to a private printer is refused on a network the user has not confirmed, and the
+# engine's decision for this network is ASK_USER. Confirmed here through the app's own repository call,
+# as a person does on the settings screen. Seeded, not proven: the settings confirm button keeps its own
+# row, and without this the send dies at the wire with NETWORK_NOT_CONFIRMED (gate run 48227347229).
+confirm_network_without_the_form seed
 # The form's own two steps are gone from here: the printer exists and is the default, so probing it
 # through the form and saving it again would only re-test the form. Those rows stay where the printer
 # is typed in by hand - healthy, detail, no-media, answers-nothing - so the add path keeps its test

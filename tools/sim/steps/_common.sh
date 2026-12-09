@@ -906,6 +906,54 @@ screen, scrolled six times. am broadcast said: $(printf '%s' "$out" | tr '\n' ' 
 $(printf '%s' "$seedlog" | tr '\n' ' ' | cut -c1-300)"
 }
 
+confirm_network_without_the_form() {
+  # confirm_network_without_the_form <step>
+  #
+  # Spec 42.3: a direct print to a private printer on a network the user has not confirmed is refused,
+  # and the engine's decision for the emulator's network is ASK_USER. Gate run 48227347229 reached the
+  # wire and was refused there (NETWORK_NOT_CONFIRMED), so the scenario needs the answer a person gives
+  # on the settings screen. This gives it through the app's own repository call - the same
+  # PrinterRepository.confirmTrustedNetwork the settings confirm action makes, with the id the app
+  # itself reports for the network it is on - from a debug-only receiver. The settings screen's confirm
+  # button keeps its own row; nothing here proves it.
+  #
+  # An explicit component, like the printer seed: an implicit broadcast is dropped silently on API 34.
+  # The receiver's own line is asserted here, so a confirmation that never landed fails here rather
+  # than at the send, where it would read as an app defect.
+  local step="$1" out log
+  out=$(adb shell am broadcast -n com.mtolba.printerhubpro/.dev.ConfirmNetworkReceiver \
+      -a com.mtolba.printerhubpro.CONFIRM_NETWORK 2>&1 || true)
+  printf '%s\n' "am broadcast: $(printf '%s' "$out" | tr '\n' ' ')" > "$ARTIFACTS/network-broadcast.txt"
+  case "$out" in
+    *"Broadcast completed"*) ;;
+    *)
+      fail "$step" "the network-confirmation broadcast did not complete: am broadcast said \"$(printf '%s' "$out" | tr '\n' ' ')\""
+      return 1
+      ;;
+  esac
+  sleep 3
+  log=$(adb logcat -d -s ConfirmNetwork:V 2>/dev/null | tail -5 | tr -d '\r')
+  printf '%s\n' "ConfirmNetwork logcat:" >> "$ARTIFACTS/network-broadcast.txt"
+  printf '%s\n' "$log" >> "$ARTIFACTS/network-broadcast.txt"
+  case "$log" in
+    *"confirm network: confirmed"*)
+      pass "$step" "the network the phone is on was confirmed through the app's own repository call \
+(the settings confirm action makes the same call); no screen was tapped. The receiver logged: \
+$(printf '%s' "$log" | tail -1 | cut -c1-200)"
+      return 0
+      ;;
+    *"confirm network"*)
+      fail "$step" "the receiver ran and could not confirm the network: $(printf '%s' "$log" | tail -1 | cut -c1-300)"
+      return 1
+      ;;
+    *)
+      fail "$step" "the broadcast completed but the receiver logged nothing: logcat has no ConfirmNetwork \
+line, so the app never handled the broadcast. am broadcast said: $(printf '%s' "$out" | tr '\n' ' ')"
+      return 1
+      ;;
+  esac
+}
+
 add_printer() {
   # add_printer <step> <host> <port> <protocol> [probe]
   #

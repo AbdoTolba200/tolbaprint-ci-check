@@ -8,6 +8,13 @@
   not in the main manifest, so a release build does not carry the receiver at all. The
   BuildConfig.DEBUG guard inside the handler is the second lock, not the only one.
   SeedPrinterReceiverDebugOnlyTest asserts both halves of that.
+
+  ConfirmNetworkReceiver is the same seam for the other question the job scenario has to answer:
+  spec 42.3 refuses a direct print to a private printer on a network the user has not confirmed, and
+  the engine's decision for the emulator's network is ASK_USER (gate run 48227347229). It calls the
+  same PrinterRepository.confirmTrustedNetwork the settings confirm action calls, with the network id
+  the app itself reports, and it cannot confirm a network the repository would refuse.
+  ConfirmNetworkReceiverDebugOnlyTest asserts the same two halves for it.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
@@ -16,6 +23,13 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="com.mtolba.printerhubpro.SEED_PRINTER" />
+            </intent-filter>
+        </receiver>
+        <receiver
+            android:name=".dev.ConfirmNetworkReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.mtolba.printerhubpro.CONFIRM_NETWORK" />
             </intent-filter>
         </receiver>
     </application>
