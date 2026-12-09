@@ -58,8 +58,8 @@ class JournaledSubmissionAcceptanceTest {
         val store = InMemoryCheckpointStore()
         val journal = JobCheckpointJournal(store, { 1_000L })
         var reads = 0
-        runCatching {
-            journal.runJournaled(
+        runCatching<Result<Unit>> {
+            journal.runJournaled<Unit>(
                 key = key,
                 printerId = "printer-1",
                 acceptedJobId = { reads++; "100" },
