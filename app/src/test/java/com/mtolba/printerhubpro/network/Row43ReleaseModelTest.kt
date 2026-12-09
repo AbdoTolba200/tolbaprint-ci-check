@@ -67,7 +67,7 @@ class Row43ReleaseModelTest {
         val notDeclared = ReleaseModel.describe(false, false, false, true, false, false, false)
         assertTrue(notDeclared.missing.isEmpty())
         val full = ReleaseModel.describe(false, false, true, true, false, true, true)
-        assertEquals("Will print now.", full.message)
+        assertEquals("Not held at the printer: it prints when the send is accepted.", full.message)
         assertFalse(full.waitsForRelease)
     }
 

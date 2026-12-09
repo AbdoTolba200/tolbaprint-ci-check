@@ -8,7 +8,11 @@ import org.junit.Test
 class Row43_4ReleaseModelTest {
     @Test fun Row43_4PlainJobPrintsNow() {
         val o = ReleaseModel.describe(false, false, false, false, false, false, false)
-        assertFalse(o.waitsForRelease); assertEquals("Will print now.", o.message)
+        assertFalse(o.waitsForRelease)
+        // Copy changed after gate run 48218091749: the card must not say a print is happening before the send
+        // is attempted, because that send can still be refused. The test still asserts the same fact - a plain
+        // job is not held - and the sentence it asserts is the one the screen shows.
+        assertEquals("Not held at the printer: it prints when the send is accepted.", o.message)
     }
     @Test fun Row43_4HeldJobWithoutPinNamesThePin() {
         val o = ReleaseModel.describe(true, true, false, false, false, false, false)

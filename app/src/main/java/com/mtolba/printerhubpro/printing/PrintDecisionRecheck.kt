@@ -59,4 +59,14 @@ class PrintDecisionChangedException(
     "PRINT_DECISION_CHANGED: " +
         revalidation.changes.joinToString(" ") { it.textAr } +
         " لن تُرسل المهمة الآن. تحقّق من الطابعة ثم أعد المحاولة."
-)
+) {
+    /**
+     * The sentence a person reads: the reasons in his own language, without the code prefix the log line
+     * carries. The verdict area of the undo-hold card shows this, so a refused job carries its reason
+     * instead of "the job was not accepted" with nothing to act on - which is exactly what the screen said
+     * at the refusal in gate run 48218091749 while the reason sat in this exception unread.
+     */
+    val userMessage: String
+        get() = revalidation.changes.joinToString(" ") { it.textAr } +
+            " لن تُرسل المهمة الآن. تحقّق من الطابعة ثم أعد المحاولة."
+}

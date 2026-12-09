@@ -277,7 +277,14 @@ class _UndoHoldCardState extends State<UndoHoldCard> {
               ? t('failedMayHavePrinted')
               : vm.outcomeUncertain
                   ? t('outcomeUncertain')
-                  : t('failedGeneric'),
+                  // The engine's own sentence for this failure, in the user's language. A refused plan
+                  // carries its reason here (which setting no longer holds), and the verdict area is where
+                  // it belongs: the card used to say "The job was not accepted. Nothing changed on the app
+                  // side." with no reason at all while the reason sat unread in the engine (gate run
+                  // 48218091749). The generic line stays only for a failure that truly carries none.
+                  : vm.failureMessage.isNotEmpty
+                      ? vm.failureMessage
+                      : t('failedGeneric'),
       UndoHoldKind.unknownHold => t('unknownHold'),
       UndoHoldKind.other => t('unknownState'),
     };

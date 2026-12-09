@@ -83,6 +83,19 @@ poll_job_states() {
   local step="$1" seconds="${2:-300}" i stage jid appline dev line last=""
   local saw=0 printing=0 polls=0 unreachable=0
   local out="$ARTIFACTS/job-states.txt"
+  # The device column has to answer before this row can mean anything. A run whose device never answered
+  # is not a green and it is not a red about the app either: it is a harness that cannot see the printer.
+  # Gate run 48218091749 read "no answer (timed out)" on all 150 polls because the probe was sent to
+  # 10.0.2.2 from the runner. Main, 05:51: a green with a device column that never answered is not a green.
+  local probe
+  probe=$(python3 "$HERE/../device-state.py" "$SIM_DEVICE_HOST" "$SIM_PORT" "" 2>&1) || true
+  case "$probe" in
+    "device: no answer"*)
+      fail "$step" "the harness cannot read the device at $SIM_DEVICE_HOST:$SIM_PORT ($probe), so nothing \
+this row reports about the printer's side would be evidence. SIM_DEVICE_HOST is the runner's own \
+address for the device; SIM_HOST is what the app is told (10.0.2.2 inside the emulator) and it is \
+unreachable from here." ;;
+  esac
   : > "$out"
   for i in $(seq 1 "$seconds"); do
     IFS='|' read -r stage jid appline <<< "$(journal_snapshot)"

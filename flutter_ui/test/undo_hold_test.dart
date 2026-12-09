@@ -108,14 +108,17 @@ void main() {
     })!;
     expect(held.failureCode, isNull);
     expect(held.failureKey, isNull);
+    expect(held.failureMessage, '');
     final failed = UndoHoldVm.fromMap({
       'ok': true,
       'state': 'FAILED',
       'failureCode': 'INTERRUPTED_SEND_DECISION_REQUIRED',
       'failureKey': 'k1',
+      'failureMessage': 'reason the engine gave',
     })!;
     expect(failed.needsInterruptedDecision, isTrue);
     expect(failed.failureKey, 'k1');
+    expect(failed.failureMessage, 'reason the engine gave');
     expect(failed.undoPossible, isFalse);
   });
 
@@ -195,6 +198,28 @@ void main() {
         ],
         calls: calls);
     expect(find.textContaining('may already have printed'), findsOneWidget);
+    expect(find.byKey(const ValueKey('undo-hold-undo')), findsNothing);
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('a refused send shows the reason the engine gave, not a bare "not accepted"',
+      (tester) async {
+    // Gate run 48218091749: the card said "The job was not accepted. Nothing changed on the app side."
+    // while the engine's refusal carried the reason, so nothing on the screen said what to fix.
+    const reason = 'لا درج مطابق للمطلوب. لن تُرسل المهمة الآن.';
+    final calls = <String>[];
+    await pump(tester,
+        answers: [
+          {
+            'ok': true,
+            'state': 'FAILED',
+            'failureCode': 'PRINT_DECISION_CHANGED',
+            'failureMessage': reason,
+          },
+        ],
+        calls: calls);
+    expect(find.textContaining(reason), findsOneWidget);
+    expect(find.textContaining('Nothing changed on the app side'), findsNothing);
     expect(find.byKey(const ValueKey('undo-hold-undo')), findsNothing);
     await tester.pump(const Duration(seconds: 5));
   });

@@ -65,7 +65,12 @@ object ReleaseModel {
             holdForRelease && !holdsSomehow ->
                 "This printer does not hold a job until you release it, so the job would not wait for the PIN. You can still print it without a PIN. Nothing was sent as a secure job."
             holdForRelease -> "Will wait at the printer until released with the PIN."
-            else -> "Will print now."
+            // Not a held job. The line used to read "Will print now.", which the screen showed before the
+            // send was even attempted - and in gate run 48218091749 the send was then refused, so the card
+            // had said a print was happening when it was not. A person judges the app by whether it tells
+            // him the truth about state, so this says only what the model knows: the job is not held, and
+            // it prints once the send is accepted. What became of the send is the verdict area's job.
+            else -> "Not held at the printer: it prints when the send is accepted."
         }
         return Outcome(
             waitsForRelease = holdForRelease && missing.isEmpty() && holdsSomehow,

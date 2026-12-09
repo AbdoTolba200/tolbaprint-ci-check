@@ -100,6 +100,7 @@ class UndoHoldVm {
     this.printerName = '',
     this.failureCode,
     this.failureKey,
+    this.failureMessage = '',
     this.undoPossible = false,
   });
 
@@ -120,6 +121,12 @@ class UndoHoldVm {
 
   /// The key to send back with the user's decision, only for an interrupted send.
   final String? failureKey;
+
+  /// The engine's own sentence for this failure, in the user's language, empty when it
+  /// gave none. A refused plan carries its reason here (the print-decision recheck names
+  /// the setting that changed), and the card shows it: "the job was not accepted" with no
+  /// reason is not something a person can act on.
+  final String failureMessage;
 
   final bool undoPossible;
 
@@ -166,6 +173,7 @@ class UndoHoldVm {
     final ms = map['remainingMs'];
     final code = '${map['failureCode'] ?? ''}'.trim();
     final key = '${map['failureKey'] ?? ''}'.trim();
+    final message = '${map['failureMessage'] ?? ''}'.trim();
     return UndoHoldVm(
       kind: kind,
       rawState: raw,
@@ -177,6 +185,8 @@ class UndoHoldVm {
       // dropped rather than shown as a failure that did not happen.
       failureCode: kind == UndoHoldKind.failed && code.isNotEmpty ? code : null,
       failureKey: kind == UndoHoldKind.failed && key.isNotEmpty ? key : null,
+      // Same rule for the sentence: a state that is not a failure carries no failure text.
+      failureMessage: kind == UndoHoldKind.failed ? message : '',
       undoPossible: map['undoPossible'] == true && kind == UndoHoldKind.held,
     );
   }

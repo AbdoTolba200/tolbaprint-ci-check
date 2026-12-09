@@ -1,6 +1,5 @@
 package com.mtolba.printerhubpro.printing
 
-import com.mtolba.printerhubpro.model.ColorMode
 import com.mtolba.printerhubpro.model.PaperSource
 import com.mtolba.printerhubpro.model.PrintPayload
 
@@ -48,32 +47,24 @@ data class SendPlan(
             payload: PrintPayload,
             neededConfirmation: Boolean = false,
             confirmed: Boolean = false
-        ): SendPlan = SendPlan(
-            printerId = printerId,
-            tray = payload.paperSource,
-            // AUTO is not a duplex request: the printer still chooses, so it must not read as a request that a
-            // fresh SIMPLEX decision then contradicts.
-            duplex = PrintJobNeedsBuilder.wantsDuplex(payload.duplexMode),
-            // AUTO is not a colour request: it means the job left the choice to the printer, so the
-            // recheck must not report a colour change against a decision that also said AUTO.
-            color = payload.colorMode == ColorMode.COLOR,
-            // Every field here goes through the same mapping the stored record uses, because a sentinel
-            // is not a value: PaperSize.UNKNOWN is "as the printer says" and PrintQuality.UNKNOWN is
-            // the printer's own default, so neither is a demand this guard may hold a printer to.
-            // Read raw, `payload.paperSize.name` reached the engine as a paper size called "UNKNOWN",
-            // matched no tray, and refused a job the user had just confirmed with
-            // `send stopped: the plan being sent no longer holds codes=NO_MATCHING_TRAY` against a
-            // printer holding A4 at 180 of 250 sheets (gate run 48218091749, 03:30:46).
-            needs = JobNeeds(
-                copies = payload.copies,
-                colorContent = PrintJobNeedsBuilder.colorContentOf(payload.colorMode),
-                wantsDuplex = PrintJobNeedsBuilder.wantsDuplex(payload.duplexMode),
-                mediaSize = PrintJobNeedsBuilder.mediaSizeOf(payload.paperSize),
-                mediaType = PrintJobNeedsBuilder.mediaTypeOf(payload.mediaType),
-                quality = PrintJobNeedsBuilder.qualityOf(payload.quality)
-            ),
-            neededConfirmation = neededConfirmation,
-            confirmed = confirmed
-        )
+        ): SendPlan {
+            // One boundary, one mapping: PrintJobNeedsBuilder resolves every sentinel in the payload, and
+            // this plan carries only what it returned. Nothing here reads a raw payload field into a value
+            // something decides with - that copy is what let PaperSize.UNKNOWN reach the decision engine as
+            // a paper size called "UNKNOWN" and refuse a confirmed job with NO_MATCHING_TRAY against a
+            // printer holding A4 (gate run 48218091749, 03:30:46).
+            val needs = PrintJobNeedsBuilder.needsOf(payload)
+            return SendPlan(
+                printerId = printerId,
+                tray = payload.paperSource,
+                // AUTO is not a duplex request: the printer still chooses, so it must not read as a request
+                // that a fresh SIMPLEX decision then contradicts. AUTO is not a colour request either.
+                duplex = needs.wantsDuplex,
+                color = needs.colorContent == true,
+                needs = needs,
+                neededConfirmation = neededConfirmation,
+                confirmed = confirmed
+            )
+        }
     }
 }

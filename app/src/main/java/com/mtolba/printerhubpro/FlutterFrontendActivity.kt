@@ -707,8 +707,10 @@ class FlutterFrontendActivity : FlutterActivity() {
                         copies = (call.argument<Int>(FlutterUiBridgeContract.ARG_COPIES) ?: 1).coerceIn(1, 999),
                         colorContent = call.argument<Boolean>(FlutterUiBridgeContract.ARG_COLOR_CONTENT),
                         wantsDuplex = call.argument<Boolean>(FlutterUiBridgeContract.ARG_WANTS_DUPLEX) ?: false,
-                        mediaSize = call.argument<String>(FlutterUiBridgeContract.ARG_MEDIA_SIZE)?.takeIf { it.isNotBlank() },
-                        mediaType = call.argument<String>(FlutterUiBridgeContract.ARG_MEDIA_TYPE)?.takeIf { it.isNotBlank() }
+                        mediaSize = com.mtolba.printerhubpro.printing.PrintJobNeedsBuilder
+                        .mediaSizeToken(call.argument<String>(FlutterUiBridgeContract.ARG_MEDIA_SIZE)),
+                        mediaType = com.mtolba.printerhubpro.printing.PrintJobNeedsBuilder
+                        .mediaTypeOf(call.argument<String>(FlutterUiBridgeContract.ARG_MEDIA_TYPE).orEmpty())
                     )
                     BusyNoticePayload.of(repo.planPrintTarget(needs, userChosenPrinterId = printerId))
                 }
@@ -2112,9 +2114,12 @@ class FlutterFrontendActivity : FlutterActivity() {
                     copies = (call.argument<Int>(FlutterUiBridgeContract.ARG_COPIES) ?: 1).coerceIn(1, 999),
                     colorContent = call.argument<Boolean>(FlutterUiBridgeContract.ARG_COLOR_CONTENT),
                     wantsDuplex = call.argument<Boolean>(FlutterUiBridgeContract.ARG_WANTS_DUPLEX) ?: false,
-                    mediaSize = call.argument<String>(FlutterUiBridgeContract.ARG_MEDIA_SIZE)?.takeIf { it.isNotBlank() },
-                    mediaType = call.argument<String>(FlutterUiBridgeContract.ARG_MEDIA_TYPE)?.takeIf { it.isNotBlank() },
-                    quality = call.argument<String>(FlutterUiBridgeContract.ARG_QUALITY)?.takeIf { it.isNotBlank() }
+                    mediaSize = com.mtolba.printerhubpro.printing.PrintJobNeedsBuilder
+                        .mediaSizeToken(call.argument<String>(FlutterUiBridgeContract.ARG_MEDIA_SIZE)),
+                    mediaType = com.mtolba.printerhubpro.printing.PrintJobNeedsBuilder
+                        .mediaTypeOf(call.argument<String>(FlutterUiBridgeContract.ARG_MEDIA_TYPE).orEmpty()),
+                    quality = com.mtolba.printerhubpro.printing.PrintJobNeedsBuilder
+                        .qualityToken(call.argument<String>(FlutterUiBridgeContract.ARG_QUALITY))
                 )
                 val printerIds = call.argument<List<String>>(FlutterUiBridgeContract.ARG_PRINTER_IDS)
                 printDecisionMap(repo.decidePrintTarget(needs, printerIds))
@@ -2128,9 +2133,12 @@ class FlutterFrontendActivity : FlutterActivity() {
                     copies = (call.argument<Int>(FlutterUiBridgeContract.ARG_COPIES) ?: 1).coerceIn(1, 999),
                     colorContent = call.argument<Boolean>(FlutterUiBridgeContract.ARG_COLOR_CONTENT),
                     wantsDuplex = call.argument<Boolean>(FlutterUiBridgeContract.ARG_WANTS_DUPLEX) ?: false,
-                    mediaSize = call.argument<String>(FlutterUiBridgeContract.ARG_MEDIA_SIZE)?.takeIf { it.isNotBlank() },
-                    mediaType = call.argument<String>(FlutterUiBridgeContract.ARG_MEDIA_TYPE)?.takeIf { it.isNotBlank() },
-                    quality = call.argument<String>(FlutterUiBridgeContract.ARG_QUALITY)?.takeIf { it.isNotBlank() }
+                    mediaSize = com.mtolba.printerhubpro.printing.PrintJobNeedsBuilder
+                        .mediaSizeToken(call.argument<String>(FlutterUiBridgeContract.ARG_MEDIA_SIZE)),
+                    mediaType = com.mtolba.printerhubpro.printing.PrintJobNeedsBuilder
+                        .mediaTypeOf(call.argument<String>(FlutterUiBridgeContract.ARG_MEDIA_TYPE).orEmpty()),
+                    quality = com.mtolba.printerhubpro.printing.PrintJobNeedsBuilder
+                        .qualityToken(call.argument<String>(FlutterUiBridgeContract.ARG_QUALITY))
                 )
                 // The decision the user is looking at, rebuilt from the fields the UI holds, then
                 // re-checked against the printer's current stored state (spec §30.2).
@@ -2308,9 +2316,12 @@ class FlutterFrontendActivity : FlutterActivity() {
                     copies = (call.argument<Int>(FlutterUiBridgeContract.ARG_COPIES) ?: 1).coerceIn(1, 999),
                     colorContent = call.argument<Boolean>(FlutterUiBridgeContract.ARG_COLOR_CONTENT),
                     wantsDuplex = call.argument<Boolean>(FlutterUiBridgeContract.ARG_WANTS_DUPLEX) ?: false,
-                    mediaSize = call.argument<String>(FlutterUiBridgeContract.ARG_MEDIA_SIZE)?.takeIf { it.isNotBlank() },
-                    mediaType = call.argument<String>(FlutterUiBridgeContract.ARG_MEDIA_TYPE)?.takeIf { it.isNotBlank() },
-                    quality = call.argument<String>(FlutterUiBridgeContract.ARG_QUALITY)?.takeIf { it.isNotBlank() }
+                    mediaSize = com.mtolba.printerhubpro.printing.PrintJobNeedsBuilder
+                        .mediaSizeToken(call.argument<String>(FlutterUiBridgeContract.ARG_MEDIA_SIZE)),
+                    mediaType = com.mtolba.printerhubpro.printing.PrintJobNeedsBuilder
+                        .mediaTypeOf(call.argument<String>(FlutterUiBridgeContract.ARG_MEDIA_TYPE).orEmpty()),
+                    quality = com.mtolba.printerhubpro.printing.PrintJobNeedsBuilder
+                        .qualityToken(call.argument<String>(FlutterUiBridgeContract.ARG_QUALITY))
                 )
                 val (verification, mono) = repo.verifyTrayForJob(
                     printerId = printerId,
@@ -2338,9 +2349,12 @@ class FlutterFrontendActivity : FlutterActivity() {
                     copies = (call.argument<Int>(FlutterUiBridgeContract.ARG_COPIES) ?: 1).coerceIn(1, 999),
                     colorContent = call.argument<Boolean>(FlutterUiBridgeContract.ARG_COLOR_CONTENT),
                     wantsDuplex = call.argument<Boolean>(FlutterUiBridgeContract.ARG_WANTS_DUPLEX) ?: false,
-                    mediaSize = call.argument<String>(FlutterUiBridgeContract.ARG_MEDIA_SIZE)?.takeIf { it.isNotBlank() },
-                    mediaType = call.argument<String>(FlutterUiBridgeContract.ARG_MEDIA_TYPE)?.takeIf { it.isNotBlank() },
-                    quality = call.argument<String>(FlutterUiBridgeContract.ARG_QUALITY)?.takeIf { it.isNotBlank() },
+                    mediaSize = com.mtolba.printerhubpro.printing.PrintJobNeedsBuilder
+                        .mediaSizeToken(call.argument<String>(FlutterUiBridgeContract.ARG_MEDIA_SIZE)),
+                    mediaType = com.mtolba.printerhubpro.printing.PrintJobNeedsBuilder
+                        .mediaTypeOf(call.argument<String>(FlutterUiBridgeContract.ARG_MEDIA_TYPE).orEmpty()),
+                    quality = com.mtolba.printerhubpro.printing.PrintJobNeedsBuilder
+                        .qualityToken(call.argument<String>(FlutterUiBridgeContract.ARG_QUALITY)),
                     selectedPages = call.argument<Int>(FlutterUiBridgeContract.ARG_SELECTED_PAGES)?.takeIf { it > 0 }
                 )
                 val record = repo.recordPrintDecision(
@@ -5039,7 +5053,12 @@ class FlutterFrontendActivity : FlutterActivity() {
                             if (typed == com.mtolba.printerhubpro.flutter.BridgeErrors.GENERIC) "DISPATCH_FAILED" else typed,
                             // 38.21: the sentence belongs in the field a screen may render. failureKey is an
                             // opaque key that resolveInterruptedSend owns, so it stays empty on this path.
-                            message = error.message.orEmpty().take(300)
+                            // A refused plan carries its own reasons - the recheck names the setting that
+                            // changed - and the card shows them: "the job was not accepted" with nothing to
+                            // act on is what the screen said at the refusal in gate run 48218091749.
+                            message = (error as? com.mtolba.printerhubpro.printing.PrintDecisionChangedException)
+                                ?.userMessage
+                                ?: error.message.orEmpty().take(300)
                         )
                     } finally {
                         if (!sendMayHaveHappened) cleanupTemp()

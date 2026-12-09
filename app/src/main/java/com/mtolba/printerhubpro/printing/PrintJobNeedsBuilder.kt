@@ -72,6 +72,25 @@ object PrintJobNeedsBuilder {
     )
 
     /**
+     * The needs a [PrintPayload] states, with every sentinel resolved.
+     *
+     * This is the ONE boundary where a draft that still carries a sentinel (PaperSize.UNKNOWN, "as the
+     * printer says"; PrintQuality.UNKNOWN; ColorMode.AUTO; DuplexMode.AUTO; a media type of "Auto")
+     * becomes settings a decision can be made with. Above it, a sentinel is a draft value and nothing
+     * decides on it; below it, no layer may hold one, because a sentinel that reaches a comparison is a
+     * demand nobody made. [record] and [SendPlan.of] both come through here, so there is one mapping and
+     * not one per layer.
+     */
+    fun needsOf(payload: PrintPayload): JobNeeds = JobNeeds(
+        copies = payload.copies.coerceIn(1, 999),
+        colorContent = colorContentOf(payload.colorMode),
+        wantsDuplex = wantsDuplex(payload.duplexMode),
+        mediaSize = mediaSizeOf(payload.paperSize),
+        mediaType = mediaTypeOf(payload.mediaType),
+        quality = qualityOf(payload.quality)
+    )
+
+    /**
      * The needs to store for a send that has a [PrintPayload] and no PrintSetupState (the bridge's
      * submitPrintPlan). [totalPages] and [selectedPages] are the session's counts: null or zero is
      * "not counted" and records as null. [pageSizes] is the document reader's list (may contain the
@@ -191,6 +210,18 @@ object PrintJobNeedsBuilder {
     /** A stable token for the stored record, not the Arabic label the screen shows. */
     internal fun qualityOf(quality: PrintQuality): String? =
         if (quality == PrintQuality.UNKNOWN) null else quality.name.lowercase()
+
+    /**
+     * A bridge string that may still carry a sentinel. The Dart side sends the same words the setup screen
+     * shows, so "UNKNOWN" and "AUTO" arrive as if they were sizes; [MediaSizeKey.canonical] resolves them to
+     * null, which is exactly what "the printer chooses" means. Every bridge call that builds needs comes
+     * through here, so the preview, the explanation and the record cannot disagree.
+     */
+    fun mediaSizeToken(raw: String?): String? = raw?.let { MediaSizeKey.canonical(it) }
+
+    /** The same rule for a quality: UNKNOWN is the printer's default, not a quality called UNKNOWN. */
+    fun qualityToken(raw: String?): String? =
+        raw?.trim()?.lowercase()?.takeIf { it.isNotEmpty() && it != "unknown" }
 }
 
 /**
