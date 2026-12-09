@@ -1359,13 +1359,26 @@ message. Screen: $dump"
   return 1
 }
 
+_short_texts() {
+  # _short_texts <label>: the first labels a selector dump carried, for a failure line.
+  grep -oE "(text|desc)='[^']+'" "$ARTIFACTS/ui-$1.selectors.txt" 2>/dev/null \
+    | sed -e "s/^[a-z]*='//" -e "s/'$//" | head -6 | paste -sd'|' - | sed -e 's/|/ | /g'
+}
+
 confirm_and_start() {
   # confirm_and_start <step>: setup -> confirm -> submit.
   local step="$1"
-  # Both of these are the last row of a ListView on their screen, so on this display they are below
-  # the fold and have to be scrolled to (print_setup_screen.dart's setupConfirmPrint row).
+  # The confirm row is pinned above the tab bar (print_setup_screen.dart's _setupActionBar), so it is
+  # on screen without a scroll; the scroll stays for a layout that puts it back in the list.
   tap_label_scrolling "$step" "تأكيد الطباعة" "Confirm printing" "Confirm printing"
-  require_text "$step" "الخطوة 5" "Step 5" "the confirmation screen"
+  # A refusal is a SnackBar: on screen for a few seconds and then gone. Run 48209415241 tapped a
+  # visible, clickable Confirm printing, the screen did not change, and the artifacts could not say
+  # why because the step only waited. Read the screen one second after the tap and carry what it said
+  # into the failure line.
+  sleep 1
+  dump_screen "after-confirm" > /dev/null 2>&1 || true
+  require_text "$step" "الخطوة 5" "Step 5" "the confirmation screen (one second after the tap the \
+screen said: $(_short_texts after-confirm); dump: artifacts/ui-after-confirm.selectors.txt)"
   pass "$step" "the confirmation screen opened"
   if has_text "جارٍ التواصل مع الطابعة" > /dev/null 2>&1 \
      || has_text "Talking to the printer" > /dev/null 2>&1; then

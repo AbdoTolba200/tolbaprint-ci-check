@@ -284,6 +284,26 @@ internal fun PrintPayload.toJobSettingsRequest() = JobSettingsRequest(
     borderless = borderless
 )
 
+/**
+ * The job settings a validation call is about, from the three arguments the bridge sends.
+ *
+ * printerId, copies and collate are the contract's required fields, so a null among those is a broken
+ * call and comes back as null. pagesPerSheet is optional: nobody choosing a value is the ordinary
+ * case, and 1 is this vocabulary's "no n-up" - the same rule PrintPayload.toJobSettingsRequest
+ * applies on the send path. Treating its absence as a missing argument is what run 48209415241 hit:
+ * the host answered "not checked", and the setup screen refused to open the confirmation for a
+ * printer that had reported its settings.
+ */
+internal fun jobSettingsFromValidationCall(
+    copies: Int?,
+    pagesPerSheet: Int?,
+    collate: Boolean?
+): JobSettingsRequest? = if (copies == null || collate == null) {
+    null
+} else {
+    JobSettingsRequest(copies = copies, pagesPerSheet = pagesPerSheet ?: 1, collate = collate)
+}
+
 data class CanonicalPayloadPlan(
     val payload: PrintPayload,
     val honoring: CanonicalOptionHonoring,

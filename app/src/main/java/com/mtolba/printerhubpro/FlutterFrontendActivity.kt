@@ -4645,17 +4645,19 @@ class FlutterFrontendActivity : FlutterActivity() {
         val copies = call.argument<Int>(FlutterUiBridgeContract.ARG_COPIES)
         val perSheet = call.argument<Int>(FlutterUiBridgeContract.ARG_PAGES_PER_SHEET)
         val collate = call.argument<Boolean>(FlutterUiBridgeContract.ARG_COLLATE)
+        // pagesPerSheet is NOT required: nobody picking a value is the ordinary case, and 1 is this
+        // vocabulary's "no n-up" (PrintPayload.toJobSettingsRequest applies the same rule). Run
+        // 48209415241 reported a null pagesPerSheet as a missing argument, the host answered "not
+        // checked", and the setup screen then refused to open the confirmation for a healthy printer.
         val missing = buildList {
             if (printerId.isNullOrBlank()) add(FlutterUiBridgeContract.ARG_PRINTER_ID)
             if (copies == null) add(FlutterUiBridgeContract.ARG_COPIES)
-            if (perSheet == null) add(FlutterUiBridgeContract.ARG_PAGES_PER_SHEET)
             if (collate == null) add(FlutterUiBridgeContract.ARG_COLLATE)
         }
         if (missing.isNotEmpty()) return com.mtolba.printerhubpro.flutter.PrintPresetsPayload.missingArguments(missing)
-        val check = repo.checkJobSettings(
-            printerId!!,
-            com.mtolba.printerhubpro.printing.JobSettingsRequest(copies!!, perSheet!!, collate!!)
-        )
+        val settings = com.mtolba.printerhubpro.printing.jobSettingsFromValidationCall(copies, perSheet, collate)
+            ?: return com.mtolba.printerhubpro.flutter.PrintPresetsPayload.missingArguments(missing)
+        val check = repo.checkJobSettings(printerId!!, settings)
         val P = com.mtolba.printerhubpro.flutter.PrintPresetsPayload
         return when (check) {
             is com.mtolba.printerhubpro.repo.JobSettingsCheck.PrinterUnknown ->
