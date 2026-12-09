@@ -200,17 +200,6 @@ object DiscoveryFingerprint {
     const val CONTRADICTION_PENALTY = 40
 
     /**
-     * 51.12: the default hostname each vendor ships its printers with. A device that has not
-     * answered anything can still name its maker in its own hostname, which is a real signal
-     * and not a guess - every pattern below is one the vendor itself assigns.
-     */
-
-    /** 51.12: the vendor a hostname names, or "" when it names none. */
-    fun vendorFromHostname(hostname: String): String {
-        return com.mtolba.printerhubpro.nativecore.RustNetBridge.fingerprintVendorFromHostname(hostname)
-    }
-
-    /**
      * §51.2/§51.13: evaluate every signal the caller observed and return the score,
      * the band, the evidence list and any contradiction.
      */
@@ -330,34 +319,6 @@ object DiscoveryFingerprint {
     /** Doc 12 step 3: the §51 signal set for one probe request, as the engine returns it. */
     internal fun signalsFromProbeBridge(requestJson: String): String =
         com.mtolba.printerhubpro.nativecore.RustNetBridge.fingerprintSignalsFromProbe(requestJson)
-
-    /**
-     * §51.29/§51.10: the signal set for a candidate that exists only because a print service
-     * was announced for it. The announcement is what makes it a sign of life - a host answered
-     * the network - and everything else is what this scan actually observed at its address:
-     * whether the port it advertised accepted a connection. The service type names the port it
-     * advertised and nothing more, so an announced protocol is not a proven one.
-     */
-    fun signalsFromAnnouncement(
-        ip: String,
-        observedAtMs: Long,
-        serviceType: String,
-        txtRecords: List<String>,
-        advertisedPort: Int,
-        advertisedPortOpen: Boolean
-    ): FingerprintSignals =
-        signalsFromJson(
-            com.mtolba.printerhubpro.nativecore.RustNetBridge.fingerprintSignalsFromAnnouncement(
-                JSONObject().apply {
-                    put("ip", ip)
-                    put("observedAtMs", observedAtMs)
-                    put("serviceType", serviceType)
-                    put("txtRecords", JSONArray(txtRecords))
-                    put("advertisedPort", advertisedPort)
-                    put("advertisedPortOpen", advertisedPortOpen)
-                }.toString()
-            )
-        )
 
     /** §51.14-§51.16 band recorded in a printer profile, or null when none was stored. */
     fun bandOf(diagnosticsJson: String): DeviceBand? =
