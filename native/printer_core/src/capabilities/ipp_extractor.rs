@@ -2548,3 +2548,402 @@ mod area_e_row_tests_e2 {
         assert_eq!(unknown.confidence, 0.0);
     }
 }
+
+// --- 31.7: the consumables an IPP printer reports about itself ----------------------------------
+//
+// IPP says which markers exist and what they are: marker-levels (0-100, or an out-of-band value for
+// unknown), marker-colors (a #RRGGBB value, or "none" for a marker with no colour such as a waste
+// bottle), marker-names (the model's own cartridge name) and marker-types (toner, ink, drum, fuser,
+// waste-toner...). Nothing in this tree read any of them before Kotlin's IppMarkerSupplies.kt, so a
+// printer that reports its consumables only over IPP was shown as "not reported" while it was
+// answering the question. The decode moves here; the rules are the Kotlin file's rules, kept.
+//
+// Nothing is inferred: a level outside 0-100 is not a level and is dropped rather than clamped, and a
+// marker whose type the printer did not name is Other, never Ink.
+
+use serde_json::json;
+
+/// capabilitiesJson key holding what the last answer said, so the decision engine can read it later.
+pub const MARKER_SUPPLIES_KEY: &str = "ippMarkerSupplies";
+/// capabilitiesJson key holding when that answer was read.
+pub const MARKER_SUPPLIES_VERIFIED_AT_KEY: &str = "ippMarkerSuppliesVerifiedAt";
+/// Where a supply level came from, spelled the same as the Kotlin constant.
+pub const SUPPLY_SOURCE: &str = "IPP_GET_PRINTER_ATTRIBUTES";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum SupplyKind {
+    Ink,
+    Toner,
+    Drum,
+    Fuser,
+    WasteToner,
+    MaintenanceKit,
+    Other,
+}
+
+impl SupplyKind {
+    /// The printer's own word for the marker type. Anything unrecognised is Other: a supply whose
+    /// kind the device did not name must never be reported as ink.
+    pub fn parse(raw: &str) -> SupplyKind {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "toner" => SupplyKind::Toner,
+            "ink" => SupplyKind::Ink,
+            "drum" | "photoconductor" => SupplyKind::Drum,
+            "fuser" => SupplyKind::Fuser,
+            "wastetoner" | "waste-toner" | "waste_toner" | "waste" => SupplyKind::WasteToner,
+            "maintenance" | "maintenancekit" | "maintenance-kit" | "maintenance_kit" => {
+                SupplyKind::MaintenanceKit
+            }
+            _ => SupplyKind::Other,
+        }
+    }
+
+    /// The name the stored JSON carries, which is the Kotlin enum's `name`.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            SupplyKind::Ink => "INK",
+            SupplyKind::Toner => "TONER",
+            SupplyKind::Drum => "DRUM",
+            SupplyKind::Fuser => "FUSER",
+            SupplyKind::WasteToner => "WASTE_TONER",
+            SupplyKind::MaintenanceKit => "MAINTENANCE_KIT",
+            SupplyKind::Other => "OTHER",
+        }
+    }
+}
+
+/// One reported supply level. `level_percent` None means the printer did not report a usable level.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportedSupply {
+    pub channel: String,
+    pub kind: SupplyKind,
+    pub level_percent: Option<i32>,
+    pub source: String,
+    pub name: Option<String>,
+}
+
+/// Every value the printer gave for one marker attribute, in the order it listed them.
+///
+/// A marker set arrives as one attribute repeated, or as one comma-separated value, depending on the
+/// device, so both are split the same way. Out-of-band values ("unknown", "no-value") carry no
+/// payload and are not values.
+fn marker_values(attributes: &[ReportedAttribute], name: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for row in attributes {
+        if row.is_out_of_band() || !row.name.eq_ignore_ascii_case(name) {
+            continue;
+        }
+        for piece in row
+            .value
+            .split(|c| c == ',' || c == ';' || c == '\n' || c == '[' || c == ']')
+        {
+            let trimmed = piece.trim();
+            if !trimmed.is_empty() {
+                out.push(trimmed.to_string());
+            }
+        }
+    }
+    out
+}
+
+/// The channel the forecast and the supply view key on. A colour the map knows becomes its letter,
+/// which is what inkLevelsJson already uses; anything else keeps the printer's own name, so a photo
+/// black or a light cyan is not folded into K or C. "none" (no colour at all) is not a channel name,
+/// so the name is used, and only when both are missing does the position name it.
+fn channel_for(color: &str, name: &str, index: usize) -> String {
+    match color.to_ascii_uppercase().as_str() {
+        "#000000" => return "K".to_string(),
+        "#00FFFF" => return "C".to_string(),
+        "#FF00FF" => return "M".to_string(),
+        "#FFFF00" => return "Y".to_string(),
+        _ => {}
+    }
+    if name.is_empty() {
+        format!("marker-{}", index + 1)
+    } else {
+        name.to_string()
+    }
+}
+
+/// The markers these attributes report, in the order the printer listed them, or None when it
+/// reported no usable marker-levels at all - which is not the same as reporting none.
+pub fn marker_supplies(attributes: &[ReportedAttribute]) -> Option<Vec<ReportedSupply>> {
+    let levels = marker_values(attributes, "marker-levels");
+    if levels.is_empty() {
+        return None;
+    }
+    let colors = marker_values(attributes, "marker-colors");
+    let names = marker_values(attributes, "marker-names");
+    let types = marker_values(attributes, "marker-types");
+    let mut out: Vec<ReportedSupply> = Vec::new();
+    for (index, raw) in levels.iter().enumerate() {
+        let level = match raw.trim().parse::<i32>() {
+            Ok(value) => value,
+            Err(_) => continue,
+        };
+        if !(0..=100).contains(&level) {
+            continue;
+        }
+        let name = names
+            .get(index)
+            .map(|value| value.trim().to_string())
+            .unwrap_or_default();
+        let color = colors
+            .get(index)
+            .map(|value| value.trim().to_string())
+            .unwrap_or_default();
+        out.push(ReportedSupply {
+            channel: channel_for(&color, &name, index),
+            kind: SupplyKind::parse(types.get(index).map(|value| value.as_str()).unwrap_or("")),
+            level_percent: Some(level),
+            source: SUPPLY_SOURCE.to_string(),
+            name: if name.is_empty() { None } else { Some(name) },
+        });
+    }
+    if out.is_empty() {
+        None
+    } else {
+        Some(out)
+    }
+}
+
+/// Stores the supplies into the capabilities JSON, or None when there is nothing to store. The keys
+/// and the entry shape are the Kotlin file's, so a stored answer written before this port still reads.
+pub fn with_marker_supplies(
+    existing_json: &str,
+    supplies: Option<&[ReportedSupply]>,
+    verified_at_ms: i64,
+) -> Option<String> {
+    let supplies = supplies?;
+    if supplies.is_empty() {
+        return None;
+    }
+    let trimmed = existing_json.trim();
+    let mut root: serde_json::Value = if trimmed.is_empty() {
+        json!({})
+    } else {
+        serde_json::from_str(trimmed).unwrap_or_else(|_| json!({}))
+    };
+    if !root.is_object() {
+        root = json!({});
+    }
+    let entries: Vec<serde_json::Value> = supplies
+        .iter()
+        .map(|supply| {
+            let mut entry = json!({
+                "channel": supply.channel,
+                "kind": supply.kind.as_str(),
+                "level": supply.level_percent.unwrap_or(-1),
+            });
+            if let Some(name) = &supply.name {
+                entry["name"] = json!(name);
+            }
+            entry
+        })
+        .collect();
+    root[MARKER_SUPPLIES_KEY] = json!(entries);
+    root[MARKER_SUPPLIES_VERIFIED_AT_KEY] = json!(verified_at_ms);
+    Some(root.to_string())
+}
+
+/// What a stored capabilities JSON holds, or None when no marker answer was ever stored.
+pub fn stored_marker_supplies(capabilities_json: &str) -> Option<Vec<ReportedSupply>> {
+    let trimmed = capabilities_json.trim();
+    let root: serde_json::Value =
+        serde_json::from_str(if trimmed.is_empty() { "{}" } else { trimmed }).ok()?;
+    let array = root.get(MARKER_SUPPLIES_KEY)?.as_array()?;
+    let mut out: Vec<ReportedSupply> = Vec::new();
+    for entry in array {
+        let channel = entry
+            .get("channel")
+            .and_then(|value| value.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if channel.is_empty() {
+            continue;
+        }
+        let level = entry
+            .get("level")
+            .and_then(|value| value.as_i64())
+            .map(|value| value as i32)
+            .filter(|value| (0..=100).contains(value));
+        let name = entry
+            .get("name")
+            .and_then(|value| value.as_str())
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty());
+        out.push(ReportedSupply {
+            channel,
+            kind: SupplyKind::parse(
+                entry
+                    .get("kind")
+                    .and_then(|value| value.as_str())
+                    .unwrap_or(""),
+            ),
+            level_percent: level,
+            source: SUPPLY_SOURCE.to_string(),
+            name,
+        });
+    }
+    if out.is_empty() {
+        None
+    } else {
+        Some(out)
+    }
+}
+
+#[cfg(test)]
+mod marker_supplies_tests {
+    use super::*;
+
+    fn attribute(name: &str, value: &str) -> ReportedAttribute {
+        ReportedAttribute {
+            name: name.to_string(),
+            tag: TAG_INTEGER,
+            value: value.to_string(),
+            group: "printer-description".to_string(),
+        }
+    }
+
+    fn out_of_band(name: &str, value: &str) -> ReportedAttribute {
+        ReportedAttribute {
+            name: name.to_string(),
+            tag: 0x13,
+            value: value.to_string(),
+            group: "printer-description".to_string(),
+        }
+    }
+
+    #[test]
+    fn four_markers_become_four_channels_in_the_printers_order() {
+        let attributes = vec![
+            attribute("marker-levels", "100,80,60,40"),
+            attribute("marker-colors", "#000000,#00FFFF,#FF00FF,#FFFF00"),
+            attribute("marker-names", "Black,Cyan,Magenta,Yellow"),
+            attribute("marker-types", "toner,toner,toner,toner"),
+        ];
+        let supplies = marker_supplies(&attributes).expect("four markers");
+        assert_eq!(supplies.len(), 4);
+        let channels: Vec<&str> = supplies.iter().map(|s| s.channel.as_str()).collect();
+        assert_eq!(channels, vec!["K", "C", "M", "Y"]);
+        assert_eq!(supplies[0].level_percent, Some(100));
+        assert_eq!(supplies[3].level_percent, Some(40));
+        assert!(supplies.iter().all(|s| s.kind == SupplyKind::Toner));
+        assert_eq!(supplies[0].name.as_deref(), Some("Black"));
+    }
+
+    #[test]
+    fn a_level_outside_zero_to_hundred_is_dropped_not_clamped() {
+        let attributes = vec![
+            attribute("marker-levels", "150,-1,50"),
+            attribute("marker-names", "A,B,C"),
+        ];
+        let supplies = marker_supplies(&attributes).expect("one usable marker");
+        assert_eq!(supplies.len(), 1);
+        assert_eq!(supplies[0].level_percent, Some(50));
+        assert_eq!(supplies[0].channel, "C");
+    }
+
+    #[test]
+    fn an_out_of_band_level_is_not_a_level() {
+        let attributes = vec![
+            out_of_band("marker-levels", "unknown"),
+            attribute("marker-levels", "30"),
+        ];
+        let supplies = marker_supplies(&attributes).expect("one usable marker");
+        assert_eq!(supplies.len(), 1);
+        assert_eq!(supplies[0].level_percent, Some(30));
+    }
+
+    #[test]
+    fn no_marker_levels_is_none_rather_than_an_empty_answer() {
+        let attributes = vec![attribute("marker-names", "Black")];
+        assert!(marker_supplies(&attributes).is_none());
+    }
+
+    #[test]
+    fn a_marker_with_no_colour_keeps_its_name() {
+        let attributes = vec![
+            attribute("marker-levels", "10"),
+            attribute("marker-colors", "none"),
+            attribute("marker-names", "Waste Toner Box"),
+            attribute("marker-types", "waste-toner"),
+        ];
+        let supplies = marker_supplies(&attributes).expect("one marker");
+        assert_eq!(supplies[0].channel, "Waste Toner Box");
+        assert_eq!(supplies[0].kind, SupplyKind::WasteToner);
+    }
+
+    #[test]
+    fn a_marker_with_no_colour_and_no_name_is_named_by_its_position() {
+        let attributes = vec![attribute("marker-levels", "10,20")];
+        let supplies = marker_supplies(&attributes).expect("two markers");
+        assert_eq!(supplies[0].channel, "marker-1");
+        assert_eq!(supplies[1].channel, "marker-2");
+    }
+
+    #[test]
+    fn an_unnamed_type_is_other_never_ink() {
+        assert_eq!(SupplyKind::parse(""), SupplyKind::Other);
+        assert_eq!(SupplyKind::parse("glitter"), SupplyKind::Other);
+        assert_eq!(SupplyKind::parse("INK"), SupplyKind::Ink);
+        assert_eq!(SupplyKind::parse("photoconductor"), SupplyKind::Drum);
+        assert_eq!(SupplyKind::parse("maintenance-kit"), SupplyKind::MaintenanceKit);
+    }
+
+    #[test]
+    fn a_colour_that_is_not_one_of_the_four_keeps_its_name() {
+        let attributes = vec![
+            attribute("marker-levels", "55"),
+            attribute("marker-colors", "#123456"),
+            attribute("marker-names", "Photo Black"),
+        ];
+        let supplies = marker_supplies(&attributes).expect("one marker");
+        assert_eq!(supplies[0].channel, "Photo Black");
+    }
+
+    #[test]
+    fn the_stored_answer_reads_back_as_it_was_written() {
+        let attributes = vec![
+            attribute("marker-levels", "70,20"),
+            attribute("marker-colors", "#000000,#FFFF00"),
+            attribute("marker-names", "Black,Yellow"),
+            attribute("marker-types", "toner,toner"),
+        ];
+        let supplies = marker_supplies(&attributes).expect("two markers");
+        let stored = with_marker_supplies("{}", Some(&supplies), 1_700_000_000_000)
+            .expect("stored json");
+        let root: serde_json::Value = serde_json::from_str(&stored).unwrap();
+        assert_eq!(root[MARKER_SUPPLIES_VERIFIED_AT_KEY], json!(1_700_000_000_000i64));
+        assert_eq!(root[MARKER_SUPPLIES_KEY][0]["kind"], json!("TONER"));
+        assert_eq!(root[MARKER_SUPPLIES_KEY][1]["channel"], json!("Y"));
+        let read_back = stored_marker_supplies(&stored).expect("read back");
+        assert_eq!(read_back, supplies);
+    }
+
+    #[test]
+    fn the_stored_answer_keeps_the_rest_of_the_capabilities() {
+        let supplies = marker_supplies(&[attribute("marker-levels", "42")]).expect("one marker");
+        let stored = with_marker_supplies(r#"{"model":"LaserJet"}"#, Some(&supplies), 5)
+            .expect("stored json");
+        let root: serde_json::Value = serde_json::from_str(&stored).unwrap();
+        assert_eq!(root["model"], json!("LaserJet"));
+    }
+
+    #[test]
+    fn nothing_to_store_is_none() {
+        assert!(with_marker_supplies("{}", None, 1).is_none());
+        assert!(with_marker_supplies("{}", Some(&[]), 1).is_none());
+    }
+
+    #[test]
+    fn an_answer_that_was_never_stored_reads_as_none() {
+        assert!(stored_marker_supplies("").is_none());
+        assert!(stored_marker_supplies("{}").is_none());
+        assert!(stored_marker_supplies("not json").is_none());
+        assert!(stored_marker_supplies(r#"{"ippMarkerSupplies":[{"level":50}]}"#).is_none());
+    }
+}
