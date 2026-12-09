@@ -475,7 +475,19 @@ class JobCheckpointJournal(
     private val sentDedupeMs: Long = 7_000L,
     private val maxEntries: Int = 200
 ) {
-    private val lock = Any()
+    companion object {
+        /**
+         * One monitor for every journal in the process, because there is one file.
+         *
+         * Two writers share files/job_checkpoints.json: the activity's repository writes the send, and
+         * the live-status service's repository writes the printer's answers. Each keeps its own in-memory
+         * map, so a read-merge-write from one can land between another's read and its write and drop the
+         * other's entry - and that loss would read exactly like a job that never completed. One monitor
+         * makes every mutation and its persist atomic across instances, so the merge is safe by
+         * construction instead of by timing.
+         */
+        private val lock = Any()
+    }
     private val items = LinkedHashMap<String, JobCheckpoint>()
 
     /**

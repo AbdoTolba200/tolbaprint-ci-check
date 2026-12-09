@@ -45,6 +45,54 @@ class JobCheckpointCrossInstanceTest {
         )
     }
 
+    /**
+     * The reason the merge is safe: two writers, two threads, interleaved, and nothing lost.
+     *
+     * Without one monitor for the file, a read-merge-write from one writer lands between the other's
+     * read and its write, and the other's entry disappears - a loss that reads exactly like a job that
+     * never completed. This drives both writers at once and then reads the file with a third journal.
+     */
+    @Test
+    fun twoWritersInterleavingLoseNothing() {
+        val file = tempFile()
+        val writerA = JobCheckpointJournal(FileCheckpointStore(file), { 1_000L })
+        val writerB = JobCheckpointJournal(FileCheckpointStore(file), { 1_000L })
+        val keys = (1..40).map { "KEY-A-$it" } + (1..40).map { "KEY-B-$it" }
+
+        val threads = listOf(writerA to "A", writerB to "B").map { (journal, tag) ->
+            Thread {
+                for (i in 1..40) {
+                    val k = "KEY-$tag-$i"
+                    journal.begin(k, "printer-1")
+                    journal.markSending(k)
+                    journal.markAccepted(k, printerJobId = "id-$tag-$i")
+                }
+            }.apply { start() }
+        }
+        threads.forEach { it.join() }
+
+        // Then both writers move their own half on, still at the same time: a move merges from the file,
+        // and the merge must not resurrect or drop the other writer's keys.
+        val movers = listOf(writerA to "A", writerB to "B").map { (journal, tag) ->
+            Thread {
+                for (i in 1..40) journal.markPrinting("KEY-$tag-$i")
+            }.apply { start() }
+        }
+        movers.forEach { it.join() }
+
+        val reader = JobCheckpointJournal(FileCheckpointStore(file), { 2_000L })
+        for (k in keys) {
+            val cp = reader.get(k)
+            assertNotNull("$k was lost: two writers overwrote each other", cp)
+            assertEquals("$k did not reach PRINTING", CheckpointStage.PRINTING, cp!!.stage)
+            assertEquals(
+                "$k lost the printer's handle",
+                "id-" + k.removePrefix("KEY-"),
+                cp.acceptanceReplies.last().printerJobId
+            )
+        }
+    }
+
     @Test
     fun theMergedMoveKeepsTheOtherEntriesTheFileHolds() {
         val file = tempFile()
