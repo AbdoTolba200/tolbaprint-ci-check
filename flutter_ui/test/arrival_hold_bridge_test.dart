@@ -66,24 +66,34 @@ void main() {
 
   test('a host that took no hold gives null, not a made-up id', () async {
     answer({'ok': true});
+    final bridge = TolbaBridge();
     expect(
-        await TolbaBridge().holdJobUntilCondition(
+        await bridge.holdJobUntilCondition(
             jobId: 'j1', condition: HoldCondition.place('المكتب')),
         isNull);
+    // No id, no hold to drive: a hold the host did not take is never recorded on this side either,
+    // or a signal for an id the host never issued would be matched against a hold nobody took.
+    expect(bridge.arrivalHoldOn('j1'), isNull);
   });
 
   test('release and cancel carry the hold id and report only what the host did',
       () async {
     answer({'ok': true});
     final bridge = TolbaBridge();
-    expect(await bridge.releaseHeldPrintJob('h1'), isTrue);
+    // holdMode is required, so a release cannot be written without saying which kind it is: the host
+    // refuses a release that does not, and this signature makes that a compile error rather than a
+    // refusal at runtime.
+    expect(
+        await bridge.releaseHeldPrintJob('h1', holdMode: 'condition_met'), isTrue);
     expect(calls.last.method, 'releaseHeldJob');
-    expect(calls.last.arguments, {'holdId': 'h1'});
+    expect(calls.last.arguments,
+        {'holdId': 'h1', 'holdMode': 'condition_met'});
     expect(await bridge.cancelHeldPrintJob('h1'), isTrue);
     expect(calls.last.method, 'cancelHeldJob');
     expect(calls.last.arguments, {'holdId': 'h1'});
     answer({'ok': false});
-    expect(await bridge.releaseHeldPrintJob('h1'), isFalse,
+    expect(await bridge.releaseHeldPrintJob('h1', holdMode: 'send_now'),
+        isFalse,
         reason: 'a refused release is not a send');
   });
 

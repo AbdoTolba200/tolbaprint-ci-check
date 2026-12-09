@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
+import '../models/arrival_hold.dart';
 import '../models/failure_reroute.dart';
 import '../models/recovery_plan.dart';
 import '../navigation/app_destinations.dart';
@@ -55,6 +56,26 @@ class LiveJobScreen extends StatefulWidget {
 }
 
 class _LiveJobScreenState extends State<LiveJobScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // 50.32: a hold's signal arrives through the bridge, not through this screen, so the screen
+    // redraws when a hold changes. Without this a hold could reach its deadline while the screen
+    // still said it was waiting.
+    widget.bridge.addListener(_onBridgeChanged);
+  }
+
+  @override
+  void dispose() {
+    widget.bridge.removeListener(_onBridgeChanged);
+    super.dispose();
+  }
+
+  void _onBridgeChanged() {
+    if (!mounted) return;
+    setState(() {});
+  }
+
   bool _busyAction = false;
   String? _actionError;
   // Spec 50.12: a cancel the engine accepted is said out loud. It claims only
@@ -256,6 +277,10 @@ class _LiveJobScreenState extends State<LiveJobScreen> {
 
     final simpleMode = widget.bridge.settings.simpleMode;
     final isTerminal = _terminalStatuses.contains(active.status);
+    // 50.32: a hold is only possible on a job that has not started. queued and pending are the two
+    // statuses that mean "waiting its turn"; anything else is already on the wire and the host would
+    // refuse the hold, so the screen does not offer one.
+    final isWaiting = active.status == 'queued' || active.status == 'pending';
     final statusColor = _statusColor(context, active.status);
     final statusSource = active.statusSource.toUpperCase();
     final printerConfirmed = statusSource == 'PRINTER';
@@ -281,6 +306,21 @@ class _LiveJobScreenState extends State<LiveJobScreen> {
                 // Step 5 of the print journey (same stepper as the other steps).
                 const PrintFlowStepper(current: PrintFlowStep.live),
                 const SizedBox(height: 32),
+
+                // 50.32: a hold a dead process left behind. The job was NOT printed, and this is the
+                // one place it is said. It is read once and dismissed once.
+                if (widget.bridge.droppedArrivalHolds.isNotEmpty) ...[
+                  InlineBanner(
+                    variant: InlineBannerVariant.warning,
+                    message: _droppedHoldLine(l10n.localeName),
+                    actionLabel: l10n.localeName == 'ar' ? 'حسنًا' : 'OK',
+                    onAction: () {
+                      widget.bridge.acknowledgeDroppedArrivalHolds();
+                      setState(() {});
+                    },
+                  ),
+                  const SizedBox(height: 16),
+                ],
 
                 // Progress ring — determinate at the REAL reported progress.
                 FadeSlideIn(
@@ -472,11 +512,11 @@ class _LiveJobScreenState extends State<LiveJobScreen> {
                 const SizedBox(height: 32),
 
                 // Action row.
-                // 50.32-50.37: hold this job until a condition the user states. Only for a job
-                // that is not over: a finished job cannot be held, and offering the control would
-                // promise something the engine cannot do. The host decides whether the hold is
-                // taken; the answer is reported as it came, never assumed.
-                if (!isTerminal) ...[
+                // 50.32-50.37: hold this job until a condition the user states. Only for a job that
+                // is still waiting: a finished job cannot be held, and a job already on the wire is
+                // refused by the host. The host decides whether the hold is taken; the answer is
+                // reported as it came, never assumed.
+                if (isWaiting) ...[
                   HoldUntilSection(
                     localeName: l10n.localeName,
                     pickTime: () async {
@@ -490,8 +530,12 @@ class _LiveJobScreenState extends State<LiveJobScreen> {
                       return DateTime(d.year, d.month, d.day, picked.hour, picked.minute);
                     },
                     onHold: (condition) async {
-                      final id = await widget.bridge
-                          .holdJobUntilCondition(jobId: active.id, condition: condition);
+                      final id = await widget.bridge.holdJobUntilCondition(
+                        jobId: active.id,
+                        condition: condition,
+                        // The line the queue row shows while the job is held, in the user's language.
+                        reason: _holdReasonLine(l10n.localeName, condition),
+                      );
                       if (!mounted) return;
                       final taken = id != null;
                       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
@@ -504,7 +548,17 @@ class _LiveJobScreenState extends State<LiveJobScreen> {
                     },
                   ),
                   const SizedBox(height: 16),
+                ] else if (!isTerminal) ...[
+                  // Already on the wire. A control that vanishes looks like a bug; a line that says
+                  // why is information.
+                  InlineBanner(
+                    variant: InlineBannerVariant.info,
+                    dense: true,
+                    message: _holdNotOfferedLine(l10n.localeName),
+                  ),
+                  const SizedBox(height: 16),
                 ],
+                ..._arrivalHoldLines(l10n, active),
 
                 _buildActions(context, l10n, active, isTerminal),
 
@@ -518,6 +572,54 @@ class _LiveJobScreenState extends State<LiveJobScreen> {
         ],
       ),
     );
+  }
+
+  /// 50.32: what the hold on this job is doing, in the user's words. Every line comes from a fact the
+  /// host reported or the model recorded; none of them is inferred here.
+  List<Widget> _arrivalHoldLines(AppLocalizations l10n, JobVm active) {
+    final hold = widget.bridge.arrivalHoldOn(active.id);
+    if (hold == null) return const <Widget>[];
+    final problem = widget.bridge.arrivalHoldNetworkProblem(active.id);
+    final lines = <Widget>[];
+    if (hold.status == HoldStatus.needsDecision) {
+      // 50.35: the limit came first. Sending is the user's answer, not the app's.
+      lines.add(InlineBanner(
+        variant: InlineBannerVariant.warning,
+        message: _holdNeedsDecisionLine(l10n.localeName),
+        actionLabel: l10n.localeName == 'ar' ? 'أرسل الآن' : 'Send now',
+        onAction: () async {
+          await widget.bridge.sendNowArrivalHold(hold.id);
+          if (!mounted) return;
+          setState(() {});
+        },
+      ));
+      lines.add(const SizedBox(height: 8));
+      lines.add(Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: TextButton(
+          onPressed: () async {
+            await widget.bridge.cancelArrivalHold(hold.id);
+            if (!mounted) return;
+            setState(() {});
+          },
+          child: Text(l10n.localeName == 'ar' ? 'إلغاء التعليق' : 'Cancel the hold'),
+        ),
+      ));
+      lines.add(const SizedBox(height: 16));
+      return lines;
+    }
+    lines.add(InlineBanner(
+      variant: problem.isEmpty
+          ? InlineBannerVariant.info
+          : InlineBannerVariant.warning,
+      dense: true,
+      // A name that cannot be read is never shown as a hold that is armed: this one cannot match.
+      message: problem.isEmpty
+          ? _holdWaitingLine(l10n.localeName, hold.condition)
+          : _holdNetworkUnreadableLine(l10n.localeName),
+    ));
+    lines.add(const SizedBox(height: 16));
+    return lines;
   }
 
   Widget _buildActions(BuildContext context, AppLocalizations l10n, JobVm active, bool isTerminal) {
@@ -1253,3 +1355,65 @@ class _FailureCardMountState extends State<_FailureCardMount> {
         onOpenDiagnostics: widget.onOpenDiagnostics,
       );
 }
+
+/// 50.32: the line a hold writes into the queue row, in the user's language.
+String _holdReasonLine(String locale, HoldCondition condition) {
+  if (condition.kind == HoldKind.network) {
+    return locale == 'ar'
+        ? 'معلّق حتى الاتصال بشبكة ${condition.value}'
+        : 'Held until you join the network ${condition.value}';
+  }
+  if (condition.kind == HoldKind.time) {
+    return locale == 'ar' ? 'معلّق حتى الوقت المحدد' : 'Held until the time you set';
+  }
+  return locale == 'ar'
+      ? 'معلّق حتى يتحقق الشرط'
+      : 'Held until the condition is met';
+}
+
+/// 50.32: the hold is standing, and what it is waiting for.
+String _holdWaitingLine(String locale, HoldCondition condition) {
+  final String what;
+  switch (condition.kind) {
+    case HoldKind.network:
+      what = locale == 'ar'
+          ? 'حتى الاتصال بشبكة ${condition.value}'
+          : 'until you join the network ${condition.value}';
+      break;
+    case HoldKind.place:
+      what = locale == 'ar'
+          ? 'حتى الوصول إلى ${condition.value}'
+          : 'until you arrive at ${condition.value}';
+      break;
+    case HoldKind.time:
+      final at = condition.at?.toLocal();
+      final clock = at == null
+          ? ''
+          : '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
+      what = locale == 'ar' ? 'حتى الساعة $clock' : 'until $clock';
+      break;
+  }
+  return locale == 'ar'
+      ? 'لن يبدأ هذا المستند $what'
+      : 'This document will not start $what';
+}
+
+/// 50.33: the network name cannot be read, so the hold cannot match - and it still expires.
+String _holdNetworkUnreadableLine(String locale) => locale == 'ar'
+    ? 'لا يمكن قراءة اسم شبكة الواي فاي، لذا لن يبدأ المستند عند الاتصال. سينتهي التعليق في موعده ويسألك حينها.'
+    : 'The Wi-Fi network name cannot be read, so this document will not start when you connect. The hold will end at its time limit and ask you then.';
+
+/// 50.35: the time limit passed before the condition.
+String _holdNeedsDecisionLine(String locale) => locale == 'ar'
+    ? 'انتهت مدة التعليق قبل تحقق الشرط. أرسل الآن، أو ألغِ التعليق.'
+    : 'The time limit passed before the condition. Send now, or cancel the hold.';
+
+/// 50.32: why the hold is not offered on a job that is already on the wire.
+String _holdNotOfferedLine(String locale) => locale == 'ar'
+    ? 'لا يمكن تعليق هذه المهمة: هي في الطريق إلى الطابعة بالفعل.'
+    : 'This job cannot be held: it is already on its way to the printer.';
+
+/// 50.32: a hold a dead process left behind. Nothing was printed.
+String _droppedHoldLine(String locale) => locale == 'ar'
+    ? 'كانت هناك مهمة معلّقة عندما أُغلق التطبيق، ولم تُطبع. أعد إرسالها إن أردت.'
+    : 'A held job was waiting when the app closed. It was not printed. Send it again if you want it.';

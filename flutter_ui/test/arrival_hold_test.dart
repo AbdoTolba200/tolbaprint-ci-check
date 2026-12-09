@@ -155,4 +155,39 @@ void main() {
     await t.pumpAndSettle();
     expect(result, isTrue);
   });
+
+  test('row 35: a matching signal at or after the deadline releases nothing', () {
+    final h = netHold();
+    final deadline = t0.add(const Duration(hours: 1));
+    // A second past the deadline: the limit came first, so this is not a signal.
+    expect(
+        h.onSignal(const HoldSignal.network('Office'),
+            deadline.add(const Duration(seconds: 1))),
+        isFalse);
+    expect(h.status, HoldStatus.waiting);
+    expect(h.metAt, isNull);
+    // Exactly at the deadline it is still not a signal: the boundary belongs to the limit.
+    expect(h.onSignal(const HoldSignal.network('Office'), deadline), isFalse);
+    expect(h.status, HoldStatus.waiting);
+    // The tick is what turns a passed deadline into the question, and send now is then the only send.
+    expect(h.tick(deadline), isFalse);
+    expect(h.status, HoldStatus.needsDecision);
+    expect(h.onSignal(const HoldSignal.network('Office'), deadline), isFalse);
+    expect(h.sendNow(deadline), isTrue);
+    expect(h.metAt, isNull, reason: 'send now is not a condition that was met');
+  });
+
+  test('row 35: a time hold is released by its own time, not by the deadline', () {
+    final at = t0.add(const Duration(hours: 5));
+    final h = ArrivalHold(
+        id: 't',
+        condition: HoldCondition.time(at),
+        createdAt: t0,
+        timeout: const Duration(hours: 1));
+    // Its deadline is hours past before its moment arrives, and that must not turn it into a question.
+    expect(h.tick(t0.add(const Duration(hours: 2))), isFalse);
+    expect(h.status, HoldStatus.waiting);
+    expect(h.onSignal(const HoldSignal.time(), at), isTrue);
+    expect(h.status, HoldStatus.sending);
+  });
 }

@@ -63,6 +63,10 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   // of the map - not wrapped in 'data' like the others, so it is read from raw and not from data.
   // A listener that looked under 'data' would hear the event and see nothing.
   static const _eventUrlFetchProgress = 'url_fetch_progress';
+  // 50.32-50.37: a hold's signal and its state. These arrive flat as well - the hold id, the kind and
+  // the name are at the top of the map - so they are read from raw, never from data.
+  static const _eventHoldSignal = 'hold_signal';
+  static const _eventHoldState = 'hold_state';
 
   /// Spec 42.4/H9: what the last `startDiscovery` sweep did. Null until a scan
   /// asked, and cleared at the start of every scan so a stale truncation can
@@ -425,6 +429,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     _alerts = _deriveAlertsFromLiveState();
     _openEventChannel();
     _startPolling();
+    unawaited(_loadArrivalHoldsOnStart());
     _scheduleNotify();
   }
 
@@ -528,6 +533,14 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
           if (data is Map) {
             lastMonitorSummary = data['summary']?.toString() ?? '';
           }
+          _setEventsHealth(true);
+          break;
+        case _eventHoldSignal:
+          _onArrivalHoldSignal(raw);
+          _setEventsHealth(true);
+          break;
+        case _eventHoldState:
+          _onArrivalHoldState(raw);
           _setEventsHealth(true);
           break;
         default:
@@ -906,6 +919,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     } catch (e) {
       bootstrapMessage = 'Could not refresh live state: $e';
     }
+    _tickArrivalHolds();
     _scheduleNotify();
   }
 
@@ -2044,6 +2058,44 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// 50.32-50.37: the holds this process is driving, by hold id. The host holds the queue job and
+  /// re-checks every claim; this side keeps the decision, so a signal the host reports is only a
+  /// signal until it matches the condition the user stated.
+  final Map<String, ArrivalHold> _arrivalHolds = <String, ArrivalHold>{};
+
+  /// The live hold on a job, by job id. One job, one hold: the host refuses a second.
+  final Map<String, String> _arrivalHoldByJob = <String, String>{};
+
+  /// The host's code when a held network's name cannot be read, by hold id. Empty when it can.
+  final Map<String, String> _arrivalHoldNetworkProblem = <String, String>{};
+
+  /// Holds a dead process left behind, as the host reported them. Shown once, never sent.
+  List<Map<String, dynamic>> _droppedArrivalHolds = const <Map<String, dynamic>>[];
+
+  /// The hold this process is driving on [jobId], or null. The screen words its own line from this.
+  ArrivalHold? arrivalHoldOn(String jobId) {
+    final id = _arrivalHoldByJob[jobId];
+    return id == null ? null : _arrivalHolds[id];
+  }
+
+  /// The host's code when the held network's name cannot be read, or '' when it can be read. A hold
+  /// that cannot read the name can never match, so the screen says so instead of looking armed.
+  String arrivalHoldNetworkProblem(String jobId) {
+    final id = _arrivalHoldByJob[jobId];
+    return id == null ? '' : (_arrivalHoldNetworkProblem[id] ?? '');
+  }
+
+  /// Holds a previous process left behind. Each carries printed=false: nothing was sent.
+  List<Map<String, dynamic>> get droppedArrivalHolds =>
+      List<Map<String, dynamic>>.unmodifiable(_droppedArrivalHolds);
+
+  /// The user has seen the dropped holds, so they are not shown again.
+  void acknowledgeDroppedArrivalHolds() {
+    if (_droppedArrivalHolds.isEmpty) return;
+    _droppedArrivalHolds = const <Map<String, dynamic>>[];
+    _scheduleNotify();
+  }
+
   /// Spec 50.32: asks the host to hold one job until the condition the user
   /// stated. The host reports the signals it sees; the app decides and claims
   /// the send, so a held job never moves on a guess. Returns the hold id the
@@ -2053,6 +2105,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     required String jobId,
     required HoldCondition condition,
     Duration timeout = const Duration(hours: 2),
+    String reason = '',
   }) async {
     if (kIsWeb || jobId.isEmpty || !condition.isExplicit) return null;
     try {
@@ -2065,10 +2118,24 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
           if (condition.at != null)
             'holdAt': condition.at!.toUtc().toIso8601String(),
           'holdTimeoutMinutes': timeout.inMinutes,
+          // The line the queue row shows while the job is held, in the user's own language. The host
+          // falls back to its own wording only when this is empty.
+          if (reason.trim().isNotEmpty) 'holdReason': reason.trim(),
         },
       );
       final id = raw?['holdId']?.toString() ?? '';
-      return id.isEmpty ? null : id;
+      if (id.isEmpty) return null;
+      // The hold the host took is the hold this side drives. It is built from what the user stated,
+      // never from the answer: the answer carries an id and nothing to decide with.
+      _arrivalHolds[id] = ArrivalHold(
+        id: id,
+        condition: condition,
+        createdAt: DateTime.now().toUtc(),
+        timeout: timeout,
+      );
+      _arrivalHoldByJob[jobId] = id;
+      _scheduleNotify();
+      return id;
     } on MissingPluginException {
       return null;
     } on PlatformException {
@@ -2087,14 +2154,18 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   /// that id. Two different releases must not answer to one name: the compiler
   /// refuses it, and a reader who found only one of them would think they were
   /// the same thing.
-  Future<bool> releaseHeldPrintJob(String holdId, {String reason = ''}) async {
+  Future<bool> releaseHeldPrintJob(String holdId,
+      {required String holdMode}) async {
     if (kIsWeb || holdId.isEmpty) return false;
     try {
       final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
         'releaseHeldJob',
         <String, dynamic>{
           'holdId': holdId,
-          if (reason.isNotEmpty) 'holdReason': reason,
+          // Required, never defaulted: the host refuses a release that does not say whether the
+          // condition was met or the user chose to send now, and this signature means one cannot be
+          // written without saying it.
+          'holdMode': holdMode,
         },
       );
       return raw != null && raw['ok'] == true;
@@ -2123,6 +2194,153 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       return false;
     } catch (_) {
       return false;
+    }
+  }
+
+  /// The user chose "send now" after the time limit (50.35). True only when the host released the
+  /// job, so a refusal is never shown as a send.
+  Future<bool> sendNowArrivalHold(String holdId) async {
+    final hold = _arrivalHolds[holdId];
+    if (hold == null) return false;
+    if (!hold.sendNow(DateTime.now().toUtc())) return false;
+    return claimArrivalHold(hold, 'send_now');
+  }
+
+  /// The user cancelled a held job (50.35). The host cancels the queue job, so nothing is sent.
+  Future<bool> cancelArrivalHold(String holdId) async {
+    final hold = _arrivalHolds[holdId];
+    if (hold == null) return false;
+    if (!hold.cancel(DateTime.now().toUtc())) return false;
+    final ok = await cancelHeldPrintJob(holdId);
+    _forgetArrivalHold(holdId);
+    _scheduleNotify();
+    return ok;
+  }
+
+  /// 50.93: the holds the host still has, read after a restart so a hold taken before it is not
+  /// invisible on the screen that shows the job. A record this model cannot describe is skipped: a
+  /// hold rebuilt from a guess would release on the first signal.
+  Future<void> refreshArrivalHolds() async {
+    if (kIsWeb) return;
+    try {
+      final raw = await _channel.invokeMethod<List<dynamic>>('getArrivalHolds');
+      if (raw == null) return;
+      for (final row in raw) {
+        if (row is! Map) continue;
+        final map = Map<String, dynamic>.from(row);
+        final hold = ArrivalHold.fromHost(map);
+        if (hold == null || _arrivalHolds.containsKey(hold.id)) continue;
+        _arrivalHolds[hold.id] = hold;
+        final jobId = '${map['jobId'] ?? ''}';
+        if (jobId.isNotEmpty) _arrivalHoldByJob[jobId] = hold.id;
+        final problem = '${map['ssidProblem'] ?? ''}';
+        if (problem.isNotEmpty) _arrivalHoldNetworkProblem[hold.id] = problem;
+      }
+      _scheduleNotify();
+    } catch (_) {
+      // The host did not answer: no hold is invented from silence.
+    }
+  }
+
+  /// Asks the host to release a hold, and reports whether anything was sent. The host re-checks the
+  /// condition and the deadline, so its yes is the only thing that counts as a send.
+  ///
+  /// Public, not private, because the refusal is the case that must never read as a send and the only
+  /// way to prove it is to answer the host with a no. No annotation: the symbol would then depend on
+  /// which meta export a future Flutter ships, and this is one method whose name says what it does.
+  Future<bool> claimArrivalHold(ArrivalHold hold, String mode) async {
+    final ok = await releaseHeldPrintJob(hold.id, holdMode: mode);
+    if (ok) {
+      hold.markSent(DateTime.now().toUtc());
+    } else {
+      // Refused: nothing was sent, and the model withdraws the claim it made. The hold is dropped
+      // rather than left in "sending", because there is nothing left to wait for.
+      hold.claimRefused(DateTime.now().toUtc());
+      lastBridgeError =
+          'The printer host refused the release of hold ${hold.id}. Nothing was sent.';
+    }
+    _forgetArrivalHold(hold.id);
+    _scheduleNotify();
+    return ok;
+  }
+
+  void _forgetArrivalHold(String holdId) {
+    _arrivalHolds.remove(holdId);
+    _arrivalHoldNetworkProblem.remove(holdId);
+    _arrivalHoldByJob.removeWhere((_, id) => id == holdId);
+  }
+
+  /// 50.32: the host saw a signal. It is only a signal until the stated condition matches, and a
+  /// match is a claim the host can still refuse.
+  void _onArrivalHoldSignal(Map<dynamic, dynamic> raw) {
+    final hold = _arrivalHolds['${raw['holdId'] ?? ''}'];
+    if (hold == null) return;
+    final HoldSignal signal;
+    switch ('${raw['holdKind'] ?? ''}') {
+      case 'network':
+        signal = HoldSignal.network('${raw['name'] ?? ''}');
+        break;
+      case 'time':
+        signal = HoldSignal.time();
+        break;
+      default:
+        // A place signal has no host source yet, and an unknown kind is not a condition.
+        return;
+    }
+    if (hold.onSignal(signal, DateTime.now().toUtc())) {
+      unawaited(claimArrivalHold(hold, 'condition_met'));
+    }
+  }
+
+  /// 50.35: the hold changed state on the host. A name that cannot be read is a visible fact, the
+  /// deadline passing asks the user, and a released or dropped hold is over - neither sends from here.
+  void _onArrivalHoldState(Map<dynamic, dynamic> raw) {
+    final holdId = '${raw['holdId'] ?? ''}';
+    final status = '${raw['status'] ?? ''}';
+    if (status == 'released' || status == 'dropped') {
+      _forgetArrivalHold(holdId);
+      _scheduleNotify();
+      return;
+    }
+    final problem = '${raw['ssidProblem'] ?? ''}';
+    if (problem.isEmpty) {
+      _arrivalHoldNetworkProblem.remove(holdId);
+    } else {
+      _arrivalHoldNetworkProblem[holdId] = problem;
+    }
+    final hold = _arrivalHolds[holdId];
+    if (hold != null && status == 'needsDecision') {
+      // The host's deadline is the same one this side computes, so the model makes the same move.
+      hold.tick(DateTime.now().toUtc());
+    }
+    _scheduleNotify();
+  }
+
+  /// 50.35: time passes for a hold too. The model releases a hold whose own time arrived; the host
+  /// may have released it already, and a refused claim then means it did.
+  void _tickArrivalHolds() {
+    if (_arrivalHolds.isEmpty) return;
+    final now = DateTime.now().toUtc();
+    for (final hold in _arrivalHolds.values.toList(growable: false)) {
+      if (hold.tick(now)) unawaited(claimArrivalHold(hold, 'condition_met'));
+    }
+  }
+
+  /// 50.93: what the host still holds, and what a dead process lost, read once at start.
+  Future<void> _loadArrivalHoldsOnStart() async {
+    await refreshArrivalHolds();
+    if (kIsWeb) return;
+    try {
+      final raw =
+          await _channel.invokeMethod<List<dynamic>>('takeDroppedArrivalHolds');
+      if (raw == null || raw.isEmpty) return;
+      _droppedArrivalHolds = raw
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList(growable: false);
+      _scheduleNotify();
+    } catch (_) {
+      // No answer, no notice: a hold is not invented from silence.
     }
   }
 

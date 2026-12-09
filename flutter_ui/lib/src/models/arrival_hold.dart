@@ -31,6 +31,10 @@ enum HoldStatus {
 
   /// The send was reported done.
   sent,
+
+  /// The host refused the claim. Nothing was sent, and the log says so rather than leaving a claim
+  /// that reads like a send.
+  refused,
 }
 
 /// A condition the user stated. Built only from explicit input (50.34).
@@ -215,6 +219,11 @@ class ArrivalHold {
   /// caller must now send it. It returns true at most once (50.37).
   bool onSignal(HoldSignal s, DateTime now) {
     if (_status != HoldStatus.waiting) return false;
+    // The deadline is authoritative: a signal at or after it is not a signal. Only the user's
+    // "send now" releases the job then (50.35). A time hold is not capped this way - its own time is
+    // what releases it, and the two checks below already compare against it - because a hold set for
+    // 07:00 with a one hour limit would otherwise be dead before it was ever due.
+    if (condition.kind != HoldKind.time && !now.isBefore(deadline)) return false;
     if (!_matches(s)) return false;
     if (condition.kind == HoldKind.time && now.isBefore(condition.at!)) {
       return false;
@@ -261,6 +270,17 @@ class ArrivalHold {
     if (!isHeld) return false;
     _status = HoldStatus.canceled;
     _log.add(HoldLogEntry(now, 'canceled'));
+    return true;
+  }
+
+  /// The host refused the claim (50.37). Nothing was sent, so the claim is withdrawn from the log
+  /// instead of left standing: a log that records a send that did not happen is the same defect one
+  /// layer down, and it is the log someone reads when a document goes missing.
+  bool claimRefused(DateTime now) {
+    if (_status != HoldStatus.sending) return false;
+    _status = HoldStatus.refused;
+    if (_log.isNotEmpty && _log.last.event == 'send_claimed') _log.removeLast();
+    _log.add(HoldLogEntry(now, 'claim_refused'));
     return true;
   }
 
