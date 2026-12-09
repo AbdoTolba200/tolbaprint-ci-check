@@ -2,6 +2,7 @@ package com.mtolba.printerhubpro.core
 
 import android.content.Context
 import android.net.nsd.NsdManager
+import android.net.wifi.WifiManager
 import android.net.nsd.NsdServiceInfo
 import com.mtolba.printerhubpro.model.PrinterDevice
 import com.mtolba.printerhubpro.nativecore.DiscoveryChannelUnavailable
@@ -75,8 +76,72 @@ object MdnsDiscovery {
         }
     }
 
+    /**
+     * The engine listens first. mDNS is protocol work, so the query, the records and the name
+     * compression are the engine's (discovery/mdns_wire.rs); NsdManager is the fallback for the one
+     * case where the engine cannot listen at all, which on a phone means another mDNS daemon holds
+     * port 5353 and the reuse flags were refused.
+     *
+     * "Could not listen" and "heard nothing" are different answers here, as everywhere else: the
+     * fallback runs only on the first, and the log line says which happened. The multicast lock is
+     * Android's and is taken here, around the engine's run, exactly as SsdpDiscovery does.
+     */
     private suspend fun discoverInternal(context: Context, timeoutMs: Int, traceId: String): List<PrinterDevice> {
         val plan = RustNetBridge.mdnsPlan(timeoutMs)
+        val multicastLock = acquireMulticastLock(context)
+        try {
+            val heard = RustNetBridge.mdnsDiscover(
+                serviceTypes = plan.serviceTypes,
+                timeoutMs = plan.discoveryWindowMs,
+                interfaceAddress = ""
+            )
+            if (heard.listened) {
+                DiagnosticsEngine.log(
+                    traceId,
+                    "mdns",
+                    "The engine listened for mDNS",
+                    mapOf(
+                        "services" to heard.services.size.toString(),
+                        "ok" to heard.ok.toString(),
+                        "reason" to heard.reason
+                    )
+                )
+                return heard.services.map { MdnsParsing.toPrinterDevice(it) }
+            }
+            DiagnosticsEngine.log(
+                traceId,
+                "mdns",
+                "The engine could not listen; falling back to NsdManager",
+                mapOf("reason" to heard.reason)
+            )
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            DiagnosticsEngine.log(
+                traceId,
+                "mdns",
+                "The engine's mDNS listener failed; falling back to NsdManager",
+                mapOf("error" to (error.message ?: error.javaClass.simpleName))
+            )
+        } finally {
+            runCatching { multicastLock?.release() }
+        }
+        return discoverWithNsdManager(context, plan, traceId)
+    }
+
+    private fun acquireMulticastLock(context: Context): WifiManager.MulticastLock? = runCatching {
+        val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        wifi?.createMulticastLock("tolbaprint-mdns")?.apply {
+            setReferenceCounted(false)
+            acquire()
+        }
+    }.getOrNull()
+
+    private suspend fun discoverWithNsdManager(
+        context: Context,
+        plan: RustNetBridge.MdnsPlan,
+        traceId: String
+    ): List<PrinterDevice> {
         val nsdManager = context.getSystemService(Context.NSD_SERVICE) as? NsdManager
         if (nsdManager == null) {
             DiagnosticsEngine.log(traceId, "mdns", "NsdManager unavailable on this device")

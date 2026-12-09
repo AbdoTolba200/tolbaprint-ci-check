@@ -20,7 +20,7 @@ app/src/main/java/com/mtolba/printerhubpro/network/ThermalPrint.kt | kotlin-prot
 app/src/main/java/com/mtolba/printerhubpro/scan/EslScanPlan.kt | kotlin-protocol-bytes | debt | the eSCL item: the ScanSettings document is still assembled here rather than from escl.rs scan_settings_xml
 app/src/main/java/com/mtolba/printerhubpro/scan/EslScanTransport.kt | kotlin-http, kotlin-protocol-bytes | debt | the eSCL item: the scan job drives POST /eSCL/ScanJobs and NextDocument over its own HTTP; escl.rs run_scan_job already does the job
 app/src/main/java/com/mtolba/printerhubpro/intake/PrinterTestRunner.kt | kotlin-socket | debt | item 4: the Socket, ICMP and DNS connection test opens its own socket instead of asking the engine
-app/src/main/java/com/mtolba/printerhubpro/core/MdnsDiscovery.kt | kotlin-nsd | debt | item 6: NsdManager does the mDNS wire work until mdns.rs has its own listener
+app/src/main/java/com/mtolba/printerhubpro/core/MdnsDiscovery.kt | kotlin-nsd | exception | item 6 is done: the engine listens (mdns_wire.rs), and NsdManager is only the fallback for the case where the engine could not bind 5353 - the one thing an app cannot fix from Kotlin
 app/src/main/java/com/mtolba/printerhubpro/network/DiscoveryProbeGuard.kt | kotlin-protocol-bytes | debt | item 7: the allowed probe bytes are a second copy of probe_guard.rs, kept until main rules which side is authoritative
 app/src/main/java/com/mtolba/printerhubpro/network/PjlIdentityReader.kt | kotlin-protocol-bytes | debt | the "@PJL INFO ID" request text is built here; the read and the reply parse are the engine's already, the request bytes move with item 4
 
