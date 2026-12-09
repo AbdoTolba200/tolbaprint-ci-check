@@ -58,7 +58,7 @@ void main() {
       };
 
   /// The live screen with one job in [status], on the English strings this test asserts.
-  Future<void> mount(WidgetTester t, String status) async {
+  Future<TolbaBridge> mount(WidgetTester t, String status) async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'getBootstrap') {
@@ -77,9 +77,6 @@ void main() {
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.reset);
     final b = TolbaBridge();
-    // The same shape every other test that bootstraps a bridge uses: bootstrap starts the poll timer,
-    // and a widget test that leaves it running fails on a pending timer rather than on its assertions.
-    addTearDown(b.dispose);
     await b.bootstrap();
     b.selectJob('j1');
     await t.pumpWidget(MaterialApp(
@@ -89,6 +86,9 @@ void main() {
       home: Scaffold(body: LiveJobScreen(bridge: b)),
     ));
     await t.pumpAndSettle();
+    // Handed back so the test can dispose it inside its own body: bootstrap starts the poll timer and
+    // the binding checks for pending timers at the end of the body, before any tear-down runs.
+    return b;
   }
 
   test('a refused claim is not a send', () async {
@@ -125,21 +125,29 @@ void main() {
 
   testWidgets('the hold is offered only on a job that has not started',
       (WidgetTester tester) async {
-    await mount(tester, 'printing');
-    // Fails if the gate is removed: a job already on the wire would be offered a hold the host refuses.
-    expect(find.byType(HoldUntilSection), findsNothing);
-    expect(
-        find.text('This job cannot be held: it is already on its way to the printer.'),
-        findsOneWidget,
-        reason: 'a control that vanishes looks like a bug; a line that says why is information');
+    final b = await mount(tester, 'printing');
+    try {
+      // Fails if the gate is removed: a job already on the wire would be offered a hold the host refuses.
+      expect(find.byType(HoldUntilSection), findsNothing);
+      expect(
+          find.text('This job cannot be held: it is already on its way to the printer.'),
+          findsOneWidget,
+          reason: 'a control that vanishes looks like a bug; a line that says why is information');
+    } finally {
+      b.dispose();
+    }
   });
 
   testWidgets('a waiting job is offered the hold, with no explanation line',
       (WidgetTester tester) async {
-    await mount(tester, 'queued');
-    expect(find.byType(HoldUntilSection), findsOneWidget);
-    expect(
-        find.text('This job cannot be held: it is already on its way to the printer.'),
-        findsNothing);
+    final b = await mount(tester, 'queued');
+    try {
+      expect(find.byType(HoldUntilSection), findsOneWidget);
+      expect(
+          find.text('This job cannot be held: it is already on its way to the printer.'),
+          findsNothing);
+    } finally {
+      b.dispose();
+    }
   });
 }
