@@ -38,12 +38,30 @@ object PjlIdentityReader {
 
     /**
      * 51.18-51.20: the same read, run through [DiscoveryProbeGuard] and recorded (result and duration)
-     * in [runner]. A refused request is never sent. Returns "" when refused, silent or without a model.
+     * in [runner]. A refused request is never sent.
+     *
+     * 51.40: the record says what happened, one code per thing the device did. It used to say NO_MODEL
+     * for every outcome that was not a model, so a refused connection, a silent port and a reply we
+     * could not decode were all written down as "the device named no model" - a false record, and the
+     * one the next scan and the user both read. NO_MODEL now means only what it says.
+     *
+     * retryable is false for all of them, and that is not a claim that a second attempt would fail: the
+     * only reader of the flag is the loop in ProbeRunner.run, which runs ATTEMPTS_PER_STAGE = 1 time by
+     * design (ProbeBudget.kt:30). A later scan asks again regardless, which is the retry that matters.
+     *
+     * Returns the model, or "" for any other outcome; [readIdentity] is what says which one.
      */
     fun readInfoIdRecorded(runner: ProbeRunner, host: String, port: Int = 9100, timeoutMs: Int = 800): String {
         val outcome = runner.run(host, ProbeRequest(ProbeKind.PJL_READ, requestBytes()), timeoutMs) { t ->
-            val model = readInfoId(host, port, t)
-            if (model.isNotBlank()) ProbeOutcome.Ok(model) else ProbeOutcome.Failed("NO_MODEL", retryable = false)
+            when (val read = readIdentity(host, port, t)) {
+                is IdentityRead.Model -> ProbeOutcome.Ok(read.model)
+                IdentityRead.NamedNothing -> ProbeOutcome.Failed("NO_MODEL", retryable = false)
+                is IdentityRead.NotDecodable -> ProbeOutcome.Failed("NOT_DECODABLE", retryable = false)
+                IdentityRead.NoAnswer -> ProbeOutcome.Failed("NO_ANSWER", retryable = false)
+                IdentityRead.Unreachable -> ProbeOutcome.Failed("UNREACHABLE", retryable = false)
+                IdentityRead.NoHost -> ProbeOutcome.Failed("NO_HOST", retryable = false)
+                is IdentityRead.NotSent -> ProbeOutcome.Failed("NOT_SENT", retryable = false)
+            }
         }
         return (outcome as? ProbeOutcome.Ok)?.value.orEmpty()
     }
