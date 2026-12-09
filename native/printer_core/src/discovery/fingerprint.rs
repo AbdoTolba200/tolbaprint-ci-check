@@ -1040,9 +1040,11 @@ pub fn evaluate(signals: &Signals) -> Verdict {
     if ssdp_type.contains("printer") {
         printer_side.push(format!("SSDP device type {}", take_chars(&ssdp_type, 40)));
     }
-    // The Kotlin original this port replaced put every vendor word found in identity text
-    // on this side, the page body included, so a page that said "HP" cleared a non-printer
-    // label. That line is gone; the note describes the port, not live Kotlin.
+    // What builds this side is an answer, and only an answer: IPP attributes, an LPD ack, a
+    // PJL greeting, a PJL INFO ID model, an mDNS printing type, an SSDP printer type. A vendor
+    // word found in identity text - the page body included - stays in the evidence list as a
+    // token and cannot land here. The Kotlin path that put it here is gone (4f8c79dd), so a
+    // page that said "HP" no longer clears a non-printer label.
     // A word in a page is not the device saying anything about itself: the printer side is
     // what answered, and the tokens stay in the evidence list as tokens.
     let strong_printer_evidence = !printer_side.is_empty();
