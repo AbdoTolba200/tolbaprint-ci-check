@@ -46,7 +46,7 @@ internal fun applyPrinterJournalEvidence(
         // page count read off a partial answer. Recorded before the stage so the checkpoint that says
         // COMPLETED is never one that still reads zero confirmed.
         recordJobConfirmed(journal, submissionKey)
-        // MUTATION CHECK 3: markCompletedConfirmed dropped. Expected red.
+        changed = journal.markCompletedConfirmed(submissionKey, evidence, source) || changed
     }
     return changed
 }
