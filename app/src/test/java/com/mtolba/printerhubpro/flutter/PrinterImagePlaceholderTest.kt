@@ -145,15 +145,18 @@ class PrinterImagePlaceholderTest {
     }
 
     @Test
-    fun row46_1_the_empty_slot_is_a_named_generic_placeholder_not_a_blank() {
-        val slot = PrinterImagePlaceholder.slot(showImage = false)
+    fun row46_1_the_empty_slot_is_a_named_placeholder_not_a_blank() {
+        // 46.4: there is no single placeholder id any more. Each absence has its own id, so this asserts the one
+        // the default state carries and the shape of the slot, which is what 46.1 was pinning.
+        val state = PrinterImagePlaceholder.Absence.NO_MODEL_REPORTED
+        val slot = PrinterImagePlaceholder.slot(showImage = false, absence = state)
         assertEquals(false, slot["showImage"])
-        assertEquals(PrinterImagePlaceholder.ID, slot["placeholder"])
+        assertEquals(state.id, slot["placeholder"])
         assertEquals("generic", slot["placeholderKind"])
         assertNotNull(slot["placeholderLabelAr"])
         assertNotNull(slot["placeholderLabelEn"])
         val id = slot["placeholder"].toString()
-        assertTrue("the id says what it is: $id", id.contains("generic"))
+        assertTrue("the id names the state: $id", id == "no_model_reported")
         val labels = listOf(slot["placeholderLabelAr"], slot["placeholderLabelEn"]).joinToString(" ")
         for (brand in listOf("hp", "canon", "epson", "brother", "samsung", "xerox", "lexmark")) {
             assertFalse("the placeholder names no vendor: $labels", labels.lowercase().contains(brand))

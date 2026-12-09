@@ -11,6 +11,7 @@ import com.mtolba.printerhubpro.model.PaperSize
 import com.mtolba.printerhubpro.model.PaperSource
 import com.mtolba.printerhubpro.model.PrintPayload
 import com.mtolba.printerhubpro.model.PrintQuality
+import com.mtolba.printerhubpro.model.jobTransport
 import com.mtolba.printerhubpro.model.PrinterDevice
 import com.mtolba.printerhubpro.model.PrinterProtocol
 import com.mtolba.printerhubpro.repo.PrinterRepository
