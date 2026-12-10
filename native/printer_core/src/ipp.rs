@@ -2105,6 +2105,9 @@ pub struct JobAttributePlanInput {
     pub reported_scalings: Option<Vec<String>>,
     /// What the printer reported for the other attributes. None means nothing is known.
     pub reported_keywords: Option<ReportedKeywords>,
+    /// 34.11: the finishing names this job asks for, in the app's own vocabulary. Empty means the
+    /// job asked for no finishing, which is not the same as asking for "none".
+    pub finishings: Vec<String>,
 }
 
 /// The printer's own words for the attributes the plan sends, one list per attribute.
@@ -2117,6 +2120,10 @@ pub struct ReportedKeywords {
     pub color_modes: Vec<String>,
     pub qualities: Vec<String>,
     pub media_types: Vec<String>,
+    /// 34.11: the finishing names the printer reported (`finishings-supported`, already mapped to
+    /// the app's own names by the capability reader). Empty means it reported none; a report that
+    /// never arrived at all is `reported_keywords: None`, which is a different fact.
+    pub finishing: Vec<String>,
 }
 
 /// One attribute the plan was about to send, and whether the printer reported its keyword.
@@ -2145,6 +2152,9 @@ pub struct JobAttributePlan {
     pub margins_preset: String,
     pub orientation: String,
     pub media_type: String,
+    /// 34.11: the finishing names to send, de-duplicated and in the app's vocabulary, each with its
+    /// own `finishing` entry in `attribute_checks`.
+    pub finishings: Vec<String>,
     pub attribute_checks: Vec<AttributeCheck>,
 }
 
@@ -2536,6 +2546,27 @@ pub fn build_job_attribute_plan(input: &JobAttributePlanInput) -> JobAttributePl
         keywords.map(|report| &report.media_types),
         &mut checks,
     );
+    // 34.11 / 6.27: one check per finishing name, against the printer's own reported finishings.
+    // The same rule as every other attribute in this table: a reported name is MATCHED, a name the
+    // device's list did not offer still goes out and is recorded NOT_IN_REPORT, and a device that
+    // reported nothing records SILENCE. Nothing is dropped here - the decision engine is where a
+    // finishing the printer refused stops the job, and this table's duty is to say what it saw.
+    let mut final_finishings: Vec<String> = Vec::new();
+    for name in input.finishings.iter() {
+        let folded = name.trim().to_lowercase();
+        if folded.is_empty() {
+            continue;
+        }
+        let resolved = resolve_plan_keyword(
+            "finishing",
+            &folded,
+            keywords.map(|report| &report.finishing),
+            &mut checks,
+        );
+        if !resolved.is_empty() && !final_finishings.contains(&resolved) {
+            final_finishings.push(resolved);
+        }
+    }
     if !orientation_token.is_empty() {
         // No orientation list exists in the engine, so this cannot be checked. It is recorded as
         // uncheckable and sent as it always was, rather than being called fine or refused.
@@ -2559,6 +2590,7 @@ pub fn build_job_attribute_plan(input: &JobAttributePlanInput) -> JobAttributePl
         margins_preset: input.margins.trim().to_string(),
         orientation: orientation_token,
         media_type: final_media_type,
+        finishings: final_finishings,
         attribute_checks: checks,
     }
 }
@@ -4388,6 +4420,7 @@ mod tests {
             margins: String::new(),
             reported_scalings: None,
             reported_keywords: None,
+            finishings: Vec::new(),
         }
     }
 
@@ -4468,6 +4501,69 @@ mod tests {
         assert_eq!(plan_status(&plan, "sides"), "NOT_IN_REPORT");
         assert_eq!(plan.media_type, "stationery");
         assert_eq!(plan_status(&plan, "mediaType"), "NOT_IN_REPORT");
+    }
+
+    // 34.11: the finishing the job asks for, checked name by name against what the printer
+    // reported. Same three answers as every other attribute in this table, and the same reason: the
+    // person's choice goes out, and the table says whether the device's own list offered it.
+    #[test]
+    fn a_reported_finishing_is_matched_and_carried_by_the_plan() {
+        let mut input = plan_input();
+        input.finishings = vec!["STAPLE".to_string()];
+        input.reported_keywords = Some(ReportedKeywords {
+            finishing: vec!["staple".into(), "punch".into()],
+            ..Default::default()
+        });
+        let plan = build_job_attribute_plan(&input);
+        // The plan speaks the app's vocabulary, lowercase, whatever spelling the caller used.
+        assert_eq!(plan.finishings, vec!["staple".to_string()]);
+        assert_eq!(plan_status(&plan, "finishing"), "MATCHED");
+    }
+
+    #[test]
+    fn a_finishing_the_printer_did_not_report_is_carried_and_recorded() {
+        // Catches a plan that drops the choice because the device's list did not mention it: the job
+        // would print unstapled and read as if nobody had asked. The choice goes out and
+        // NOT_IN_REPORT is the note that says the device's own list did not offer it.
+        let mut input = plan_input();
+        input.finishings = vec!["staple".to_string()];
+        input.reported_keywords = Some(ReportedKeywords {
+            finishing: vec!["punch".into()],
+            ..Default::default()
+        });
+        let plan = build_job_attribute_plan(&input);
+        assert_eq!(plan.finishings, vec!["staple".to_string()]);
+        assert_eq!(plan_status(&plan, "finishing"), "NOT_IN_REPORT");
+    }
+
+    #[test]
+    fn a_printer_that_reported_no_finishings_is_silence_not_a_refusal() {
+        // A device that reported a finishing list without this one has said no (NOT_IN_REPORT); a
+        // device that reported no finishings at all, or was never asked, has said neither: the name
+        // travels and the table records SILENCE.
+        let mut silent = plan_input();
+        silent.finishings = vec!["staple".to_string()];
+        silent.reported_keywords = Some(ReportedKeywords::default());
+        let plan = build_job_attribute_plan(&silent);
+        assert_eq!(plan.finishings, vec!["staple".to_string()]);
+        assert_eq!(plan_status(&plan, "finishing"), "SILENCE");
+
+        let mut unknown = plan_input();
+        unknown.finishings = vec!["staple".to_string()];
+        unknown.reported_keywords = None;
+        let plan = build_job_attribute_plan(&unknown);
+        assert_eq!(plan.finishings, vec!["staple".to_string()]);
+        assert_eq!(plan_status(&plan, "finishing"), "SILENCE");
+    }
+
+    #[test]
+    fn a_job_that_asked_for_no_finishing_carries_none() {
+        let mut input = plan_input();
+        input.finishings = vec!["".to_string(), "   ".to_string()];
+        let plan = build_job_attribute_plan(&input);
+        assert!(plan.finishings.is_empty());
+        // No check at all: nothing was chosen, so there is nothing to say about a choice.
+        assert_eq!(plan_status(&plan, "finishing"), "");
     }
 
     #[test]

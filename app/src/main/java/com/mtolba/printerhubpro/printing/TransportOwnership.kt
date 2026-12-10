@@ -106,6 +106,11 @@ data class IppJobAttributePlan(
     val orientation: String = "",
     val mediaType: String = "",
     /**
+     * 34.11: the finishing names the plan will send, after its check against the printer's report.
+     * Empty means nothing goes out, which is what a job that asked for no finishing looks like.
+     */
+    val finishings: List<String> = emptyList(),
+    /**
      * What the plan had to substitute for print-scaling, when the printer did not report the mode
      * the user chose. Empty means nothing was substituted. Travels with the plan so the
      * substitution can be recorded on the job instead of happening silently.
@@ -125,7 +130,13 @@ data class ReportedPrintKeywords(
     val sides: Set<String> = emptySet(),
     val colorModes: Set<String> = emptySet(),
     val qualities: Set<String> = emptySet(),
-    val mediaTypes: Set<String> = emptySet()
+    val mediaTypes: Set<String> = emptySet(),
+    /**
+     * 34.11: the finishing names the printer reported, under the app's own names (the
+     * `finishings-supported` key capabilitySnapshot writes). Empty is "it reported none"; a
+     * printer nobody asked is a null report, which is a different fact and records SILENCE.
+     */
+    val finishing: Set<String> = emptySet()
 )
 
 /** Whether the keyword the plan carries is one the printer actually reported. */
@@ -208,6 +219,12 @@ fun buildIppJobAttributePlan(
         .put("scalingMode", payload.scalingMode)
         .put("pageRange", payload.pageRange)
         .put("margins", payload.margins)
+    // 34.11: the finishing the job asks for. Null and blank both mean nobody asked, so neither
+    // reaches the plan as a name; the plan checks each name against the printer's report.
+    request.put(
+        "finishings",
+        JSONArray(listOfNotNull(payload.finishing?.trim()?.takeIf { it.isNotEmpty() }))
+    )
     copiesOverride?.let { request.put("copiesOverride", it) }
     reportedScalings?.let { keywords -> request.put("reportedScalings", JSONArray(keywords.toList())) }
     reportedKeywords?.let { report ->
@@ -220,6 +237,7 @@ fun buildIppJobAttributePlan(
                 .put("colorModes", JSONArray(report.colorModes.toList()))
                 .put("qualities", JSONArray(report.qualities.toList()))
                 .put("mediaTypes", JSONArray(report.mediaTypes.toList()))
+                .put("finishing", JSONArray(report.finishing.toList()))
         )
     }
     val answer = JSONObject(RustNetBridge.ippJobAttributePlan(request.toString()))
@@ -240,6 +258,9 @@ fun buildIppJobAttributePlan(
         marginsPreset = answer.optString("marginsPreset"),
         orientation = answer.optString("orientation"),
         mediaType = answer.optString("mediaType"),
+        finishings = answer.optJSONArray("finishings")?.let { array ->
+            (0 until array.length()).map { array.optString(it) }.filter { it.isNotBlank() }
+        }.orEmpty(),
         scalingNote = answer.optString("scalingNote"),
         attributeChecks = (0 until checks.length()).map { index ->
             val check = checks.optJSONObject(index)
@@ -280,11 +301,14 @@ fun reportedPrintKeywordsFrom(capabilitiesJson: String): ReportedPrintKeywords? 
         sides = words("duplexModes"),
         colorModes = words("colorModes"),
         qualities = words("qualityModes"),
-        mediaTypes = words("mediaTypes")
+        mediaTypes = words("mediaTypes"),
+        // 34.11: the app's own finishing names, as the capability reader stored them.
+        finishing = words("finishings-supported")
     )
     val anyReported = report.mediaSizes.isNotEmpty() || report.mediaSources.isNotEmpty() ||
         report.sides.isNotEmpty() || report.colorModes.isNotEmpty() ||
-        report.qualities.isNotEmpty() || report.mediaTypes.isNotEmpty()
+        report.qualities.isNotEmpty() || report.mediaTypes.isNotEmpty() ||
+        report.finishing.isNotEmpty()
     return report.takeIf { anyReported }
 }
 

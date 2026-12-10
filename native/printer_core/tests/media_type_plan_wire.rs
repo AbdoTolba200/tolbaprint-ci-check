@@ -38,6 +38,7 @@ fn input(media_type: &str) -> JobAttributePlanInput {
         margins: String::new(),
         reported_scalings: None,
         reported_keywords: None,
+        finishings: Vec::new(),
     }
 }
 
