@@ -56,24 +56,32 @@ object SlideRenderer {
 
         val pages = ArrayList<Page>(deck.slides.size)
         for ((index, slide) in deck.slides.withIndex()) {
-            val width = px(slide.widthEmu, scale)
-            val height = px(slide.heightEmu, scale)
-            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            val gaps = ArrayList<String>(slide.unmodelled)
-            val pictures = slide.shapes.count { it is SlideShape.Picture }
-            if (pictures > 0) gaps.add("$pictures picture(s) not drawn: media parts are not resolved yet")
-            draw(Canvas(bitmap), slide, scale, width, height, gaps.isNotEmpty())
+            val rendered = renderSlide(slide, scale)
             val file = File(outDir, "slide-%02d.png".format(index + 1))
-            FileOutputStream(file).use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) }
-            bitmap.recycle()
-            pages.add(Page(slide.number, file, gaps.isNotEmpty(), gaps))
+            FileOutputStream(file).use { out -> rendered.bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) }
+            rendered.bitmap.recycle()
+            pages.add(Page(slide.number, file, rendered.gaps.isNotEmpty(), rendered.gaps))
         }
         return Result(true, pages, "OK")
     }
 
+    /** One slide as pixels, plus what it lost. The PDF carrier uses this, so both paths draw the same page. */
+    internal fun renderSlide(slide: SlidePage, scale: Float = DEFAULT_SCALE): RenderedSlide {
+        val width = px(slide.widthEmu, scale)
+        val height = px(slide.heightEmu, scale)
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val gaps = ArrayList<String>(slide.unmodelled)
+        val pictures = slide.shapes.count { it is SlideShape.Picture }
+        if (pictures > 0) gaps.add("$pictures picture(s) not drawn: media parts are not resolved yet")
+        drawSlide(Canvas(bitmap), slide, scale, width, height, gaps.isNotEmpty())
+        return RenderedSlide(bitmap, gaps)
+    }
+
+    internal data class RenderedSlide(val bitmap: Bitmap, val gaps: List<String>)
+
     private fun px(emu: Int, scale: Float): Int = (emu / SlideRect.EMU_PER_POINT * scale).toInt().coerceAtLeast(1)
 
-    private fun draw(canvas: Canvas, slide: SlidePage, scale: Float, width: Int, height: Int, marked: Boolean) {
+    internal fun drawSlide(canvas: Canvas, slide: SlidePage, scale: Float, width: Int, height: Int, marked: Boolean) {
         canvas.drawColor(Color.WHITE)
         var fallbackTop = MARGIN_PT * scale
         for (shape in slide.shapes) {
