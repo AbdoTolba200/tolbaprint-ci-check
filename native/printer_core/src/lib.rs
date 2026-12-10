@@ -88,6 +88,7 @@ mod escl;
 
 use capabilities::models::*;
 use capabilities::CapabilityEngine;
+use crate::discovery::subnet_choice::SweepRange;
 use discovery::{
     adaptive_probe::{adaptive_probe, adaptive_probe_many, ProbeReport},
     display_brand::display_brand,
@@ -2229,10 +2230,6 @@ fn start_discovery_json(
 /// One range, as the bridge reads it. Shared by `range` and `ranges` so the two can never describe
 /// the same range differently.
 fn range_payload(range: &SweepRange) -> Value {
-    // `range_payload` lives outside `choose_subnet_json`, so it needs its own import: the type is
-    // defined in `discovery::subnet_choice` and is not in scope at file level.
-    use discovery::subnet_choice::SweepRange;
-
     let interface_prefix_is_not_a_24 = range.interface_prefix_is_not_a_24();
     json!({
         "prefix": range.prefix,
