@@ -111,14 +111,80 @@ class Row8_55SlideRenderTest {
         // The mark is on the page, not only in the result: the bottom band is not white any more.
         val bitmap = BitmapFactory.decodeFile(lossy.file.absolutePath)
         assertTrue(bitmap.getPixel(4, bitmap.height - 4) != Color.WHITE)
-        // The name of what is missing is a tab on the box's border, never inside the space the shape's own text
-        // occupies. The group box starts at 288 pt, which is 576 px at 2x, and its tab is the 28 px band above that
-        // edge, filled with the mark colour. Before this the name was drawn inside the box, over the text.
+        // The names are tabs outside the boxes, never over text. The picture box has nothing above it, so its name is
+        // the 28 px band above its top edge (288 px at 2x). The group box has the picture box directly above it, so
+        // its band above is taken and its name goes in the band below it (720..748 px).
         assertEquals(
-            "the group box's name is not on a tab above it",
+            "the picture's name is not on a tab above it",
             Color.rgb(176, 96, 0),
-            bitmap.getPixel(150, 570),
+            bitmap.getPixel(150, 270),
         )
+        assertEquals(
+            "the group's name is not on a tab below it",
+            Color.rgb(176, 96, 0),
+            bitmap.getPixel(150, 734),
+        )
+    }
+
+    @Test
+    fun aNameGoesInsideItsOwnBoxWhenBothOuterBandsAreTaken() {
+        val result = SlideRenderer.render(stackedDeck("picture", "picture", "picture"))
+        assertTrue(result.code, result.ok)
+        val bitmap = BitmapFactory.decodeFile(result.pages[0].file.absolutePath)
+        // Three pictures stacked with no gap. The middle one has a neighbour above and below, so both outer bands are
+        // taken and its name goes in its own top band, which carries no text because a picture has none.
+        assertEquals(
+            "the middle picture's name is not in its own top band",
+            Color.rgb(176, 96, 0),
+            bitmap.getPixel(210, 410),
+        )
+        assertEquals("the band above it was used anyway", Color.WHITE, bitmap.getPixel(210, 380))
+        assertEquals("the band below it was used anyway", Color.WHITE, bitmap.getPixel(210, 620))
+    }
+
+    @Test
+    fun aNameIsLeftOutRatherThanDrawnOverTheBoxsOwnText() {
+        val result = SlideRenderer.render(stackedDeck("picture", "group", "picture"))
+        assertTrue(result.code, result.ok)
+        val bitmap = BitmapFactory.decodeFile(result.pages[0].file.absolutePath)
+        // The group's text starts about 16 px below its top edge, so its own top band is not empty either. With both
+        // outer bands taken there is nowhere to put the name that is not over something, so there is no name: the
+        // gap is deliberate and asserted here rather than drawn.
+        assertEquals("a name was drawn in the band above the box", Color.WHITE, bitmap.getPixel(210, 380))
+        assertEquals("a name was drawn in the box's own top band", Color.WHITE, bitmap.getPixel(210, 410))
+        assertEquals("a name was drawn in the band below the box", Color.WHITE, bitmap.getPixel(210, 620))
+        // The text itself is still drawn: leaving the name out must not leave the page blank.
+        var glyphPixels = 0
+        for (x in 202 until 598 step 2) {
+            if (bitmap.getPixel(x, 445) != Color.WHITE) glyphPixels++
+        }
+        assertTrue("the group's own text is not on the page", glyphPixels > 0)
+    }
+
+    /** One slide, three boxes stacked with no gap: the middle one has a neighbour above it and one below it. */
+    private fun stackedDeck(first: String, middle: String, last: String): ByteArray = zip(
+        "ppt/presentation.xml" to
+            """<p:presentation><p:sldSz cx="12192000" cy="6858000"/><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst></p:presentation>""",
+        "ppt/_rels/presentation.xml.rels" to
+            """<Relationships><Relationship Id="rId1" Type="x" Target="slides/slide1.xml"/></Relationships>""",
+        "ppt/slides/slide1.xml" to """<p:sld xmlns:p="x" xmlns:a="y"><p:cSld><p:spTree>
+            ${stackedShape(first, 100)}
+            ${stackedShape(middle, 200)}
+            ${stackedShape(last, 300)}
+        </p:spTree></p:cSld></p:sld>""",
+    )
+
+    /** A 200x100 pt box at x=100 pt, [topPt] down the page, as the kind of shape the renderer cannot draw. */
+    private fun stackedShape(kind: String, topPt: Int): String {
+        val emu = 12700
+        val xfrm = """<a:xfrm><a:off x="${100 * emu}" y="${topPt * emu}"/><a:ext cx="${200 * emu}" cy="${100 * emu}"/></a:xfrm>"""
+        return when (kind) {
+            "picture" -> """<p:pic><p:nvPicPr><p:cNvPr id="5" name="Picture 5"/></p:nvPicPr>
+                <p:blipFill><a:blip r:embed="rId3"/></p:blipFill><p:spPr>$xfrm</p:spPr></p:pic>"""
+            else -> """<p:grpSp><p:nvGrpSpPr><p:cNvPr id="4" name="Group 4"/></p:nvGrpSpPr>
+                <p:grpSpPr>$xfrm</p:grpSpPr>
+                <p:sp><p:txBody><a:p><a:r><a:t>Grouped text</a:t></a:r></a:p></p:txBody></p:sp></p:grpSp>"""
+        }
     }
 
     @Test

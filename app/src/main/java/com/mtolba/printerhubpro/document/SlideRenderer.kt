@@ -83,24 +83,23 @@ object SlideRenderer {
 
     internal fun drawSlide(canvas: Canvas, slide: SlidePage, scale: Float, width: Int, height: Int, marked: Boolean) {
         canvas.drawColor(Color.WHITE)
-        var fallbackTop = MARGIN_PT * scale
-        for (shape in slide.shapes) {
-            val explicit = shape.rect.widthEmu > 0 && shape.rect.heightEmu > 0
+        val rects = layoutShapes(slide, scale, width)
+        // Names are placed before anything is drawn, because where a name may go depends on the boxes around it.
+        val tabs = tabsFor(slide.shapes, rects, scale, height)
+        for ((index, shape) in slide.shapes.withIndex()) {
+            val rect = rects[index]
             when (shape) {
                 is SlideShape.Text -> {
-                    val box = if (explicit) boxOf(shape.rect, scale) else null
-                    val rect = box ?: fallbackBox(canvas, shape.paragraphs, scale, width, fallbackTop).also { fallbackTop = it.bottom }
                     shape.fillArgb?.let { fill -> canvas.drawRect(rect, Paint().apply { color = fill }) }
                     drawParagraphs(canvas, shape.paragraphs, rect, scale)
                 }
                 is SlideShape.Picture -> {
-                    val rect = if (explicit) boxOf(shape.rect, scale) else RectF(MARGIN_PT * scale, fallbackTop, width - MARGIN_PT * scale, fallbackTop + 120f * scale)
-                    fallbackTop = maxOf(fallbackTop, rect.bottom + 8f * scale)
-                    drawMissingBox(canvas, rect, scale, "picture")
+                    drawMissingBox(canvas, rect, scale)
+                    tabs[index]?.let { drawTab(canvas, it, scale) }
                 }
                 is SlideShape.Unmodelled -> {
-                    val rect = if (explicit) boxOf(shape.rect, scale) else fallbackBox(canvas, shape.paragraphs, scale, width, fallbackTop).also { fallbackTop = it.bottom }
-                    drawMissingBox(canvas, rect, scale, shape.why)
+                    drawMissingBox(canvas, rect, scale)
+                    tabs[index]?.let { drawTab(canvas, it, scale) }
                     drawParagraphs(canvas, shape.paragraphs, rect, scale)
                 }
             }
@@ -108,11 +107,100 @@ object SlideRenderer {
         if (marked) drawApproximateMark(canvas, scale, width, height)
     }
 
+    /** Every shape's box in document order, before anything is drawn: a name's placement depends on its neighbours. */
+    private fun layoutShapes(slide: SlidePage, scale: Float, width: Int): List<RectF> {
+        var fallbackTop = MARGIN_PT * scale
+        return slide.shapes.map { shape ->
+            val explicit = shape.rect.widthEmu > 0 && shape.rect.heightEmu > 0
+            when (shape) {
+                is SlideShape.Text ->
+                    if (explicit) boxOf(shape.rect, scale)
+                    else fallbackBox(shape.paragraphs, scale, width, fallbackTop).also { fallbackTop = it.bottom }
+                is SlideShape.Picture -> {
+                    val rect = if (explicit) boxOf(shape.rect, scale)
+                    else RectF(MARGIN_PT * scale, fallbackTop, width - MARGIN_PT * scale, fallbackTop + 120f * scale)
+                    fallbackTop = maxOf(fallbackTop, rect.bottom + 8f * scale)
+                    rect
+                }
+                is SlideShape.Unmodelled ->
+                    if (explicit) boxOf(shape.rect, scale)
+                    else fallbackBox(shape.paragraphs, scale, width, fallbackTop).also { fallbackTop = it.bottom }
+            }
+        }
+    }
+
+    private data class Tab(val rect: RectF, val why: String)
+
+    /**
+     * Where each missing box's name goes, in this order and no other: the band above the box when no other named box
+     * occupies it, then the band below it on the same terms, then the box's own top band when that band is already
+     * empty of the box's own text. A box with none of the three gets no name at all - a gap that is written down here
+     * rather than a name drawn over text, because a name over text tells a reader nothing. The content itself is never
+     * moved to make room for a name.
+     */
+    private fun tabsFor(shapes: List<SlideShape>, rects: List<RectF>, scale: Float, height: Int): Map<Int, Tab> {
+        val named = shapes.indices.filter { shapes[it] !is SlideShape.Text }
+        val tabs = HashMap<Int, Tab>()
+        val tabHeight = 14f * scale
+        val padX = 4f * scale
+        for (index in named) {
+            val why = when (val shape = shapes[index]) {
+                is SlideShape.Picture -> "picture"
+                is SlideShape.Unmodelled -> shape.why
+                else -> continue
+            }
+            val rect = rects[index]
+            val tabWidth = measureLabel(why, scale) + 2 * padX
+            val others = named.filter { it != index }.map { rects[it] }
+            fun free(candidate: RectF) = candidate.top >= 0f && candidate.bottom <= height.toFloat() &&
+                others.none { RectF.intersects(it, candidate) }
+            val above = RectF(rect.left, rect.top - tabHeight, rect.left + tabWidth, rect.top)
+            val below = RectF(rect.left, rect.bottom, rect.left + tabWidth, rect.bottom + tabHeight)
+            val inside = RectF(rect.left, rect.top, rect.left + tabWidth, rect.top + tabHeight)
+            val tab = when {
+                free(above) -> above
+                free(below) -> below
+                free(inside) && textStartsBelow(shapes[index], rect, scale, tabHeight) -> inside
+                else -> null
+            }
+            if (tab != null) tabs[index] = Tab(tab, why)
+        }
+        return tabs
+    }
+
+    /** Whether the box's own first line begins below a band of [tabHeight] at its top edge. A picture has no text. */
+    private fun textStartsBelow(shape: SlideShape, rect: RectF, scale: Float, tabHeight: Float): Boolean {
+        val paragraphs = when (shape) {
+            is SlideShape.Unmodelled -> shape.paragraphs
+            else -> return true
+        }
+        if (paragraphs.none { it.text.isNotEmpty() }) return true
+        val size = paragraphs.flatMap { p -> p.runs.mapNotNull { it.sizePt } }.maxOrNull() ?: FALLBACK_SIZE_PT
+        // The first baseline is one line height below the top edge and the glyphs rise about four fifths of the size
+        // above it, so that is where the box's text begins.
+        val textTop = rect.top + size * LINE_FACTOR * scale - size * scale * 0.8f
+        return textTop >= rect.top + tabHeight
+    }
+
+    private fun labelPaint(scale: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = 11f * scale
+        color = Color.WHITE
+    }
+
+    private fun measureLabel(why: String, scale: Float) = labelPaint(scale).measureText(why)
+
+    private fun drawTab(canvas: Canvas, tab: Tab, scale: Float) {
+        val height = tab.rect.height()
+        canvas.drawRect(tab.rect, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = MARK_COLOR })
+        canvas.drawText(tab.why, tab.rect.left + 4f * scale, tab.rect.bottom - height / 4f, labelPaint(scale))
+    }
+
+
     private fun boxOf(rect: SlideRect, scale: Float) =
         RectF(rect.leftPt * scale, rect.topPt * scale, (rect.leftPt + rect.widthPt) * scale, (rect.topPt + rect.heightPt) * scale)
 
     /** Where a shape goes when the file gave it no geometry: full width, in reading order under what came before. */
-    private fun fallbackBox(canvas: Canvas, paragraphs: List<SlideParagraph>, scale: Float, width: Int, top: Float): RectF {
+    private fun fallbackBox(paragraphs: List<SlideParagraph>, scale: Float, width: Int, top: Float): RectF {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = FALLBACK_SIZE_PT * scale }
         val lines = paragraphs.sumOf { p -> if (p.text.isEmpty()) 1 else wrapped(p.text, paint, width - 2 * MARGIN_PT * scale).size }
         val height = maxOf(1, lines) * FALLBACK_SIZE_PT * LINE_FACTOR * scale
@@ -167,32 +255,16 @@ object SlideRenderer {
     }
 
     /**
-     * A shape the renderer cannot draw: the box it occupies, plus a tab on the box's border naming what it is. The tab
-     * sits outside the box - above its top edge when there is room, under its bottom edge when there is not - so the
-     * name never lands in the space the shape's own text occupies.
+     * A shape the renderer cannot draw: the box it occupies. The name is drawn separately, by [drawTab], because where
+     * it may go depends on the boxes around it.
      */
-    private fun drawMissingBox(canvas: Canvas, rect: RectF, scale: Float, why: String) {
+    private fun drawMissingBox(canvas: Canvas, rect: RectF, scale: Float) {
         val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 1.5f * scale
             color = Color.argb(120, 176, 96, 0)
         }
         canvas.drawRect(rect, border)
-
-        val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = 11f * scale
-            color = Color.WHITE
-        }
-        val padX = 4f * scale
-        val tabHeight = 14f * scale
-        val tabWidth = label.measureText(why) + 2 * padX
-        val tab = if (rect.top >= tabHeight) {
-            RectF(rect.left, rect.top - tabHeight, rect.left + tabWidth, rect.top)
-        } else {
-            RectF(rect.left, rect.bottom, rect.left + tabWidth, rect.bottom + tabHeight)
-        }
-        canvas.drawRect(tab, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = MARK_COLOR })
-        canvas.drawText(why, tab.left + padX, tab.bottom - tabHeight / 4f, label)
     }
 
     /** The mark: a band that says the page is not exact. Drawn whenever the page lost anything. */
