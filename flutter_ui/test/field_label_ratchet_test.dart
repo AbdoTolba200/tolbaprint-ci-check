@@ -34,4 +34,32 @@ void main() {
     expect(callSites, greaterThan(20),
         reason: 'only $callSites fieldLabel call sites were found, so the migration is missing');
   });
+
+  // The other half of the same ratchet. Since the label is a widget (fieldLabel), a test that
+  // finds an app field by `decoration.labelText` matches nothing: it either fails for a reason
+  // that has nothing to do with what it asserts, or it passes while looking at the wrong thing.
+  // This rule reads test/ for that stale read. It deliberately does not refuse `labelText:` in a
+  // hand-built fixture: a fixture is not an app field, and the ratchet guards the app's fields.
+  test('no test finds an app field by its old labelText', () {
+    final root = Directory('test');
+    expect(root.existsSync(), isTrue, reason: 'test not found from ${Directory.current.path}');
+    const self = 'test/field_label_ratchet_test.dart';
+    final offenders = <String>[];
+    var scanned = 0;
+    for (final entity in root.listSync(recursive: true)) {
+      if (entity is! File || !entity.path.endsWith('.dart')) continue;
+      final path = entity.path.replaceAll('\\', '/');
+      if (path == self) continue;
+      scanned++;
+      final lines = entity.readAsStringSync().split('\n');
+      for (var i = 0; i < lines.length; i++) {
+        if (lines[i].contains('.labelText')) offenders.add('$path:${i + 1}');
+      }
+    }
+    expect(scanned, greaterThan(300),
+        reason: 'only $scanned test files were scanned, so the rule is not reaching the suite');
+    expect(offenders, isEmpty,
+        reason: 'these tests find an app field by the labelText the app no longer sets, so they '
+            'are looking in a place the label has left: $offenders');
+  });
 }
