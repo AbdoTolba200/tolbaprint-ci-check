@@ -1,12 +1,14 @@
 {
-  "note": "Spec 51.4 (rows 51.18, 51.19). One vocabulary for the probe guard, read by both sides: native/printer_core/src/probe_guard.rs and the Kotlin guard's tests. The app builds three of the six probes - HTTP, TLS and PJL - because Kotlin never builds an IPP, SNMP or LPD probe; the other three are the engine's alone, so appKinds is a subset by design and not a mirror. The PJL command lists are the shared rule: a command in pjlReadCommands is allowed on both sides, one in pjlPrintCommands is refused on both. Payload tolerance is NOT shared and is deliberately not pinned here: the app refuses a CRLF-wrapped or UEL-separated PJL payload that the engine's guard accepts.",
+  "note": "Spec 51.4 (rows 51.18, 51.19). One vocabulary for the probe guard, read by both sides: native/printer_core/src/probe_guard.rs and the Kotlin guard's tests. The app builds three of the eight probes - HTTP, TLS and PJL - because Kotlin never builds an IPP, SNMP, LPD, SSDP or mDNS probe; the other five are the engine's alone, so appKinds is a subset by design and not a mirror. The PJL command lists are the shared rule: a command in pjlReadCommands is allowed on both sides, one in pjlPrintCommands is refused on both. Payload tolerance is NOT shared and is deliberately not pinned here: the app refuses a CRLF-wrapped or UEL-separated PJL payload that the engine's guard accepts. The engine also asks two discovery questions the app never builds, an SSDP M-SEARCH and an mDNS query; both are in engineKinds for the same reason.",
   "engineKinds": [
     "IPP_GET_PRINTER_ATTRIBUTES",
     "SNMP_READ",
     "HTTP_READ",
     "TLS_CERT_READ",
     "PJL_READ",
-    "LPD_QUEUE_STATE"
+    "LPD_QUEUE_STATE",
+    "SSDP_SEARCH",
+    "MDNS_QUERY"
   ],
   "appKinds": [
     "HTTP_READ",

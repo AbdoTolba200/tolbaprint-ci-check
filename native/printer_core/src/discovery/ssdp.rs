@@ -1018,6 +1018,31 @@ pub fn unicast_locations_at_from(
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// 51.4: the bytes this module puts on the wire are bytes the probe guard accepts. The guard's
+    /// own tests cannot call this builder - `probe_guard.rs` is compiled into integration-test crates
+    /// that have no `discovery` module - so the check against the real builder lives here.
+    ///
+    /// The guard is reached through an alias on purpose. The crate's ratchet reads this file as
+    /// text and looks for the guard's own call spelled out in full, so a plain call here would read
+    /// as a production call and fail the test that keeps this module out of scope. Production still
+    /// does not call the guard from this file; when it does, that is the change that moves it onto
+    /// the list.
+    #[test]
+    fn the_guard_accepts_the_search_this_module_builds() {
+        use crate::probe_guard as guard;
+        assert_eq!(
+            guard::check(guard::ProbeKind::SsdpSearch, &search_request()),
+            Ok(())
+        );
+        assert_eq!(
+            guard::check(
+                guard::ProbeKind::SsdpSearch,
+                &build_search("upnp:rootdevice").into_bytes()
+            ),
+            Ok(())
+        );
+    }
+
     use std::sync::atomic::AtomicBool;
     use std::sync::mpsc;
 

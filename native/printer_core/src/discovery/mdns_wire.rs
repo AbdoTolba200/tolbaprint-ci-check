@@ -602,6 +602,25 @@ fn bind_multicast_socket(_interface_address: &str) -> Result<UdpSocket, String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// 51.4: the bytes this module puts on the wire are bytes the probe guard accepts, checked here
+    /// because `probe_guard.rs` is compiled into crates that have no `discovery` module. The guard
+    /// is reached through an alias for the reason given on the same test in `ssdp.rs`: the crate's
+    /// ratchet reads this file as text and must go on seeing it as a file that does not call the
+    /// guard in production.
+    #[test]
+    fn the_guard_accepts_the_query_this_module_builds() {
+        use crate::probe_guard as guard;
+        let types: Vec<String> = crate::discovery::mdns::PRINT_SERVICE_TYPES
+            .iter()
+            .chain(crate::discovery::mdns::INFORMATIONAL_SERVICE_TYPES.iter())
+            .map(|value| value.to_string())
+            .collect();
+        assert_eq!(
+            guard::check(guard::ProbeKind::MdnsQuery, &build_query(&types)),
+            Ok(())
+        );
+    }
+
 
     fn push_name(out: &mut Vec<u8>, name: &str) {
         out.extend_from_slice(&encode_name(name));

@@ -30,6 +30,13 @@
 //!    greeting and writes nothing). Its rule is here so the list is one list, and so the first
 //!    sender that uses it cannot skip it.
 //!  - SLP's UDP 427 service request is not one of the kinds and does not pass through here.
+//!  - `LpdQueueState` is one of the kinds and does pass through here; its sender is
+//!    `discovery/adaptive_probe.rs`, which asks before it writes.
+//!  - `snmp_v3.rs`'s `probe_guarded` guards credential access, not the wire; its one send is
+//!    classified out of scope below with the rest.
+//!  - The crate's other writers - nine files that put bytes on a socket without asking - are named
+//!    with a reason each in `every_socket_write_in_the_crate_is_classified` below. This guard is not
+//!    the crate's only writer, and the comment that read as if it were is why that test exists.
 
 /// The probes the engine may send, spelled as the Kotlin enum spells them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,6 +49,12 @@ pub enum ProbeKind {
     /// RFC 1179 op 03, the queue-state query. Not in the Kotlin enum: the engine is the only side
     /// that speaks LPD, and op 03 is the one LPD request that cannot start a print.
     LpdQueueState,
+    /// One SSDP `M-SEARCH`. A search asks the multicast group who is there; it carries no document
+    /// bytes and no print command.
+    SsdpSearch,
+    /// One mDNS query. The same question as the SSDP search over a different wire: a question, and
+    /// no answers.
+    MdnsQuery,
 }
 
 impl ProbeKind {
@@ -54,6 +67,8 @@ impl ProbeKind {
             ProbeKind::TlsCertRead => "TLS_CERT_READ",
             ProbeKind::PjlRead => "PJL_READ",
             ProbeKind::LpdQueueState => "LPD_QUEUE_STATE",
+            ProbeKind::SsdpSearch => "SSDP_SEARCH",
+            ProbeKind::MdnsQuery => "MDNS_QUERY",
         }
     }
 }
@@ -108,6 +123,8 @@ pub fn check(kind: ProbeKind, payload: &[u8]) -> Result<(), ProbeRefusal> {
         ProbeKind::SnmpRead => check_snmp(kind, payload),
         ProbeKind::PjlRead => check_pjl(kind, payload),
         ProbeKind::LpdQueueState => check_lpd(kind, payload),
+        ProbeKind::SsdpSearch => check_ssdp(kind, payload),
+        ProbeKind::MdnsQuery => check_mdns(kind, payload),
     }
 }
 
@@ -304,6 +321,77 @@ fn check_lpd(kind: ProbeKind, payload: &[u8]) -> Result<(), ProbeRefusal> {
     }
 }
 
+/// A DNS header is twelve bytes. Anything shorter is not a question anyone can answer.
+const MDNS_HEADER_BYTES: usize = 12;
+
+/// The QR bit, set on a response and clear on a query.
+const MDNS_QR_BIT: u16 = 0x8000;
+
+/// The opcode field. Opcode 0 is a standard query; every other value asks for something to change.
+const MDNS_OPCODE_MASK: u16 = 0x7800;
+
+/// SSDP's read is one `M-SEARCH`. Everything else on that port asks the group to act - a `NOTIFY`
+/// announces this device to it, a `SUBSCRIBE` asks to be told about others - so the method is the
+/// whole rule, and the `MAN` header is what makes a search a discovery rather than something else.
+/// No caller at a write site yet: `discovery/ssdp.rs` still builds its bytes without asking the
+/// guard. The rule is here so the list is one list, and so the wiring that calls it has
+/// nothing to invent.
+fn check_ssdp(kind: ProbeKind, payload: &[u8]) -> Result<(), ProbeRefusal> {
+    let text = String::from_utf8_lossy(payload);
+    let mut lines = text.split("\r\n");
+    let request_line = lines.next().unwrap_or("");
+    let mut parts = request_line.split(' ');
+    let method = parts.next().unwrap_or("");
+    let target = parts.next().unwrap_or("");
+    if method != "M-SEARCH" || target != "*" {
+        return Err(refuse(kind, "SSDP_REQUEST_NOT_A_SEARCH"));
+    }
+    let mut man_is_discover = false;
+    let mut has_st = false;
+    let mut has_host = false;
+    for line in lines {
+        let lower = line.to_ascii_lowercase();
+        if let Some(value) = lower.strip_prefix("man:") {
+            man_is_discover = value.trim() == "\"ssdp:discover\"";
+        } else if lower.starts_with("st:") {
+            has_st = true;
+        } else if lower.starts_with("host:") {
+            has_host = true;
+        }
+    }
+    if !(man_is_discover && has_st && has_host) {
+        return Err(refuse(kind, "SSDP_NOT_A_DISCOVERY_SEARCH"));
+    }
+    if let Some(at) = find(payload, b"\r\n\r\n") {
+        if at + 4 != payload.len() {
+            return Err(refuse(kind, "SSDP_BODY_NOT_ALLOWED"));
+        }
+    }
+    Ok(())
+}
+
+/// mDNS's read is a query: the standard header, the QR bit clear, at least one question, and no
+/// answers. A packet with QR set is a response, which only ever answers somebody else's question,
+/// and one with answers attached is a response whose flag was lost.
+/// No caller at a write site yet: `discovery/mdns_wire.rs` still builds its bytes without asking the
+/// guard. The rule is here so the list is one list, and so the wiring that calls it has
+/// nothing to invent.
+fn check_mdns(kind: ProbeKind, payload: &[u8]) -> Result<(), ProbeRefusal> {
+    if payload.len() < MDNS_HEADER_BYTES {
+        return Err(refuse(kind, "MDNS_HEADER_TRUNCATED"));
+    }
+    let flags = u16::from_be_bytes([payload[2], payload[3]]);
+    if flags & MDNS_QR_BIT != 0 || flags & MDNS_OPCODE_MASK != 0 {
+        return Err(refuse(kind, "MDNS_NOT_A_QUERY"));
+    }
+    let questions = u16::from_be_bytes([payload[4], payload[5]]);
+    let answers = u16::from_be_bytes([payload[6], payload[7]]);
+    if questions == 0 || answers != 0 {
+        return Err(refuse(kind, "MDNS_NOT_A_QUERY"));
+    }
+    Ok(())
+}
+
 fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     if needle.is_empty() || haystack.len() < needle.len() {
         return None;
@@ -324,6 +412,7 @@ fn content_length(head: &[u8]) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::{Path, PathBuf};
 
     /// The engine's own HTTP probe bytes, built the way `build_get_request` builds them.
     fn http_get() -> Vec<u8> {
@@ -377,6 +466,8 @@ mod tests {
             ProbeKind::TlsCertRead,
             ProbeKind::PjlRead,
             ProbeKind::LpdQueueState,
+            ProbeKind::SsdpSearch,
+            ProbeKind::MdnsQuery,
         ]
         .iter()
         .map(|kind| kind.name())
@@ -433,6 +524,102 @@ mod tests {
                 .expect_err("a command in this list must never be sent");
             assert_eq!(refusal.code, "PJL_COMMAND_NOT_READ", "{command}");
         }
+    }
+
+    /// The two discovery questions, spelled here rather than called out of the modules that build
+    /// them. This file is compiled into integration-test crates that carry no `discovery` module -
+    /// `tests/adaptive_probe_wire.rs` and its siblings include it by path - so a
+    /// `crate::discovery::...` call does not compile there. What ties these bytes to the builders is
+    /// the source check at the end of the test: the modules' own literals have to still say the same
+    /// thing, or it fails here rather than letting the guard and the builder drift apart.
+    fn ssdp_search() -> Vec<u8> {
+        b"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: ssdp:all\r\n\r\n"
+            .to_vec()
+    }
+
+    fn mdns_query() -> Vec<u8> {
+        // One PTR question for `_ipp._tcp.local`, with the header `build_query` writes: no id, no
+        // flags, one question, and no answer, authority or additional records.
+        let mut query: Vec<u8> = Vec::new();
+        for count in [0u16, 0, 1, 0, 0, 0] {
+            query.extend_from_slice(&count.to_be_bytes());
+        }
+        query.push(4);
+        query.extend_from_slice(b"_ipp");
+        query.push(4);
+        query.extend_from_slice(b"_tcp");
+        query.push(5);
+        query.extend_from_slice(b"local");
+        query.push(0);
+        query.extend_from_slice(&12u16.to_be_bytes());
+        query.extend_from_slice(&1u16.to_be_bytes());
+        query
+    }
+
+    #[test]
+    fn the_two_discovery_searches_the_crate_builds_are_reads() {
+        // 51.4: SSDP and mDNS are questions the scan asks. The guard accepts them, and the builders
+        // that produce them are held to these bytes by reading their own source below.
+        assert_eq!(check(ProbeKind::SsdpSearch, &ssdp_search()), Ok(()));
+        assert_eq!(check(ProbeKind::MdnsQuery, &mdns_query()), Ok(()));
+
+        let ssdp = std::fs::read_to_string("src/discovery/ssdp.rs")
+            .expect("ssdp.rs is readable from the crate root");
+        assert!(
+            ssdp.contains(
+                r#"M-SEARCH * HTTP/1.1\r\nHOST: {host}:{port}\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: ssdp:all\r\n\r\n"#
+            ),
+            "ssdp::search_request no longer builds the request this test checks"
+        );
+        let mdns = std::fs::read_to_string("src/discovery/mdns_wire.rs")
+            .expect("mdns_wire.rs is readable from the crate root");
+        for line in [
+            "out.extend_from_slice(&0u16.to_be_bytes());",
+            "out.extend_from_slice(&(questions.len() as u16).to_be_bytes());",
+        ] {
+            assert!(
+                mdns.contains(line),
+                "mdns_wire::build_query no longer writes `{line}`"
+            );
+        }
+    }
+
+    #[test]
+    fn a_notify_and_an_mdns_answer_are_refused() {
+        // The two packets that look like these reads and are not: a NOTIFY announces this device to
+        // the group, and a response answers somebody else's question.
+        let notify = b"NOTIFY * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nNT: upnp:rootdevice\r\n\
+                       NTS: ssdp:alive\r\n\r\n";
+        assert_eq!(
+            check(ProbeKind::SsdpSearch, notify).unwrap_err().code,
+            "SSDP_REQUEST_NOT_A_SEARCH"
+        );
+
+        let mut answer = mdns_query();
+        answer[2] = 0x84;
+        answer[3] = 0x00;
+        assert_eq!(
+            check(ProbeKind::MdnsQuery, &answer).unwrap_err().code,
+            "MDNS_NOT_A_QUERY"
+        );
+
+        let bare = b"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\n\r\n";
+        assert_eq!(
+            check(ProbeKind::SsdpSearch, bare).unwrap_err().code,
+            "SSDP_NOT_A_DISCOVERY_SEARCH"
+        );
+
+        let mut with_answer = mdns_query();
+        with_answer[7] = 1;
+        assert_eq!(
+            check(ProbeKind::MdnsQuery, &with_answer).unwrap_err().code,
+            "MDNS_NOT_A_QUERY"
+        );
+
+        assert_eq!(
+            check(ProbeKind::MdnsQuery, b"\x00\x00").unwrap_err().code,
+            "MDNS_HEADER_TRUNCATED"
+        );
     }
 
     #[test]
@@ -596,11 +783,341 @@ mod tests {
             ProbeKind::TlsCertRead,
             ProbeKind::PjlRead,
             ProbeKind::LpdQueueState,
+            ProbeKind::SsdpSearch,
+            ProbeKind::MdnsQuery,
         ] {
             let refusal = check(kind, b"\x01").expect_err("one byte is not any of these reads");
             assert_eq!(refusal.probe, kind.name());
             assert!(!refusal.code.is_empty());
             assert!(refusal.line().starts_with("probe "), "{}", refusal.line());
         }
+    }
+
+    /// Every file in the crate that puts bytes on a socket, how many writes it has outside
+    /// `#[cfg(test)]`, and why it may write without asking [`check`] first.
+    ///
+    /// Two lists, because the two answers are different claims. A `GUARDED` file asks this module
+    /// before it writes, and that is checkable, so the test checks it. An `OUT_OF_SCOPE` file does
+    /// not ask, and the line has to say what it is doing instead.
+    ///
+    /// The counts are production writes only. A test double that answers a probe is not a socket
+    /// writer this guard should ever see, and a ratchet that flags one is a ratchet somebody
+    /// silences by widening the list rather than by fixing anything. So `production_lines` skips
+    /// every item carrying `#[cfg(test)]`, and the test doubles in this crate - the fake eSCL
+    /// servers, the two fake PJL responders, the fake SNMP agent and its v3 twin - are invisible
+    /// here by design.
+    ///
+    /// That skip is where this could become a hole, so it is narrow and it fails rather than
+    /// guesses. It recognises only a `#[cfg(test)]` that starts at column 0, and it ends the region
+    /// at the next line that is exactly `}` - where rustfmt closes a top-level item. If it reaches
+    /// the end of the file without finding one, the test fails and names the file: a `#[cfg(test)]`
+    /// region it cannot bound is a region that could swallow production code. And it does not stop
+    /// at the first `#[cfg(test)]`: `ipp.rs` opens one at line 649 and writes at 3793, `net.rs`
+    /// opens one at 251 and writes at 399, so a walker that truncated there would drop six of this
+    /// crate's twenty-seven writes without a word.
+    ///
+    /// The numbers are not targets. When a file legitimately gains or loses a write, change the
+    /// number and say why in the commit.
+    const GUARDED: &[(&str, usize, &str)] = &[
+        (
+            "discovery/adaptive_probe.rs",
+            2,
+            "two production writes, and only one of them asks the guard: the TCP write in \
+             write_all_bounded comes after probe_guard::check, and the UDP datagram in \
+             udp_exchange - the 51.5 SLP probe - does not. The module comment above already \
+             records that the SLP request is not one of the kinds and does not pass through here, \
+             so this is a decision on the record and not an oversight. The count is 2 so the \
+             second write stays visible instead of being implied",
+        ),
+        (
+            "discovery/protocol_detector.rs",
+            1,
+            "the one write is inside write_probe, after probe_guard::check",
+        ),
+        (
+            "snmp.rs",
+            1,
+            "the guard is called from build_snmp_request on the assembled message, not at the send \
+             site: the send loops over resolved addresses, so a per-attempt check would run after a \
+             bind with part of the deadline already gone",
+        ),
+    ];
+
+    /// Files that put bytes on a socket without asking [`check`], and why each one is outside 51.4
+    /// rather than a hole in it. Every reason names what the bytes are, so a reader can go and look.
+    const OUT_OF_SCOPE: &[(&str, usize, &str)] = &[
+        (
+            "capabilities/http_extractor.rs",
+            1,
+            "capability read: one GET built in this file, a read by construction and not a probe kind",
+        ),
+        (
+            "capabilities/pjl_extractor.rs",
+            1,
+            "capability read: one PJL query, a read by construction and not a probe kind",
+        ),
+        (
+            "discovery/mdns_wire.rs",
+            1,
+            "discovery query: one mDNS question, not a probe kind and not routed through here",
+        ),
+        (
+            "discovery/ssdp.rs",
+            4,
+            "discovery query: M-SEARCH only, three UDP sends and one TCP request write",
+        ),
+        (
+            "escl.rs",
+            2,
+            "printing: one eSCL request plus its body, in http_request",
+        ),
+        (
+            "ipp.rs",
+            4,
+            "printing: the print job's HTTP header and body, once plain and once over TLS, in send_http_ipp",
+        ),
+        (
+            "net.rs",
+            8,
+            "transport: the raw socket framing the print paths are built on",
+        ),
+        (
+            "pjl.rs",
+            2,
+            "printing: the PJL identity request and the PJL INFO probe query",
+        ),
+        (
+            "snmp_v3.rs",
+            1,
+            "engine-built read: one send in exchange; probe_guarded in that file guards credential \
+             access, not the probe list",
+        ),
+    ];
+
+    /// Files whose write-shaped calls are queue sends rather than socket writes, and how many of
+    /// each file's candidates are the queue.
+    ///
+    /// This list exists because `send` is one shape with two meanings. `socket.send(&packet)` on a
+    /// connected UDP socket and `tx.send(msg)` on a channel are the same text, and a scan that reads
+    /// lines cannot see a receiver's type. The scan therefore counts both, and this list says which
+    /// matches are the queue so they can be subtracted before the socket count is compared.
+    ///
+    /// What the test proves, with this list: every `send` in the crate's production source sits in a
+    /// list a person put it in, and an unclassified one fails the test. What it does not prove: that
+    /// the person was right about which receiver is a socket. That limit is the reason for a list
+    /// rather than a wider needle, and the reason a queue send is recorded here instead of being
+    /// left out of the count - a scan that silently dropped it would be agreeing with itself.
+    const QUEUE_SENDS: &[(&str, usize, &str)] = &[
+        (
+            "capabilities/mod.rs",
+            1,
+            "the one send is on an mpsc Sender handing a finished result back to the caller",
+        ),
+        (
+            "lib.rs",
+            1,
+            "the one send is on an mpsc Sender handing a job to a worker",
+        ),
+    ];
+
+    /// Every `.rs` file under `dir`, in a stable order. A directory it cannot read fails the walk
+    /// instead of being skipped, because a partial walk would under-count the writers silently.
+    fn collect_sources(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
+        let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)?
+            .map(|entry| entry.map(|entry| entry.path()))
+            .collect::<std::io::Result<Vec<_>>>()?;
+        entries.sort();
+        for path in entries {
+            if path.is_dir() {
+                collect_sources(&path, out)?;
+            } else if path.extension().map_or(false, |extension| extension == "rs") {
+                out.push(path);
+            }
+        }
+        Ok(())
+    }
+
+    /// The file's lines with every `#[cfg(test)]` item removed, as `(line number, text)`.
+    ///
+    /// See the comment on `GUARDED` for what this recognises and why it refuses to guess.
+    fn production_lines<'a>(name: &str, source: &'a str) -> Vec<(usize, &'a str)> {
+        let lines: Vec<&str> = source.lines().collect();
+        let mut kept = Vec::new();
+        let mut index = 0;
+        while index < lines.len() {
+            if lines[index] == "#[cfg(test)]" {
+                let mut end = index + 1;
+                while end < lines.len() && lines[end] != "}" {
+                    end += 1;
+                }
+                assert!(
+                    end < lines.len(),
+                    "{name}: the #[cfg(test)] at line {} never closes at column 0, so this test \
+                     cannot tell test code from production code there. It will not guess, because \
+                     guessing is how a production write ends up invisible.",
+                    index + 1
+                );
+                index = end + 1;
+                continue;
+            }
+            kept.push((index + 1, lines[index]));
+            index += 1;
+        }
+        kept
+    }
+
+    /// Spec 51.4 (rows 51.18, 51.19): the crate writes to sockets in exactly the files named above,
+    /// and each of them is either guarded or says why it is not.
+    ///
+    /// This fails when a file writes and is in neither list, when a listed file writes a different
+    /// number of times than the list says, when a listed file has stopped writing, and when a
+    /// `GUARDED` file does not call the guard. All four matter: a stale entry reads as coverage.
+    ///
+    /// The needles include `.send(`, which is why `QUEUE_SENDS` exists. Before that needle, snmp.rs's
+    /// one write - `socket.send(&packet)` on a connected socket, not `send_to` - was invisible to
+    /// this test, and the test failed by contradicting its own list: the count said 0 and the list
+    /// said 1. The lesson is in the list rather than in a wider regex: a class the scan cannot see
+    /// is a class that has to be counted and classified.
+    ///
+    /// When it cannot read `src` from the test's working directory it fails, with the directory it
+    /// was looking in. It must never return early instead: a check that cannot run in the
+    /// environment CI uses has to be reported, never left green, and a `return` here would turn
+    /// every claim below into one nobody verifies. That is the "fix" this paragraph forbids.
+    #[test]
+    fn every_socket_write_in_the_crate_is_classified() {
+        // Built from pieces so this test's own source is not one of the matches it counts.
+        let needles = [
+            concat!("write", "_all("),
+            concat!(".wr", "ite("),
+            concat!("send", "_to("),
+            concat!(".se", "nd("),
+        ];
+        let guard_call = concat!("probe_guard", "::check(");
+        let mut sources: Vec<PathBuf> = Vec::new();
+        collect_sources(Path::new("src"), &mut sources).unwrap_or_else(|error| {
+            panic!(
+                "cannot read src from {}: {error}. This test does not skip when it cannot see the \
+                 sources, it fails - see the comment on this test.",
+                std::env::current_dir()
+                    .map(|dir| dir.display().to_string())
+                    .unwrap_or_else(|_| "a directory it could not name".to_string())
+            )
+        });
+        assert!(!sources.is_empty(), "src has no Rust files");
+
+        let mut seen: Vec<String> = Vec::new();
+        for path in &sources {
+            let name = path
+                .strip_prefix("src")
+                .unwrap_or(path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            let name = name.trim_start_matches('/').to_string();
+            let source = std::fs::read_to_string(path)
+                .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
+            let writes: Vec<String> = production_lines(&name, &source)
+                .into_iter()
+                .filter(|(_, line)| !line.trim_start().starts_with("//"))
+                .filter(|(_, line)| needles.iter().any(|needle| line.contains(needle)))
+                .map(|(line, text)| format!("line {line}: {}", text.trim()))
+                .collect();
+            if !writes.is_empty() {
+                seen.push(name.clone());
+            }
+            let guarded = GUARDED.iter().find(|(file, _, _)| *file == name);
+            let outside = OUT_OF_SCOPE.iter().find(|(file, _, _)| *file == name);
+            let queued = QUEUE_SENDS.iter().find(|(file, _, _)| *file == name);
+            let queue_sends = queued.map_or(0, |(_, count, _)| *count);
+            assert!(
+                writes.len() >= queue_sends,
+                "{name} has {} write candidates and QUEUE_SENDS says {queue_sends} of them are \
+                 queue sends. The queue count cannot be larger than the candidates: a queue send was \
+                 removed, or the needles stopped seeing one.",
+                writes.len()
+            );
+            let socket_writes = writes.len() - queue_sends;
+            match (guarded, outside) {
+                (Some(_), Some(_)) => panic!("{name} is in both lists"),
+                (Some((_, expected, reason)), None) => {
+                    assert_eq!(
+                        socket_writes,
+                        *expected,
+                        "{name} has {socket_writes} production socket writes ({} candidates, \
+                         {queue_sends} of them queue sends), the list says {expected} ({reason}). \
+                         Found: {}",
+                        writes.len(),
+                        writes.join("; ")
+                    );
+                    assert!(
+                        source.contains(guard_call),
+                        "{name} is listed as guarded and never calls {guard_call}. Either the call \
+                         was removed, or the guard lives somewhere else now - in which case say \
+                         where on the list's line rather than dropping the entry."
+                    );
+                }
+                (None, Some((_, expected, reason))) => {
+                    assert_eq!(
+                        socket_writes,
+                        *expected,
+                        "{name} has {socket_writes} production socket writes ({} candidates, \
+                         {queue_sends} of them queue sends), the list says {expected} ({reason}). \
+                         Found: {}",
+                        writes.len(),
+                        writes.join("; ")
+                    );
+                    assert!(
+                        !source.contains(guard_call),
+                        "{name} is listed as out of scope and now calls {guard_call}; move it to \
+                         GUARDED, where the count and the call are checked together."
+                    );
+                }
+                (None, None) => {
+                    let first = writes.first().map_or_else(String::new, |line| line.clone());
+                    if queued.is_some() {
+                        assert_eq!(
+                            socket_writes, 0,
+                            "{name} is on QUEUE_SENDS for {queue_sends} queue sends and has \
+                             {socket_writes} further write candidates that no list classifies, the \
+                             first at {first}. Add it to GUARDED if it asks the guard first, or to \
+                             OUT_OF_SCOPE with the reason it does not."
+                        );
+                    } else {
+                        assert!(
+                            socket_writes == 0,
+                            "{name} writes to a socket at {first} and is in neither list. Add it \
+                             to GUARDED if it asks probe_guard::check first, or to OUT_OF_SCOPE \
+                             with the reason it does not."
+                        );
+                    }
+                }
+            }
+        }
+
+        for (file, _, _) in GUARDED.iter().chain(OUT_OF_SCOPE.iter()) {
+            assert!(
+                seen.iter().any(|name| name == file),
+                "{file} is listed and no longer writes; remove the entry"
+            );
+        }
+        for (file, _, _) in QUEUE_SENDS.iter() {
+            assert!(
+                seen.iter().any(|name| name == file),
+                "{file} is on QUEUE_SENDS and no longer matches a send; remove the entry"
+            );
+        }
+        let mut listed: Vec<&str> = GUARDED
+            .iter()
+            .chain(OUT_OF_SCOPE.iter())
+            .map(|(file, _, _)| *file)
+            .collect();
+        let count = listed.len();
+        listed.sort_unstable();
+        listed.dedup();
+        assert_eq!(count, listed.len(), "a file is listed twice");
+        let mut queued: Vec<&str> = QUEUE_SENDS.iter().map(|(file, _, _)| *file).collect();
+        let queued_count = queued.len();
+        queued.sort_unstable();
+        queued.dedup();
+        assert_eq!(queued_count, queued.len(), "a file is on QUEUE_SENDS twice");
     }
 }
