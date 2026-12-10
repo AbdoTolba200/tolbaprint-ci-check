@@ -100,14 +100,22 @@ class _StaggeredEntranceState extends State<StaggeredEntrance>
     final curved = CurvedAnimation(parent: _controller, curve: widget.curve);
     final rtl = Directionality.of(context) == TextDirection.rtl;
 
-    return FadeTransition(
-      opacity: curved,
+    // Nothing you cannot see may take a tap. At the first frame the fade is at zero and the child is already in the
+    // tree at its resting place, so without this a tap lands on a card the user has not seen yet - the defect that
+    // made the settings list turn its entrances off. IgnorePointer is switched off again as soon as the fade leaves
+    // zero, so a half-faded card behaves normally, and the child is built once and reused across the frames.
+    return AnimatedBuilder(
+      animation: curved,
       child: SlideTransition(
         position: Tween<Offset>(
           begin: Offset(widget.offset.dx * (rtl ? -1 : 1), widget.offset.dy),
           end: Offset.zero,
         ).animate(curved),
         child: widget.child,
+      ),
+      builder: (context, child) => IgnorePointer(
+        ignoring: curved.value == 0,
+        child: FadeTransition(opacity: curved, child: child),
       ),
     );
   }
@@ -181,14 +189,22 @@ class _FadeSlideInState extends State<FadeSlideIn>
     final curved = CurvedAnimation(parent: _controller, curve: widget.curve);
     final rtl = Directionality.of(context) == TextDirection.rtl;
 
-    return FadeTransition(
-      opacity: curved,
+    // Nothing you cannot see may take a tap. At the first frame the fade is at zero and the child is already in the
+    // tree at its resting place, so without this a tap lands on a card the user has not seen yet - the defect that
+    // made the settings list turn its entrances off. IgnorePointer is switched off again as soon as the fade leaves
+    // zero, so a half-faded card behaves normally, and the child is built once and reused across the frames.
+    return AnimatedBuilder(
+      animation: curved,
       child: SlideTransition(
         position: Tween<Offset>(
           begin: Offset(widget.offset.dx * (rtl ? -1 : 1), widget.offset.dy),
           end: Offset.zero,
         ).animate(curved),
         child: widget.child,
+      ),
+      builder: (context, child) => IgnorePointer(
+        ignoring: curved.value == 0,
+        child: FadeTransition(opacity: curved, child: child),
       ),
     );
   }

@@ -879,6 +879,10 @@ Finder _cardThatEnters(WidgetTester tester) {
       ));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
+      // The entrance's stagger is a delayed future, and the fade starts on the frame after it fires, so the second
+      // pump above leaves the fade at zero. One more pump runs it: the card is then visible, and since an invisible
+      // card no longer takes taps (motion.dart), the tap below needs it to be.
+      await tester.pump(const Duration(milliseconds: 400));
 
       // Health chip from the real aiHealthCheck payload.
       // Only the provider value is isolated, not the sentence: the marks sit around GEMINI.
