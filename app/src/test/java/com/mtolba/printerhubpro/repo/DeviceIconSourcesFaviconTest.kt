@@ -85,6 +85,6 @@ class DeviceIconSourcesFaviconTest {
 
     @Test
     fun `the ssdp search is not sent at a name either`() {
-        assertTrue(DeviceIconSources.ssdpUnicastLocations("TolbaPrint Lab LP-100", 400).isEmpty())
+        assertTrue(DeviceIconSources.ssdpUnicastLocations("TolbaPrint Lab LP-100", 400, "").isEmpty())
     }
 }

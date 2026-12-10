@@ -467,6 +467,7 @@ mod tests {
             name: name.to_string(),
             is_up,
             is_default,
+            transport: String::new(),
             addresses: vec![InterfaceAddress {
                 address: address.to_string(),
                 prefix_len,
