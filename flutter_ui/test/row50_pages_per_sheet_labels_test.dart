@@ -175,8 +175,13 @@ void main() {
 
   /// The pages-per-sheet field, found by the label it carries rather than by a key that holds a
   /// payload signature: the test should not have to know how the field is keyed.
+  ///
+  /// The label is a widget now (fieldLabel, so its line box fits Cairo's Arabic), not labelText, so
+  /// it is read from the decoration's label; the finder still matches the words the label carries.
   Finder pagesPerSheetField(String label) => find.byWidgetPredicate((w) =>
-      w is DropdownButtonFormField<String> && w.decoration.labelText == label);
+      w is DropdownButtonFormField<String> &&
+      w.decoration.label is Text &&
+      (w.decoration.label! as Text).data == label);
 
   Set<String> visibleStrings(WidgetTester tester) => tester
       .widgetList<Text>(find.byType(Text))
