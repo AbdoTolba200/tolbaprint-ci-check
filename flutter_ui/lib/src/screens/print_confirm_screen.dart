@@ -9,6 +9,7 @@ import '../../l10n/app_localizations.dart';
 import '../widgets/waste_check_section.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
+import '../models/printer_print_gate.dart';
 import '../models/margin_policy.dart';
 import '../models/engine_flags.dart';
 import '../models/office_note_text.dart';
@@ -1198,6 +1199,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     // unanswered text route stops it here too. One rule, both entry points.
     if (!(setup.canSubmit &&
         printer != null &&
+        printerPrintGate(printer) == PrinterPrintGate.allowed &&
         !_submitting &&
         _holdId == null &&
         (!_officeTextAsks || _officeTextAnswer != null))) {
@@ -1710,8 +1712,12 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
           // 38.21: a text route nobody answered keeps Print off. The answer is
           // part of this one expression, so the disabled button and the answer
           // cannot drift apart.
+          // 50.99: the same gate the card uses. A printer that answers and reports ERROR is not a printer that will
+          // print, and this button must not accept a press it knows the device will not honour.
+          final gate = printer == null ? null : printerPrintGate(printer);
           final canSubmitNow = setup.canSubmit &&
               printer != null &&
+              gate == PrinterPrintGate.allowed &&
               !_submitting &&
               _holdId == null &&
               // A job the engine already sent is with the printer. Sending the same document again
@@ -2408,6 +2414,18 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                       child: Text(
                         pfs(l10n.localeName, 'officeTextHint'),
                         key: const ValueKey('office-text-hint'),
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.labelMedium,
+                      ),
+                    ),
+                  // 50.99: the printer answered and said it will not print. The button stays and says why, in the two
+                  // sentences the card already uses, so nothing new is written and the two doors speak the same.
+                  if (!widget.embedded && gate != null && gate != PrinterPrintGate.allowed)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        gate == PrinterPrintGate.offline ? l10n.pcPrintOffline : l10n.pcPrintNotReady,
+                        key: const ValueKey('confirm-print-gate-reason'),
                         textAlign: TextAlign.center,
                         style: Theme.of(context).textTheme.labelMedium,
                       ),
