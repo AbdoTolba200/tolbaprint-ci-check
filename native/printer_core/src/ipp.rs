@@ -86,7 +86,9 @@ const OP_GET_PRINTER_ATTRIBUTES: u16 = 0x000B;
 const OP_GET_JOB_ATTRIBUTES: u16 = 0x0009;
 const OP_CANCEL_JOB: u16 = 0x0008;
 const OP_GET_JOBS: u16 = 0x000A;
-const OP_RELEASE_JOB: u16 = 0x0011;
+// RFC 8011 operation codes: Release-Job is 0x000D. 0x0011 is Resume-Printer, which takes no
+// job-id and no job-password and is a printer operation, not a job one.
+const OP_RELEASE_JOB: u16 = 0x000d;
 
 const TAG_OPERATION_ATTRIBUTES: u8 = 0x01;
 const TAG_JOB_ATTRIBUTES: u8 = 0x02;
@@ -4797,6 +4799,105 @@ mod tests {
     // ---- §6.3 / §6.13-6.20: the job-template attribute plan ----
     // These carry the assertions that used to live in the Kotlin tests named in each comment.
     // The literals are the ones those tests used.
+
+    /// Row: the print path verified byte-for-byte against a reference output - Release-Job and
+    /// Get-Jobs, and the operation ids themselves.
+    ///
+    /// Framing written here from RFC 8010 3.1.4 and 3.1.5, not shared with the engine's helpers.
+    ///
+    /// The operation id is the field this test exists for. A body can carry every attribute
+    /// correctly and still be asking the wrong question: the engine sent Release-Job as 0x0011,
+    /// which is Resume-Printer, for as long as the suite only checked the attributes. Ids are from
+    /// the IANA IPP registry (ipp-registrations-6.csv, RFC 8011): Release-Job 0x000D, Get-Jobs
+    /// 0x000A.
+    ///
+    /// DERIVED, NOT INDEPENDENT: the requesting-user-name "tolbaprint", the which-jobs value the app
+    /// chooses, and the contents of the requested-attributes set. INDEPENDENT: both operation ids,
+    /// the required operation attributes and their order, job-id as a four-byte integer,
+    /// job-password as an octetString only when the user set a PIN, and which-jobs as a keyword.
+    #[test]
+    fn the_release_and_get_jobs_requests_match_a_reference_encoded_from_the_spec() {
+        // The version bytes come from a process-global registry keyed by the printer's host, and
+        // other tests compiled into the same binary can change it: printer_sim_wire adopts 2.0 for
+        // its simulator, and this module is compiled into that binary too. This test uses a host no
+        // other test touches and pins its version, so the reference cannot depend on run order.
+        super::version_registry()
+            .lock()
+            .unwrap()
+            .insert(super::version_host_key(URI), [0x01, 0x01]);
+
+        fn attribute(out: &mut Vec<u8>, tag: u8, name: &str, value: &[u8]) {
+            out.push(tag);
+            out.extend_from_slice(&(name.len() as u16).to_be_bytes());
+            out.extend_from_slice(name.as_bytes());
+            out.extend_from_slice(&(value.len() as u16).to_be_bytes());
+            out.extend_from_slice(value);
+        }
+        const URI: &str = "ipp://10.91.1.7/ipp/print";
+
+        // Release-Job, RFC 8011 4.3.4 sibling: charset, natural-language, printer-uri, job-id,
+        // requesting-user-name, then the PIN as an octetString (tag 0x30) because it is a secret,
+        // not a name.
+        let mut expected = vec![0x01, 0x01, 0x00, 0x0d, 0x00, 0x00, 0x00, 0x07, 0x01];
+        attribute(&mut expected, 0x47, "attributes-charset", b"utf-8");
+        attribute(&mut expected, 0x48, "attributes-natural-language", b"en");
+        attribute(&mut expected, 0x45, "printer-uri", URI.as_bytes());
+        attribute(&mut expected, 0x21, "job-id", &77i32.to_be_bytes());
+        attribute(&mut expected, 0x42, "requesting-user-name", b"tolbaprint");
+        attribute(&mut expected, 0x30, "job-password", b"1234");
+        expected.push(0x03);
+        assert_eq!(
+            super::build_release_job_request(URI, 77, "1234", 7),
+            expected,
+            "the Release-Job request is not the bytes the spec requires"
+        );
+
+        // Without a PIN the job-password attribute must be absent, not empty.
+        let mut expected_no_pin = vec![0x01, 0x01, 0x00, 0x0d, 0x00, 0x00, 0x00, 0x07, 0x01];
+        attribute(&mut expected_no_pin, 0x47, "attributes-charset", b"utf-8");
+        attribute(&mut expected_no_pin, 0x48, "attributes-natural-language", b"en");
+        attribute(&mut expected_no_pin, 0x45, "printer-uri", URI.as_bytes());
+        attribute(&mut expected_no_pin, 0x21, "job-id", &77i32.to_be_bytes());
+        attribute(&mut expected_no_pin, 0x42, "requesting-user-name", b"tolbaprint");
+        expected_no_pin.push(0x03);
+        assert_eq!(
+            super::build_release_job_request(URI, 77, "", 7),
+            expected_no_pin,
+            "a Release-Job with no PIN must send no job-password attribute at all"
+        );
+
+        // Get-Jobs, RFC 8011 4.2.3: the required attributes, which-jobs as a keyword, then one
+        // requested-attributes set whose contents are the app's own choice.
+        let mut head = vec![0x01, 0x01, 0x00, 0x0a, 0x00, 0x00, 0x00, 0x07, 0x01];
+        attribute(&mut head, 0x47, "attributes-charset", b"utf-8");
+        attribute(&mut head, 0x48, "attributes-natural-language", b"en");
+        attribute(&mut head, 0x45, "printer-uri", URI.as_bytes());
+        attribute(&mut head, 0x42, "requesting-user-name", b"tolbaprint");
+        attribute(&mut head, 0x44, "which-jobs", b"not-completed");
+        let get_jobs = super::build_get_jobs_request(URI, 7);
+        assert!(
+            get_jobs.starts_with(&head),
+            "the Get-Jobs request does not open with the required attributes in order"
+        );
+        assert_eq!(get_jobs.last(), Some(&0x03), "it must end at end-of-attributes");
+        let name = b"requested-attributes";
+        let mut at = 0usize;
+        let mut occurrences = 0usize;
+        while at + name.len() <= get_jobs.len() {
+            if &get_jobs[at..at + name.len()] == &name[..] {
+                occurrences += 1;
+            }
+            at += 1;
+        }
+        assert_eq!(
+            occurrences, 1,
+            "Get-Jobs needs exactly one requested-attributes set, found {occurrences}"
+        );
+        super::version_registry()
+            .lock()
+            .unwrap()
+            .remove(&super::version_host_key(URI));
+    }
 
     fn plan_input() -> JobAttributePlanInput {
         JobAttributePlanInput {
