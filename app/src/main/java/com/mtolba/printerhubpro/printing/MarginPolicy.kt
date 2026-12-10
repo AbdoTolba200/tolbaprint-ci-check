@@ -52,8 +52,11 @@ data class MarginChoice(
     val noteEn: String
         get() = when {
             limitSource == MarginLimitSource.PATH_CANNOT_CARRY -> MarginPolicy.NOT_AVAILABLE_NOTE_EN
-            clamped -> "Applied a $appliedMm mm margin instead of the $requestedMm mm you asked for, " +
-                "because that is the smallest margin the printer says it can print."
+            // No article before the number: "a 8 mm" is wrong for 8, 11, 18 and 80, and an
+            // a/an rule chosen by the leading digit is a bug factory the first time a value
+            // changes. The sentence is built so it never needs one.
+            clamped -> "Margin set to $appliedMm mm instead of the $requestedMm mm you asked for, " +
+                "because that is the smallest margin the printer reports it can print."
             else -> ""
         }
 }

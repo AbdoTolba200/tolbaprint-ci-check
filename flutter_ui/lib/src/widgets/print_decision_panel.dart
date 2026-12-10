@@ -165,6 +165,17 @@ class _PrintDecisionPanelState extends State<PrintDecisionPanel> {
                 ],
                 if (duplexLabel(lang, d.duplexRaw) != null) _row(context, t('sides'), duplexLabel(lang, d.duplexRaw)!),
                 if (colourLabel(lang, d.colorRaw) != null) _row(context, t('colour'), colourLabel(lang, d.colorRaw)!),
+                // 34.26: the margin the job will really carry on this path, when the engine said so.
+                // It is the engine's sentence, so it is shown in both languages and picked by locale;
+                // the panel does not word it itself and never states a margin the engine did not.
+                if (d.marginNote.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  BidiText(
+                    decisionSentence(lang, d.marginNote, d.marginNoteEn),
+                    key: const ValueKey('decision-margin-note'),
+                    style: TextStyle(fontSize: 12, color: cs.outline),
+                  ),
+                ],
                 if (d.chosenPrinterId != widget.selectedPrinterId) ...[
                   const SizedBox(height: 8),
                   if (_selectedRejected(d) != null) ...[

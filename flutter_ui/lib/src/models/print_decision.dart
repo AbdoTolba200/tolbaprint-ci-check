@@ -81,6 +81,8 @@ class PrintDecisionVm {
     required this.trayName,
     required this.duplexRaw,
     required this.colorRaw,
+    this.marginNote = '',
+    this.marginNoteEn = '',
     required this.needsUserConfirmation,
     this.autoPickAllowed,
     required this.explanation,
@@ -101,6 +103,12 @@ class PrintDecisionVm {
   /// Kept as received (bool or text) so it can be sent back unchanged to revalidate.
   final Object? duplexRaw;
   final Object? colorRaw;
+
+  /// 34.26: what the margin will actually be on this printer's path, and why, in both languages.
+  /// Empty when the engine had nothing to say. Nothing in the app rendered either field until now,
+  /// so the host was sending a sentence no screen showed.
+  final String marginNote;
+  final String marginNoteEn;
   final bool needsUserConfirmation;
 
   /// Null when the host did not report it, which is not the same as false.
@@ -192,6 +200,8 @@ class PrintDecisionVm {
       trayName: '${map['trayName'] ?? ''}'.trim(),
       duplexRaw: map['duplex'],
       colorRaw: map['color'],
+      marginNote: '${map['marginNote'] ?? ''}'.trim(),
+      marginNoteEn: '${map['marginNoteEn'] ?? ''}'.trim(),
       needsUserConfirmation: map['needsUserConfirmation'] == true,
       autoPickAllowed: map['autoPickAllowed'] is bool ? map['autoPickAllowed'] as bool : null,
       explanation: strings(map['explanation']),
