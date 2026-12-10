@@ -36,14 +36,15 @@ class PrintDecisionEngineTest {
         mediaTypes: List<String>? = listOf("plain", "photo"),
         queued: Int? = 0,
         isDefault: Boolean = false,
-        age: Long = 10
+        age: Long = 10,
+        finishings: List<String>? = null
     ) = PrinterSnapshot(
         printerId = id, displayName = name, protocol = protocol, reachable = reachable,
         operationalState = state, stateReasons = reasons, trays = trays, supplies = supplies,
         supportedMediaSizes = sizes, supportedMediaTypes = mediaTypes,
         supportsColor = color, supportsDuplex = duplex, queuedJobs = queued,
         isDefault = isDefault, stateSource = "IPP get-printer-attributes", capabilitySource = "IPP get-printer-attributes",
-        snapshotAgeSeconds = age
+        snapshotAgeSeconds = age, supportedFinishings = finishings
     )
 
     @Test
@@ -235,4 +236,42 @@ class PrintDecisionEngineTest {
         assertEquals(first.chosenPrinterId, second.chosenPrinterId)
         assertEquals("p1", first.chosenPrinterId)
     }
+
+    @Test
+    fun `a finishing the printer did not report rejects that printer`() {
+        // 30.2: a reported list that does not contain the wanted finishing is a hard constraint, so
+        // the printer is refused for this job rather than annotated. Asserted as the printer not
+        // being chosen, not merely as the code appearing somewhere.
+        val decision = PrintDecisionEngine.decide(
+            JobNeeds(pages = 1, finishing = "staple"),
+            listOf(printer("punch-only", "Punch only", finishings = listOf("punch")))
+        )
+        assertNull(decision.chosenPrinterId)
+        assertEquals(1, decision.rejected.size)
+        assertEquals("punch-only", decision.rejected.single().printerId)
+        assertTrue(
+            decision.rejected.single().blockers.any { it.code == "FINISHING_UNSUPPORTED" }
+        )
+    }
+
+    @Test
+    fun `a printer that reported no finishings stays usable and says so`() {
+        // 30.2, the rule the whole finishing chain rests on: a printer that said nothing about
+        // finishings is unknown, not a mismatch. It stays chosen, nothing blocks it, and the person
+        // is told the result is unconfirmed instead.
+        val decision = PrintDecisionEngine.decide(
+            JobNeeds(pages = 1, finishing = "staple"),
+            listOf(printer("silent", "Silent", finishings = null))
+        )
+        assertEquals("silent", decision.chosenPrinterId)
+        assertTrue(
+            "a printer that reported nothing must not be rejected for it",
+            decision.rejected.none { r -> r.blockers.any { it.code == "FINISHING_UNSUPPORTED" } }
+        )
+        assertTrue(
+            "the person must be told the finishing is unconfirmed",
+            decision.warnings.any { it.code == "FINISHING_UNCONFIRMED" }
+        )
+    }
+
 }
