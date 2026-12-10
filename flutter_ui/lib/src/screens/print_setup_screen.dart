@@ -500,9 +500,11 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
   /// The reported value for one option, or '' when the printer reported none.
   /// An empty option list means "not reported", never "use a default".
   String _defaultOrFirst(String? preferred, List<OptionItemVm> options) {
-    if (preferred != null && preferred.isNotEmpty && options.any((o) => o.id == preferred)) {
-      return preferred;
-    }
+    // 7.6: a draft value is the value the job will carry, whether or not this
+    // payload still lists it. Substituting the first reported option here is
+    // what made the screen show one value and send another; the picker below
+    // renders an unlisted value as its own entry instead.
+    if (preferred != null && preferred.isNotEmpty) return preferred;
     if (options.isNotEmpty) return options.first.id;
     return '';
   }
@@ -514,7 +516,10 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
   /// substitute for a pick the user did not make.
   String _defaultOrPrinterChoice(
       String? preferred, List<OptionItemVm> options, String printerChoice) {
-    if (preferred != null && preferred.isNotEmpty && options.any((o) => o.id == preferred)) {
+    // 7.6: the same rule as _defaultOrFirst. A draft value that is not in this
+    // payload is still the value that will be sent, so it stays on screen; the
+    // printer's own "decide" entry is only for a draft that names nothing.
+    if (preferred != null && preferred.isNotEmpty) {
       return preferred;
     }
     for (final o in options) {
@@ -698,8 +703,13 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
     // not share one badge.
     final notReported = unavailable && !unsupported && !_isAvailable(supportState);
     final enabled = !unsupported && !unavailable;
+    // 7.6: what is on screen is what the job sends. A value this payload does
+    // not list is shown as its own entry and marked as the host's value, never
+    // swapped for the first option the printer happens to report.
+    final listed = options.any((e) => e.id == value);
     final current =
-        options.any((e) => e.id == value) ? value : (options.isNotEmpty ? options.first.id : '');
+        value.isNotEmpty ? value : (options.isNotEmpty ? options.first.id : '');
+    final hostValueUnlisted = enabled && value.isNotEmpty && !listed;
     // The host's own "let the printer decide" entry says everything a badge
     // would; adding one on top would repeat it.
     final printerDefault = current.toUpperCase() == 'UNKNOWN';
@@ -715,6 +725,11 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
       // A state the app cannot confirm is a request the user is making, not a
       // value the printer reported: the badge says so instead of "unknown".
       badge = _SupportMark(label: pfs(l10n.localeName, 'setupOptionRequestHint'), warn: false);
+    } else if (hostValueUnlisted) {
+      // 7.6: this value is the host's own and it will be sent, but this
+      // printer's list does not carry it. Say that, rather than showing a
+      // different option as though it were the one chosen.
+      badge = _SupportMark(label: pfs(l10n.localeName, 'setupValueNotReported'), warn: false);
     }
 
     return Padding(
@@ -743,9 +758,17 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
               labelText: label,
               labelStyle: const TextStyle(fontWeight: FontWeight.bold),
             ),
-            items: options
-                .map((e) => DropdownMenuItem<String>(value: e.id, child: BidiText(labelFor(e))))
-                .toList(growable: false),
+            items: [
+              // 7.6: the host's value is its own entry when the list omits it,
+              // so the field can show it without inventing a label for it.
+              if (hostValueUnlisted)
+                DropdownMenuItem<String>(
+                  value: value,
+                  child: BidiText(labelFor(OptionItemVm(id: value, label: value))),
+                ),
+              ...options.map(
+                  (e) => DropdownMenuItem<String>(value: e.id, child: BidiText(labelFor(e)))),
+            ],
             // Unsupported options stay visible but disabled, with the reason
             // from the support map rendered next to them.
             onChanged: enabled
