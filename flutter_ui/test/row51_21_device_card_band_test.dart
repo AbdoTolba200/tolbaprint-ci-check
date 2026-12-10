@@ -33,7 +33,7 @@ void main() {
         // A protocol the device actually reported. The card draws no protocol chip for "auto", which
         // is the absence of a choice rather than a protocol, so a device that reported none would
         // leave only the confidence chip and these counts would be measuring the wrong thing.
-        'protocol': 'IPP',
+        'primaryProtocol': 'IPP',
         'confidenceLabel': label,
         'confidenceBand': band,
       });
