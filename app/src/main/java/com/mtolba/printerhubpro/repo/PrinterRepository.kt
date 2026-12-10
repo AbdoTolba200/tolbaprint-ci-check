@@ -4549,7 +4549,7 @@ class PrinterRepository(
         ) {
             // Queued is recorded only AFTER the guard admits this submission, so a
             // rejected duplicate never leaves a phantom "queued" lifecycle event.
-            JobTrackingEngine.markQueued(submissionId, "Text job queued")
+            JobTrackingEngine.markQueued(submissionId, "تم إدراج مهمة النص في قائمة الانتظار.")
             val started = System.currentTimeMillis()
             val protocols = fallbackSequence(printer, protocol, currentSettings?.vendorFallbackEnabled ?: true, safePayload.requestTraceId)
             logPipeline(submissionId, "protocol sequence=${protocols.joinToString(">") { it.name }}")
@@ -4934,7 +4934,7 @@ class PrinterRepository(
             partIndex = partIndex
         ) {
             // Queued is recorded only AFTER the guard admits this submission.
-            JobTrackingEngine.markQueued(submissionId, "Prepared file job queued")
+            JobTrackingEngine.markQueued(submissionId, "تم إدراج مهمة الملف المجهَّز في قائمة الانتظار.")
             val started = System.currentTimeMillis()
             val protocols = fallbackSequence(printer, protocol, currentSettings?.vendorFallbackEnabled ?: true, safePayload.requestTraceId)
             logPipeline(submissionId, "protocol sequence=${protocols.joinToString(">") { it.name }}")
@@ -5200,7 +5200,7 @@ class PrinterRepository(
             sendPlan = SendPlan.of(printer.id, safePayload, confirmed = true)
         ) {
             // Queued is recorded only AFTER the guard admits this submission.
-            JobTrackingEngine.markQueued(submissionId, "File job queued")
+            JobTrackingEngine.markQueued(submissionId, "تم إدراج مهمة الملف في قائمة الانتظار.")
             val started = System.currentTimeMillis()
             val protocols = fallbackSequence(printer, protocol, currentSettings?.vendorFallbackEnabled ?: true, safePayload.requestTraceId)
             logPipeline(submissionId, "protocol sequence=${protocols.joinToString(">") { it.name }}")
@@ -7407,7 +7407,7 @@ class PrinterRepository(
         unitsAreWholeSubmission: Boolean
     ) {
         android.util.Log.d("PrinterRepository", "Sending text via $protocol to ${printer.ip}")
-        JobTrackingEngine.markPreparing(submissionId, 10, message = "Preparing text payload for ${protocol.name}")
+        JobTrackingEngine.markPreparing(submissionId, 10, message = "جارٍ تجهيز حمولة النص لمسار ${protocol.name}.")
         val copies = sanitizeCopies(payload.copies)
         val docName = "Text Document"
         val pageCount = 1
@@ -7439,7 +7439,7 @@ class PrinterRepository(
             isUsb = textTransport == JobTransport.USB,
             framingRepetitions = copies
         )
-        JobTrackingEngine.markSubmitted(submissionId, "Submitting text through ${protocol.name}")
+        JobTrackingEngine.markSubmitted(submissionId, "جارٍ إرسال النص عبر ${printer.customName.ifBlank { printer.name }}.")
 
         // CANCEL CHECKPOINT: a cancel accepted locally must stop any data push.
         JobTrackingEngine.throwIfCancelRequested(
@@ -7484,7 +7484,7 @@ class PrinterRepository(
                 }
                 journalCopiesSubmitted(unitsAreWholeSubmission, submissionKey, i + 1)
             }
-            JobTrackingEngine.markTransportAccepted(submissionId, 70, message = "USB transport accepted text job")
+            JobTrackingEngine.markTransportAccepted(submissionId, 70, message = "قبل مسار USB مهمة النص.")
             stopServiceProgress()
             return
         }
@@ -7512,7 +7512,7 @@ class PrinterRepository(
                 }
                 journalCopiesSubmitted(unitsAreWholeSubmission, submissionKey, i + 1)
             }
-            JobTrackingEngine.markTransportAccepted(submissionId, 70, message = "Bluetooth transport accepted text job")
+            JobTrackingEngine.markTransportAccepted(submissionId, 70, message = "قبل مسار Bluetooth مهمة النص.")
             stopServiceProgress()
             return
         }
@@ -7534,7 +7534,7 @@ class PrinterRepository(
                 PrinterNetworkTools.sendRawText(printer.ip, printer.rawPort, text, payload)
                 // 34.2: the RAW framing repeated this document copies times, so every copy went out.
                 journalCopiesSubmitted(unitsAreWholeSubmission, submissionKey, 1, copies)
-                JobTrackingEngine.markTransportAccepted(submissionId, 80, message = "RAW transport delivered text job")
+                JobTrackingEngine.markTransportAccepted(submissionId, 80, message = "سلَّم مسار RAW مهمة النص.")
             }
             PrinterProtocol.LPD -> {
                 android.util.Log.d("PrinterRepository", "Using LPD protocol")
@@ -7553,7 +7553,7 @@ class PrinterRepository(
                     }
                     journalCopiesSubmitted(unitsAreWholeSubmission, submissionKey, i + 1)
                 }
-                JobTrackingEngine.markTransportAccepted(submissionId, 80, message = "LPD transport delivered text job")
+                JobTrackingEngine.markTransportAccepted(submissionId, 80, message = "سلَّم مسار LPD مهمة النص.")
             }
             PrinterProtocol.IPP -> {
                 val endpoint = resolveIppEndpointConfig(printer)
@@ -7602,7 +7602,7 @@ class PrinterRepository(
                         submissionId,
                         86,
                         truthfulEstimate = true,
-                        message = "IPP accepted $submittedCopies/$copies copies; submitting fallback copies."
+                        message = "قبل IPP $submittedCopies/$copies من النسخ؛ وجارٍ إرسال النسخ المتبقية."
                     )
                     for (copyIndex in (submittedCopies + 1)..copies) {
                         JobTrackingEngine.throwIfCancelRequested(
@@ -7634,10 +7634,10 @@ class PrinterRepository(
                         submissionId,
                         92,
                         truthfulEstimate = true,
-                        message = "IPP fallback completed $copies copies."
+                        message = "أُكمل إرسال $copies نسخة عبر مسار IPP الاحتياطي."
                     )
                 } else {
-                    JobTrackingEngine.markPrinting(submissionId, 90, truthfulEstimate = false, message = "IPP Print-Job accepted by printer")
+                    JobTrackingEngine.markPrinting(submissionId, 90, truthfulEstimate = false, message = "قبلت الطابعة أمر الطباعة عبر IPP.")
                 }
             }
         }
@@ -7768,7 +7768,7 @@ class PrinterRepository(
                 )
             }
         }
-        JobTrackingEngine.markPreparing(submissionId, 12, message = "Preparing file payload for ${protocol.name}")
+        JobTrackingEngine.markPreparing(submissionId, 12, message = "جارٍ تجهيز حمولة الملف لمسار ${protocol.name}.")
         val copies = sanitizeCopies(payload.copies)
         // This path holds the bytes and nothing that can count pages: the document was read from a
         // content Uri and is not kept. So there is no page total to report, and the progress below is
@@ -7794,7 +7794,7 @@ class PrinterRepository(
         // that bytes are on their way, and written earlier it stood over a document the app then refused, so the
         // journal said a send had begun that never did. Every decision that can refuse this document now happens
         // before any stage that reads as a send.
-        JobTrackingEngine.markSubmitted(submissionId, "Submitting $name via ${protocol.name}")
+        JobTrackingEngine.markSubmitted(submissionId, "جارٍ إرسال $name عبر ${printer.customName.ifBlank { printer.name }}.")
 
         // CANCEL CHECKPOINT: a cancel accepted locally must stop any data push.
         JobTrackingEngine.throwIfCancelRequested(
@@ -7839,7 +7839,7 @@ class PrinterRepository(
                 }
                 journalCopiesSubmitted(unitsAreWholeSubmission, submissionKey, i + 1)
             }
-            JobTrackingEngine.markTransportAccepted(submissionId, 90, message = "USB transport delivered file payload")
+            JobTrackingEngine.markTransportAccepted(submissionId, 90, message = "سلَّم مسار USB حمولة الملف.")
             stopServiceProgress()
             return
         }
@@ -7860,7 +7860,7 @@ class PrinterRepository(
                 }
                 journalCopiesSubmitted(unitsAreWholeSubmission, submissionKey, i + 1)
             }
-            JobTrackingEngine.markTransportAccepted(submissionId, 90, message = "Bluetooth transport delivered file payload")
+            JobTrackingEngine.markTransportAccepted(submissionId, 90, message = "سلَّم مسار Bluetooth حمولة الملف.")
             stopServiceProgress()
             return
         }
@@ -7909,7 +7909,7 @@ class PrinterRepository(
                         submissionId,
                         88,
                         truthfulEstimate = true,
-                        message = "IPP accepted $submittedCopies/$copies copies; submitting fallback copies."
+                        message = "قبل IPP $submittedCopies/$copies من النسخ؛ وجارٍ إرسال النسخ المتبقية."
                     )
                     for (copyIndex in (submittedCopies + 1)..copies) {
                         JobTrackingEngine.throwIfCancelRequested(
@@ -7942,10 +7942,10 @@ class PrinterRepository(
                         submissionId,
                         95,
                         truthfulEstimate = true,
-                        message = "IPP fallback completed $copies copies."
+                        message = "أُكمل إرسال $copies نسخة عبر مسار IPP الاحتياطي."
                     )
                 } else {
-                    JobTrackingEngine.markPrinting(submissionId, 95, truthfulEstimate = false, message = "IPP Print-Job accepted by printer")
+                    JobTrackingEngine.markPrinting(submissionId, 95, truthfulEstimate = false, message = "قبلت الطابعة أمر الطباعة عبر IPP.")
                 }
             }
             PrinterProtocol.RAW, PrinterProtocol.AUTO -> repeat(copies) { i ->
@@ -7976,7 +7976,7 @@ class PrinterRepository(
             }
         }
         if (protocol != PrinterProtocol.IPP) {
-            JobTrackingEngine.markTransportAccepted(submissionId, 90, message = "${protocol.name} transport delivered file payload")
+            JobTrackingEngine.markTransportAccepted(submissionId, 90, message = "سلَّم مسار ${protocol.name} حمولة الملف.")
         }
         stopServiceProgress()
     }
