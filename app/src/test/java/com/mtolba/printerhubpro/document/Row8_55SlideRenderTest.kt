@@ -1,5 +1,6 @@
 package com.mtolba.printerhubpro.document
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import org.junit.Assert.assertEquals
@@ -34,6 +35,18 @@ class Row8_55SlideRenderTest {
             SlideRenderer.OUT_DIR_PROPERTY,
             File("build/slide-render").absolutePath,
         )
+    }
+
+    private val MARK = Color.rgb(176, 96, 0)
+
+    /** The tab's own fill colour. A band is counted rather than a single pixel read: the label is white glyphs inside
+     *  a solid rect, so one point proves nothing about the tab it may or may not sit in. */
+    private fun markPixels(bitmap: Bitmap, left: Int, top: Int, right: Int, bottom: Int): Int {
+        var found = 0
+        for (y in top until bottom) {
+            for (x in left until right) if (bitmap.getPixel(x, y) == MARK) found++
+        }
+        return found
     }
 
     private fun zip(vararg parts: Pair<String, String>): ByteArray {
@@ -112,17 +125,24 @@ class Row8_55SlideRenderTest {
         val bitmap = BitmapFactory.decodeFile(lossy.file.absolutePath)
         assertTrue(bitmap.getPixel(4, bitmap.height - 4) != Color.WHITE)
         // The names are tabs outside the boxes, never over text. The picture box has nothing above it, so its name is
-        // the 28 px band above its top edge (288 px at 2x). The group box has the picture box directly above it, so
-        // its band above is taken and its name goes in the band below it (720..748 px).
-        assertEquals(
+        // the 28 px band above its top edge (260..288 px at 2x).
+        assertTrue(
             "the picture's name is not on a tab above it",
-            Color.rgb(176, 96, 0),
-            bitmap.getPixel(150, 270),
+            markPixels(bitmap, 144, 260, 240, 287) > 0,
+        )
+        // The group box has the picture box directly above it, so its band above is taken and its name goes in the band
+        // below it (720..748 px). The two bands it must not use are asserted empty as well, so "below" is a choice and
+        // not a coincidence of where the label happened to land.
+        assertTrue("the group's name is not on a tab below it", markPixels(bitmap, 144, 721, 240, 747) > 0)
+        assertEquals(
+            "the group's name was drawn in the band above it, inside the picture",
+            0,
+            markPixels(bitmap, 144, 549, 240, 575),
         )
         assertEquals(
-            "the group's name is not on a tab below it",
-            Color.rgb(176, 96, 0),
-            bitmap.getPixel(150, 734),
+            "the group's name was drawn inside its own box, over its text",
+            0,
+            markPixels(bitmap, 144, 580, 240, 604),
         )
     }
 
@@ -133,13 +153,12 @@ class Row8_55SlideRenderTest {
         val bitmap = BitmapFactory.decodeFile(result.pages[0].file.absolutePath)
         // Three pictures stacked with no gap. The middle one has a neighbour above and below, so both outer bands are
         // taken and its name goes in its own top band, which carries no text because a picture has none.
-        assertEquals(
+        assertTrue(
             "the middle picture's name is not in its own top band",
-            Color.rgb(176, 96, 0),
-            bitmap.getPixel(210, 410),
+            markPixels(bitmap, 200, 401, 300, 427) > 0,
         )
-        assertEquals("the band above it was used anyway", Color.WHITE, bitmap.getPixel(210, 380))
-        assertEquals("the band below it was used anyway", Color.WHITE, bitmap.getPixel(210, 620))
+        assertEquals("the band above it was used anyway", 0, markPixels(bitmap, 200, 373, 300, 399))
+        assertEquals("the band below it was used anyway", 0, markPixels(bitmap, 200, 601, 300, 627))
     }
 
     @Test
@@ -150,13 +169,14 @@ class Row8_55SlideRenderTest {
         // The group's text starts about 16 px below its top edge, so its own top band is not empty either. With both
         // outer bands taken there is nowhere to put the name that is not over something, so there is no name: the
         // gap is deliberate and asserted here rather than drawn.
-        assertEquals("a name was drawn in the band above the box", Color.WHITE, bitmap.getPixel(210, 380))
-        assertEquals("a name was drawn in the box's own top band", Color.WHITE, bitmap.getPixel(210, 410))
-        assertEquals("a name was drawn in the band below the box", Color.WHITE, bitmap.getPixel(210, 620))
-        // The text itself is still drawn: leaving the name out must not leave the page blank.
+        assertEquals("a name was drawn in the band above the box", 0, markPixels(bitmap, 200, 373, 300, 399))
+        assertEquals("a name was drawn in the box's own top band", 0, markPixels(bitmap, 200, 401, 300, 427))
+        assertEquals("a name was drawn in the band below the box", 0, markPixels(bitmap, 200, 601, 300, 627))
+        // The text itself is still drawn: leaving the name out must not leave the page blank. One line of 18 pt at 1.25
+        // is 45 px at 2x, so the baseline is 36 px below the box's top edge and the glyphs sit just above it.
         var glyphPixels = 0
-        for (x in 202 until 598 step 2) {
-            if (bitmap.getPixel(x, 445) != Color.WHITE) glyphPixels++
+        for (y in 408 until 436) {
+            for (x in 208 until 590) if (bitmap.getPixel(x, y) != Color.WHITE) glyphPixels++
         }
         assertTrue("the group's own text is not on the page", glyphPixels > 0)
     }
