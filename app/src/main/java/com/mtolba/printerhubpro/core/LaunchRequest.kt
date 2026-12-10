@@ -85,8 +85,9 @@ data class LaunchRequest(
             action: String?,
             dataUri: String?,
             openSection: String?,
-        ): LaunchRequest? =
-            if (savedStatePresent) null else read(action, dataUri, openSection).takeIf { !it.asksForNothing }
+        ): LaunchRequest? = LaunchDoor.onColdStart(savedStatePresent) {
+            read(action, dataUri, openSection).takeIf { !it.asksForNothing }
+        }
 
         /**
          * 50.56: what a door pressed while the app is already open reads. There is no fresh/recreate

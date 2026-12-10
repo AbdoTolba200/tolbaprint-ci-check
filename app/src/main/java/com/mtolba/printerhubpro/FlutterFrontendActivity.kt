@@ -295,7 +295,9 @@ class FlutterFrontendActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // One-shot: a recreate (rotation) must not re-read the same shared file URIs.
-        pendingExternalUris = if (savedInstanceState == null) extractExternalUris(intent) else emptyList()
+        pendingExternalUris = com.mtolba.printerhubpro.core.LaunchDoor.onColdStart(savedInstanceState != null) {
+            extractExternalUris(intent)
+        } ?: emptyList()
         // A share that cold-started the app left no trace anywhere: the screen did not move and
         // nothing was logged, so "the share was dropped" and "the share never arrived" looked the
         // same from outside. Log what the launch intent carried the moment it is read.
@@ -305,7 +307,9 @@ class FlutterFrontendActivity : FlutterActivity() {
             (if (pendingExternalUris.isEmpty()) "" else " first=" + pendingExternalUris.first()))
         // Only a fresh launch reads the link; a recreate (rotation, theme) must not
         // re-announce a link the user already saw. The pending value is one-shot anyway.
-        if (savedInstanceState == null) pendingSharedLink = extractSharedLink(intent)
+        pendingSharedLink = com.mtolba.printerhubpro.core.LaunchDoor.onColdStart(savedInstanceState != null) {
+            extractSharedLink(intent)
+        }
         // 50.51: same one-shot rule as the share above - only a fresh launch reads what the door asked for.
         pendingLaunch = com.mtolba.printerhubpro.core.LaunchRequest.onColdStart(
             savedStatePresent = savedInstanceState != null,
