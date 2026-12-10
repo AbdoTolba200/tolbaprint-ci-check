@@ -113,10 +113,15 @@ void main() {
   testWidgets('row 50.18: the capabilities page reads again when the facts move', (tester) async {
     final host = await _start(tester);
     await _pump(tester, CapabilitiesScreen(bridge: host.bridge, printerId: 'p1'));
-    expect(host.capabilityReads, 1, reason: 'the page reads once when it opens');
+    // A delta, not an absolute count: what the row needs is that the page reads
+    // again when the facts move, and an absolute number would also pin how many
+    // other readers this page happens to have - which is not what it is proving.
+    final before = host.capabilityReads;
+    expect(before, greaterThanOrEqualTo(1),
+        reason: 'the page reads the capabilities it lists when it opens');
 
     await _sayCapabilitiesMoved(tester, host.bridge);
-    expect(host.capabilityReads, 2,
+    expect(host.capabilityReads, greaterThan(before),
         reason: 'the page kept the list it was built from after a sweep said the capabilities moved');
 
     await _close(tester, host.bridge);

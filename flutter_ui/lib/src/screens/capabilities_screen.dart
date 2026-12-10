@@ -39,7 +39,18 @@ class _CapabilitiesScreenState extends State<CapabilitiesScreen> {
   Future<Map<String, dynamic>?> _load() =>
       widget.bridge.getPrinterCapabilities(widget.printerId);
 
-  void _reload() => setState(() => _future = _load());
+  // A block body, not an arrow: setState rejects a callback that returns a
+  // Future, and an arrow whose expression is an assignment returns the assigned
+  // Future. That was harmless while only a button could reach this method and it
+  // stopped being harmless the moment the capability listener above called it on
+  // every sweep: the read is started outside setState, and setState only records
+  // the new future.
+  void _reload() {
+    final next = _load();
+    setState(() {
+      _future = next;
+    });
+  }
 
   @override
   void initState() {

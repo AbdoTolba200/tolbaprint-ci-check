@@ -14,6 +14,23 @@ import 'package:tolbaprint_flutter_ui/src/widgets/premium_widgets.dart';
 /// sheet and collation, and the other settings in the row are checked here
 /// against the lists this printer reported. A setting with no reported list is
 /// shown as not checked - never as valid, because nothing backs that claim.
+/// Row 7.3: compare rendered text to the table's sentence with the bidi marks removed.
+///
+/// The table isolates every value it interpolates (refusal_vocabulary.dart, `isolateValue(v)`), and the
+/// setup screen then isolates the whole refusal line (print_setup_screen.dart, `isolateValue(reasons)`),
+/// so a drawn value carries two pairs of U+2066-U+2069: the table's sentence holds the value wrapped
+/// once and the drawn line wraps it twice. The words are identical and a character comparison cannot
+/// find the sentence inside the line. The double isolation is its own row; until it is fixed, every
+/// assertion that compares rendered text to a table sentence has to strip these marks first, or it is
+/// asserting the formatting rather than the words.
+final RegExp _bidiMarks = RegExp('[\u2066-\u2069]');
+
+String withoutBidiMarks(String s) => s.replaceAll(_bidiMarks, '');
+
+/// A Text whose drawn words contain [needle], compared with the marks stripped from both sides.
+Finder textWithoutMarks(String needle) => find.byWidgetPredicate(
+    (w) => w is Text && withoutBidiMarks(w.data ?? '').contains(withoutBidiMarks(needle)));
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -209,7 +226,7 @@ void main() {
     // named in words, not by its machine name, and the value travels as a value. Asserting the
     // joined `paperSize: A5` proved the old concatenation, which is gone.
     expect(
-        find.textContaining(refusalText('en', kSetupValueNotOfferedKey,
+        textWithoutMarks(refusalText('en', kSetupValueNotOfferedKey,
             params: const {'field': 'paperSize', 'value': 'A5'})),
         findsWidgets);
     expect(find.textContaining('paper size'), findsWidgets);

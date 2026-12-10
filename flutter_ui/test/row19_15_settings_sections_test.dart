@@ -140,13 +140,31 @@ void main() {
     expect(tiles.length, greaterThanOrEqualTo(9),
         reason: 'the discovery card alone holds nine rows; fewer means the harness did not render them');
 
-    final ids = <int>{};
+    // The node is reached through the row's own label, not through the widget: a
+    // SwitchListTile is a StatelessWidget, so `find.byWidget(tile)` resolves to a
+    // render object that owns no node of its own and getSemantics on it throws.
+    // Every other semantics assertion in this tree goes through a node that
+    // exists - a label, a text, a keyed Semantics wrapper - and this is the same
+    // rule applied to a row.
+    final titles = <String>[];
     for (final e in tiles) {
-      final node = tester.getSemantics(find.byWidget(e.widget));
-      ids.add(node.id);
+      final texts = find.descendant(of: find.byWidget(e.widget), matching: find.byType(Text)).evaluate();
+      final title = texts.isEmpty ? null : (texts.first.widget as Text).data;
+      if (title != null && title.trim().isNotEmpty) titles.add(title);
     }
-    expect(ids.length, tiles.length,
-        reason: 'two rows share one semantics node: ${tiles.length} switches resolved to ${ids.length} node(s)');
+    expect(titles.length, greaterThanOrEqualTo(9),
+        reason: 'the discovery card alone holds nine titled rows');
+
+    final ids = <int>{};
+    for (final title in titles) {
+      final finder = find.bySemanticsLabel(RegExp(RegExp.escape(title)));
+      expect(finder, findsWidgets, reason: 'no semantics node carries the label "$title"');
+      ids.add(tester.getSemantics(finder.first).id);
+    }
+    // A merged card answers every one of those labels with the same node, which
+    // is exactly the defect: one paragraph where nine switches should be.
+    expect(ids.length, titles.length,
+        reason: 'rows share one semantics node: ${titles.length} labels resolved to ${ids.length} node(s)');
 
     await _close(tester, bridge);
   });

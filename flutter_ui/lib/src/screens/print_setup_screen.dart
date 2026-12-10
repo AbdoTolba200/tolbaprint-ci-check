@@ -1445,6 +1445,14 @@ class _SetupValidationCaption extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final report = validateSetupDraft(setup: setup, draft: draft);
     final scheme = Theme.of(context).colorScheme;
+    // Row 7.3: the local check builds the same key-and-values items the host's refusals use
+    // (setup_validation.dart, `blockedItems`), and this caption used to print the machine form beside
+    // them - `paperSize: A5` - so the one place the app refuses a value before the send was the one
+    // place the wording table was not used. The words are the table's now, in the language on screen,
+    // and `blocked` stays as the machine form for logs and tests.
+    final localReasons = report.blockedItems.isEmpty
+        ? report.blocked.join('; ')
+        : refusalSentences(l10n.localeName, report.blockedItems);
     final lines = <String>[
       if (report.checkedFields.isEmpty)
         l10n.setupCheckedNone
@@ -1463,7 +1471,7 @@ class _SetupValidationCaption extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: Text(
-                '${l10n.setupValidationBlocked} ${report.blocked.join('; ')}',
+                '${l10n.setupValidationBlocked} $localReasons',
                 key: const ValueKey('setup-validation-local-blocked'),
                 style: TextStyle(
                   color: scheme.error,
