@@ -25,6 +25,26 @@
 use serde::Deserialize;
 
 use super::network_scanner::{is_private_subnet_prefix, normalize_subnet_prefix, parse_octet};
+use super::scan_policy::{host_out_of_range_refusal, range_inverted_refusal, ScanRefusal};
+
+/// The other half of the engine's code vocabulary: a call the engine could not read at all, as
+/// opposed to a sweep it refused. `ScanRefusal` answers "may this network be swept"; this answers
+/// "was the request even legible", which is a wiring fault rather than something a person
+/// decided. Two tables, pinned together in `scan_policy`'s tests, so no call site can invent a
+/// third word.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CallFault {
+    /// The interfaces the platform described arrived as text the engine could not parse.
+    UnreadableInterfacesJson,
+}
+
+impl CallFault {
+    pub fn code(&self) -> &'static str {
+        match self {
+            CallFault::UnreadableInterfacesJson => "BAD_INTERFACE_JSON",
+        }
+    }
+}
 
 /// One address as the platform reported it, with the prefix length that goes
 /// with it. `prefix_len` is the netmask's, so a /24 arrives as 24.
@@ -157,6 +177,9 @@ impl NoUsableInterfaceReason {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SubnetChoice {
     Sweep(SweepRange),
+    /// 42.4: the requested range is not one this app may sweep, and the reason travels with the
+    /// code the run path would give for the same request.
+    Refused(ScanRefusal),
     /// No interface the app may sweep. Not a fallback to 192.168.1: a sweep of a
     /// guessed range finds nothing and reads as an empty LAN.
     NoUsableInterface {
@@ -180,6 +203,13 @@ pub fn choose_sweep_range(
     end_host: u8,
     interfaces: &[NetworkInterface],
 ) -> SubnetChoice {
+    // 42.4: the range clauses, asked here so a plan refuses what the sweep refuses. Asked once,
+    // in the two functions the run path asks, so the two paths cannot word one rule differently.
+    if let Some(refusal) = host_out_of_range_refusal(start_host as i32, end_host as i32)
+        .or_else(|| range_inverted_refusal(start_host, end_host))
+    {
+        return SubnetChoice::Refused(refusal);
+    }
     if let Some(prefix) = override_prefix.filter(|value| !is_blank(value)) {
         return SubnetChoice::Sweep(user_range(prefix, start_host, end_host, SubnetSource::Override));
     }
@@ -310,6 +340,35 @@ pub struct SweepPlan {
     pub no_usable: Option<NoUsableInterfaceReason>,
     pub interfaces_seen: usize,
     pub addresses_seen: usize,
+    /// The range clauses refused this request, so there is no plan to run. `Some` means `ranges` is
+    /// empty and `no_usable` is `None`: a refused range is not a network with nothing on it.
+    pub refusal: Option<ScanRefusal>,
+}
+
+/// The three things a plan can be, as one answer.
+///
+/// `ranges` empty means either "refused" or "no network to scan", and a caller that reads
+/// `ranges.is_empty()` first reports a refused range as an empty LAN - the wrong family of answer,
+/// and the same mistake as a plan and a sweep disagreeing about one range. So the plan says which
+/// of the three it is, once, and every caller asks that.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlanOutcome<'a> {
+    Refused(ScanRefusal),
+    NoUsable(NoUsableInterfaceReason),
+    Ranges(&'a [SweepRange]),
+}
+
+impl SweepPlan {
+    pub fn outcome(&self) -> PlanOutcome<'_> {
+        if let Some(refusal) = &self.refusal {
+            return PlanOutcome::Refused(refusal.clone());
+        }
+        if let Some(reason) = &self.no_usable {
+            return PlanOutcome::NoUsable(reason.clone());
+        }
+        // `no_usable` is always `Some` when the ranges are empty, so this is a plan with ranges.
+        PlanOutcome::Ranges(&self.ranges)
+    }
 }
 
 /// The plan, as one pure function: the same inputs as [`choose_sweep_range`], one range per network
@@ -317,18 +376,60 @@ pub struct SweepPlan {
 pub fn choose_sweep_ranges(
     override_prefix: Option<&str>,
     stored_prefix: Option<&str>,
-    start_host: u8,
-    end_host: u8,
+    start_host: i32,
+    end_host: i32,
     interfaces: &[NetworkInterface],
 ) -> SweepPlan {
     let interfaces_seen = interfaces.len();
     let addresses_seen = interfaces.iter().map(|i| i.addresses.len()).sum();
+    // 42.4: the range clauses, asked before a range is built, from the same two functions the run
+    // path asks. The host numbers stay `i32` until they have passed, because a `u8` cannot even see
+    // 300 - it would arrive as 44 and the plan would sweep a range nobody asked for, which is the
+    // clamp the clause exists to prevent.
+    let asked_start = start_host;
+    let asked_end = end_host;
+    // The order clause needs host numbers, and a value outside `u8` is not one. It is already
+    // refused by the clause above, so a `None` here means there is no order to judge yet.
+    let as_hosts = u8::try_from(asked_start)
+        .ok()
+        .zip(u8::try_from(asked_end).ok());
+    let refusal = host_out_of_range_refusal(asked_start, asked_end)
+        .or_else(|| as_hosts.and_then(|(start, end)| range_inverted_refusal(start, end)));
+    if let Some(refusal) = refusal {
+        return SweepPlan {
+            ranges: Vec::new(),
+            stored_included: false,
+            no_usable: None,
+            interfaces_seen,
+            addresses_seen,
+            refusal: Some(refusal),
+        };
+    }
+    // Accepted: both numbers are host numbers, and `try_from` says so at this line rather than an
+    // `as` cast assuming it.
+    let (Ok(start_host), Ok(end_host)) = (u8::try_from(asked_start), u8::try_from(asked_end))
+    else {
+        // Unreachable: the clause above refuses anything outside 1..=254. If it ever stops, the
+        // request is refused rather than narrowed into a different sweep.
+        return SweepPlan {
+            ranges: Vec::new(),
+            stored_included: false,
+            no_usable: None,
+            interfaces_seen,
+            addresses_seen,
+            refusal: Some(ScanRefusal::HostOutOfRange {
+                start: asked_start,
+                end: asked_end,
+            }),
+        };
+    };
     if let Some(prefix) = override_prefix.filter(|value| !is_blank(value)) {
         // A range typed for this sweep is the whole sweep: it is the person saying where to look.
         return SweepPlan {
             ranges: vec![user_range(prefix, start_host, end_host, SubnetSource::Override)],
             stored_included: false,
             no_usable: None,
+            refusal: None,
             interfaces_seen,
             addresses_seen,
         };
@@ -356,6 +457,7 @@ pub fn choose_sweep_ranges(
         no_usable,
         interfaces_seen,
         addresses_seen,
+        refusal: None,
     }
 }
 
@@ -495,6 +597,66 @@ mod tests {
     /// The emulator the discovery scenarios run on: guest 10.0.2.15/24, host at
     /// 10.0.2.2. This is the test that fails on the old behaviour, where a blank
     /// stored value did not exist and the sweep went to 192.168.1.0/24.
+    #[test]
+    fn the_plan_says_which_of_its_three_answers_it_is() {
+        // 42.4: three answers, one accessor. `ranges` empty means either "refused" or "no network
+        // to scan", so a caller that reads `ranges.is_empty()` first reports a refused range as an
+        // empty LAN - the wrong family, and the mistake the plan/run disagreement was.
+        let refused = choose_sweep_ranges(None, None, 0, 254, &[]);
+        assert_eq!(
+            refused.outcome(),
+            PlanOutcome::Refused(ScanRefusal::HostOutOfRange { start: 0, end: 254 })
+        );
+        assert!(refused.ranges.is_empty(), "a refusal plans no range");
+        assert_eq!(refused.no_usable, None, "a refusal is not an empty network");
+        assert!(!refused.stored_included);
+
+        let inverted = choose_sweep_ranges(None, None, 20, 10, &[]);
+        assert_eq!(
+            inverted.outcome(),
+            PlanOutcome::Refused(ScanRefusal::RangeInverted { start: 20, end: 10 })
+        );
+
+        // A host number the sweep model cannot hold is refused as the number that was asked for.
+        // 300 as a `u8` is 44, and a plan that swept 44 would be the clamp the clause prevents.
+        let too_big = choose_sweep_ranges(None, None, 300, 300, &[]);
+        assert_eq!(
+            too_big.outcome(),
+            PlanOutcome::Refused(ScanRefusal::HostOutOfRange { start: 300, end: 300 })
+        );
+        // The other half of that witness: 44 is a legal host, so a plan that answers 44-44 with a
+        // sweep is what makes the refusal above about 300 rather than about 300 having become 44.
+        // With both cases the test reds on a `u8` parameter and greens on the `i32` one.
+        let forty_four = choose_sweep_ranges(None, Some("10.0.2"), 44, 44, &[]);
+        match forty_four.outcome() {
+            PlanOutcome::Ranges(ranges) => {
+                assert_eq!(ranges.len(), 1);
+                assert_eq!(ranges[0].prefix, "10.0.2");
+                assert_eq!(ranges[0].start_host, 44);
+                assert_eq!(ranges[0].end_host, 44);
+            }
+            other => panic!("44 is a host number and 44-44 is a range, got {other:?}"),
+        }
+
+        let nothing = choose_sweep_ranges(None, None, 1, 254, &[]);
+        assert_eq!(
+            nothing.outcome(),
+            PlanOutcome::NoUsable(NoUsableInterfaceReason::NoActiveInterfaceNamed)
+        );
+
+        let interfaces = vec![interface("wlan0", true, true, "10.0.2.15", 24)];
+        let sweeping = choose_sweep_ranges(None, None, 1, 254, &interfaces);
+        match sweeping.outcome() {
+            PlanOutcome::Ranges(ranges) => {
+                assert_eq!(ranges.len(), 1);
+                assert_eq!(ranges[0].prefix, "10.0.2");
+                assert_eq!(ranges[0].start_host, 1);
+                assert_eq!(ranges[0].end_host, 254);
+            }
+            other => panic!("a usable interface must plan a sweep, got {other:?}"),
+        }
+    }
+
     #[test]
     fn a_blank_stored_subnet_on_an_emulator_interface_sweeps_10_0_2_not_192_168_1() {
         let interfaces = vec![interface("wlan0", true, true, "10.0.2.15", 24)];

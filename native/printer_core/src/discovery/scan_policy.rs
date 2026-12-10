@@ -46,14 +46,29 @@ impl NetworkKind {
     }
 }
 
-/// 42.4 "حد أقصى للنطاق": the most hosts one sweep may cover. The spec's own
-/// scan target is a /24 (47.2), so the cap is the 254 usable addresses of one /24.
-pub const MAX_HOSTS_PER_SWEEP: u16 = 254;
+/// The usable address space of one /24: host numbers 1..=254. A fact about IPv4, not a decision -
+/// nothing in this crate may change it to make a sweep smaller or larger.
+pub const HOSTS_IN_A_SLASH_24: u16 = 254;
+
+/// 42.4 "حد أقصى للنطاق": the most hosts one sweep may cover. The clause puts a ceiling on the
+/// range and does not name a number; the number is one /24, the shape the spec measures a sweep on
+/// (47.2's performance budget is discovery within five seconds on a /24 network). So the cap reads
+/// from the address space instead of repeating the figure, and a cap smaller than one /24 is a
+/// different decision that belongs beside this constant, not inside it.
+pub const MAX_HOSTS_PER_SWEEP: u16 = HOSTS_IN_A_SLASH_24;
 
 /// 42.4 "إشعار واضح بأن التطبيق سيفحص الشبكة": the notice shown before a sweep.
 /// It carries the promise the English Kotlin notice carried ("Nothing is sent to the internet"):
 /// a privacy promise that disappears when the text changes language is not a promise, and this
 /// is the sentence on screen immediately before the app touches the network.
+///
+/// The number in it is the cap, in the words the user reads: "up to 254 addresses". A
+/// `&'static str` cannot carry a formatted value, so the pin is a test rather than the compiler:
+/// `row42_4_the_notice_states_the_cap_it_is_actually_held_to` fails and names this sentence when
+/// the cap moves. Changing the cap therefore means editing this line, which is the point. It stays a
+/// `&'static str` on purpose: the test gives the guarantee at the moment someone changes the cap,
+/// and turning a static string into a `String` to buy the same guarantee would change a public shape
+/// for no new property.
 pub const SCAN_NOTICE_TEXT: &str =
     "سيفحص التطبيق الأجهزة على شبكتك المحلية (حتى 254 عنوانًا) للبحث عن الطابعات. لا يُرسل أي شيء إلى الإنترنت.";
 
@@ -94,10 +109,61 @@ pub enum ScanRefusal {
     NoticeNotAcknowledged,
     /// 42.4, the range clause: only a private prefix is ever swept.
     PrefixNotPrivate { prefix: String },
+    /// 42.4, the consent clause: the app named a network kind the engine has no rule for, so it
+    /// cannot say what this network is allowed. A device can produce this (a kind the engine has
+    /// not been taught), which is why it is a refusal a person meets and not a wiring fault.
+    UnknownNetworkKind { label: String },
+    /// 42.4, the range clause: a host number is 1..=254, and a range outside that is
+    /// refused rather than clamped into a different sweep.
+    HostOutOfRange { start: i32, end: i32 },
     /// 42.4, the range clause
     RangeInverted { start: u8, end: u8 },
     /// 42.4, the range clause
     RangeTooLarge { requested: u16, max: u16 },
+}
+
+impl ScanRefusal {
+    /// The code every path prints for this refusal. One table, because a refusal worded
+    /// twice is how two callers learn two different things about one rule.
+    pub fn code(&self) -> &'static str {
+        match self {
+            ScanRefusal::NetworkNeedsConfirmation { .. } => "NETWORK_NEEDS_CONFIRMATION",
+            ScanRefusal::NoticeNotAcknowledged => "NOTICE_NOT_ACKNOWLEDGED",
+            ScanRefusal::PrefixNotPrivate { .. } => "PREFIX_NOT_PRIVATE",
+            ScanRefusal::UnknownNetworkKind { .. } => "UNKNOWN_NETWORK_KIND",
+            ScanRefusal::HostOutOfRange { .. } => "HOST_OUT_OF_RANGE",
+            ScanRefusal::RangeInverted { .. } => "RANGE_INVERTED",
+            ScanRefusal::RangeTooLarge { .. } => "RANGE_TOO_LARGE",
+        }
+    }
+}
+
+/// 42.4, the range clause, the half about the numbers themselves: both ends are host
+/// numbers 1..=254 - the address space of one /24, which is [`HOSTS_IN_A_SLASH_24`] and is not
+/// [`MAX_HOSTS_PER_SWEEP`]. The two are the same figure today because the cap is one /24; they are
+/// not the same rule, and a host number above a smaller cap would still be a host number.
+/// Every path that can carry a range asks this, so a range the sweep will refuse cannot be
+/// planned, shown or echoed as one that is fine.
+pub fn host_out_of_range_refusal(start_host: i32, end_host: i32) -> Option<ScanRefusal> {
+    let last_host = HOSTS_IN_A_SLASH_24 as i32;
+    if !(1..=last_host).contains(&start_host) || !(1..=last_host).contains(&end_host) {
+        return Some(ScanRefusal::HostOutOfRange {
+            start: start_host,
+            end: end_host,
+        });
+    }
+    None
+}
+
+/// 42.4, the range clause, the half about order: a start after its end is not a range.
+pub fn range_inverted_refusal(start_host: u8, end_host: u8) -> Option<ScanRefusal> {
+    if start_host > end_host {
+        return Some(ScanRefusal::RangeInverted {
+            start: start_host,
+            end: end_host,
+        });
+    }
+    None
 }
 
 /// A sweep that passed every check, carrying the limits it must run under.
@@ -151,11 +217,8 @@ pub fn authorize_sweep(
             prefix: normalize_subnet_prefix(subnet),
         });
     }
-    if start_host > end_host {
-        return Err(ScanRefusal::RangeInverted {
-            start: start_host,
-            end: end_host,
-        });
+    if let Some(refusal) = range_inverted_refusal(start_host, end_host) {
+        return Err(refusal);
     }
     let host_count = (end_host as u16) - (start_host as u16) + 1;
     if host_count > MAX_HOSTS_PER_SWEEP {
@@ -292,7 +355,37 @@ mod tests {
     #[test]
     fn row42_4_the_notice_keeps_the_privacy_promise_in_the_language_it_is_shown_in() {
         assert!(SCAN_NOTICE_TEXT.contains("لا يُرسل أي شيء إلى الإنترنت"), "{SCAN_NOTICE_TEXT}");
-        assert!(SCAN_NOTICE_TEXT.contains("254"), "the notice states the range it covers: {SCAN_NOTICE_TEXT}");
+    }
+
+    /// The notice tells the user how much of their network will be touched, so the number in it has
+    /// to be the cap the sweep is held to. It used to be checked as `contains("254")`, which stayed
+    /// green for any number that happened to appear - a notice promising 254 while the cap had
+    /// moved to 128 would have passed. The Arabic wording is untouched; only the pin is stronger.
+    #[test]
+    fn row42_4_the_notice_states_the_cap_it_is_actually_held_to() {
+        assert!(
+            SCAN_NOTICE_TEXT.contains(&MAX_HOSTS_PER_SWEEP.to_string()),
+            "the notice has to state the cap the sweep is held to ({MAX_HOSTS_PER_SWEEP}), so \
+             changing the cap means editing the sentence: {SCAN_NOTICE_TEXT}"
+        );
+    }
+
+    /// The cap and the host-number range are two rules that share a figure today. The cap is a
+    /// decision (one /24, 42.4); the range is the address space of a /24, which is a fact about
+    /// IPv4. Pinned separately so a change to either shows up as itself, and so nobody "fixes" a
+    /// smaller cap by editing the address space.
+    #[test]
+    fn row42_4_the_cap_and_the_host_range_are_two_rules_that_share_a_figure() {
+        assert_eq!(HOSTS_IN_A_SLASH_24, 254, "one /24 has 254 usable host numbers");
+        assert!(host_out_of_range_refusal(1, HOSTS_IN_A_SLASH_24 as i32).is_none());
+        assert_eq!(
+            host_out_of_range_refusal(1, HOSTS_IN_A_SLASH_24 as i32 + 1),
+            Some(ScanRefusal::HostOutOfRange { start: 1, end: 255 })
+        );
+        assert_eq!(
+            host_out_of_range_refusal(0, 254),
+            Some(ScanRefusal::HostOutOfRange { start: 0, end: 254 })
+        );
     }
 
     #[test]
@@ -300,6 +393,112 @@ mod tests {
         let err = authorize_sweep("8.8.8", 1, 254, &ScanProfile::Balanced, &ready(NetworkKind::Private))
             .expect_err("only private prefixes are swept");
         assert_eq!(err, ScanRefusal::PrefixNotPrivate { prefix: "8.8.8".to_string() });
+    }
+
+    #[test]
+    fn the_range_clauses_are_asked_by_one_function_each() {
+        // 42.4: the two halves of the range clause, each stated once and asked by the sweep
+        // and by the plan. The codes are the run path's own, so a plan cannot word a refusal
+        // the sweep would not use.
+        let out = host_out_of_range_refusal(0, 254).expect("0 is not a host");
+        assert_eq!(out.code(), "HOST_OUT_OF_RANGE");
+        assert_eq!(
+            host_out_of_range_refusal(1, 255).map(|refusal| refusal.code()),
+            Some("HOST_OUT_OF_RANGE"),
+            "255 is out of range before it is too large"
+        );
+        assert!(host_out_of_range_refusal(1, 254).is_none());
+        assert_eq!(
+            range_inverted_refusal(20, 10).map(|refusal| refusal.code()),
+            Some("RANGE_INVERTED")
+        );
+        assert!(range_inverted_refusal(10, 10).is_none());
+    }
+
+    #[test]
+    fn every_refusal_variant_has_its_own_code_and_the_set_is_exactly_this() {
+        // 42.4: one table, one code per variant. `ScanRefusal::code` is an exhaustive match, so a
+        // new variant cannot compile without an arm; this list is the second lock, because an arm
+        // that reuses a neighbour's code compiles fine and leaves two different refusals sharing
+        // one word in the app. A code with no surface of its own is a refusal a person
+        // experiences as nothing, so adding a variant has to come with somewhere it is shown.
+        let every = [
+            ScanRefusal::NetworkNeedsConfirmation { kind: NetworkKind::Private },
+            ScanRefusal::NoticeNotAcknowledged,
+            ScanRefusal::PrefixNotPrivate { prefix: "8.8.8".to_string() },
+            ScanRefusal::UnknownNetworkKind { label: "home-ish".to_string() },
+            ScanRefusal::HostOutOfRange { start: 0, end: 254 },
+            ScanRefusal::RangeInverted { start: 20, end: 10 },
+            ScanRefusal::RangeTooLarge { requested: 255, max: MAX_HOSTS_PER_SWEEP },
+        ];
+        let mut codes: Vec<&str> = every.iter().map(ScanRefusal::code).collect();
+        let variants = codes.len();
+        codes.sort_unstable();
+        codes.dedup();
+        assert_eq!(codes.len(), variants, "two variants share a code: {codes:?}");
+        assert_eq!(
+            codes,
+            vec![
+                "HOST_OUT_OF_RANGE",
+                "NETWORK_NEEDS_CONFIRMATION",
+                "NOTICE_NOT_ACKNOWLEDGED",
+                "PREFIX_NOT_PRIVATE",
+                "RANGE_INVERTED",
+                "RANGE_TOO_LARGE",
+                "UNKNOWN_NETWORK_KIND",
+            ],
+            "the table's codes changed; every reader of a code keys on these strings"
+        );
+        for code in &codes {
+            assert!(
+                !code.is_empty() && code.chars().all(|c| c.is_ascii_uppercase() || c == '_'),
+                "{code} is not a code the app can key its wording on"
+            );
+        }
+    }
+
+    #[test]
+    fn the_two_code_tables_do_not_share_a_word() {
+        // 42.4: a refusal is about the network the user asked for; a fault is about a call the
+        // engine could not read. Different answers to different questions, so different tables -
+        // and the tables must not overlap, or one word would mean two things to whoever reads it.
+        use crate::discovery::subnet_choice::CallFault;
+        let refusals = [
+            ScanRefusal::NetworkNeedsConfirmation { kind: NetworkKind::Private }.code(),
+            ScanRefusal::NoticeNotAcknowledged.code(),
+            ScanRefusal::PrefixNotPrivate { prefix: String::new() }.code(),
+            ScanRefusal::UnknownNetworkKind { label: String::new() }.code(),
+            ScanRefusal::HostOutOfRange { start: 0, end: 0 }.code(),
+            ScanRefusal::RangeInverted { start: 0, end: 0 }.code(),
+            ScanRefusal::RangeTooLarge { requested: 0, max: 0 }.code(),
+        ];
+        let faults = [CallFault::UnreadableInterfacesJson.code()];
+        assert_eq!(faults, ["BAD_INTERFACE_JSON"]);
+        for fault in faults {
+            assert!(!refusals.contains(&fault), "{fault} is in both tables");
+        }
+    }
+
+    #[test]
+    fn no_call_site_writes_a_code_of_its_own() {
+        // The tables are the whole vocabulary only if a call site cannot invent a code. A comment
+        // may show one in prose; a `"code": "SOMETHING"` in code is the half-a-rule shape that
+        // left BAD_INTERFACE_JSON outside the table in the first place.
+        for (name, source) in [
+            ("lib.rs", include_str!("../lib.rs")),
+            ("discovery/boundary.rs", include_str!("boundary.rs")),
+            ("discovery/subnet_choice.rs", include_str!("subnet_choice.rs")),
+            ("discovery/scan_policy.rs", include_str!("scan_policy.rs")),
+        ] {
+            for (index, line) in source.lines().enumerate() {
+                let code = line.split("//").next().unwrap_or_default();
+                assert!(
+                    !code.contains("\"code\": \"") && !code.contains("\"code\":\""),
+                    "{name}:{} writes a code literal: {line}",
+                    index + 1
+                );
+            }
+        }
     }
 
     #[test]

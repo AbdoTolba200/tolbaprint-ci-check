@@ -2183,17 +2183,22 @@ fn start_discovery_json(
     local_address: &str,
 ) -> Value {
     use discovery::network_scanner::{NetworkScanner, ScanProfile};
-    use discovery::scan_policy::{authorize_sweep, NetworkKind, ScanConsent, ScanRefusal};
+    use discovery::scan_policy::{
+        authorize_sweep, host_out_of_range_refusal, NetworkKind, ScanConsent, ScanRefusal,
+    };
 
     let refused = |code: &str, detail: Value| {
         json!({ "ok": false, "refused": true, "code": code, "detail": detail })
     };
     let Some(kind) = NetworkKind::from_label(network_kind) else {
-        return refused("UNKNOWN_NETWORK_KIND", json!({ "networkKind": network_kind }));
+        // The code comes from the refusal's own table, like every other one, so the app keys its
+        // wording on a code and there is no second vocabulary to consult.
+        let refusal = ScanRefusal::UnknownNetworkKind { label: network_kind.to_string() };
+        return refused(refusal.code(), json!({ "networkKind": network_kind }));
     };
-    if !(1..=254).contains(&start_host) || !(1..=254).contains(&end_host) {
+    if let Some(refusal) = host_out_of_range_refusal(start_host, end_host) {
         // Clamping here would quietly turn a bad request into a different sweep.
-        return refused("HOST_OUT_OF_RANGE", json!({ "start": start_host, "end": end_host }));
+        return refused(refusal.code(), json!({ "start": start_host, "end": end_host }));
     }
     let consent = ScanConsent {
         network_kind: kind,
@@ -2208,20 +2213,28 @@ fn start_discovery_json(
         &consent,
     ) {
         Ok(sweep) => sweep,
-        Err(ScanRefusal::NetworkNeedsConfirmation { kind }) => {
-            return refused("NETWORK_NEEDS_CONFIRMATION", json!({ "networkKind": kind }))
-        }
-        Err(ScanRefusal::NoticeNotAcknowledged) => {
-            return refused("NOTICE_NOT_ACKNOWLEDGED", json!({ "notice": discovery::scan_policy::SCAN_NOTICE_TEXT }))
-        }
-        Err(ScanRefusal::PrefixNotPrivate { prefix }) => {
-            return refused("PREFIX_NOT_PRIVATE", json!({ "prefix": prefix }))
-        }
-        Err(ScanRefusal::RangeInverted { start, end }) => {
-            return refused("RANGE_INVERTED", json!({ "start": start, "end": end }))
-        }
-        Err(ScanRefusal::RangeTooLarge { requested, max }) => {
-            return refused("RANGE_TOO_LARGE", json!({ "requested": requested, "max": max }))
+        // The code comes from the refusal's own table, so this path and the plan path cannot
+        // word the same refusal differently.
+        Err(refusal) => {
+            let detail = match &refusal {
+                ScanRefusal::NetworkNeedsConfirmation { kind } => json!({ "networkKind": kind }),
+                ScanRefusal::NoticeNotAcknowledged => {
+                    json!({ "notice": discovery::scan_policy::SCAN_NOTICE_TEXT })
+                }
+                ScanRefusal::PrefixNotPrivate { prefix } => json!({ "prefix": prefix }),
+                // Never produced by the gate: the bridge refuses an unknown label before consent
+                // is formed. The arm exists because this match is exhaustive, and it keeps the
+                // detail the same shape the bridge's own refusal carries.
+                ScanRefusal::UnknownNetworkKind { label } => json!({ "networkKind": label }),
+                ScanRefusal::HostOutOfRange { start, end } => {
+                    json!({ "start": start, "end": end })
+                }
+                ScanRefusal::RangeInverted { start, end } => json!({ "start": start, "end": end }),
+                ScanRefusal::RangeTooLarge { requested, max } => {
+                    json!({ "requested": requested, "max": max })
+                }
+            };
+            return refused(refusal.code(), detail);
         }
     };
 
@@ -2293,60 +2306,62 @@ fn choose_subnet_json(
     interfaces_json: &str,
 ) -> Value {
     use discovery::subnet_choice::{
-        choose_sweep_ranges, NetworkInterface, NoUsableInterfaceReason,
+        choose_sweep_ranges, CallFault, NetworkInterface, NoUsableInterfaceReason, PlanOutcome,
     };
 
     let interfaces: Vec<NetworkInterface> = match serde_json::from_str(interfaces_json) {
         Ok(list) => list,
         Err(err) => {
-            return json!({ "ok": false, "code": "BAD_INTERFACE_JSON", "detail": err.to_string() })
+            let fault = CallFault::UnreadableInterfacesJson;
+            return json!({ "ok": false, "code": fault.code(), "detail": err.to_string() });
         }
     };
-    if !(1..=254).contains(&start_host) || !(1..=254).contains(&end_host) {
-        // Clamping here would quietly turn a bad request into a different sweep,
-        // the same rule `start_discovery_json` follows.
-        return json!({ "ok": false, "code": "HOST_OUT_OF_RANGE", "start": start_host, "end": end_host });
-    }
-
+    // 42.4: the plan decides whether this request carries a sweepable range, and this entry only
+    // prints the answer. The bounds are not checked here as well: a second check would keep the
+    // rule at two points and leave the plan recording what the first one decided.
     let plan = choose_sweep_ranges(
         Some(override_prefix),
         Some(stored_prefix),
-        start_host as u8,
-        end_host as u8,
+        start_host,
+        end_host,
         &interfaces,
     );
-    if plan.ranges.is_empty() {
-        let reason = plan
-            .no_usable
-            .unwrap_or(NoUsableInterfaceReason::NoActiveInterfaceNamed);
-        // The name travels with the reason when there is one, so a caller that showed it before
-        // still gets it.
-        let active = match &reason {
-            NoUsableInterfaceReason::ActiveInterfaceHasNoSweepableAddress { name } => {
-                Some(name.clone())
-            }
-            NoUsableInterfaceReason::NoActiveInterfaceNamed => None,
-        };
-        return json!({
-            "ok": true,
-            "range": null,
-            "ranges": [],
-            "noUsableInterface": true,
-            "reason": reason.label(),
-            "interface": active,
-            "interfacesSeen": plan.interfaces_seen,
-            "addressesSeen": plan.addresses_seen,
-        });
+    match plan.outcome() {
+        PlanOutcome::Refused(refusal) => {
+            json!({ "ok": false, "code": refusal.code(), "start": start_host, "end": end_host })
+        }
+        PlanOutcome::NoUsable(reason) => {
+            // The name travels with the reason when there is one, so a caller that showed it before
+            // still gets it.
+            let active = match &reason {
+                NoUsableInterfaceReason::ActiveInterfaceHasNoSweepableAddress { name } => {
+                    Some(name.clone())
+                }
+                NoUsableInterfaceReason::NoActiveInterfaceNamed => None,
+            };
+            json!({
+                "ok": true,
+                "range": null,
+                "ranges": [],
+                "noUsableInterface": true,
+                "reason": reason.label(),
+                "interface": active,
+                "interfacesSeen": plan.interfaces_seen,
+                "addressesSeen": plan.addresses_seen,
+            })
+        }
+        PlanOutcome::Ranges(_) => {
+            let ranges: Vec<Value> = plan.ranges.iter().map(range_payload).collect();
+            json!({
+                "ok": true,
+                // The first range stays where it was, so a caller that reads one range keeps
+                // working; a caller that reads `ranges` sweeps every network at once.
+                "range": ranges[0].clone(),
+                "ranges": ranges,
+                "storedIncluded": plan.stored_included,
+            })
+        }
     }
-    let ranges: Vec<Value> = plan.ranges.iter().map(range_payload).collect();
-    json!({
-        "ok": true,
-        // The first range stays where it was, so a caller that reads one range keeps working; a
-        // caller that reads `ranges` sweeps every network the phone is on at once.
-        "range": ranges[0].clone(),
-        "ranges": ranges,
-        "storedIncluded": plan.stored_included,
-    })
 }
 
 #[cfg(test)]
@@ -2536,6 +2551,16 @@ mod subnet_bridge_tests {
         let v = choose_subnet_json("", "10.0.2", 0, 300, "[]");
         assert_eq!(v["ok"], false, "{v}");
         assert_eq!(v["code"], "HOST_OUT_OF_RANGE", "{v}");
+        // The same rule, asked by the plan rather than by this entry: a range that starts after it
+        // ends is refused here with the code the sweep gives it, and a host number too large for the
+        // sweep model is refused as the number that was sent rather than wrapped into a legal one
+        // (300 as a `u8` is 44, and a plan for 44-44 would be a different sweep).
+        let inverted = choose_subnet_json("", "10.0.2", 20, 10, "[]");
+        assert_eq!(inverted["ok"], false, "{inverted}");
+        assert_eq!(inverted["code"], "RANGE_INVERTED", "{inverted}");
+        let wrapped = choose_subnet_json("", "10.0.2", 300, 300, "[]");
+        assert_eq!(wrapped["ok"], false, "{wrapped}");
+        assert_eq!(wrapped["code"], "HOST_OUT_OF_RANGE", "{wrapped}");
     }
 }
 
@@ -3455,6 +3480,85 @@ mod sweep_gate_tests {
         assert_eq!(v["ok"], false, "{v}");
         assert_eq!(v["refused"], true, "{v}");
         v["code"].as_str().unwrap()
+    }
+
+    #[test]
+    fn the_run_path_surfaces_every_refusal_code_it_can_reach() {
+        // 42.4: every code in the table has to have a place a person meets it. This drives the run
+        // path once per reachable refusal and pins the five codes it answers with, so a refusal
+        // that stops being refused (or starts being refused with a different word) fails here
+        // rather than in the app.
+        let answered = [
+            start_discovery_json("192.168.1", 0, 254, 50, "balanced", "private", true, true, ""),
+            start_discovery_json("192.168.1", 50, 10, 50, "balanced", "private", true, true, ""),
+            start_discovery_json("8.8.8", 1, 254, 50, "balanced", "private", true, true, ""),
+            start_discovery_json("192.168.1", 1, 254, 50, "balanced", "public", false, true, ""),
+            start_discovery_json("192.168.1", 1, 254, 50, "balanced", "private", false, false, ""),
+        ];
+        let mut codes: Vec<&str> = answered.iter().map(code).collect();
+        codes.sort_unstable();
+        codes.dedup();
+        assert_eq!(
+            codes,
+            vec![
+                "HOST_OUT_OF_RANGE",
+                "NETWORK_NEEDS_CONFIRMATION",
+                "NOTICE_NOT_ACKNOWLEDGED",
+                "PREFIX_NOT_PRIVATE",
+                "RANGE_INVERTED",
+            ],
+            "the run path's refusals changed shape"
+        );
+        // RANGE_TOO_LARGE is the sixth code and has no surface here, by the host bound's doing:
+        // 255 is refused as a host number before the size clause can count to 255. It stays in the
+        // table for a caller that hands `authorize_sweep` a u8 range itself.
+    }
+
+    #[test]
+    fn the_plan_and_the_sweep_refuse_the_same_host_ranges_with_the_same_code() {
+        // 42.4: the range rule lives in one place, so a range the sweep refuses cannot be planned
+        // as `ok: true` and shown as a range. The assertion is the agreement, not each side on its
+        // own: a plan that refused and a sweep that refused differently would pass two separate
+        // tests and still tell the user two things about one rule.
+        let cases = [
+            (0, 254, "HOST_OUT_OF_RANGE"),
+            (1, 255, "HOST_OUT_OF_RANGE"),
+            (20, 10, "RANGE_INVERTED"),
+        ];
+        for (start, end, expected) in cases {
+            let facts = format!(
+                "{{\"interfaces\":[],\"network\":{{\"kind\":\"wifi\",\"confirmed\":true,\"noticeAcknowledged\":true}},\"settings\":{{\"timeoutMs\":1200,\"startHost\":{start},\"endHost\":{end},\"channels\":[\"mdns\",\"ssdp\",\"probe\"]}},\"sweepOverride\":\"10.0.0\",\"storedPrefix\":null}}"
+            );
+            let plan: Value =
+                serde_json::from_str(&crate::discovery::boundary::scan_plan_json(&facts))
+                    .expect("a plan is JSON");
+            let sweep =
+                start_discovery_json("10.0.0", start, end, 50, "balanced", "private", true, true, "");
+            assert_eq!(
+                plan["ok"],
+                false,
+                "the plan for {start}-{end} claimed a range it would not sweep: {plan}"
+            );
+            assert_eq!(plan["code"], expected, "the plan for {start}-{end} said {plan}");
+            assert_eq!(code(&sweep), expected, "the sweep for {start}-{end} said {sweep}");
+            assert_eq!(
+                plan["code"],
+                sweep["code"],
+                "the plan and the sweep disagreed on {start}-{end}"
+            );
+            let mut keys: Vec<&str> = plan
+                .as_object()
+                .expect("a plan is an object")
+                .keys()
+                .map(|key| key.as_str())
+                .collect();
+            keys.sort_unstable();
+            assert_eq!(
+                keys,
+                vec!["channels", "code", "detail", "networkKind", "ok", "reason", "timeoutMs"],
+                "the refused plan's shape changed"
+            );
+        }
     }
 
     #[test]

@@ -127,6 +127,18 @@ pub fn plan_for(facts: &AndroidFacts) -> serde_json::Value {
             "narrowed": range.interface_prefix_is_not_a_24(),
             "note": sweep_note(&range),
         }),
+        SubnetChoice::Refused(refusal) => json!({
+            // 42.4: the same code the sweep returns for the same range, from the same table,
+            // because a plan shown as a range the sweep then refuses is a lie told before the
+            // refusal.
+            "ok": false,
+            "reason": "hostRangeRefused",
+            "code": refusal.code(),
+            "detail": json!(refusal),
+            "timeoutMs": facts.settings.timeout_ms,
+            "channels": facts.settings.channels,
+            "networkKind": facts.network.kind,
+        }),
         SubnetChoice::NoUsableInterface {
             reason,
             interfaces_seen,
