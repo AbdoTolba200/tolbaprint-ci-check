@@ -27,6 +27,7 @@ import com.mtolba.printerhubpro.brain.StructuralGate
 import com.mtolba.printerhubpro.brain.SuggestionGate
 import com.mtolba.printerhubpro.brain.TextRequestReader
 import com.mtolba.printerhubpro.brain.memory.BrainMemoryFactory
+import com.mtolba.printerhubpro.core.identity.IdentityReadFromDiagnostics
 import com.mtolba.printerhubpro.brain.memory.LearningStore
 import com.mtolba.printerhubpro.brain.memory.MemoryKind
 import com.mtolba.printerhubpro.brain.memory.PhraseLearning
@@ -351,7 +352,10 @@ class BrainUiAdapter private constructor(
                         ),
                         guide = PrintOptionsGuide.explain(request.printer),
                         modelReported = printer.modelHint,
-                        modelInferred = printer.modelHintInferred
+                        modelInferred = printer.modelHintInferred,
+                        // §51.40: the scan recorded which way the identity read ended; the answer says that rather
+                        // than claiming the printer reported no model.
+                        identityNotRead = IdentityReadFromDiagnostics.sentences(printer.diagnosticsJson)
                     )
                 }
                 return@withContext TextInterpretationView(values = emptyMap(), reason = "question", answer = reply)

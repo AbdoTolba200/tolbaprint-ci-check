@@ -99,6 +99,14 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
     _autoRefreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       _backgroundRefresh();
     });
+    // 50.18: the fused bundle carries the capability rows, so a sweep that changed them makes
+    // those rows stale. The 30s cadence above would catch it eventually; this catches it at the
+    // moment the bridge says the facts moved.
+    widget.bridge.capabilityTick.addListener(_onCapabilitiesChanged);
+  }
+
+  void _onCapabilitiesChanged() {
+    if (mounted) _invalidate();
   }
 
   Future<void> _backgroundRefresh() async {
@@ -129,6 +137,7 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
 
   @override
   void dispose() {
+    widget.bridge.capabilityTick.removeListener(_onCapabilitiesChanged);
     _autoRefreshTimer?.cancel();
     super.dispose();
   }

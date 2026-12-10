@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../bridge/tolba_bridge.dart';
 import '../models/network_trust.dart';
+import '../models/office_note_text.dart';
 // Prefixed: this file has its own refusalText for its own dialog table, and the job-settings wording
 // is a different table for a different job.
 import '../models/refusal_vocabulary.dart' as vocab;
@@ -275,3 +276,30 @@ String? notSentCodeOf(Object? errorOrResult) {
 String protocolFallbackText(String lang, String chosen, String used) => lang == 'en'
     ? 'Sent using $used instead of $chosen, because the printer did not take $chosen.'
     : 'أُرسلت المهمة عبر $used بدل $chosen لأن الطابعة لم تقبل $chosen.';
+
+/// 8.53: an Office refusal in the language the app is speaking, from the key and the values the host
+/// sent with the error, or null when this error names no key.
+///
+/// The host used to send only its own Arabic sentence, so a reader of English met an Arabic paragraph
+/// at the moment they were told no. The sentence is worded here from the same table the Office note
+/// already uses; a host that names no key keeps its own words, because a missing key is not a licence
+/// to invent one.
+///
+/// The host puts them in `details['noteKey']` and `details['noteParams']`, the same two names the
+/// pre-flight Office answer already uses on the success path, so one set of names serves both.
+///
+/// This words the refusal and nothing else. It does not touch [notSentCodes]: "nothing was sent to the
+/// printer" is a claim about the printer, and a refused Office file moves it only with its own patch.
+String? officeRefusalTextFromError(String lang, Object? error) {
+  if (error is! PlatformException) return null;
+  final details = error.details;
+  if (details is! Map) return null;
+  final key = '${details['noteKey'] ?? ''}';
+  if (key.isEmpty) return null;
+  final raw = details['noteParams'];
+  final params = <String, String>{};
+  if (raw is Map) {
+    raw.forEach((name, value) => params['$name'] = '$value');
+  }
+  return OfficeNoteText.forNote(lang, key, params);
+}

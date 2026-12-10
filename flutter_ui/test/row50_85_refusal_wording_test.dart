@@ -1,6 +1,12 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tolbaprint_flutter_ui/src/models/refusal_vocabulary.dart';
-import 'package:tolbaprint_flutter_ui/src/widgets/print_refusal.dart';
+// Prefixed: print_refusal.dart has its own refusalText for its own dialog table, and the job-settings
+// wording this file is about comes from refusal_vocabulary.dart. Both export the name, so an unprefixed
+// import makes every refusalText() here ambiguous - flutter-analyze reports 13 errors, one per call. Only
+// notSentText is wanted from this library; everything else in the file is the vocabulary's.
+import 'package:tolbaprint_flutter_ui/src/widgets/print_refusal.dart' as pr;
 
 /// Rows 50.85 / 50.94 / 50.95: a refusal the host reports as a key and its values is worded on the
 /// screen, in the language on screen, and a key this build has no words for still reads as a sentence.
@@ -67,22 +73,85 @@ void main() {
     expect(refusalText('en', 'PRESET_CAPABILITIES_CHANGED').toLowerCase(), contains('capabilities'));
   });
 
-  test('Row50_85EveryPlaceholderIsLowercaseSoTheHostCanRenameOnceAndMatch', () {
-    final placeholder = RegExp(r'\{(\w+)\}');
+  // The names the host sends for a refusal's values, read from the three sources that build them: the
+  // submit vocabulary, the preset validator and the job-settings validation. A placeholder is only a
+  // placeholder if one of them sends that name.
+  //
+  // This replaces an assertion that every placeholder was lower case, which the tree contradicted: the
+  // table keys them paperSize, paperSource, maxMarginMm and so on, and SubmitRefusalVocabulary.kt:21 says
+  // that is deliberate - the host sends those names "because the screen-side table keys them that way".
+  // A sentence that renames its value does not fail loudly; the value goes missing and the clause is
+  // dropped, so the check is worth having and worth having right.
+  //
+  // What this does not do: it checks that the name appears in a refusal source, not that the source sends
+  // it for this particular key. Tying each placeholder to the one key that fills it needs the Kotlin params
+  // maps parsed, which is its own row.
+  //
+  // Two placeholders have no sender in the tree at all, and they are named here rather than waved through:
+  // SETUP_VALUE_NOT_OFFERED speaks {field} and {value}, and no Kotlin source mentions that key. It is a key
+  // the table holds for a host that does not send it yet, so its sentence is unreachable - and if the host
+  // ever does send it, it will send the names it chooses, which this list is here to make someone check.
+  Set<String> hostParamNames() {
+    const sources = [
+      '../app/src/main/java/com/mtolba/printerhubpro/printing/SubmitRefusalVocabulary.kt',
+      '../app/src/main/java/com/mtolba/printerhubpro/printing/PresetValidator.kt',
+      '../app/src/main/java/com/mtolba/printerhubpro/printing/PrintSettingsValidation.kt',
+      // The job-settings refusal carries its values from the repository, not from a validator:
+      // PrinterRepository.kt:9932 sends SCALING_UNSUPPORTED with {"mode": ...}.
+      '../app/src/main/java/com/mtolba/printerhubpro/repo/PrinterRepository.kt',
+    ];
+    final names = <String>{};
+    for (final path in sources) {
+      final file = File(path);
+      expect(file.existsSync(), isTrue, reason: 'the host params are read from $path');
+      final text = file.readAsStringSync();
+      // A name the host sends appears as a quoted string ("paperSize") or as a key it builds
+      // ("${prefix}paperSize").
+      for (final m in RegExp(r'"([a-zA-Z][a-zA-Z0-9]*)"').allMatches(text)) {
+        names.add(m.group(1)!);
+      }
+      for (final m in RegExp(r'\$\{prefix\}([a-zA-Z][a-zA-Z0-9]*)').allMatches(text)) {
+        names.add(m.group(1)!);
+      }
+    }
+    return names;
+  }
+
+  test('Row50_85EveryPlaceholderIsANameOneOfTheHostsRefusalSourcesSends', () {
+    final hostNames = hostParamNames();
+    expect(hostNames, isNotEmpty, reason: 'no host names were read, so this test proved nothing');
+    final placeholder = RegExp(r'\{([A-Za-z_][A-Za-z0-9_]*)\}');
+    final plainIdentifier = RegExp(r'^[a-zA-Z][a-zA-Z0-9]*$');
+    // Named gaps, not a loosened check: a new placeholder with no sender fails this test, and so does
+    // removing one of these from the table without removing it from here.
+    const knownUnsent = {'field', 'value'};
+    final unverified = <String>[];
+    final seenUnsent = <String>{};
     for (final e in kRefusalWording.entries) {
-      for (final lang in ['ar', 'en']) {
+      for (final lang in const ['ar', 'en']) {
         for (final m in placeholder.allMatches(e.value[lang]!)) {
           final name = m.group(1)!;
-          expect(name, name.toLowerCase(),
-              reason: '${e.key} $lang uses {$name}; the table keys params in lowercase');
+          expect(plainIdentifier.hasMatch(name), isTrue,
+              reason: '${e.key} $lang uses {$name}, which is not a plain identifier the host could send');
+          if (!hostNames.contains(name)) {
+            seenUnsent.add(name);
+            if (!knownUnsent.contains(name)) unverified.add('${e.key} $lang {$name}');
+          }
         }
       }
     }
+    expect(unverified, isEmpty,
+        reason: 'these placeholders name a value no refusal source sends, so the clause is dropped '
+            'silently instead of reading short: $unverified');
+    expect(seenUnsent, knownUnsent,
+        reason: 'the known-unsent list is stale: it must name exactly the placeholders the tree sends '
+            'nothing for, so a new one cannot hide behind it');
   });
 
   test('Row50_85TheSubmitRefusalCarriesItsValuesAndSurvivesTheHostsCamelNames', () {
-    // The table keys these params in lowercase. The host sends MediaSize and MaxCopies today, so the
-    // value goes missing until it is renamed and the sentence reads short and true, never with a hole.
+    // The table keys params with the names the host sends (paperSize, max, requested - see
+    // SubmitRefusalVocabulary.kt:21). A host that sends a name the table does not use (MediaSize,
+    // MaxCopies) loses that value, and the sentence reads short and true rather than with a hole.
     final full = refusalText('ar', 'MEDIA_SIZE_UNSUPPORTED',
         params: const {'mediaSize': 'A3', 'supportedMediaSizes': 'A4,A5'});
     expect(full, contains('A3'));
@@ -115,7 +184,7 @@ void main() {
     const host = 'SCALING_UNSUPPORTED: the printer did not report the FIT_TO_PAGE scaling mode.';
     const params = {'mode': 'FIT_TO_PAGE'};
 
-    final ar = notSentText('ar', 'JOB_SETTINGS_REFUSED', hostMessage: host, params: params);
+    final ar = pr.notSentText('ar', 'JOB_SETTINGS_REFUSED', hostMessage: host, params: params);
     expect(ar, contains('لم يُرسل شيء إلى الطابعة.'));
     expect(ar, contains('التحجيم'));
     expect(ar, contains('FIT_TO_PAGE'));
@@ -123,33 +192,33 @@ void main() {
     // Nothing Latin except the isolated mode value.
     expect(ar.replaceAll('FIT_TO_PAGE', ''), isNot(matches(latin)));
 
-    final en = notSentText('en', 'JOB_SETTINGS_REFUSED', hostMessage: host, params: params);
+    final en = pr.notSentText('en', 'JOB_SETTINGS_REFUSED', hostMessage: host, params: params);
     expect(en, contains('scaling mode'));
     expect(en, contains('FIT_TO_PAGE'));
     expect(en, isNot(contains('did not report the FIT_TO_PAGE')));
   });
 
   test('Row50_85AJobSettingsRefusalWithNoKeyOrParamsStillReadsAsASentence', () {
-    final ar = notSentText('ar', 'JOB_SETTINGS_REFUSED');
+    final ar = pr.notSentText('ar', 'JOB_SETTINGS_REFUSED');
     expect(ar, contains('إعدادات المهمة'));
     expect(ar, isNot(matches(latin)));
 
     // The key with no params: the sentence drops the value it cannot know and keeps the claim.
-    final bare = notSentText('ar', 'JOB_SETTINGS_REFUSED', hostMessage: 'COPIES_ABOVE_MAX');
+    final bare = pr.notSentText('ar', 'JOB_SETTINGS_REFUSED', hostMessage: 'COPIES_ABOVE_MAX');
     expect(bare, contains('عدد النسخ'));
     expect(bare, isNot(contains('COPIES_ABOVE_MAX')));
     expect(bare, isNot(matches(latin)));
 
     // A key this build has no words for: a sentence, never the key.
-    final unknown = notSentText('en', 'JOB_SETTINGS_REFUSED', hostMessage: 'SOME_FUTURE_KEY');
+    final unknown = pr.notSentText('en', 'JOB_SETTINGS_REFUSED', hostMessage: 'SOME_FUTURE_KEY');
     expect(unknown, contains('did not accept'));
     expect(unknown, isNot(contains('SOME_FUTURE_KEY')));
   });
 
   test('Row50_85TheParamsTravelWithTheRefusalOnBothCarriers', () {
-    expect(notSentParamsOf({'params': {'mode': 'FIT_TO_PAGE'}}), {'mode': 'FIT_TO_PAGE'});
-    expect(notSentParamsOf({'message': 'x'}), isEmpty);
-    expect(notSentParamsOf(null), isEmpty);
+    expect(pr.notSentParamsOf({'params': {'mode': 'FIT_TO_PAGE'}}), {'mode': 'FIT_TO_PAGE'});
+    expect(pr.notSentParamsOf({'message': 'x'}), isEmpty);
+    expect(pr.notSentParamsOf(null), isEmpty);
     expect(refusalParamsOf({'max': 9}), {'max': '9'});
     expect(refusalParamsOf(null), isEmpty);
     // A null value is absent, not the string "null": the sentence drops it.

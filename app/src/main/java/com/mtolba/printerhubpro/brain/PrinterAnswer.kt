@@ -78,7 +78,15 @@ object PrinterAnswer {
         status: PrinterStatusSummary.StatusFacts,
         guide: PrintOptionsGuide.Guide,
         modelReported: String,
-        modelInferred: String
+        modelInferred: String,
+        /**
+         * §51.40: what the identity read established when it produced no model, in both languages, or null when
+         * there is nothing to say. The answer to "what model is it?" then says which way the read ended instead of
+         * asserting that the printer reported nothing, which is false whenever we never asked it or could not read
+         * the reply. [com.mtolba.printerhubpro.core.identity.IdentityReadFromDiagnostics] supplies it from the code
+         * the scan already recorded.
+         */
+        identityNotRead: Pair<String, String>? = null
     ): String {
         val ar = isArabic(raw)
         val text = RulesTextInterpreter.normalize(raw)
@@ -92,7 +100,7 @@ object PrinterAnswer {
         val any = wantModel || wantOnline || wantPaper || wantInk || wantError || wantCaps || wantQuality
         val overview = !any || wantOnline
         val lines = ArrayList<String>()
-        if (wantModel) lines += modelLine(ar, modelReported, modelInferred)
+        if (wantModel) lines += modelLine(ar, modelReported, modelInferred, identityNotRead)
         if (overview) lines += onlineLine(ar, status.online)
         if (overview || wantPaper) lines += paperLine(ar, status.paper)
         if (overview || wantInk) lines += inkLine(ar, status.toner)
@@ -106,9 +114,18 @@ object PrinterAnswer {
         return lines.joinToString("\n")
     }
 
-    private fun modelLine(ar: Boolean, reported: String, inferred: String): String = when {
+    private fun modelLine(
+        ar: Boolean,
+        reported: String,
+        inferred: String,
+        identityNotRead: Pair<String, String>? = null
+    ): String = when {
         reported.isNotBlank() -> if (ar) "الموديل (من الطابعة نفسها): ${reported.trim()}" else "Model (reported by the printer): ${reported.trim()}"
         inferred.isNotBlank() -> if (ar) "الموديل (تقدير من التطبيق، مش من الطابعة): ${inferred.trim()}" else "Model (the app's estimate, not from the printer): ${inferred.trim()}"
+        // §51.40: we know which way the read ended, so we say that. "The printer did not report a model" is a claim
+        // about the device, and it is false when nothing came back, when the connection was refused, when the name
+        // did not resolve, when the reply could not be read, or when we never sent the request.
+        identityNotRead != null -> if (ar) "الموديل: ${identityNotRead.first}" else "Model: ${identityNotRead.second}"
         else -> if (ar) "الموديل: الطابعة ما بلّغتش بيه." else "Model: the printer did not report it."
     }
 

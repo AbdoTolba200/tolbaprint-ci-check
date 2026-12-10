@@ -72,6 +72,19 @@ class PjlIdentityReadTest {
     }
 
     @Test
+    fun aReadWithNoModelIsAContractBreakNotAModelOfNothing() {
+        // §51.40: "read" means the device named a model. The engine cannot build this shape, so if it
+        // ever arrives, the record must not say OK with nothing in it.
+        val failure = runCatching {
+            PjlIdentityReader.parse("""{"state":"read","model":""}""")
+        }.exceptionOrNull()
+        assertTrue(
+            "a read with no model must throw, was $failure",
+            failure is IllegalArgumentException
+        )
+    }
+
+    @Test
     fun theFourFailuresGetFourDifferentSentencesAndNoneSaysNoModel() {
         val sentences = listOf(
             IdentityRead.NoAnswer,
@@ -113,6 +126,30 @@ class PjlIdentityReadTest {
                 .orEmpty()
                 .contains("invalid UTF-8 at byte 12")
         )
+    }
+
+    @Test
+    fun everyStoredCodeGetsItsOwnSentenceInBothLanguages() {
+        // §51.40: the card asks for these instead of composing its own words, so a code the record stored has to
+        // come back as a sentence in the language the card is read in - and the five ways of not reading must not
+        // collapse into one sentence again, which is the defect this row is about.
+        val codes = listOf("NO_ANSWER", "UNREACHABLE", "NO_HOST", "NOT_DECODABLE", "NOT_SENT")
+        val pairs = codes.map { code ->
+            PjlIdentityReader.sentencesForCode(code) ?: error("$code has no sentence")
+        }
+        assertEquals("each way of not reading keeps its own sentence", 5, pairs.toSet().size)
+        assertTrue(
+            "no way of not reading may borrow the sentence for a printer that reported nothing",
+            pairs.none { (_, english) -> english.contains("named no model", ignoreCase = true) }
+        )
+        pairs.forEach { (arabic, english) ->
+            assertTrue("every sentence is said in Arabic", arabic.isNotBlank())
+            assertTrue("every sentence is said in English", english.isNotBlank())
+        }
+        // A model, and a device that answered and named nothing, are not failures to report.
+        assertEquals(null, PjlIdentityReader.sentencesForCode("MODEL"))
+        assertEquals(null, PjlIdentityReader.sentencesForCode("NO_MODEL"))
+        assertEquals(null, PjlIdentityReader.sentencesForCode(""))
     }
 
     @Test

@@ -139,7 +139,18 @@ object PjlIdentityReader {
     fun parse(json: String): IdentityRead {
         val answer = JSONObject(json)
         return when (val state = answer.getString("state")) {
-            "read" -> IdentityRead.Model(answer.optString("model"))
+            "read" -> {
+                val model = answer.optString("model")
+                // §51.40: a read state names a model. The engine never builds this shape with an empty
+                // model (pjl.rs returns Read only for a non-empty one), so an empty one here is a
+                // contract break, and it is thrown for the same reason an unknown state is: the
+                // alternative is a record that says OK with no model in it, which is the silent lie
+                // this row exists to remove.
+                if (model.isBlank()) {
+                    throw IllegalArgumentException("the engine reported a read with no model in it")
+                }
+                IdentityRead.Model(model)
+            }
             "namedNothing" -> IdentityRead.NamedNothing
             "notRead" -> when (NotReadKind.fromJson(answer.getString("kind"))) {
                 NotReadKind.NO_ANSWER -> IdentityRead.NoAnswer
@@ -169,6 +180,49 @@ object PjlIdentityReader {
             "The printer was not reachable: the connection was refused or the request could not be written."
         IdentityRead.NoHost -> "The name did not resolve, so there was no printer to ask."
         is IdentityRead.NotSent -> "The identity check was not sent: ${read.reason}"
+    }
+
+    /**
+     * 51.40: the same sentence as [sentence], in the language the card is read in.
+     *
+     * The reasons the engine gives are English prose, so they are not interpolated here: an Arabic sentence with an
+     * English clause inside it is not the sentence a person should read, and the kind is what they act on.
+     */
+    fun sentenceAr(read: IdentityRead, port: Int = 9100): String? = when (read) {
+        is IdentityRead.Model -> null
+        IdentityRead.NamedNothing -> "أجابت الطابعة ولم تبلغ عن موديل."
+        is IdentityRead.NotDecodable -> "أجابت الطابعة، لكن الرد لم يقرأ."
+        IdentityRead.NoAnswer -> "لم يصل شيء على المنفذ $port."
+        IdentityRead.Unreachable -> "تعذر الوصول إلى الطابعة: رفض الاتصال أو لم نستطع إرسال الطلب."
+        IdentityRead.NoHost -> "لم يترجم الاسم، فلم تكن هناك طابعة نسألها."
+        is IdentityRead.NotSent -> "لم يرسل فحص الهوية، فلم نسأل الطابعة شيئًا."
+    }
+
+    /**
+     * 51.40: the case a stored code names, or null for a code that is not an identity failure.
+     *
+     * The probe record keeps the code and nothing else, so a stored row recovers its case from this one table.
+     * MODEL and NO_MODEL are absent on purpose: a model was read, or the device answered and named nothing, and
+     * neither is a failure to report.
+     */
+    fun readForCode(code: String, reason: String = ""): IdentityRead? = when (code.trim()) {
+        "NOT_DECODABLE" -> IdentityRead.NotDecodable(reason)
+        "NO_ANSWER" -> IdentityRead.NoAnswer
+        "UNREACHABLE" -> IdentityRead.Unreachable
+        "NO_HOST" -> IdentityRead.NoHost
+        "NOT_SENT" -> IdentityRead.NotSent(reason)
+        else -> null
+    }
+
+    /**
+     * 51.40: both sentences for a stored code, or null when there is nothing to say. The card shows these instead
+     * of composing its own words, so the seven cases stay decided here.
+     */
+    fun sentencesForCode(code: String, port: Int = 9100, reason: String = ""): Pair<String, String>? {
+        val read = readForCode(code, reason) ?: return null
+        val arabic = sentenceAr(read, port) ?: return null
+        val english = sentence(read, port) ?: return null
+        return arabic to english
     }
 
     /**

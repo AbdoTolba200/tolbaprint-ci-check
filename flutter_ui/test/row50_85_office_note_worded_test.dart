@@ -30,6 +30,14 @@ const String _hostTextNote =
 const String _hostNoExtractorNote =
     'مستند Word قديم (DOC) غير مدعوم للطباعة داخل التطبيق، والطابعة لم تعلن أنها تقبله — أرسل الملف بصيغة PDF أو احفظه بصيغة حديثة (DOCX/XLSX/PPTX).';
 
+/// The drawn text with the display-only isolate marks removed.
+///
+/// 52.19c: an Arabic sentence is drawn with FIRST STRONG ISOLATE ... POP DIRECTIONAL ISOLATE around each
+/// Latin run, so "Word" and "(DOC)" keep their order inside a right-to-left line. Those marks are display
+/// only - the helper's own contract says never to use the isolated string as a key, a copy or a value - so
+/// "shown verbatim" has to mean: the same characters the host sent, plus nothing but the marks.
+String withoutIsolates(String drawn) => drawn.replaceAll(RegExp('[\u2066-\u2069]'), '');
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -226,8 +234,11 @@ void main() {
     final shown = tester
         .widget<Text>(find.byKey(const ValueKey('confirm-office-note')))
         .data;
-    expect(shown, _hostNoExtractorNote,
+    expect(withoutIsolates(shown!), _hostNoExtractorNote,
         reason: 'with no key the host sentence is the only sentence there is');
+    expect(shown.length - withoutIsolates(shown).length, greaterThan(0),
+        reason: 'the Latin runs inside this Arabic sentence are isolated, so the marks are the only '
+            'difference between what the host sent and what is drawn');
   });
 
   testWidgets('a keyed refusal is worded on the confirm banner, with the format',
@@ -286,6 +297,8 @@ void main() {
     final shown = tester
         .widget<Text>(find.byKey(const ValueKey('source-support-message')))
         .data;
-    expect(shown, _hostNoExtractorNote);
+    expect(withoutIsolates(shown!), _hostNoExtractorNote);
+    expect(shown.length - withoutIsolates(shown).length, greaterThan(0),
+        reason: 'the isolate marks are the only difference the screen makes to the host sentence');
   });
 }

@@ -2096,6 +2096,15 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     return id == null ? null : _arrivalHolds[id];
   }
 
+  /// 50.93: every hold this process knows about, oldest first, so a screen can show what is held.
+  /// It is what the host reported plus the holds this side took, and nothing else: a hold that is not
+  /// in this list is one nothing knows about, not one that was dropped for looking wrong.
+  List<ArrivalHold> get arrivalHolds {
+    final holds = _arrivalHolds.values.toList()
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    return List<ArrivalHold>.unmodifiable(holds);
+  }
+
   /// The host's code when the held network's name cannot be read, or '' when it can be read. A hold
   /// that cannot read the name can never match, so the screen says so instead of looking armed.
   String arrivalHoldNetworkProblem(String jobId) {
@@ -4792,6 +4801,10 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       } else if (confidenceRaw != null) {
         confidence = confidenceRaw.toString();
       }
+      // Row 51.43: probedPorts, openPorts (with the time each took), evidence and probeErrors travel
+      // from the host already (ProbeHostAddressSupport.buildResponse). They are kept here rather than
+      // dropped, so the card can say what was probed, what answered, how long it took and what the
+      // host read - and can say so when part of the probe could not run.
       return HostProbeResult(
         available: true,
         reachable: reachable,
@@ -4799,6 +4812,19 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
         protocol: protocol,
         confidence: confidence,
         message: raw['message']?.toString() ?? '',
+        probedPorts: raw['probedPorts'] is List
+            ? [
+                for (final p in raw['probedPorts'] as List)
+                  if (p is num)
+                    p.toInt()
+                  else if (int.tryParse('$p') != null)
+                    int.parse('$p'),
+              ]
+            : const <int>[],
+        openPorts: ProbePortVm.list(raw['openPorts']),
+        evidence: raw['evidence'] is List ? [for (final e in raw['evidence'] as List) '$e'] : const <String>[],
+        probeErrors:
+            raw['probeErrors'] is List ? [for (final e in raw['probeErrors'] as List) '$e'] : const <String>[],
       );
     } on MissingPluginException {
       // Host app predates the probe method — report honestly.
@@ -5312,6 +5338,39 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
 /// [available] is false when the installed host app predates the
 /// `probeHostAddress` bridge method — the UI shows the honest message and
 /// keeps working without a probe.
+/// Row 51.43: one port the probe reported, as the host sent it. The host reports the ports it probed
+/// and, for each one that answered, how long it took and any service hint.
+class ProbePortVm {
+  const ProbePortVm({
+    required this.port,
+    required this.open,
+    this.responseTimeMs,
+    this.serviceHint = '',
+  });
+
+  final int port;
+  final bool open;
+
+  /// Null when the host did not time this port. Absent is not zero.
+  final int? responseTimeMs;
+  final String serviceHint;
+
+  static List<ProbePortVm> list(Object? v) => v is List
+      ? [
+          for (final e in v)
+            if (e is Map && (e['port'] is num || num.tryParse('${e['port'] ?? ''}') != null))
+              ProbePortVm(
+                port: (e['port'] is num ? e['port'] as num : num.parse('${e['port']}')).toInt(),
+                open: e['open'] == true,
+                responseTimeMs: e['responseTimeMs'] is num
+                    ? (e['responseTimeMs'] as num).toInt()
+                    : int.tryParse('${e['responseTimeMs'] ?? ''}'),
+                serviceHint: '${e['serviceHint'] ?? ''}',
+              ),
+        ]
+      : const <ProbePortVm>[];
+}
+
 class HostProbeResult {
   const HostProbeResult({
     required this.available,
@@ -5320,6 +5379,10 @@ class HostProbeResult {
     this.protocol = '',
     this.confidence = '',
     this.message = '',
+    this.probedPorts = const <int>[],
+    this.openPorts = const <ProbePortVm>[],
+    this.evidence = const <String>[],
+    this.probeErrors = const <String>[],
   });
 
   final bool available;
@@ -5329,7 +5392,22 @@ class HostProbeResult {
   final String confidence;
   final String message;
 
+  /// Row 51.43: the reasoning the host already sends with the verdict. The card used to drop all of
+  /// it and show the verdict alone.
+  final List<int> probedPorts;
+  final List<ProbePortVm> openPorts;
+
+  /// What the host read, in its own words, from the host-level probe and each answered port.
+  final List<String> evidence;
+
+  /// Parts of the probe that could not run. Empty means the whole probe ran.
+  final List<String> probeErrors;
+
   bool get hasClassification => classification.trim().isNotEmpty;
+
+  /// True when there is any reasoning to show. The verdict alone is not reasoning.
+  bool get hasReasoning =>
+      probedPorts.isNotEmpty || openPorts.isNotEmpty || evidence.isNotEmpty || probeErrors.isNotEmpty;
 }
 
 /// One held job the bridge is watching until the engine reports a final state.

@@ -9,6 +9,7 @@ import '../bridge/tolba_bridge.dart';
 import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
 import '../widgets/article_print_card.dart';
+import '../widgets/bidi_text.dart' show bidiDirectionOf, isolateBidiRuns;
 import '../widgets/empty_state.dart';
 import '../widgets/link_print_card.dart';
 import '../widgets/motion.dart';
@@ -316,9 +317,19 @@ class _PrintSourceScreenState extends State<PrintSourceScreen> {
                                 ),
                                 const SizedBox(width: 8),
                                 Expanded(
+                                  // 52.19c: the host's sentence can be Arabic on an English screen, and the
+                                  // paragraph used to inherit the screen's LTR base, which reverses its clauses
+                                  // for an Arabic reader and puts the dash and the full stop on the wrong side.
+                                  // The direction comes from the sentence through the app's own helper
+                                  // (bidiDirectionOf), the Latin runs inside an Arabic sentence are isolated
+                                  // (isolateBidiRuns) so Word and (DOCX/XLSX/PPTX) keep their order, and Text
+                                  // stays the widget so nothing else about the line moves. An LTR sentence is
+                                  // returned untouched by the isolate helper and keeps the screen's direction.
                                   child: Text(
-                                    shownNote,
+                                    isolateBidiRuns(shownNote),
                                     key: const ValueKey('source-support-message'),
+                                    textDirection: bidiDirectionOf(shownNote),
+                                    textAlign: TextAlign.start,
                                     style: Theme.of(context).textTheme.bodySmall,
                                   ),
                                 ),

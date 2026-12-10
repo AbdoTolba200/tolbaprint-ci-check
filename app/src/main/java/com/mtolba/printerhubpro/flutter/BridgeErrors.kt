@@ -68,4 +68,30 @@ object BridgeErrors {
         val params = (error as? JobSettingsRefused)?.params
         return if (params.isNullOrEmpty()) null else mapOf("params" to params)
     }
+
+    /**
+     * Every structured fact a refusal can carry, for MethodChannel's `details` argument, or null when it
+     * carries none. Three kinds, one place: a USB refusal names its printer, an Office refusal carries the key
+     * its sentence is worded from, a job settings refusal carries the values its key needs.
+     *
+     * One `when` rather than a chain in respondAsync, because that chain was one line edited by two lanes in
+     * one night and a details map assembled by two patches is how half of it goes missing. The three types are
+     * disjoint - no refusal is a USB refusal and an Office refusal at once - so the first match wins without
+     * swallowing anything, and a pure test can drive all three without an activity.
+     */
+    fun detailsFor(error: Throwable): Map<String, Any?>? = when (error) {
+        is UsbPermissionRefused -> mapOf("printerName" to error.printerName, "code" to error.code)
+        is OfficeRefused -> officeDetails(error)
+        else -> detailsOf(error)
+    }
+
+    /**
+     * 50.89: an Office refusal that names a key sends it with the values its sentence needs, so a screen in
+     * any language can word the refusal instead of showing the Arabic sentence the plan composed. A blank key
+     * means this refusal has nothing to name - the same rule OfficePrintPlan.noteKeyFor applies - and
+     * contributes no details at all rather than an empty map.
+     */
+    private fun officeDetails(error: OfficeRefused): Map<String, Any?>? =
+        if (error.noteKey.isBlank()) null
+        else mapOf("noteKey" to error.noteKey, "noteParams" to error.noteParams)
 }

@@ -12,6 +12,7 @@ import '../models/app_models.dart';
 import '../models/margin_policy.dart';
 import '../models/engine_flags.dart';
 import '../models/office_note_text.dart';
+import '../widgets/bidi_text.dart' show bidiDirectionOf, isolateBidiRuns;
 import '../models/interrupted_send.dart';
 import '../models/print_decision.dart';
 import '../models/print_plan_record.dart' show sheetsFor;
@@ -1562,6 +1563,19 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
       // same acknowledgement; the exception itself goes to the log only.
       debugPrint('[print_confirm] submit threw: $e');
       if (!mounted) return;
+      // 8.53: an Office file the host refused before it sent anything. The host sends the case as a key
+      // and the values its sentence speaks, and the table words them in the language the app is
+      // speaking; without this the card showed the host's own Arabic paragraph to a reader of English.
+      // The refusal is worded here, not the claim about printing: "nothing was sent" is a statement
+      // about the printer and it stays behind notSentCodes, which this does not touch.
+      final officeKeyed = officeRefusalTextFromError(l10n.localeName, e);
+      if (officeKeyed != null) {
+        setState(() {
+          _submitError = officeKeyed;
+          _submitting = false;
+        });
+        return;
+      }
       final thrownUnsent = notSentCodeOf(e);
       if (thrownUnsent != null) {
         setState(() {
@@ -2248,8 +2262,13 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                         // 50.85: the same chain as the text-ask card - the key the host named, then the
                         // route it named, then its own sentence. A refusal used to reach this banner as
                         // the host's Arabic on an English screen.
-                        _officeNoteLine(l10n),
+                        // 52.19c: and it reached it in the screen's direction, which reverses an Arabic
+                        // sentence for the person reading it. Direction from the sentence, Latin runs
+                        // isolated inside it, Text kept as the widget.
+                        isolateBidiRuns(_officeNoteLine(l10n)),
                         key: const ValueKey('confirm-office-note'),
+                        textDirection: bidiDirectionOf(_officeNoteLine(l10n)),
+                        textAlign: TextAlign.start,
                         style: Theme.of(context).textTheme.bodyMedium,
                       ),
                     ),
@@ -2264,8 +2283,12 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                         children: [
                           if (_officeNoteLine(l10n).trim().isNotEmpty) ...[
                             Text(
-                              _officeNoteLine(l10n),
+                              // 52.19c: same rule as the refusal banner - the sentence's own direction,
+                              // the Latin runs inside it isolated, the widget unchanged.
+                              isolateBidiRuns(_officeNoteLine(l10n)),
                               key: const ValueKey('office-text-engine-note'),
+                              textDirection: bidiDirectionOf(_officeNoteLine(l10n)),
+                              textAlign: TextAlign.start,
                               style: Theme.of(context).textTheme.bodyMedium,
                             ),
                             const SizedBox(height: 12),

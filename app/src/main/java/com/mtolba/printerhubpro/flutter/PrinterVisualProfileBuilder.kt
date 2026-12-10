@@ -6,6 +6,7 @@ import android.net.Uri
 import com.mtolba.printerhubpro.core.PrinterKnowledgeCatalog
 import com.mtolba.printerhubpro.core.photo.PrinterPhotoIdentity
 import com.mtolba.printerhubpro.core.photo.PrinterPhotoIdentityRules
+import com.mtolba.printerhubpro.core.identity.IdentityReadFromDiagnostics
 import com.mtolba.printerhubpro.model.PrinterDevice
 import java.io.File
 import java.net.HttpURLConnection
@@ -99,7 +100,15 @@ object PrinterVisualProfileBuilder {
             mfg = printer.brandHint,
             mdl = printer.modelHint
         )
-        val image = resolveImage(context, printer, match, deviceIconCandidates, vouchedImage, identity)
+        // §51.40: what the identity read established, read back from the probe record the scan already stored. A
+        // read that did not produce a model is not the same thing as a printer that reported nothing, and this is
+        // the row that remembers which it was. Null means there is nothing to say: a model was read, the device
+        // answered and named nothing, or no identity read ran for this row at all.
+        val identitySentences = IdentityReadFromDiagnostics.sentences(printer.diagnosticsJson)
+        val image = resolveImage(
+            context, printer, match, deviceIconCandidates, vouchedImage, identity,
+            identityNotRead = identitySentences != null
+        )
         // A network answer is "trusted" at best, and "representative" when the only thing that tied it was the
         // device's own string. It is never "official": that word is the catalog's, and it is earned by provenance
         // rather than by a fetch having succeeded.
@@ -131,7 +140,10 @@ object PrinterVisualProfileBuilder {
         imageMap.putAll(
             PrinterImagePlaceholder.slot(
                 showImage = showable,
-                absence = image.absence ?: PrinterImagePlaceholder.Absence.NO_MODEL_REPORTED
+                absence = image.absence ?: PrinterImagePlaceholder.Absence.NO_MODEL_REPORTED,
+                // §51.40: the read's own words, in both languages, when the absence is about this device's read.
+                labelAr = identitySentences?.first,
+                labelEn = identitySentences?.second
             )
         )
 
@@ -188,7 +200,9 @@ object PrinterVisualProfileBuilder {
         match: ModelProfilesCatalog.MatchResult,
         deviceIconCandidates: List<String>,
         vouchedImage: PrinterImagePlaceholder.VouchedImage?,
-        identity: PrinterPhotoIdentity
+        identity: PrinterPhotoIdentity,
+        /** §51.40: true when the identity read ended without a model and the row can say which way. */
+        identityNotRead: Boolean = false
     ): ImageResolution {
         val registry = loadRegistryEntry(context, printer.id)
         val candidateUrl = printer.catalogImageUrl.trim().takeIf { it.isNotBlank() }
@@ -318,9 +332,12 @@ object PrinterVisualProfileBuilder {
             )
         }
 
-        // 5) No photo. Which of the four absences this is depends on what actually happened, and each one gets its
-        //    own sentence: "nothing to ask about" is not "could not check", and neither is "there is nothing".
+        // 5) No photo. Which absence this is depends on what actually happened, and each one gets its own
+        //    sentence: "nothing to ask about" is not "could not check", and neither is "there is nothing".
+        //    §51.40: and "the read did not produce a model" is not "the printer reported nothing" - the row knows
+        //    which way the read ended, so it says that instead of asserting an absence about the device.
         val absence = when {
+            identityNotRead -> PrinterImagePlaceholder.Absence.IDENTITY_NOT_READ
             !identity.canLookUp -> PrinterImagePlaceholder.Absence.NO_MODEL_REPORTED
             throttled -> PrinterImagePlaceholder.Absence.LOOKUP_INCOMPLETE
             candidateUrl != null -> PrinterImagePlaceholder.Absence.PHOTO_NOT_LICENSED

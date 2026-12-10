@@ -8,6 +8,7 @@ import '../models/app_models.dart';
 import '../models/failed_job_pick.dart';
 import '../theme/app_theme.dart';
 import '../widgets/bidi_text.dart';
+import '../widgets/arrival_hold_section.dart';
 import '../widgets/banner.dart';
 import '../models/diagnostic_test.dart';
 import '../widgets/diagnostic_row.dart';
@@ -294,6 +295,28 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
                 ),
                 const SizedBox(height: 16),
               ],
+              // Row 50.93: what is held, one tile per hold, with a cancel that drops the send and says
+              // the file is still on the phone. Deliberately OUTSIDE the diagnostics conditional below:
+              // a hold that only appears once an unrelated load succeeds is a hold the person cannot see,
+              // and nothing on screen would tell them. Its home here is provisional and it moves with the
+              // queue, because a hold is a job state and the queue is the job surface. Nothing is drawn
+              // when nothing is held - an empty section is the host listing no holds, not a verdict.
+              ListenableBuilder(
+                listenable: widget.bridge,
+                builder: (context, _) {
+                  final holds = widget.bridge.arrivalHolds;
+                  if (holds.isEmpty) return const SizedBox.shrink();
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 16),
+                    child: HeldJobsSection(
+                      key: const ValueKey('held-jobs-live'),
+                      holds: holds,
+                      localeName: Localizations.localeOf(context).languageCode,
+                      onCancel: (hold) => widget.bridge.cancelArrivalHold(hold.id),
+                    ),
+                  );
+                },
+              ),
               if (_loading && !_loadedOnce)
                 const SkeletonList(itemCount: 4)
               else if (!_loading && _diag != null) ...[

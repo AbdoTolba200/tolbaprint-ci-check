@@ -202,3 +202,40 @@ String s1ScanRefusal(String languageCode, String code) {
       return en ? 'The search did not run ($code).' : 'لم يبدأ البحث ($code).';
   }
 }
+
+/// Row 51.43: the probe card's own words for what the probe did. The reasoning itself is the host's
+/// (its evidence strings and its error strings); these are the labels and the one port line.
+String s1ProbeLabel(String languageCode, String key) {
+  final en = languageCode == 'en';
+  switch (key) {
+    case 'portsProbed':
+      return en ? 'Ports probed' : 'المنافذ المفحوصة';
+    case 'port':
+      return en ? 'Port' : 'منفذ';
+    case 'hostRead':
+      return en ? 'What the host read' : 'ما قرأه المضيف';
+    case 'incomplete':
+      return en ? 'Part of the probe did not run' : 'جزء من الفحص لم يكتمل';
+    default:
+      return key;
+  }
+}
+
+/// One port as a line: "631 · answered · 120 ms · IPP", or "9100 · no answer". A time is shown only
+/// when the host timed that port: absent is not zero.
+String s1ProbePortLine(
+  String languageCode, {
+  required int port,
+  required bool open,
+  int? responseTimeMs,
+  String serviceHint = '',
+}) {
+  final en = languageCode == 'en';
+  final parts = <String>['$port'];
+  parts.add(open ? (en ? 'answered' : 'أجاب') : (en ? 'no answer' : 'لم يجب'));
+  if (open && responseTimeMs != null) {
+    parts.add(en ? '$responseTimeMs ms' : '$responseTimeMs مللي ثانية');
+  }
+  if (serviceHint.isNotEmpty) parts.add(serviceHint);
+  return parts.join(' · ');
+}

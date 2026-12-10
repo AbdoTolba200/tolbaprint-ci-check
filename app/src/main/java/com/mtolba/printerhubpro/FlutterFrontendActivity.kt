@@ -5659,10 +5659,10 @@ class FlutterFrontendActivity : FlutterActivity() {
                     result.error(
                         com.mtolba.printerhubpro.flutter.BridgeErrors.codeOf(error),
                         error.message ?: "Unknown Flutter bridge error",
-                        // USB refusals carry the printer name as structured data, so the UI words it itself.
-                        (error as? com.mtolba.printerhubpro.flutter.UsbPermissionRefused)
-                            ?.let { mapOf("printerName" to it.printerName, "code" to it.code) }
-                            ?: com.mtolba.printerhubpro.flutter.BridgeErrors.detailsOf(error)
+                        // A refusal's structured facts, when it has any: the USB printer, an Office wording
+                        // key, a job settings params map. One function owns the shape, so no case can swallow
+                        // another and no second lane has to edit this line to add one.
+                        com.mtolba.printerhubpro.flutter.BridgeErrors.detailsFor(error)
                     )
                 }
         }

@@ -668,7 +668,7 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
 
           if (probe != null) ...[
             const SizedBox(height: 16),
-            _ProbeResultCard(key: _probeCardKey, result: probe),
+            ProbeResultCard(key: _probeCardKey, result: probe),
           ],
           const SizedBox(height: 40),
         ],
@@ -677,16 +677,20 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
   }
 }
 
-/// Probe result card — reachable/protocol/fingerprint fields rendered as
-/// InfoTiles. Unknown/absent values stay "unknown"; nothing is invented.
-class _ProbeResultCard extends StatelessWidget {
-  const _ProbeResultCard({super.key, required this.result});
+/// Probe result card — the verdict, and the reasoning behind it (row 51.43): which ports were probed,
+/// which answered and how long each took, what the host read, and a line when part of the probe could
+/// not run. Unknown/absent values stay absent; nothing is invented.
+///
+/// Public so a test can pump it with a result the host could actually have sent.
+class ProbeResultCard extends StatelessWidget {
+  const ProbeResultCard({super.key, required this.result});
 
   final HostProbeResult result;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final lang = l10n.localeName;
     final color = result.available
         ? (result.reachable ? TolbaColors.success : TolbaColors.warning)
         : Theme.of(context).colorScheme.outline;
@@ -732,6 +736,45 @@ class _ProbeResultCard extends StatelessWidget {
             InfoTile(
               label: l10n.probeConfidence,
               value: result.confidence.isEmpty ? l10n.probeUnknown : result.confidence,
+            ),
+          ],
+          // Row 51.43: the reasoning, shown whether or not the verdict was "reachable". "Nothing
+          // answered" is a fact about ports, and hiding it is how this card came to show the verdict
+          // alone. Each block appears only when the host sent something for it.
+          if (result.probedPorts.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            InfoTile(
+              label: s1ProbeLabel(lang, 'portsProbed'),
+              value: result.probedPorts.join(' · '),
+              mono: true,
+            ),
+          ],
+          for (final p in result.openPorts)
+            InfoTile(
+              label: s1ProbeLabel(lang, 'port'),
+              value: s1ProbePortLine(
+                lang,
+                port: p.port,
+                open: p.open,
+                responseTimeMs: p.responseTimeMs,
+                serviceHint: p.serviceHint,
+              ),
+              mono: true,
+            ),
+          if (result.evidence.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            InfoTile(
+              label: s1ProbeLabel(lang, 'hostRead'),
+              value: result.evidence.join(' · '),
+              dense: true,
+            ),
+          ],
+          if (result.probeErrors.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            InfoTile(
+              label: s1ProbeLabel(lang, 'incomplete'),
+              value: result.probeErrors.join(' · '),
+              dense: true,
             ),
           ],
         ],

@@ -355,6 +355,73 @@ mod tests {
         assert!(text.contains("bundle per ABI: under 40 MB | not measured | not measured"));
     }
 
+    /// Row 47.5: the documented report is the constants, not a transcription of them. Every line
+    /// the engine generates for an unmeasured run has to be in `docs/PERFORMANCE_BUDGET.md`, so a
+    /// constant that changes without the document changing fails here rather than being found by a
+    /// reader who trusted the file.
+    #[test]
+    fn row_47_5_the_documented_report_is_generated_from_the_constants() {
+        const DOC: &str = include_str!("../../../docs/PERFORMANCE_BUDGET.md");
+        let field = report(&[], &evaluate(&FieldMeasurements::default()));
+        for line in field.lines() {
+            assert!(DOC.contains(line), "the document does not carry the report line: {line}");
+        }
+        let reliability = report(&[], &evaluate_reliability(&ReliabilityRun::default()));
+        for line in reliability.lines() {
+            assert!(DOC.contains(line), "the document does not carry the report line: {line}");
+        }
+        // Every result cell in the generated block is "not measured", and the device set is named
+        // as none: a row that claimed a verdict would be a measurement nobody made.
+        assert_eq!(DOC.matches("| not measured | not measured").count(), 7);
+    }
+
+    /// Row 47.6: one copy of each 47.2/47.3 number in the crate. The copy that used to sit in
+    /// `perf_budget.rs` is why this exists: it read "less than 300 MB" as strict while this file read
+    /// every limit as inclusive, and both were green. The guard looks for the names a budget
+    /// constant takes, which is precise; a bare literal typed into a comparison in another file
+    /// would slip past it, and that is said here rather than implied.
+    #[test]
+    fn row_47_6_each_budget_number_is_written_in_one_file_only() {
+        const NAMES: [&str; 8] = [
+            "BUDGET_MS",
+            "BUDGET_MB",
+            "BUDGET_PAGES",
+            "_MAX_MS",
+            "_MAX_MB",
+            "UNDER_MIB",
+            "SUCCESS_MIN_PERCENT",
+            "ACCURACY_MIN_PERCENT",
+        ];
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut offenders: Vec<String> = Vec::new();
+        let mut stack = vec![src];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).expect("the crate's src tree is readable") {
+                let path = entry.expect("a directory entry").path();
+                if path.is_dir() {
+                    stack.push(path);
+                    continue;
+                }
+                if path.extension().and_then(|e| e.to_str()) != Some("rs") {
+                    continue;
+                }
+                if path.file_name().and_then(|n| n.to_str()) == Some("field_budget.rs") {
+                    continue;
+                }
+                let text = std::fs::read_to_string(&path).expect("a source file is readable");
+                for name in NAMES {
+                    if text.contains(name) {
+                        offenders.push(format!("{}: {name}", path.display()));
+                    }
+                }
+            }
+        }
+        assert!(
+            offenders.is_empty(),
+            "a 47.2/47.3 budget number is written outside field_budget.rs: {offenders:?}"
+        );
+    }
+
     #[test]
     fn measurements_round_trip_as_camel_case_json() {
         let m = FieldMeasurements { discovery_ms: Some(10), ..Default::default() };

@@ -298,7 +298,12 @@ object OfficePrintPlan {
             // all that crosses, because a spliced message is a sentence again, in a place no table reaches.
             return Plan.Refused(
                 "NO_TEXT_IN_" + extOf(name).uppercase(Locale.US),
-                "تعذّر استخراج نص من ${fmt.label} للطباعة: ${result.reason.ifBlank { "لا يوجد نص." }}",
+                // 8.53: the extractor's own reason no longer rides in this sentence. It travels as the
+                // "why" code in noteParams, where a screen can word it; splicing it here put Arabic prose,
+                // sometimes with a caught exception's text inside it, in the middle of a sentence a reader
+                // of another language cannot translate. What stays is the plan's own fallback, the same
+                // words for every extraction failure: the last resort before a blank card.
+                "تعذّر استخراج نص من ${fmt.label} للطباعة.",
                 noteKey = "OFFICE_NOTE_NO_TEXT",
                 noteParams = mapOf(
                     "ext" to extOf(name).uppercase(Locale.US),

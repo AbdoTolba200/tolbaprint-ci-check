@@ -588,6 +588,49 @@ mod tests {
         drop(handle);
     }
 
+    /// §51.40: the first half of the row's sentence - the name arrives as the printer sent it, in any
+    /// encoding. This reply is real UTF-8 Arabic, the one encoding this reader accepts; the test asserts
+    /// the name comes through character for character, with no replacement character and no mojibake.
+    #[test]
+    fn a_model_name_sent_in_arabic_arrives_as_it_was_sent() {
+        let reply = "@PJL INFO ID\r\n\"طابعة الاستقبال\"\r\n\u{1B}%-12345X";
+        let read = pjl_model_from_reply_bytes(reply.as_bytes());
+        assert_eq!(
+            read.model(),
+            "طابعة الاستقبال",
+            "an Arabic model name must arrive as the printer sent it"
+        );
+        assert!(
+            !read.model().contains('\u{FFFD}'),
+            "a replacement character is not a model name"
+        );
+        assert_eq!(
+            read.not_read_kind(),
+            None,
+            "a name was read, so nothing about this reply is not-read"
+        );
+    }
+
+    /// §51.40: a name longer than the cap is cut between characters, never through one. The cap counts
+    /// UTF-16 units on purpose (the cap the Kotlin reader this replaces applied), and a cut placed by
+    /// bytes would either panic on a character boundary or return a broken name.
+    #[test]
+    fn a_long_arabic_name_is_cut_between_characters_not_through_one() {
+        let long = "ط".repeat(MAX_MODEL_CHARS + 40);
+        let reply = format!("@PJL INFO ID\r\n\"{long}\"\r\n");
+        let read = pjl_model_from_reply_bytes(reply.as_bytes());
+        let model = read.model();
+        assert_eq!(
+            model.encode_utf16().count(),
+            MAX_MODEL_CHARS,
+            "the cap is the one the Kotlin reader applied, counted in UTF-16 units"
+        );
+        assert!(
+            model.chars().all(|character| character == 'ط'),
+            "every surviving character is one the device sent: {model:?}"
+        );
+    }
+
     /// Catches: a device that answers nothing reading as a model name. Silence must be "", and "" is
     /// the only thing that means "no identity".
     #[test]

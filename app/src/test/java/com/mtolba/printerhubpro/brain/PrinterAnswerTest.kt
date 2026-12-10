@@ -61,6 +61,18 @@ class PrinterAnswerTest {
         assertEquals("Model: the printer did not report it.", answer("what model is it?"))
     }
 
+    @Test fun aModelWeCouldNotReadIsNotAModelThePrinterFailedToReport() {
+        // §51.40: when the scan recorded which way the identity read ended, the answer says that. "The printer did
+        // not report it" is a claim about the device, and it is false for a port that stayed silent, a refused
+        // connection, a name that did not resolve, a reply that could not be read, or a request never sent.
+        val a = PrinterAnswer.compose(
+            "what model is it?", facts(), emptyGuide, "", "",
+            identityNotRead = "لم يصل شيء على المنفذ 9100." to "Nothing came back on port 9100."
+        )
+        assertEquals("Model: Nothing came back on port 9100.", a)
+        assertFalse("the printer did not fail to report anything - it did not answer", a.contains("did not report it"))
+    }
+
     @Test fun capabilitiesListOnlyConfirmedValuesAndSayWhenNotReported() {
         val guide = PrintOptionsGuide.Guide(
             listOf(

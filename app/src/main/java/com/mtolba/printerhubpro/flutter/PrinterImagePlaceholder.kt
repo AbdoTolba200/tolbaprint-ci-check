@@ -44,6 +44,22 @@ object PrinterImagePlaceholder {
             "This printer did not report a model, so no photo could be looked up"
         ),
 
+        /**
+         * §51.40: the identity read did not produce a model, and which way it ended is known. The sentence belongs
+         * to the read, not to the catalogue, so it arrives with the slot ([slot]'s labelAr/labelEn) from
+         * [com.mtolba.printerhubpro.network.PjlIdentityReader].
+         *
+         * The labels here are empty on purpose. If a caller ever builds this absence without a sentence, the card
+         * falls back to its own "we have no answer" line, which is true, instead of the false claim that the printer
+         * reported nothing - which is the sentence this absence exists to replace.
+         */
+        IDENTITY_NOT_READ(
+            "identity_not_read",
+            "generic",
+            "",
+            ""
+        ),
+
         /** A look-up was due and did not complete: offline, throttled, or the fetch failed. The catalogue is not empty. */
         LOOKUP_INCOMPLETE(
             "lookup_incomplete",
@@ -142,11 +158,17 @@ object PrinterImagePlaceholder {
      * present and null, so a client reads one shape either way; when nothing shows, [absence] says which of the
      * four answers this is.
      */
-    fun slot(showImage: Boolean, absence: Absence = Absence.NO_MODEL_REPORTED): Map<String, Any?> = mapOf(
+    fun slot(
+        showImage: Boolean,
+        absence: Absence = Absence.NO_MODEL_REPORTED,
+        /** §51.40: the read's own sentence, when the absence is about this device's read rather than the catalogue. */
+        labelAr: String? = null,
+        labelEn: String? = null
+    ): Map<String, Any?> = mapOf(
         "showImage" to showImage,
         "placeholder" to if (showImage) null else absence.id,
         "placeholderKind" to if (showImage) null else absence.kind,
-        "placeholderLabelAr" to if (showImage) null else absence.labelAr,
-        "placeholderLabelEn" to if (showImage) null else absence.labelEn
+        "placeholderLabelAr" to if (showImage) null else (labelAr ?: absence.labelAr),
+        "placeholderLabelEn" to if (showImage) null else (labelEn ?: absence.labelEn)
     )
 }

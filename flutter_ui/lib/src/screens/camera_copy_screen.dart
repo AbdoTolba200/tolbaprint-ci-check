@@ -43,6 +43,16 @@ class _CameraCopyScreenState extends State<CameraCopyScreen> {
   void initState() {
     super.initState();
     _loadOptions();
+    // 50.18: the options offered are the ones this printer reported. A sweep can change them, and
+    // an offer built from the previous capabilities is a button that promises what the device no
+    // longer does, so the bridge's signal makes this screen read them again.
+    widget.bridge.capabilityTick.addListener(_loadOptions);
+  }
+
+  @override
+  void dispose() {
+    widget.bridge.capabilityTick.removeListener(_loadOptions);
+    super.dispose();
   }
 
   Future<void> _loadOptions() async {

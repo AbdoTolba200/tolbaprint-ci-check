@@ -17,11 +17,20 @@ class Row46_4PhotoFrameAbsenceTest {
     private val states = PrinterImagePlaceholder.Absence.values().toList()
 
     @Test
-    fun row46_4_there_are_four_absences_and_each_has_its_own_id() {
-        assertEquals(4, states.size)
+    fun row46_4_every_absence_has_its_own_id_and_the_four_catalogue_ones_their_own_words() {
+        // §51.40 added a fifth absence: the identity read ended without a model, and the card now says which way
+        // it ended instead of claiming the printer reported nothing. It carries no label of its own on purpose -
+        // the sentence belongs to the read and arrives with the slot - so the label assertions are about the four
+        // absences that are the catalogue's to state.
+        assertEquals(5, states.size)
         assertEquals(states.size, states.map { it.id }.toSet().size)
-        assertEquals(states.size, states.map { it.labelEn }.toSet().size)
-        assertEquals(states.size, states.map { it.labelAr }.toSet().size)
+        val catalogue = states.filter { it != PrinterImagePlaceholder.Absence.IDENTITY_NOT_READ }
+        assertEquals(4, catalogue.size)
+        assertEquals(catalogue.size, catalogue.map { it.labelEn }.toSet().size)
+        assertEquals(catalogue.size, catalogue.map { it.labelAr }.toSet().size)
+        val read = PrinterImagePlaceholder.Absence.IDENTITY_NOT_READ
+        assertEquals("", read.labelEn)
+        assertEquals("", read.labelAr)
     }
 
     @Test

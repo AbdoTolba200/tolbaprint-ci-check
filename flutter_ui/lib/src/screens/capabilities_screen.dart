@@ -42,6 +42,21 @@ class _CapabilitiesScreenState extends State<CapabilitiesScreen> {
   void _reload() => setState(() => _future = _load());
 
   @override
+  void initState() {
+    super.initState();
+    // 50.18: this page lists capabilities, so it is only true for the read it was built from.
+    // A discovery sweep can change them while the page is open; the bridge says so, and the page
+    // reads again rather than keeping the previous list on screen.
+    widget.bridge.capabilityTick.addListener(_reload);
+  }
+
+  @override
+  void dispose() {
+    widget.bridge.capabilityTick.removeListener(_reload);
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final printer = widget.bridge.printerById(widget.printerId);
     return Scaffold(
