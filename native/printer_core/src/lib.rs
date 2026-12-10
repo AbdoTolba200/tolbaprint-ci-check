@@ -2366,6 +2366,47 @@ mod subnet_bridge_tests {
         assert_eq!(v["range"]["endHost"], 254, "{v}");
     }
 
+    /// The emitter's half of the bridge contract.
+    ///
+    /// `ScanPlanBridgeTest` pins the keys Kotlin emits for the interface facts. Nothing pinned the
+    /// keys this reply emits, so a rename here reached the screen as a default: a renamed
+    /// `interfacePrefixIsNotA24` reads as false, and a partial sweep stops saying it was partial
+    /// while every test stays green. Exact, not a subset, so a key Kotlin stops reading shows up
+    /// here too.
+    #[test]
+    fn the_range_reply_emits_exactly_the_keys_kotlin_reads() {
+        let interfaces = r#"[{"name":"wlan0","isUp":true,"isDefault":true,"addresses":[{"address":"10.0.2.15","prefixLen":24}]}]"#;
+        let v = choose_subnet_json("", "", 1, 254, interfaces);
+        let mut keys: Vec<&str> = v["range"]
+            .as_object()
+            .expect("a range for a usable interface")
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            [
+                "endHost",
+                "interface",
+                "interfaceNetwork",
+                "interfacePrefixIsNotA24",
+                "prefix",
+                "source",
+                "startHost",
+            ],
+            "{v}"
+        );
+        let mut interface_keys: Vec<&str> = v["range"]["interface"]
+            .as_object()
+            .expect("a chosen interface on a derived range")
+            .keys()
+            .map(String::as_str)
+            .collect();
+        interface_keys.sort_unstable();
+        assert_eq!(interface_keys, ["address", "isDefault", "name", "prefixLen"], "{v}");
+    }
+
     #[test]
     fn no_usable_interface_returns_an_answer_not_an_error() {
         let v = choose_subnet_json("", "", 1, 254, "[]");
