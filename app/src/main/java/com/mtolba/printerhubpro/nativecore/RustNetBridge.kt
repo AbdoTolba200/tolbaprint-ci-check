@@ -12,14 +12,6 @@ object RustNetBridge {
 
     private const val tag = "RustNetBridge"
 
-    /**
-     * Absolute path to the host engine, when a caller cannot use System.loadLibrary. Robolectric runs
-     * each test class in a sandbox classloader whose findLibrary returns null, so loadLibrary cannot see
-     * a library that is on LD_LIBRARY_PATH. The unit-test task sets this from CI's HOST_ENGINE_LIB; on a
-     * device nothing sets it and the loader behaves exactly as before.
-     */
-    const val EXPLICIT_LIBRARY_PROPERTY = "tolba.printer_core.lib"
-
     enum class Backend {
         /** The one identity implementation. There is no second one to fall back to. */
         RUST
@@ -615,17 +607,6 @@ object RustNetBridge {
     private val loadState: LoadState by lazy {
         runCatching {
             System.loadLibrary("printer_core")
-        }.recoverCatching { libraryError ->
-            // The class loader could not find it. An absolute path skips that lookup entirely and goes
-            // straight to dlopen, which is the only route open to a Robolectric sandbox classloader.
-            // Tried only when the property names a file that exists, so a missing library still fails
-            // with the loader's own error rather than a second, less informative one.
-            val explicit = System.getProperty(EXPLICIT_LIBRARY_PROPERTY).orEmpty()
-            if (explicit.isNotBlank() && java.io.File(explicit).isFile) {
-                System.load(explicit)
-            } else {
-                throw libraryError
-            }
         }.fold(
             onSuccess = {
                 Log.i(tag, "Rust core loaded successfully.")
