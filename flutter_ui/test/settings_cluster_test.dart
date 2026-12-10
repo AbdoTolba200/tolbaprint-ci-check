@@ -9,6 +9,7 @@ import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/ai_assistant_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/diagnostics_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/settings_screen.dart';
+import 'package:tolbaprint_flutter_ui/src/widgets/motion.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/section_card.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/banner.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/info_tile.dart';
@@ -92,6 +93,25 @@ void main() {
     return (bridge, calls);
   }
 
+
+/// The first SectionCard that actually sits inside a StaggeredEntrance.
+///
+/// This is the whole point of the witness above: a card with no entrance around it holds its rect by construction,
+/// so reading that card compares nothing. The screen has nine wrapped cards and a couple of bare ones, and which
+/// index is which is a detail of the layout, so the test finds a wrapped one by structure instead of pinning an
+/// index. If no card is wrapped any more, this fails rather than passing quietly.
+Finder _cardThatEnters(WidgetTester tester) {
+  final cards = find.byType(SectionCard);
+  final count = cards.evaluate().length;
+  for (var i = 0; i < count; i++) {
+    final card = cards.at(i);
+    final wrapped = find.ancestor(of: card, matching: find.byType(StaggeredEntrance));
+    if (wrapped.evaluate().isNotEmpty) return card;
+  }
+  fail('no SectionCard is inside a StaggeredEntrance, so this screen has nothing to enter and the rect witness '
+      'above would compare a card to itself and always pass');
+}
+
   Widget harness(TolbaBridge bridge, WidgetBuilder builder, [Object? key]) =>
       MaterialApp(
         locale: const Locale('ar'),
@@ -147,20 +167,25 @@ void main() {
         setSection: (_) {},
       ),
     ));
-    // The first frame of the entrance window, and the middle of it.
+    // The first frame of the entrance window, the middle of it, and the settled layout long after the longest
+    // window on the screen (450 ms). One card, three moments: the question is whether the card moves under the
+    // user's finger while it enters, so the three reads have to be the same card - three different indices would
+    // compare the layout order of the list instead, which is not what this witness is for.
+    //
+    // It is a guard, not a description: every StaggeredEntrance on this screen is currently enabled: false, for
+    // the reason written beside it in settings_screen.dart, so no card moves and these two expectations hold by
+    // construction. Turn one of them back on with an offset and this fails at once - verified by doing it: the
+    // first read comes back 6.4 px lower than the settled one.
     await tester.pump();
-    final first = tester.getRect(find.byType(SectionCard).at(1));
+    final card = _cardThatEnters(tester);
+    final first = tester.getRect(card);
     await tester.pump(const Duration(milliseconds: 150));
-    final middle = tester.getRect(find.byType(SectionCard).at(1));
-    // The settled layout, long after the longest window on the screen (450 ms).
+    final middle = tester.getRect(card);
     await tester.pump(const Duration(milliseconds: 1800));
-    final settled = tester.getRect(find.byType(SectionCard).at(1));
+    final settled = tester.getRect(card);
 
     expect(first, settled);
     expect(middle, settled);
-    // The other half - a transparent card taking a tap it should not have - is covered by the rects above only
-    // because this list has no entrance at all. Nothing here asserts that choice: a later entrance that neither
-    // moves the rect nor takes taps while invisible would be a correct fix, and this test must not forbid it.
 
     bridge.dispose();
   });
