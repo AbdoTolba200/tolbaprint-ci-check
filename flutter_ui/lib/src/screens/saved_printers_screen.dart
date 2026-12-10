@@ -189,13 +189,22 @@ class _SavedPrintersScreenState extends State<SavedPrintersScreen> {
     final notePrinter = _notePrinter(printers);
     final isEmptyLibrary = widget.bridge.printers.isEmpty;
 
+    // The screen leads with the printer the person is actually going to use: the selected one, else
+    // their default. It only leads when it is part of what this view is showing, so a Favorites or
+    // search view never opens on a printer the filter excluded. It leads once - the list below is the
+    // same library with that card taken out, not a second copy of it.
+    final lead = _leadPrinter(filtered);
+    final tail = lead == null
+        ? filtered
+        : filtered.where((p) => p.id != lead.id).toList(growable: false);
+
     // Lazy card list: the header block is fixed, the card tail grows with the
     // printers list — cards are built on demand (ListView.builder) instead of
     // eagerly constructing every PrinterCard on each rebuild.
     final int tailStart = isEmptyLibrary ? 2 : 10;
     final int tailCount = isEmptyLibrary || filtered.isEmpty
         ? 1
-        : filtered.length;
+        : (tail.isEmpty ? 1 : tail.length);
     final int itemCount = tailStart + tailCount + 1;
 
     Widget item(BuildContext context, int index) {
@@ -206,7 +215,13 @@ class _SavedPrintersScreenState extends State<SavedPrintersScreen> {
             subtitle: l10n.savedSubtitle,
           );
         case 1:
-          return const SizedBox(height: 16);
+          // The printer leads, the chrome follows it. Same card widget, same actions, same menu as the
+          // one in the list; the list simply no longer holds a second copy of it.
+          if (lead == null) return const SizedBox(height: 16);
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: _leadCard(context, lead),
+          );
       }
       if (isEmptyLibrary) {
         if (index == 2) {
@@ -288,7 +303,11 @@ class _SavedPrintersScreenState extends State<SavedPrintersScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                l10n.discoveredCount(filtered.length, printers.length),
+                // Not the discovery screen's sentence: these are the saved printers, and the count is
+                // what this view shows out of the library.
+                PrintersClusterStrings.of(context, 'savedCount')
+                    .replaceAll('{shown}', '${filtered.length}')
+                    .replaceAll('{total}', '${printers.length}'),
                 style: Theme.of(context).textTheme.titleLarge?.copyWith(
                       fontWeight: FontWeight.w900,
                       letterSpacing: -0.5,
@@ -297,7 +316,11 @@ class _SavedPrintersScreenState extends State<SavedPrintersScreen> {
               // Spec 50.29: where the printer is, on the screen where it gets picked and before
               // the job is confirmed. Same widget and same note the card reads, so the two can
               // never disagree; a printer with no note renders nothing here.
-              if (notePrinter != null)
+              //
+              // When that printer is the one leading at the top of this screen, its card is already
+              // showing the note a screen above: the same sentence twice on one screen reads as a
+              // bug, so the line stands down and the card carries it.
+              if (notePrinter != null && lead == null)
                 PrinterNoteLine(
                   key: const Key('saved-printers-selected-note'),
                   note: notePrinter.notes,
@@ -311,11 +334,52 @@ class _SavedPrintersScreenState extends State<SavedPrintersScreen> {
       }
       if (index >= tailStart && index < tailStart + tailCount) {
         if (filtered.isEmpty) return _emptyForSection(l10n).first;
-        final printer = filtered[index - tailStart];
+        // The lead card is the whole match: nothing is left to list, and an empty-section message
+        // under a printer that is on screen would contradict it.
+        if (tail.isEmpty) return const SizedBox(height: 8);
+        final printer = tail[index - tailStart];
+        return _printerCard(context, printer, keyPrefix: 'saved');
+      }
+      return const SizedBox(height: 40);
+    }
+
+    return SafeArea(
+      child: ListView.builder(
+        padding: const EdgeInsets.all(20),
+        itemCount: itemCount,
+        itemBuilder: item,
+      ),
+    );
+  }
+
+  /// The printer this screen leads with: the one selected for printing, else the default one, and
+  /// only when this view is already showing it. Null means the chrome leads, as it always did.
+  PrinterSummaryVm? _leadPrinter(List<PrinterSummaryVm> filtered) {
+    if (filtered.isEmpty) return null;
+    final selected = widget.bridge.selectedPrinterId;
+    if (selected != null && selected.isNotEmpty) {
+      for (final p in filtered) {
+        if (p.id == selected) return p;
+      }
+    }
+    for (final p in filtered) {
+      if (p.isDefault) return p;
+    }
+    return null;
+  }
+
+  Widget _leadCard(BuildContext context, PrinterSummaryVm printer) => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: _printerCard(context, printer, keyPrefix: 'saved-lead'),
+      );
+
+  /// One card widget for both places it appears, so the printer that leads and the printer in the
+  /// list cannot drift apart in what they offer.
+  Widget _printerCard(BuildContext context, PrinterSummaryVm printer, {required String keyPrefix}) {
         return Padding(
           padding: const EdgeInsets.only(bottom: 12),
           child: PrinterCard(
-            key: ValueKey('saved-${printer.id}'),
+            key: ValueKey('$keyPrefix-${printer.id}'),
             printer: printer,
             compact: true,
             // A tap opens the printer, exactly as it does on the Printers tab;
@@ -338,17 +402,6 @@ class _SavedPrintersScreenState extends State<SavedPrintersScreen> {
             },
           ),
         );
-      }
-      return const SizedBox(height: 40);
-    }
-
-    return SafeArea(
-      child: ListView.builder(
-        padding: const EdgeInsets.all(20),
-        itemCount: itemCount,
-        itemBuilder: item,
-      ),
-    );
   }
 
   List<Widget> _emptyForSection(AppLocalizations l10n) {

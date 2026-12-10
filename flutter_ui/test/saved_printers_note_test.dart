@@ -7,11 +7,13 @@ import 'package:tolbaprint_flutter_ui/src/models/app_models.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/saved_printers_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/printer_card.dart';
 
-/// Row 50.29, second half: the note the user wrote for a printer is on the printer card AND on
-/// the printer-selection screen before the job is confirmed.
+/// Row 50.29, second half: the note the user wrote for a printer is visible before the job is
+/// confirmed.
 ///
-/// The assertions are about what a person sees on the selection screen: the note of the printer
-/// the job will actually use, and nothing at all when that printer has no note. Bridge mocking
+/// The screen now leads with the printer the job will use, as that printer's own card, so the note
+/// is written once - on the card that leads. The screen's separate line keeps the case the card
+/// cannot: a selected printer the current filter has taken off the screen, where the person is
+/// still about to print on it and the screen is the only place left that can say where it is. Bridge mocking
 /// follows printers_cluster_test.dart: a mock MethodChannel handler plus a real TolbaBridge
 /// bootstrapped from a payload. The bridge owns a polling Timer, so it is disposed inside each
 /// test body (addTearDown runs after the pending-timer check).
@@ -83,16 +85,17 @@ void main() {
     await tester.pumpWidget(harness(bridge));
     await tester.pumpAndSettle();
 
-    // Same words, same widget as the card: once inside the card, once on the screen for the
-    // printer the job will use.
-    expect(find.text('مكانها: الدور الثاني، غرفة 204'), findsNWidgets(2));
+    // The default printer leads the screen as its own card, and the note is written once, on that
+    // card. The screen's separate line stands down rather than repeat the same sentence below it.
+    expect(find.text('مكانها: الدور الثاني، غرفة 204'), findsOneWidget);
     expect(
       find.descendant(
-        of: find.byKey(noteKey),
+        of: find.byKey(const ValueKey('saved-lead-p1')),
         matching: find.text('مكانها: الدور الثاني، غرفة 204'),
       ),
       findsOneWidget,
     );
+    expect(find.byKey(noteKey), findsNothing);
 
     bridge.dispose();
   });
@@ -108,20 +111,24 @@ void main() {
     await tester.pumpWidget(harness(bridge));
     await tester.pumpAndSettle();
 
-    // Nothing selected and no default: the screen speaks for no printer, so it shows no note
-    // line of its own (the cards still show their own notes).
+    // Nothing selected and no default: no printer leads, so there is no lead card and no line.
     expect(find.byKey(noteKey), findsNothing);
+    expect(find.byKey(const ValueKey('saved-lead-p1')), findsNothing);
+    expect(find.byKey(const ValueKey('saved-lead-p2')), findsNothing);
 
     bridge.selectPrinter('p2');
     await tester.pumpAndSettle();
 
+    // The selection decides who leads, and the note travels with it: p2's words, once, on p2's card.
+    expect(find.text('مكانها: المعمل، الدور الأول'), findsOneWidget);
     expect(
       find.descendant(
-        of: find.byKey(noteKey),
+        of: find.byKey(const ValueKey('saved-lead-p2')),
         matching: find.text('مكانها: المعمل، الدور الأول'),
       ),
       findsOneWidget,
     );
+    expect(find.byKey(noteKey), findsNothing);
 
     bridge.dispose();
   });
@@ -136,12 +143,46 @@ void main() {
     await tester.pumpWidget(harness(bridge));
     await tester.pumpAndSettle();
 
-    // The line is present but draws nothing: no text, no icon, no height.
-    final line = find.byKey(noteKey);
-    expect(line, findsOneWidget);
-    expect(tester.getSize(line), Size.zero);
-    expect(find.descendant(of: line, matching: find.byType(Text)), findsNothing);
+    // The card is on screen and says nothing about where the printer is: no note text, no note
+    // line inside it, and no separate line either - an empty line is still a line.
+    expect(find.byKey(const ValueKey('saved-lead-p1')), findsOneWidget);
+    expect(find.textContaining('مكانها:'), findsNothing);
     expect(find.byKey(noteLineKey), findsNothing);
+    expect(find.byKey(noteKey), findsNothing);
+
+    bridge.dispose();
+  });
+
+  testWidgets('a selected printer the filter hides still speaks through the line',
+      (tester) async {
+    useTallViewport(tester);
+    final bridge = await bootstrappedBridge([
+      printerMap(id: 'p1', name: 'Reception', notes: 'بجوار الاستقبال'),
+      printerMap(id: 'p2', name: 'Lab', notes: 'المعمل، الدور الأول'),
+    ]);
+
+    await tester.pumpWidget(harness(bridge));
+    await tester.pumpAndSettle();
+
+    bridge.selectPrinter('p2');
+    await tester.pumpAndSettle();
+
+    // p2 leads, so its note is on its card and the line is silent.
+    expect(find.byKey(noteKey), findsNothing);
+
+    // A search that excludes p2 takes its card off the screen. The job would still print on p2, so
+    // the screen keeps saying where it is, through the line that exists for exactly this case.
+    await tester.enterText(find.byType(TextField).first, 'Reception');
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('saved-lead-p2')), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(noteKey),
+        matching: find.text('مكانها: المعمل، الدور الأول'),
+      ),
+      findsOneWidget,
+    );
 
     bridge.dispose();
   });

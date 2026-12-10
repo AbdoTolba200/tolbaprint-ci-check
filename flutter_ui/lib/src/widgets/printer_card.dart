@@ -25,6 +25,10 @@ class PrintersClusterStrings {
   static String of(BuildContext context, String key) {
     final ar = _isAr(context);
     return switch (key) {
+      // The saved printers screen borrowed the discovery screen's word here and called the saved
+      // library "discovered devices". The screen says what it holds, and how many of them are on
+      // screen right now.
+      'savedCount' => ar ? 'الطابعات المحفوظة ({shown} من {total})' : 'Saved printers ({shown} of {total})',
       'favoriteAdded' => ar ? 'أُضيفت إلى المفضلة' : 'Added to favorites',
       'filtersToggle' => ar ? 'البحث والفلاتر' : 'Search and filters',
       'filtersActive' => ar ? '{n} فلاتر مطبقة' : '{n} filters on',
@@ -573,7 +577,11 @@ class PrinterCard extends StatelessWidget {
                                     label: printer.confidenceLabel,
                                     kind: printer.confidenceBand,
                                   ),
-                                StatusChip(label: printer.primaryProtocol, kind: 'inferred'),
+                                // The protocol the card names is the one the job will use. "auto" is
+                                // the absence of a choice, not a protocol, and a chip that can only
+                                // ever read "auto" is decoration that costs a row of attention.
+                                if (printer.primaryProtocol.trim().toLowerCase() != 'auto')
+                                  StatusChip(label: printer.primaryProtocol, kind: 'inferred'),
                               ],
                             ],
                           ),
