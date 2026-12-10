@@ -370,16 +370,21 @@ class FlutterFrontendActivity : FlutterActivity() {
             // the single authority, so the event and the bootstrap can never both open a sheet.
             eventSink?.success(mapOf("type" to FlutterUiBridgeContract.EVENT_TYPE_SHARED_LINK))
         }
-        // If the app was already open, restart the Flutter shell so bootstrap
-        // consumes the new URI and lands in Preview instead of leaving the
-        // shared document stranded in a background activity instance.
-        // With the share card mounted the card opens instead, so there is no restart to lose it in.
-        if (pendingExternalUris.isNotEmpty()) {
-            if (quickPrintCardAvailable) {
+        // 51.52: the file stays pending and the card rings for it when it can. This used to call recreate()
+        // when the card was not mounted yet, so that a fresh shell would consume the URI through bootstrap -
+        // but a recreate re-enters onCreate with a saved state, LaunchDoor.onColdStart refuses to re-read the
+        // intent by design, and takePendingSharedFile then answered "no file": the warm door dropped exactly
+        // the share the cold door delivers. The doorbell below and at METHOD_SET_QUICK_PRINT_CARD_AVAILABLE
+        // supersedes it - the URIs are pending either way, and a card that mounts late rings for them itself.
+        when (com.mtolba.printerhubpro.core.SharedFileDoor.delivery(
+            uriCount = pendingExternalUris.size,
+            cardMounted = quickPrintCardAvailable,
+            sinkPresent = eventSink != null,
+        )) {
+            com.mtolba.printerhubpro.core.SharedFileDelivery.RING_THE_BELL ->
                 eventSink?.success(mapOf("type" to FlutterUiBridgeContract.EVENT_TYPE_SHARED_FILE))
-            } else {
-                recreate()
-            }
+            com.mtolba.printerhubpro.core.SharedFileDelivery.NOTHING,
+            com.mtolba.printerhubpro.core.SharedFileDelivery.WAIT -> Unit
         }
     }
 

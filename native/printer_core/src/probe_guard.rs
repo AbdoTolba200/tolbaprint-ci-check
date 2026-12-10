@@ -30,11 +30,15 @@
 //!    greeting and writes nothing). Its rule is here so the list is one list, and so the first
 //!    sender that uses it cannot skip it.
 //!  - SLP's UDP 427 service request is not one of the kinds and does not pass through here.
+//!  - `SsdpSearch` and `MdnsQuery` are asked at every write in `discovery/ssdp.rs` and
+//!    `discovery/mdns_wire.rs`: the three M-SEARCH sends and the LOCATION GET in `ssdp.rs`, and the
+//!    query in `mdns_wire.rs`. A refusal there is a device that does not appear, never a packet on
+//!    the wire.
 //!  - `LpdQueueState` is one of the kinds and does pass through here; its sender is
 //!    `discovery/adaptive_probe.rs`, which asks before it writes.
 //!  - `snmp_v3.rs`'s `probe_guarded` guards credential access, not the wire; its one send is
 //!    classified out of scope below with the rest.
-//!  - The crate's other writers - nine files that put bytes on a socket without asking - are named
+//!  - The crate's other writers - seven files that put bytes on a socket without asking - are named
 //!    with a reason each in `every_socket_write_in_the_crate_is_classified` below. This guard is not
 //!    the crate's only writer, and the comment that read as if it were is why that test exists.
 
@@ -294,7 +298,20 @@ fn check_pjl(kind: ProbeKind, payload: &[u8]) -> Result<(), ProbeRefusal> {
 }
 
 fn pjl_line_is_a_read(line: &str) -> bool {
-    const INFO_KINDS: [&str; 6] = ["ID", "STATUS", "CONFIG", "MEMORY", "PAGECOUNT", "FILESYS"];
+    // The six kinds this guard has always accepted, plus VARIABLES, which
+    // `capabilities/pjl_extractor.rs` sends during a capability read. `@PJL INFO` asks a question
+    // and changes nothing, and VARIABLES is one more question of that kind. It was missing until
+    // row 51.4's discovery path was traced writer by writer, and the guard would have refused a
+    // read the crate itself sends.
+    const INFO_KINDS: [&str; 7] = [
+        "ID",
+        "STATUS",
+        "CONFIG",
+        "MEMORY",
+        "PAGECOUNT",
+        "FILESYS",
+        "VARIABLES",
+    ];
     if let Some(rest) = line.strip_prefix("@PJL INFO ") {
         return INFO_KINDS.contains(&rest.trim());
     }
@@ -333,9 +350,9 @@ const MDNS_OPCODE_MASK: u16 = 0x7800;
 /// SSDP's read is one `M-SEARCH`. Everything else on that port asks the group to act - a `NOTIFY`
 /// announces this device to it, a `SUBSCRIBE` asks to be told about others - so the method is the
 /// whole rule, and the `MAN` header is what makes a search a discovery rather than something else.
-/// No caller at a write site yet: `discovery/ssdp.rs` still builds its bytes without asking the
-/// guard. The rule is here so the list is one list, and so the wiring that calls it has
-/// nothing to invent.
+/// Asked at every write in `discovery/ssdp.rs`: the three M-SEARCH sends and the LOCATION GET
+/// reach this guard before the bytes go out, so a refusal is a device that does not appear and
+/// never a packet on the wire.
 fn check_ssdp(kind: ProbeKind, payload: &[u8]) -> Result<(), ProbeRefusal> {
     let text = String::from_utf8_lossy(payload);
     let mut lines = text.split("\r\n");
@@ -373,9 +390,8 @@ fn check_ssdp(kind: ProbeKind, payload: &[u8]) -> Result<(), ProbeRefusal> {
 /// mDNS's read is a query: the standard header, the QR bit clear, at least one question, and no
 /// answers. A packet with QR set is a response, which only ever answers somebody else's question,
 /// and one with answers attached is a response whose flag was lost.
-/// No caller at a write site yet: `discovery/mdns_wire.rs` still builds its bytes without asking the
-/// guard. The rule is here so the list is one list, and so the wiring that calls it has
-/// nothing to invent.
+/// Asked at every write in `discovery/mdns_wire.rs`: the query reaches this guard before the
+/// bytes go out, so a refusal is a device that does not appear and never a packet on the wire.
 fn check_mdns(kind: ProbeKind, payload: &[u8]) -> Result<(), ProbeRefusal> {
     if payload.len() < MDNS_HEADER_BYTES {
         return Err(refuse(kind, "MDNS_HEADER_TRUNCATED"));
@@ -515,6 +531,21 @@ mod tests {
                 "{command} is a read on both sides"
             );
         }
+        // The commands only the engine sends. They are kept out of the shared list because the app
+        // never builds them, and the engine's guard still has to accept them - a command that works
+        // today and is refused after a change is a capability read that disappears without an
+        // error.
+        for command in fixture["engineOnlyReadCommands"]
+            .as_array()
+            .expect("engineOnlyReadCommands is a list")
+        {
+            let command = command.as_str().expect("a command");
+            assert_eq!(
+                check(ProbeKind::PjlRead, &pjl(command)),
+                Ok(()),
+                "{command} is a read the engine sends, even though the app never does"
+            );
+        }
         for command in fixture["pjlPrintCommands"]
             .as_array()
             .expect("pjlPrintCommands is a list")
@@ -523,6 +554,61 @@ mod tests {
             let refusal = check(ProbeKind::PjlRead, &pjl(command))
                 .expect_err("a command in this list must never be sent");
             assert_eq!(refusal.code, "PJL_COMMAND_NOT_READ", "{command}");
+        }
+    }
+
+    /// The PJL commands `source` passes to `call`, in source order. A line that calls `call` without
+    /// a string literal fails rather than being skipped: a command this test cannot read is a
+    /// command the guard is never checked against.
+    fn pjl_commands_passed_to(source: &str, call: &str) -> Vec<String> {
+        let mut commands = Vec::new();
+        for line in source.lines() {
+            let trimmed = line.trim_start();
+            if trimmed.starts_with("fn ") || trimmed.starts_with("pub fn ") {
+                continue; // the definition, which has no command to read
+            }
+            if !line.contains(call) {
+                continue;
+            }
+            let Some(quoted) = line.rsplit('"').nth(1) else {
+                panic!("this line passes a PJL command this test cannot read as a literal: {line}");
+            };
+            commands.push(quoted.to_string());
+        }
+        commands
+    }
+
+    /// Spec 51.4: every PJL command the capability extractor sends is one this guard accepts as a
+    /// read, taken from the extractor's own source rather than from a list typed here.
+    ///
+    /// A hand-typed list is how this went wrong in the first place: the guard accepted six INFO
+    /// kinds, `capabilities/pjl_extractor.rs` sent a seventh, and nothing compared the two. Wiring
+    /// the extractor through this guard would then have cost the app a capability source with no
+    /// error at all - `query_pjl_info` returns `Option` and its caller does `.ok()?`, so a refusal
+    /// reads as "the printer did not answer".
+    #[test]
+    fn every_pjl_command_the_capability_extractor_sends_is_a_read() {
+        let source = include_str!("capabilities/pjl_extractor.rs");
+        let commands = pjl_commands_passed_to(source, "query_pjl_info(");
+        assert!(
+            !commands.is_empty(),
+            "the extractor sends at least one PJL command; if it stopped, this test checks nothing"
+        );
+        for command in &commands {
+            // The shape the extractor actually writes: the command and a line ending, no wrapper.
+            let bare = format!("{command}\r\n");
+            assert_eq!(
+                check(ProbeKind::PjlRead, bare.as_bytes()),
+                Ok(()),
+                "{command} is sent by capabilities/pjl_extractor.rs and has to be accepted as a \
+                 read: it is a question, and a refusal here would drop a capability source silently"
+            );
+            // And the wrapped shape, so the two ways this crate writes a PJL line agree.
+            assert_eq!(
+                check(ProbeKind::PjlRead, &pjl(command)),
+                Ok(()),
+                "{command} has to be a read in the engine's own wrapper too"
+            );
         }
     }
 
@@ -830,6 +916,16 @@ mod tests {
              second write stays visible instead of being implied",
         ),
         (
+            "discovery/mdns_wire.rs",
+            1,
+            "the one write is the query in discover, after probe_guard::check",
+        ),
+        (
+            "discovery/ssdp.rs",
+            4,
+            "the three M-SEARCH sends and the LOCATION GET, each after probe_guard::check",
+        ),
+        (
             "discovery/protocol_detector.rs",
             1,
             "the one write is inside write_probe, after probe_guard::check",
@@ -855,16 +951,6 @@ mod tests {
             "capabilities/pjl_extractor.rs",
             1,
             "capability read: one PJL query, a read by construction and not a probe kind",
-        ),
-        (
-            "discovery/mdns_wire.rs",
-            1,
-            "discovery query: one mDNS question, not a probe kind and not routed through here",
-        ),
-        (
-            "discovery/ssdp.rs",
-            4,
-            "discovery query: M-SEARCH only, three UDP sends and one TCP request write",
         ),
         (
             "escl.rs",

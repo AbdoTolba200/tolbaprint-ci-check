@@ -31,6 +31,7 @@ use std::time::{Duration, Instant};
 use regex::Regex;
 
 use crate::discovery::network_trust::is_private_lan_host;
+use crate::probe_guard::{self, ProbeKind};
 
 /// The SSDP multicast group every UPnP device listens on.
 pub const MULTICAST_HOST: &str = "239.255.255.250";
@@ -290,6 +291,13 @@ pub fn discover_from_interface(
     };
     let _ = socket.set_read_timeout(Some(Duration::from_millis(150)));
     let request = search_request();
+    // 51.4: a search this guard does not recognise is not sent. The bytes are this module's own, so
+    // this cannot fire today; it is here so a change to the builder stops at the guard rather than
+    // on the wire.
+    if let Err(refusal) = probe_guard::check(ProbeKind::SsdpSearch, &request) {
+        debug_assert!(false, "{}", refusal.line());
+        return found;
+    }
     if socket.send_to(&request, target).is_err() {
         return found;
     }
@@ -588,6 +596,11 @@ pub fn search_at_from(
     let _ = socket.set_broadcast(true);
     for search_target in [PRINTER_DEVICE_TYPE, "ssdp:all"] {
         let message = build_search(search_target).into_bytes();
+        // 51.4: the same rule as the search above, asked once per message rather than per send.
+        if let Err(refusal) = probe_guard::check(ProbeKind::SsdpSearch, &message) {
+            debug_assert!(false, "{}", refusal.line());
+            return found;
+        }
         for _ in 0..2 {
             let _ = socket.send_to(&message, target);
         }
@@ -750,6 +763,12 @@ fn http_get(url: &str, accept: &str, user_agent: &str, max_bytes: usize) -> Stri
         user_agent = user_agent,
         accept = accept
     );
+    // 51.4: the LOCATION fetch is an HTTP read, so it asks the guard as one. No assert here: the
+    // path in this request comes from the device's own LOCATION header, so a refusal is possible
+    // input rather than a programming error, and it returns what every other failure here returns.
+    if let Err(_refusal) = probe_guard::check(ProbeKind::HttpRead, request.as_bytes()) {
+        return String::new();
+    }
     if stream.write_all(request.as_bytes()).is_err() {
         return String::new();
     }
@@ -1002,6 +1021,10 @@ pub fn unicast_locations_at_from(
         None => return Vec::new(),
     };
     let _ = socket.set_read_timeout(Some(Duration::from_millis(timeout_ms.max(1) as u64)));
+    if let Err(refusal) = probe_guard::check(ProbeKind::SsdpSearch, request.as_bytes()) {
+        debug_assert!(false, "{}", refusal.line());
+        return Vec::new();
+    }
     if socket.send_to(request.as_bytes(), target).is_err() {
         return Vec::new();
     }

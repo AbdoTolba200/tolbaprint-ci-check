@@ -300,6 +300,8 @@ use crate::discovery::mdns::ResolvedService;
 use std::net::UdpSocket;
 use std::time::{Duration, Instant};
 
+use crate::probe_guard::{self, ProbeKind};
+
 /// What a discovery run came back with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListenOutcome {
@@ -443,6 +445,11 @@ pub fn discover(service_types: &[String], timeout_ms: i32, interface_address: &s
         Ok(target) => target,
         Err(_) => return not_listened("The mDNS group address could not be parsed."),
     };
+    // 51.4: a query the guard does not recognise is not sent, and the run says which question was
+    // refused instead of reporting a silent network.
+    if let Err(refusal) = probe_guard::check(ProbeKind::MdnsQuery, &query) {
+        return not_listened(&refusal.line());
+    }
     if let Err(error) = socket.send_to(&query, target) {
         return not_listened(&format!("The mDNS query could not be sent: {error}"));
     }
