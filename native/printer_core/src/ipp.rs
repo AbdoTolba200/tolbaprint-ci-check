@@ -3905,9 +3905,11 @@ const MAX_IPP_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 ///   - A peer that closes without a TLS `close_notify` reports `UnexpectedEof`. The bytes that
 ///     arrived are the answer; treating a clean shutdown as a failure is what made every request
 ///     to such a device fail although the answer had arrived.
-///   - A body short of its `Content-Length` is still a failure, and it is caught where the body is
-///     measured rather than here: the missing bytes are indistinguishable from a slow peer until
-///     the connection ends.
+///   - A body short of its `Content-Length` keeps the bytes that arrived. The read cannot tell a
+///     short body from a slow peer until the connection ends, so the shortfall is judged where the
+///     body is decoded: a body that does not decode leaves the job's fate unknown, which is what the
+///     caller reports. Failing the read instead would report the printer as `Limited`, a claim about
+///     its capabilities that a short answer does not support.
 fn read_response_bounded<R: Read>(
     reader: &mut R,
     raw: &mut Vec<u8>,
@@ -4124,9 +4126,13 @@ mod read_bound_tests {
     }
 
     /// The negative half of the same event: a missing close_notify with fewer bytes than the header
-    /// promised is a truncated answer, and a truncated answer must fail.
+    /// promised leaves the job's fate unknown. The bytes that arrived are kept and the IPP decode
+    /// fails on the short body, so the caller lands on `ReachableButUnconfirmed` rather than
+    /// `Limited`: a short answer says nothing about the printer's capabilities. The end-to-end
+    /// classification is covered by `truncated_response_does_not_panic_and_is_uncertain` in
+    /// `tests/ipp_wire.rs`, which is the witness this case must not contradict.
     #[test]
-    fn a_truncated_body_is_a_failure() {
+    fn a_truncated_body_keeps_its_bytes_and_fails_the_decode() {
         struct Truncates {
             sent: bool,
         }
@@ -4146,10 +4152,15 @@ mod read_bound_tests {
         }
         let mut raw = Vec::new();
         let deadline = Instant::now() + Duration::from_secs(5);
-        let _ = read_response_bounded(&mut Truncates { sent: false }, &mut raw, deadline, 1 << 20);
-        let err = parse_http_ipp_response(&raw)
-            .expect_err("a body short of its Content-Length is a truncated answer");
-        assert!(err.contains("Truncated"), "the error does not say the body was short: {err}");
+        read_response_bounded(&mut Truncates { sent: false }, &mut raw, deadline, 1 << 20)
+            .expect("a peer closing after a short body is not a read error");
+        let parsed = parse_http_ipp_response(&raw)
+            .expect("a short body is kept, not turned into an HTTP-level failure");
+        assert_eq!(parsed.body, b"abcd", "the bytes that arrived must survive");
+        assert!(
+            parse_ipp_response(&parsed.body).is_err(),
+            "four bytes of a longer IPP body must not decode"
+        );
     }
 
     /// A device that answers and then holds the connection open must not be waited on: the body it
@@ -4237,13 +4248,15 @@ fn parse_http_ipp_response(raw: &[u8]) -> Result<HttpIppResponse, String> {
     if chunked {
         body = decode_chunked(&body)?;
     } else if let Some(len) = content_length {
-        if body.len() < len {
-            return Err(format!(
-                "Truncated HTTP response: the header promised {len} bytes and {} arrived before the connection closed.",
-                body.len()
-            ));
+        // A short body keeps every byte that arrived and goes on to the decode. Returning an error
+        // here would leave `send_http_ipp` with no response to classify, and its caller's Err branch
+        // reports the printer as `Limited` - a claim about the device rather than about the job. A
+        // device that promised its declared length and sent less has told us nothing about its
+        // capabilities; all that is known is that the job's fate is unknown, which is the decode's
+        // answer to give.
+        if body.len() >= len {
+            body.truncate(len);
         }
-        body.truncate(len);
     }
 
     Ok(HttpIppResponse {
