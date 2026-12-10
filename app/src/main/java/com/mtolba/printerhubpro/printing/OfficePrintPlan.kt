@@ -338,5 +338,17 @@ object OfficePrintPlan {
  * the prepared-file path and the file path all catch [PrintRefused] now, and the retry gate asks the same
  * question of every refusal instead of knowing this one by name.
  */
-class OfficeRefused(val reason: String, message: String) :
+class OfficeRefused(
+    val reason: String,
+    message: String,
+    /**
+     * 8.53 / 50.89: the key the screen words this refusal from, and the values its sentence speaks - the
+     * same pair the pre-flight Office answer already carries (OfficePrintPlan.noteKeyFor), so one set of
+     * names serves the success path and the refusal path. A blank key means this refusal names no case,
+     * and BridgeErrors sends no details at all rather than an empty map; the screen then keeps the host's
+     * own sentence, because a missing key is not a licence to invent one.
+     */
+    val noteKey: String = "",
+    val noteParams: Map<String, String> = emptyMap()
+) :
     PrintRefused(reason.substringBeforeLast('_'), message)

@@ -7719,7 +7719,15 @@ class PrinterRepository(
             }
             is com.mtolba.printerhubpro.printing.OfficePrintPlan.Plan.Refused -> {
                 logPipeline(submissionId, "office refused file=$name reason=${officePlan.reason}")
-                throw com.mtolba.printerhubpro.printing.OfficeRefused(officePlan.reason, officePlan.message)
+                // 8.53: the refusal travels with the key the screen words it from, so no sentence a person
+                // reads has to be composed here. The message stays as the fallback for a refusal that names
+                // no key, and as the job record's wording.
+                throw com.mtolba.printerhubpro.printing.OfficeRefused(
+                    officePlan.reason,
+                    officePlan.message,
+                    officePlan.noteKey,
+                    officePlan.noteParams
+                )
             }
         }
         JobTrackingEngine.markPreparing(submissionId, 12, message = "Preparing file payload for ${protocol.name}")

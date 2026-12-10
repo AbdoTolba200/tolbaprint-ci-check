@@ -19,6 +19,26 @@ mod protocol_readers;
 mod ipp;
 pub mod job_tracking;
 
+/// Spec 47.5: the documented report, generated from the constants in `field_budget`. Two blocks -
+/// the five 47.2 field targets and the two 47.3 ratios - each with nothing measured and the device
+/// set named as none. `docs/PERFORMANCE_BUDGET.md` carries a copy of this, and
+/// `examples/check_performance_budget_doc.rs` fails when that copy stops matching.
+///
+/// This is a function rather than a test on purpose: the document is not in this crate's tree on
+/// every checkout - the public mirror does not carry `docs/` - so a crate test that read it would
+/// compile only where the document exists, and a check that works in one checkout is not a check.
+pub fn performance_budget_report() -> String {
+    let field = field_budget::report(
+        &[],
+        &field_budget::evaluate(&field_budget::FieldMeasurements::default()),
+    );
+    let reliability = field_budget::report(
+        &[],
+        &field_budget::evaluate_reliability(&field_budget::ReliabilityRun::default()),
+    );
+    format!("{field}\n{reliability}")
+}
+
 /// 10.3 Job Tracking: the production poll. The engine's existing Get-Job-Attributes (ipp.rs),
 /// asked once per call, and a reply that did not answer is a poll failure rather than a state.
 ///
