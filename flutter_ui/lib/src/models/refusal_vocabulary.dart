@@ -231,6 +231,77 @@ const Map<String, Map<String, String>> kRefusalWording = {
     'ar': 'القيمة المختارة لـ{field} غير متاحة في هذه الطابعة[[ ({value})]].',
     'en': 'The chosen {field} is not one this printer offers[[ ({value})]].',
   },
+  // 50.85: the host's own refusals, keys the app can word instead of sentences it cannot.
+  'ROTATION_NOT_A_QUARTER_TURN': {
+    'ar': 'زاوية التدوير يجب أن تكون ربع دورة كاملة.',
+    'en': 'The page rotation must be a quarter turn.',
+  },
+  'SOURCE_DOCUMENT_UNREADABLE': {
+    'ar': 'تعذّر فتح المستند المصدر.',
+    'en': 'The source document could not be opened.',
+  },
+  'SOURCE_FORMAT_NOT_CONVERTIBLE': {
+    'ar': 'تعذّر تحويل هذا الملف على هذا الجهاز.',
+    'en': 'This file could not be converted on this device.',
+  },
+  'SELECT_AT_LEAST_ONE_PAGE': {
+    'ar': 'اختر صفحة واحدة على الأقل.',
+    'en': 'Select at least one page.',
+  },
+  'SCAN_RESULTS_NOT_SHOWN': {
+    'ar': 'تعذّر عرض نتائج الفحص.',
+    'en': 'The scan results could not be shown.',
+  },
+  'IMPORT_FILE_UNREADABLE': {
+    'ar': 'تعذّر قراءة الملف.',
+    'en': 'The file could not be read.',
+  },
+  'DISCOVERY_NEEDS_LOCATION_SERVICES': {
+    'ar': 'اكتشاف الواي فاي المباشر يتطلب تفعيل خدمات الموقع في الجهاز.',
+    'en': 'Wi-Fi Direct discovery needs location services turned on.',
+  },
+  'DISCOVERY_NEEDS_BLUETOOTH': {
+    'ar': 'اكتشاف البلوتوث مفعّل لكن البلوتوث مغلق. قم بتشغيله ثم أعد المحاولة.',
+    'en': 'Bluetooth discovery is on but Bluetooth is off. Turn it on and scan again.',
+  },
+  'DISCOVERY_NEEDS_PERMISSIONS': {
+    'ar': 'بعض أذونات الاكتشاف ما زالت مرفوضة.',
+    'en': 'Some discovery permissions are still denied.',
+  },
+  // The bridge already sent these eight as keys, and the table had no words for any of them, so a
+  // person saw the fallback line instead. Same class, same patch.
+  'PRINTER_NOT_FOUND': {
+    'ar': 'الطابعة لم تعد في القائمة.',
+    'en': 'The printer is no longer in the list.',
+  },
+  'JOB_NOT_FOUND': {
+    'ar': 'المهمة لم تعد في القائمة.',
+    'en': 'The job is no longer in the list.',
+  },
+  'PRINTER_SAVE_FAILED': {
+    'ar': 'تعذّر حفظ الطابعة.',
+    'en': 'The printer could not be saved.',
+  },
+  'IMPORT_ALREADY_IN_PROGRESS': {
+    'ar': 'هناك استيراد قيد التنفيذ.',
+    'en': 'An import is already running.',
+  },
+  'IMPORT_READ_FAILED': {
+    'ar': 'تعذّرت قراءة الملف للاستيراد.',
+    'en': 'The file could not be read for the import.',
+  },
+  'IMPORT_READ_TIMEOUT': {
+    'ar': 'استغرق قراءة الملف وقتًا أطول من المسموح.',
+    'en': 'Reading the file took longer than allowed.',
+  },
+  'UNKNOWN_EXPORT_KIND': {
+    'ar': 'نوع التصدير غير معروف.',
+    'en': 'That export type is not known.',
+  },
+  'UNKNOWN_IMPORT_KIND': {
+    'ar': 'نوع الاستيراد غير معروف.',
+    'en': 'That import type is not known.',
+  },
 };
 
 /// The screen's own refusal key: a draft value the printer's own option list does not offer.

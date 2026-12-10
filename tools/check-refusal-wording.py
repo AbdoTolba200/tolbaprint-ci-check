@@ -46,6 +46,13 @@ SOURCES = {
     MAIN / "printing/SubmitRefusalVocabulary.kt": ["vocabpair"],
     MAIN / "repo/PrinterRepository.kt": ["refused"],
     MAIN / "data/PrinterPresetStore.kt": ["requiremsg"],
+    # 50.85: the rest of the host's own refusals, one reader per shape they are written in.
+    MAIN / "printing/TolbaPrintDocumentAdapter.kt": ["requiremsg"],
+    MAIN / "printing/PageRotation.kt": ["requiremsg"],
+    MAIN / "printing/AndroidPrintDispatcher.kt": ["errormsg"],
+    MAIN / "printing/PrintFlowController.kt": ["fieldmsg"],
+    MAIN / "FlutterFrontendActivity.kt": ["errormsg"],
+    MAIN / "MainActivity.kt": ["errormsg", "fieldmsg"],
 }
 
 # Constructors whose second argument is the reason, and whose first is the field. PageRangeProblem is
@@ -81,7 +88,13 @@ SCANS = {
     "constant": re.compile(r'\bCHANGED_REASON\s*=\s*([^\n]+)'),
     "vocabpair": re.compile(r'"([A-Z][A-Z0-9_]*)"\s+to\s+(?:listOf|emptyList)'),
     # 50.95: `require(...) { "KEY" }` - a precondition whose message is the refusal a caller sees.
-    "requiremsg": re.compile(r'require\([^\n]*\)\s*\{\s*("[A-Z][A-Z0-9_]*(?:_[A-Z0-9]+)*")'),
+    # 50.85: a precondition whose message is the refusal a caller sees. `check` is `require` that
+    # throws IllegalStateException, so both read the same way.
+    "requiremsg": re.compile(r'(?:require|check)\([^\n]*\)\s*\{\s*("[A-Z][A-Z0-9_]*(?:_[A-Z0-9]+)*")'),
+    # 50.85: `error("KEY")` - a thrown message that is a refusal key.
+    "errormsg": re.compile(r'\berror\(\s*("[A-Z][A-Z0-9_]*(?:_[A-Z0-9]+)*")\s*\)'),
+    # 50.85: a refusal carried in a state field, `error = "KEY"`.
+    "fieldmsg": re.compile(r'\b\w*[Ee]rror\s*=\s*("[A-Z][A-Z0-9_]*(?:_[A-Z0-9]+)*")'),
 }
 
 

@@ -37,7 +37,8 @@ object AndroidPrintDispatcher {
         val outFile = File(context.cacheDir, name)
         resolver.openInputStream(uri)?.use { input ->
             outFile.outputStream().use { output -> input.copyTo(output) }
-        } ?: error("تعذر فتح المستند المصدر")
+            // 50.85: a key, not a sentence. The screen words it in the language on screen.
+        } ?: error("SOURCE_DOCUMENT_UNREADABLE")
         printFile(context, outFile, outFile.name, attributes, rotationDegrees)
         outFile
     }

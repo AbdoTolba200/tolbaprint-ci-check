@@ -43,7 +43,8 @@ class PageSelectionLogicTest {
             totalPages = 5,
             selectedPages = emptySet(),
             pageRangeText = "",
-            error = "اختر صفحة واحدة على الأقل."
+            // 50.85: the controller sets the key now, not the Arabic sentence, so the screen can word it.
+            error = "SELECT_AT_LEAST_ONE_PAGE"
         )
         assertFalse(selection.canSubmit)
     }

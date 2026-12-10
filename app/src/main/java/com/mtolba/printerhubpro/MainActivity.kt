@@ -503,10 +503,10 @@ class MainActivity : ComponentActivity() {
                 pendingScanSettings = null
                 if (queued != null && denied.isEmpty()) {
                     if (queued.wifiDirectEnabled && requiresLocationServicesForDiscovery() && !areLocationServicesEnabled()) {
-                        scanError = "اكتشاف الواي فاي المباشر يتطلب تفعيل خدمات الموقع في الجهاز."
+                        scanError = "DISCOVERY_NEEDS_LOCATION_SERVICES"
                         toast("فعّل خدمات الموقع ثم أعد الاكتشاف.")
                     } else if (queued.bluetoothDiscoveryEnabled && !isBluetoothEnabled()) {
-                        scanError = "اكتشاف البلوتوث مفعّل لكن البلوتوث مغلق. قم بتشغيله ثم أعد المحاولة."
+                        scanError = "DISCOVERY_NEEDS_BLUETOOTH"
                         toast("فعّل البلوتوث ثم أعد الاكتشاف.")
                     } else {
                         scope.launch {
@@ -526,7 +526,10 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 } else if (denied.isNotEmpty()) {
-                    scanError = "بعض أذونات الاكتشاف ما زالت مرفوضة:\n$permissionMessage"
+                    // 50.85: the key says what happened; the permission list is the value, and it goes to
+                    // the log rather than into a sentence the screen cannot word.
+                    android.util.Log.w("MainActivity", "discovery permissions still denied: $permissionMessage")
+                    scanError = "DISCOVERY_NEEDS_PERMISSIONS"
                     toast("امنح أذونات الاكتشاف ثم أعد المحاولة.")
                 } else {
                     toast("بيئة الاكتشاف جاهزة.")
@@ -555,7 +558,9 @@ class MainActivity : ComponentActivity() {
                             android.util.Log.d("MainActivity", "scanResults state updated successfully")
                         } catch (e: Exception) {
                             android.util.Log.e("MainActivity", "CRASH: Failed to update UI state with scan results", e)
-                            scanError = "تعذر تحديث نتائج الفحص في الواجهة: ${e.message}"
+                            // 50.85: a key, not a sentence. The exception is on the log line above, so
+                            // nothing is lost from the diagnosis; the screen words the key.
+                            scanError = "SCAN_RESULTS_NOT_SHOWN"
                         }
                     }.onFailure { error ->
                         android.util.Log.e("MainActivity", "CRASH: Scan failed", error)
@@ -629,21 +634,25 @@ class MainActivity : ComponentActivity() {
                 if (denied.isNotEmpty()) {
                     pendingScanSettings = scanSettings.takeIf { autoScanOnReady }
                     permissionMessage = denied.joinToString("\n") { discoveryPermissionLabel(it) }
-                    scanError = "قبل الاكتشاف، امنح الأذونات المطلوبة:\n$permissionMessage"
+                    // 50.85: the key says what happened; the permission list is the value, and it goes to
+                    // the log rather than into a sentence the screen cannot word.
+                    android.util.Log.w("MainActivity", "discovery permissions still denied: $permissionMessage")
+                    android.util.Log.w("MainActivity", "discovery permissions missing: $permissionMessage")
+                    scanError = "DISCOVERY_NEEDS_PERMISSIONS"
                     permissionsLauncher.launch(denied.toTypedArray())
                     return
                 }
 
                 if (scanSettings.wifiDirectEnabled && requiresLocationServicesForDiscovery() && !areLocationServicesEnabled()) {
                     pendingScanSettings = null
-                    scanError = "اكتشاف الواي فاي المباشر يتطلب تفعيل خدمات الموقع في الجهاز."
+                    scanError = "DISCOVERY_NEEDS_LOCATION_SERVICES"
                     toast("فعّل خدمات الموقع ثم أعد الاكتشاف.")
                     return
                 }
 
                 if (scanSettings.bluetoothDiscoveryEnabled && !isBluetoothEnabled()) {
                     pendingScanSettings = null
-                    scanError = "اكتشاف البلوتوث مفعّل لكن البلوتوث مغلق. قم بتشغيله ثم أعد المحاولة."
+                    scanError = "DISCOVERY_NEEDS_BLUETOOTH"
                     toast("فعّل البلوتوث ثم أعد الاكتشاف.")
                     return
                 }
@@ -678,7 +687,7 @@ class MainActivity : ComponentActivity() {
                 scope.launch {
                     runCatching {
                         val text = withContext(Dispatchers.IO) {
-                            contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: error("تعذر قراءة الملف")
+                            contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: error("IMPORT_FILE_UNREADABLE")
                         }
                         when (pendingImportKind) {
                             "printers" -> {

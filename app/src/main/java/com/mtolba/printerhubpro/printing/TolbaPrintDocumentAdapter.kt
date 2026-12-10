@@ -14,6 +14,7 @@ import android.print.PageRange
 import android.print.PrintAttributes
 import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
+import android.util.Log
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileInputStream
@@ -22,6 +23,9 @@ import java.io.InputStreamReader
 import java.nio.charset.Charset
 import kotlin.math.max
 import kotlin.math.min
+
+/** 50.85: the tag the one log line below writes under. */
+private const val TAG = "TolbaPrintDocumentAdapter"
 
 class TolbaPrintDocumentAdapter(
     private val file: File,
@@ -38,7 +42,13 @@ class TolbaPrintDocumentAdapter(
 
     /** Quarter turns for a source page: its own entry if it has one, otherwise the document-wide turn. */
     private fun turnsFor(sourcePage: Int): Int {
-        check(rotationDegrees % 90 == 0) { "تدوير غير صالح: $rotationDegrees درجة" }
+        // 50.85: a key, not a sentence. A sentence written here could only ever speak Arabic, and the
+        // screen that shows this refusal words the key in the language on screen. The value goes to the
+        // log line beside it, so the number is not lost from the diagnosis.
+        check(rotationDegrees % 90 == 0) {
+            Log.w(TAG, "rotationDegrees=$rotationDegrees is not a quarter turn")
+            "ROTATION_NOT_A_QUARTER_TURN"
+        }
         return cleanedRotations[sourcePage] ?: PageRotation.normalize(rotationDegrees / 90)
     }
 

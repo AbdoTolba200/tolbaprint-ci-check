@@ -26,7 +26,9 @@ object PageRotation {
      * rounded: a rotation that quietly becomes another angle is a lie about the page.
      */
     fun payloadDegrees(previewDegrees: Int): Int {
-        require(previewDegrees % 90 == 0) { "تدوير غير صالح: $previewDegrees درجة" }
+        // 50.85: a key, not a sentence. This object stays pure so the JVM tests can run it, so the value
+        // goes to the caller's log line rather than an Android log here, and the screen words the key.
+        require(previewDegrees % 90 == 0) { "ROTATION_NOT_A_QUARTER_TURN" }
         return degrees(previewDegrees / 90)
     }
 

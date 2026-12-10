@@ -260,7 +260,7 @@ class PrintFlowController(
             selection.copy(
                 selectedPages = emptySet(),
                 pageRangeText = "",
-                error = "اختر صفحة واحدة على الأقل."
+                error = "SELECT_AT_LEAST_ONE_PAGE"
             )
         )
     }
@@ -271,7 +271,7 @@ class PrintFlowController(
         val updated = selection.selectedPages.toMutableSet().apply {
             if (!add(page)) remove(page)
         }
-        val error = if (updated.isEmpty()) "اختر صفحة واحدة على الأقل." else null
+        val error = if (updated.isEmpty()) "SELECT_AT_LEAST_ONE_PAGE" else null
         applyPageSelection(
             selection.copy(
                 selectedPages = updated,

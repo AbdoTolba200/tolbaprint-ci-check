@@ -4114,7 +4114,14 @@ class FlutterFrontendActivity : FlutterActivity() {
             )
             val file = converted.file
             if (!converted.ok || file == null) {
-                error("UNSUPPORTED_FORMAT: ${verdict.label} (تعذر تحويلها على هذا الجهاز: ${converted.reason})")
+                // 50.85: a key, not a key glued to an English label and an Arabic clause. Dart received all
+                // three and had no way to word them, so an English screen showed an Arabic sentence. The
+                // label and the converter's own reason go to the log; the screen words the key.
+                android.util.Log.w(
+                    "FlutterFrontendActivity",
+                    "source format not converted: ${verdict.label} / ${converted.reason}"
+                )
+                error("SOURCE_FORMAT_NOT_CONVERTIBLE")
             }
             uri = FileProvider.getUriForFile(
                 applicationContext,
