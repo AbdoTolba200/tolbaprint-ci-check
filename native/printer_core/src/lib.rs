@@ -2406,10 +2406,10 @@ mod subnet_bridge_tests {
                 "endHost",
                 "interface",
                 "interfaceNetwork",
-                "sweepLeavesPartOfTheNetworkUnswept",
                 "prefix",
                 "source",
                 "startHost",
+                "sweepLeavesPartOfTheNetworkUnswept",
             ],
             "{v}"
         );
