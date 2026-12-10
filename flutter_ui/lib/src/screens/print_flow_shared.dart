@@ -116,6 +116,8 @@ const Map<String, Map<String, String>> _pfs = {
   'setupProtocolLegacy': {'ar': 'البروتوكول', 'en': 'Protocol'},
   'setupMediaTypeLegacy': {'ar': 'نوع الوسائط', 'en': 'Media type'},
   'setupScalingLegacy': {'ar': 'التحجيم', 'en': 'Scaling'},
+  'setupFinishing': {'ar': 'التشطيب', 'en': 'Finishing'},
+  'setupFinishingNone': {'ar': 'بدون', 'en': 'None'},
   // Confirm.
   'confirmEstimatedSheets': {
     'ar': 'الأوراق التقديرية',

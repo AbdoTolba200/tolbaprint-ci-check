@@ -122,6 +122,8 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
   String _duplexMode = '';
   String _protocol = '';
   String _scalingMode = '';
+  /// 34.11: the finishing the person chose, in the app's own vocabulary. Empty is nobody chose.
+  String _finishing = '';
   String _mediaType = '';
   // Spec 34.26: the margin the user asked for, null when they asked for none. Never defaulted to 0:
   // an empty margin and a requested zero are different requests, and only the user can make the second.
@@ -597,6 +599,10 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
     // user never chose to crop.
     _scalingMode =
         _scalingResolved(_scalingKeyword(draft['scalingMode']?.toString() ?? ''), setup.scalingModes);
+    // 34.11: the finishing the draft already holds. The printer's reported list decides what is
+    // offered; a name it did not report is kept as it stands rather than dropped, so a choice made
+    // against an older report is still shown as the choice it was.
+    _finishing = (draft['finishing']?.toString() ?? '').trim();
     // Only overwrite the field when the core's range actually changed — a
     // rebuild (bridge tick) mid-edit must never clobber what the user typed.
     if (setup.pageRange != _appliedRange) {
@@ -671,6 +677,71 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
               child: _SupportMark(label: pfs(l10n.localeName, 'setupOptionRequestHint'), warn: false),
             ),
           ],
+        ],
+      ),
+    );
+  }
+
+  /// The finishing control (34.11). Two answers from the printer, two readings:
+  /// - it reported finishings: a picker of exactly those, plus "بدون" first so a choice can be taken
+  ///   back. No finishing is hard-coded: whatever the host lists is offered.
+  /// - it reported none: no picker, a read-only line saying so, and nothing is sent. A hidden control
+  ///   would read as "this app has no finishing", which is not what the printer said.
+  Widget _finishingField(AppLocalizations l10n, PrintSetupVm setup) {
+    final options = setup.finishings;
+    final label = pfs(l10n.localeName, 'setupFinishing');
+    if (options.isEmpty) {
+      return Padding(
+        key: const ValueKey('setup-option-finishing-readonly'),
+        padding: const EdgeInsets.only(bottom: 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: const TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 4),
+            _SupportMark(label: pfs(l10n.localeName, 'setupValueNotReported'), warn: false),
+          ],
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          DropdownButtonFormField<String>(
+            // The key carries the payload signature and the preset epoch, like every other option
+            // field here: a refreshed setup (new lists, or a value the printer no longer reports)
+            // and an applied preset both rebuild the field with a fresh selection. A const key would
+            // leave the old selection showing, which is the quiet way a copied control goes wrong.
+            key: ValueKey('setup-option-finishing-$_setupSignature-$_presetEpoch'),
+            isExpanded: true,
+            initialValue: _finishing,
+            decoration: InputDecoration(labelText: label),
+            items: [
+              DropdownMenuItem(
+                value: '',
+                child: Text(pfs(l10n.localeName, 'setupFinishingNone')),
+              ),
+              for (final option in options)
+                DropdownMenuItem(
+                  value: option.id,
+                  child: Text(option.label),
+                ),
+              // A choice made against an older report is still the choice it was: it stays in the
+              // control as its own name rather than vanishing from the screen that set it.
+              if (_finishing.isNotEmpty && !options.any((o) => o.id == _finishing))
+                DropdownMenuItem(
+                  value: _finishing,
+                  child: Text(_finishing),
+                ),
+            ],
+            onChanged: (v) {
+              if (v == null) return;
+              setState(() => _finishing = v);
+              widget.bridge.updatePrintDraftValue('finishing', v);
+            },
+          ),
         ],
       ),
     );
@@ -1354,7 +1425,8 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                                   // nothing is invented; each state of the printer's answer reads differently
                                   // (see _scalingField).
                                   _scalingField(l10n, setup, support['scaling']),
-                                  // Row 19.14: what the printer itself reported as professional options (Advanced only).
+                                  _finishingField(l10n, setup),
+                            // Row 19.14: what the printer itself reported as professional options (Advanced only).
                                   if ((widget.bridge.selectedPrinterId ?? '').isNotEmpty)
                                     ProfessionalOptionsBlock(
                                       bridge: widget.bridge,

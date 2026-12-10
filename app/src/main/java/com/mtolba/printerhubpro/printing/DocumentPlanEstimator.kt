@@ -538,7 +538,7 @@ data class PrintPlan(
 private fun finishingText(name: String?): String {
     val trimmed = name?.trim().orEmpty()
     if (trimmed.isEmpty()) return "بدون"
-    return FINISHING_LABELS[trimmed.lowercase()] ?: trimmed
+    return PrintPlanBuilder.finishingLabel(trimmed)
 }
 
 /** The app's finishing names in the sheet's own words. Names come from the capability reader. */
@@ -622,6 +622,17 @@ object PrintPlanBuilder {
 
     /** The margin as a person reads it. Null is "not chosen", never "zero". */
     private fun marginText(marginMm: Int?): String = marginMm?.let { "$it مم" } ?: NOT_CHOSEN
+
+    /**
+     * 34.11: one finishing name in the sheet's own words. A name this table does not know comes back
+     * as it is - the caller decides whether to show it, and none of them may turn it into "بدون".
+     * The setup step uses this too, so the picker and the confirm row word a finishing the same way.
+     */
+    internal fun finishingLabel(name: String): String {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return ""
+        return FINISHING_LABELS[trimmed.lowercase()] ?: trimmed
+    }
 
     /**
      * The scaling mode in the user's words. The engine's names are the printer's own vocabulary

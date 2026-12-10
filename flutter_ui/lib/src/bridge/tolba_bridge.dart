@@ -2868,6 +2868,9 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     String? quality,
     required String colorMode,
     required String duplexMode,
+    /// 34.11: the finishing the person chose, in the app's own vocabulary. Null or empty is
+    /// "nobody chose one", and the host then sends no finishings attribute at all.
+    String? finishing,
     required String scalingMode,
     required String mediaType,
     required String pageRange,
@@ -2918,6 +2921,9 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
           'quality': quality.trim(),
         'colorMode': colorMode,
         'duplexMode': duplexMode,
+        // 34.11: absent when nothing was chosen, so the engine can tell "no finishing asked for"
+        // from "a finishing was named" - an empty string would be the second fact said badly.
+        if (finishing != null && finishing.trim().isNotEmpty) 'finishing': finishing.trim(),
         'scalingMode': scalingMode,
         'mediaType': mediaType,
         'pageRange': pageRange,

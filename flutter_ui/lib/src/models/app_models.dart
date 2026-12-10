@@ -1078,6 +1078,9 @@ class PrintSetupVm {
     required this.inputTrays,
     required this.orientations,
     required this.mediaTypes,
+    /// 34.11: the finishings this printer reported, as the sheet offers them. Empty means it
+    /// reported none, and the setup step then shows no finishing control at all.
+    this.finishings = const <OptionItemVm>[],
     this.scalingModes = const <String>[],
     this.pagesPerSheetModes = const <int>[],
     this.pagesPerSheetAvailability = '',
@@ -1115,6 +1118,9 @@ class PrintSetupVm {
   final List<OptionItemVm> inputTrays;
   final List<OptionItemVm> orientations;
   final List<OptionItemVm> mediaTypes;
+  /// 34.11: the finishings this printer reported ("staple", "punch", ...). Empty is a printer that
+  /// reported none, never "no finishing allowed".
+  final List<OptionItemVm> finishings;
   /// 6.20: the scaling modes this printer reported, in the engine's own vocabulary ("fit",
   /// "actual"). Empty means it reported none - the setup step then offers no picker at all.
   final List<String> scalingModes;
@@ -1171,6 +1177,7 @@ class PrintSetupVm {
       inputTrays: optionList(map['inputTrays']),
       orientations: optionList(map['orientations']),
       mediaTypes: optionList(map['mediaTypes']),
+      finishings: optionList(map['finishings']),
       scalingModes: ((map['scalingModes'] as List?) ?? const [])
           .map((e) => e.toString())
           .where((e) => e.isNotEmpty)

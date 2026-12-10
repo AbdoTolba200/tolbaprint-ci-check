@@ -4639,6 +4639,17 @@ class FlutterFrontendActivity : FlutterActivity() {
                 { it.label }
             ),
             "qualities" to enumOptions(capabilityState.qualities, { it.name }, { it.label }),
+            // 34.11: the finishings this printer reported, in the app's own vocabulary, so the setup
+            // step offers what the device said it can do. A printer that reported none gives an
+            // empty list, and the step then shows no finishing control.
+            "finishings" to com.mtolba.printerhubpro.printing.PrintDecisionInputs
+                .reportedFinishings(printer.capabilitiesJson)
+                .map { name ->
+                    mapOf(
+                        "id" to name,
+                        "label" to com.mtolba.printerhubpro.printing.PrintPlanBuilder.finishingLabel(name)
+                    )
+                },
             // 6.13-6.18: the choices are what this printer reported, and each one carries the
             // media-source keyword itself as its id, so the user's pick needs no translation later.
             // The automatic choice keeps the screen's own "AUTO" id: an empty id is what the

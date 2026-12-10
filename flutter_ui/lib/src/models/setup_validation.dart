@@ -55,7 +55,8 @@ const List<String> kSetupUncheckableFields = <String>[
   'scalingMode',
   'margins',
   'borderless',
-  'finishing',
+  // 34.11: 'finishing' left this list: the payload carries the value and the printer reports its
+  // own finishings, so it is checked below like every other reported list.
   'outputBin',
 ];
 
@@ -114,6 +115,7 @@ SetupValidationReport validateSetupDraft({
   check('duplexMode', setup?.duplexModes);
   check('orientation', setup?.orientations);
   check('mediaType', setup?.mediaTypes);
+  check('finishing', setup?.finishings);
 
   notChecked.addAll(kSetupUncheckableFields);
 
