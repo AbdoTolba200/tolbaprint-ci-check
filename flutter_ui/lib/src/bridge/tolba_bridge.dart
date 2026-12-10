@@ -1012,10 +1012,20 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     _scheduleNotify();
   }
 
+  /// Why the last [pickPrintSource] could not open the picker, or empty when it opened.
+  ///
+  /// The host answers a picker that will not open with a real reason (picker_unavailable,
+  /// picker_failed, pick_in_progress) and this used to be dropped on the floor: the screen showed a
+  /// tap that did nothing. Cancelling is not a failure and leaves this empty.
+  String _lastPickFailure = '';
+  String get lastPickFailure => _lastPickFailure;
+
   Future<bool> pickPrintSource() async {
+    _lastPickFailure = '';
     if (kIsWeb) {
       bootstrapMessage =
           'Document picker is available only in Android host mode.';
+      _lastPickFailure = bootstrapMessage;
       _scheduleNotify();
       return false;
     }
@@ -1031,6 +1041,10 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       return _preview.hasSource;
     } catch (e) {
       bootstrapMessage = 'Could not select the file: $e';
+      // The host's own sentence is the useful half: it says which of the three failures happened.
+      _lastPickFailure = e is PlatformException && (e.message ?? '').trim().isNotEmpty
+          ? e.message!.trim()
+          : bootstrapMessage;
       _scheduleNotify();
       return false;
     }

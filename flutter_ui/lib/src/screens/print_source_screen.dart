@@ -127,10 +127,20 @@ class _PrintSourceScreenState extends State<PrintSourceScreen> {
       if (!mounted) return;
       if (picked) {
         widget.setSection(_previewOrSetup);
+      } else {
+        // A picker that could not open is not the same as a pick that was cancelled: the host says
+        // which one it was, and this is the moment the person is trying to choose what to print, so
+        // silence here reads as a broken button.
+        final failure = widget.bridge.lastPickFailure;
+        if (failure.isNotEmpty) {
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+            content: Text('${pfs(AppLocalizations.of(context).localeName, 'sourcePickFailed')} $failure'),
+          ));
+        }
       }
     } catch (_) {
-      // pickPrintSource degrades to false internally; a watchdog trip or an
-      // unexpected error just means "nothing was picked" — button re-enables.
+      // A watchdog trip or an unexpected error still leaves the button re-enabled. The host's own
+      // failure path is the one that reports a reason, and it is handled above.
     } finally {
       if (mounted) setState(() => _picking = false);
     }

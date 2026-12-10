@@ -5,6 +5,17 @@ const Map<String, Map<String, String>> _pd = {
   'refresh': {'ar': 'تحديث الخطة', 'en': 'Refresh plan'},
   'printer': {'ar': 'الطابعة', 'en': 'Printer'},
   'tray': {'ar': 'الدرج', 'en': 'Tray'},
+  // The source this job asks the printer for. It is what the payload carries, so it is stated as a
+  // request, not as the engine's opinion.
+  'trayRequested': {'ar': 'الدرج المطلوب', 'en': 'Tray requested'},
+  // No source was chosen: the job sends no media-source attribute and the printer decides.
+  'trayAuto': {'ar': 'تلقائي (تختار الطابعة)', 'en': 'Automatic (the printer chooses)'},
+  // What the engine made of the trays it was told about. A reading, never the plan: with the
+  // automatic choice the app sends no source at all, so this is not the tray the job will use.
+  'trayEngineSuggests': {
+    'ar': 'اختيار المحرّك (لا يُرسل)',
+    'en': "Engine's pick (not sent)",
+  },
   'sides': {'ar': 'الوجهان', 'en': 'Sides'},
   'oneSided': {'ar': 'وجه واحد', 'en': 'One-sided'},
   'twoSided': {'ar': 'وجهان', 'en': 'Two-sided'},

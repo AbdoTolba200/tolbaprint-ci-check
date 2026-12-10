@@ -94,6 +94,12 @@ const Map<String, Map<String, String>> _pfs = {
     'ar': 'تلقائي',
     'en': 'Automatic',
   },
+  // A picker that would not open is a failure, and it used to be silent: the person tapped the
+  // button that chooses what to print and nothing happened at all.
+  'sourcePickFailed': {
+    'ar': 'تعذّر فتح مستعرض الملفات.',
+    'en': 'The file picker could not be opened.',
+  },
   'setupSectionBasics': {
     'ar': 'الإعدادات الأساسية',
     'en': 'Basic settings',

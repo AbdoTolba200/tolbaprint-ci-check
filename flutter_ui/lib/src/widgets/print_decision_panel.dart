@@ -5,9 +5,16 @@ import 'banner.dart';
 import 'print_decision_strings.dart';
 import 'bidi_text.dart';
 
-/// Read-only print plan: which printer and tray the engine would use, why,
-/// warnings with their source, and the other printers. It never switches
-/// printers: "Use this printer" is an explicit user tap that the screen handles.
+/// Read-only print plan: which printer the job goes to, the source it asks that printer for, why,
+/// warnings with their source, and the other printers. It never switches printers: "Use this
+/// printer" is an explicit user tap that the screen handles.
+///
+/// The tray line is the one fact this panel must not invent. The payload carries the source the user
+/// chose in setup, and the engine's own reading of the trays never reaches the printer: with the
+/// automatic choice the app sends no media-source attribute at all. The panel used to print the
+/// engine's tray as "Tray", so on the confirm screen the only tray named was the one the job would
+/// not use. [requestedTrayLabel] is the source the job asks for; the engine's reading is shown only
+/// when there is no such request, and then it says what it is.
 class PrintDecisionPanel extends StatefulWidget {
   const PrintDecisionPanel({
     super.key,
@@ -16,7 +23,15 @@ class PrintDecisionPanel extends StatefulWidget {
     required this.onUsePrinter,
     required this.onLoaded,
     this.showScores = false,
+    this.requestedTrayId = '',
+    this.requestedTrayLabel = '',
   });
+
+  /// The media-source keyword this job requests, empty when it requests none (the automatic choice).
+  final String requestedTrayId;
+
+  /// The same choice as the person reads it. Empty means no source was chosen.
+  final String requestedTrayLabel;
 
   /// Advanced mode: show the engine's score for each candidate, when it reported one.
   final bool showScores;
@@ -122,7 +137,31 @@ class _PrintDecisionPanelState extends State<PrintDecisionPanel> {
               ]
               else ...[
                 _row(context, t('printer'), d.chosenPrinterName.isEmpty ? d.chosenPrinterId : d.chosenPrinterName),
-                if (d.trayName.isNotEmpty) _row(context, t('tray'), d.trayName),
+                // The source the job asks for, or the automatic choice plus the engine's reading of
+                // the trays. Never both as "the tray": they are two different facts and only one of
+                // them is what the printer is asked for.
+                if (widget.requestedTrayLabel.isNotEmpty)
+                  _row(
+                    context,
+                    t('trayRequested'),
+                    widget.requestedTrayLabel,
+                    key: const ValueKey('decision-tray-requested'),
+                  )
+                else ...[
+                  _row(
+                    context,
+                    t('tray'),
+                    t('trayAuto'),
+                    key: const ValueKey('decision-tray-auto'),
+                  ),
+                  if (d.trayName.isNotEmpty)
+                    _row(
+                      context,
+                      t('trayEngineSuggests'),
+                      d.trayName,
+                      key: const ValueKey('decision-tray-engine'),
+                    ),
+                ],
                 if (duplexLabel(lang, d.duplexRaw) != null) _row(context, t('sides'), duplexLabel(lang, d.duplexRaw)!),
                 if (colourLabel(lang, d.colorRaw) != null) _row(context, t('colour'), colourLabel(lang, d.colorRaw)!),
                 if (d.chosenPrinterId != widget.selectedPrinterId) ...[
@@ -219,10 +258,15 @@ class _PrintDecisionPanelState extends State<PrintDecisionPanel> {
   bool _selectedEligible(PrintDecisionVm d) =>
       widget.selectedPrinterId.isNotEmpty && d.eligible.any((c) => c.printerId == widget.selectedPrinterId);
 
-  Widget _row(BuildContext context, String label, String value) => Padding(
+  Widget _row(BuildContext context, String label, String value, {Key? key}) => Padding(
+        key: key,
         padding: const EdgeInsets.only(top: 6),
         child: Row(children: [
-          Text('$label: ', style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.outline)),
+          // The label takes room and gives it back: a label that runs past the row is a broken line,
+          // and the tray lines are the longest in this panel.
+          Flexible(
+            child: Text('$label: ', style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.outline)),
+          ),
           Expanded(child: BidiText(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700))),
         ]),
       );

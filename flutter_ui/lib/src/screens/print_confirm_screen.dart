@@ -500,6 +500,17 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     return label;
   }
 
+  /// The source this job requests, as the person reads it, or empty when it requests none.
+  ///
+  /// The automatic choice is not a source: it is the absence of a request, and the payload then
+  /// carries no media-source attribute at all. Handing "AUTO" to the panel as if it were a tray would
+  /// put a name on screen for something the job never asks the printer for.
+  String _requestedTrayLabel(PrintSetupVm setup, Map<String, dynamic> draft) {
+    final id = _draftValue(draft, 'paperSource', 'AUTO').trim();
+    if (id.isEmpty || id.toUpperCase() == 'AUTO') return '';
+    return PrintReadiness.optionLabel(setup.inputTrays, id);
+  }
+
   /// [key]'s value, or the honest wording when nothing was reported.
   String _reportedText(Map<String, dynamic> draft, String key) {
     final value = _reportedValue(draft, key);
@@ -2009,6 +2020,12 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                     key: ValueKey('decision-${_signature()}'),
                     load: () => _loadDecision(setup, draft),
                     selectedPrinterId: printer?.id ?? '',
+                    // The source this job asks for. It is the one the payload carries, so the panel
+                    // states it instead of the engine's own reading of the trays, which never
+                    // reaches the printer. Automatic (or no draft value) passes empty, and the panel
+                    // then says so and labels the engine's reading as a suggestion.
+                    requestedTrayId: _draftValue(draft, 'paperSource', 'AUTO'),
+                    requestedTrayLabel: _requestedTrayLabel(setup, draft),
                     onUsePrinter: (id) {
                       widget.bridge.selectPrinter(id);
                       setState(() {});
