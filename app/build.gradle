@@ -97,6 +97,17 @@ android {
             // "Method e in android.util.Log not mocked" and took its test down with it. The default
             // returns stub values instead; it changes nothing in the app, only what a unit test sees.
             returnDefaultValues = true
+            all {
+                // CI builds the engine for the host JVM and exports HOST_ENGINE_LIB. A plain JUnit
+                // class finds it through System.loadLibrary, but Robolectric runs each class in a
+                // sandbox classloader whose findLibrary returns null, so those classes could never
+                // load it and every engine-backed assertion in them skipped. The absolute path lets
+                // RustNetBridge fall back to System.load, which bypasses that lookup.
+                def hostEngine = System.getenv('HOST_ENGINE_LIB')
+                if (hostEngine != null && !hostEngine.isEmpty()) {
+                    systemProperty 'tolba.printer_core.lib', "${hostEngine}/libprinter_core.so"
+                }
+            }
         }
     }
 }

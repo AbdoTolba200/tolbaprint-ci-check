@@ -506,7 +506,7 @@ jobs:
       # this step holds the number to account: engine-backed tests must run, and a skip is a failure
       # unless it is one of the known Robolectric classes below.
       #
-      # Why those seven: Robolectric runs a test class in its own sandbox classloader, whose findLibrary
+      # Why these: Robolectric runs a test class in its own sandbox classloader, whose findLibrary
       # returns null, so System.loadLibrary("printer_core") fails there even though the library is built
       # and on LD_LIBRARY_PATH for the plain JUnit classes in the same JVM. Passing -Djava.library.path
       # was considered and ruled out: the JVM never consults the path when findLibrary returns null, so
@@ -611,7 +611,10 @@ jobs:
               'ExportRedactionTest': 2,
               'Row3_2DiscoveryFeaturesTest': 2,
               'PrinterRepositoryOpsTest': 0,
-              'Row51_24CorrectionSurvivesReloadTest': 4,
+              // Row51_24CorrectionSurvivesReloadTest was recorded here at 4. It is not any more: the
+              // loader now reaches the host engine through the absolute path the unit-test task passes
+              // (tolba.printer_core.lib), so a Robolectric class is no longer cut off from it. It has
+              // to run, so it must not be tolerated here; a skip in it is a failure again.
               'FailedJobPrinterStateTest': 3,
               'PrinterPresetMarginsTest': 0,
               'SavePrinterClaimsClearTest': 2,

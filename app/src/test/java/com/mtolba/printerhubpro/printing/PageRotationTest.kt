@@ -148,7 +148,9 @@ class Row9_1PreviewRotationTest {
             val thrown = assertThrows(IllegalArgumentException::class.java) {
                 PageRotation.payloadDegrees(bad)
             }
-            assertTrue("$bad", thrown.message.orEmpty().contains("$bad"))
+            // 50.85: the message is a key rather than a sentence, and the screen words it. The refusal is
+            // what this witness is about, so it names the key instead of the number that was refused.
+            assertEquals("ROTATION_NOT_A_QUARTER_TURN", thrown.message)
         }
     }
 
