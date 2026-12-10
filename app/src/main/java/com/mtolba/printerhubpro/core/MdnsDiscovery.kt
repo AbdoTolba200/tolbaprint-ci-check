@@ -7,6 +7,7 @@ import android.net.nsd.NsdServiceInfo
 import com.mtolba.printerhubpro.model.PrinterDevice
 import com.mtolba.printerhubpro.nativecore.DiscoveryChannelUnavailable
 import com.mtolba.printerhubpro.nativecore.RustNetBridge
+import com.mtolba.printerhubpro.network.NetworkInterfaceFacts
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
@@ -52,6 +53,85 @@ object MdnsDiscovery {
     const val DEFAULT_TIMEOUT_MS = 4000
 
     /**
+     * The engine calls this file makes, behind one seam so a JVM test can see exactly what was
+     * asked of the engine without an Android context or a loaded library. Production uses
+     * [bridgeEngine]; nothing else does.
+     */
+    internal interface MdnsEngine {
+        fun plan(timeoutMs: Int): RustNetBridge.MdnsPlan
+        fun discover(
+            serviceTypes: List<String>,
+            timeoutMs: Int,
+            interfaceAddress: String
+        ): RustNetBridge.MdnsDiscoveryResult
+    }
+
+    private val bridgeEngine = object : MdnsEngine {
+        override fun plan(timeoutMs: Int): RustNetBridge.MdnsPlan = RustNetBridge.mdnsPlan(timeoutMs)
+        override fun discover(
+            serviceTypes: List<String>,
+            timeoutMs: Int,
+            interfaceAddress: String
+        ): RustNetBridge.MdnsDiscoveryResult =
+            RustNetBridge.mdnsDiscover(serviceTypes, timeoutMs, interfaceAddress)
+    }
+
+    /** What one pass of engine listens came back with, across every interface it was started on. */
+    internal data class ListenPass(
+        /** True when at least one interface listened: the pass ran, whatever it heard. */
+        val listened: Boolean,
+        /** True when every listen that ran was clean. */
+        val ok: Boolean,
+        /** Why the listens that failed failed, one line each. Empty when all were clean. */
+        val reason: String,
+        val services: List<RustNetBridge.MdnsServiceRecord>,
+        /** The interfaces the engine was actually started on, in the order tried. */
+        val interfaces: List<String>
+    )
+
+    /**
+     * One engine listen per interface.
+     *
+     * A listen joins the multicast group on one interface, and a phone can be on more than one
+     * network (Wi-Fi and a hotspot, Wi-Fi and a VPN). Passing no interface listens on whichever
+     * one the system picks, so on a phone with a VPN up the answers arrive from the tunnel, or
+     * from nowhere, and the run still reports itself clean. Each address here is one listener;
+     * a pass that heard on none of them is the only one that may fall back.
+     */
+    internal fun listenOnEachInterface(
+        engine: MdnsEngine,
+        addresses: List<String>,
+        serviceTypes: List<String>,
+        timeoutMs: Int
+    ): ListenPass {
+        val services = mutableListOf<RustNetBridge.MdnsServiceRecord>()
+        val reasons = mutableListOf<String>()
+        var listened = false
+        var clean = true
+        addresses.forEach { address ->
+            val result = engine.discover(serviceTypes, timeoutMs, address)
+            if (result.listened) {
+                listened = true
+                if (!result.ok) clean = false
+                if (!result.ok && result.reason.isNotBlank()) {
+                    reasons += "$address: ${result.reason}"
+                }
+                services += result.services
+            } else {
+                clean = false
+                reasons += "$address: ${result.reason.ifBlank { "the engine did not say why it could not listen" }}"
+            }
+        }
+        return ListenPass(
+            listened = listened,
+            ok = clean,
+            reason = reasons.joinToString("; "),
+            services = services,
+            interfaces = addresses
+        )
+    }
+
+    /**
      * Discover printers via mDNS. Never throws (except coroutine cancellation, which is
      * always rethrown); any failure logs to DiagnosticsEngine and yields an empty list.
      */
@@ -87,13 +167,26 @@ object MdnsDiscovery {
      * Android's and is taken here, around the engine's run, exactly as SsdpDiscovery does.
      */
     private suspend fun discoverInternal(context: Context, timeoutMs: Int, traceId: String): List<PrinterDevice> {
-        val plan = RustNetBridge.mdnsPlan(timeoutMs)
+        val plan = bridgeEngine.plan(timeoutMs)
+        val addresses = NetworkInterfaceFacts.listenAddresses(NetworkInterfaceFacts.read(context))
+        if (addresses.isEmpty()) {
+            // No interface to name: NsdManager is the only listener that can still run, and it
+            // picks its own interface. The log says which of the two happened.
+            DiagnosticsEngine.log(
+                traceId,
+                "mdns",
+                "No interface to listen on; using NsdManager",
+                emptyMap()
+            )
+            return discoverWithNsdManager(context, plan, traceId)
+        }
         val multicastLock = acquireMulticastLock(context)
         try {
-            val heard = RustNetBridge.mdnsDiscover(
+            val heard = listenOnEachInterface(
+                engine = bridgeEngine,
+                addresses = addresses,
                 serviceTypes = plan.serviceTypes,
-                timeoutMs = plan.discoveryWindowMs,
-                interfaceAddress = ""
+                timeoutMs = plan.discoveryWindowMs
             )
             if (heard.listened) {
                 DiagnosticsEngine.log(
@@ -101,6 +194,7 @@ object MdnsDiscovery {
                     "mdns",
                     "The engine listened for mDNS",
                     mapOf(
+                        "interfaces" to heard.interfaces.size.toString(),
                         "services" to heard.services.size.toString(),
                         "ok" to heard.ok.toString(),
                         "reason" to heard.reason
@@ -111,22 +205,28 @@ object MdnsDiscovery {
                 // merged type carries, so the record is handed over as what it is - the type and the
                 // pairs become the merged type's own fields, and the protocol flags stay false
                 // because nothing observed them.
-                return heard.services.map { record ->
-                    MdnsParsing.toPrinterDevice(
-                        RustNetBridge.MdnsService(
-                            serviceName = record.serviceName,
-                            hostAddress = record.hostAddress,
-                            port = record.port,
-                            serviceTypes = listOf(record.serviceType),
-                            txtRecords = record.txt.joinToString("\n") { (key, value) -> "$key=$value" }
+                // A printer on both networks answers on both listeners. One printer is one
+                // device, so the address and port decide identity here and the first answer wins.
+                val seen = mutableSetOf<String>()
+                return heard.services
+                    .filter { record -> seen.add("${record.hostAddress}|${record.port}") }
+                    .map { record ->
+                        MdnsParsing.toPrinterDevice(
+                            RustNetBridge.MdnsService(
+                                serviceName = record.serviceName,
+                                hostAddress = record.hostAddress,
+                                port = record.port,
+                                serviceTypes = listOf(record.serviceType),
+                                txtRecords = record.txt.joinToString("\n") { (key, value) -> "$key=$value" },
+                                interfaceAddress = record.interfaceAddress
+                            )
                         )
-                    )
-                }
+                    }
             }
             DiagnosticsEngine.log(
                 traceId,
                 "mdns",
-                "The engine could not listen; falling back to NsdManager",
+                "The engine could not listen on any interface; falling back to NsdManager",
                 mapOf("reason" to heard.reason)
             )
         } catch (error: CancellationException) {
@@ -339,7 +439,11 @@ object MdnsDiscovery {
         }
     }
 
-    /** Reads the platform's fields as they are and gives them to the engine; nothing is decided here. */
+    /**
+     * Reads the platform's fields as they are and gives them to the engine; nothing is decided
+     * here. NsdManager picks the interface itself and never says which, so the record carries no
+     * interface rather than a guessed one.
+     */
     private fun NsdServiceInfo.handToEngine(runId: Long) {
         val host = runCatching { host?.hostAddress }.getOrNull().orEmpty()
         val attributes = runCatching { attributes }.getOrElse { emptyMap() }
@@ -350,7 +454,8 @@ object MdnsDiscovery {
             serviceType = runCatching { serviceType }.getOrNull().orEmpty(),
             hostAddress = host,
             port = runCatching { port }.getOrDefault(0),
-            txt = attributes
+            txt = attributes,
+            interfaceAddress = ""
         )
     }
 }

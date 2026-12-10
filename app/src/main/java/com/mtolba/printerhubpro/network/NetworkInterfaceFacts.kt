@@ -82,6 +82,34 @@ object NetworkInterfaceFacts {
     }
 
     /**
+     * The addresses a listener can be started on, one per interface, in the order they are tried:
+     * the interface carrying the active network first, then the rest by name.
+     *
+     * A listener joins a multicast group on one interface, so a phone on two networks needs two
+     * listeners; the caller starts one per address here. Down interfaces and IPv6-only interfaces
+     * are left out: a down interface has nothing to hear, and this engine's records are IPv4.
+     */
+    fun listenAddresses(facts: List<InterfaceFact>): List<String> = facts
+        .asSequence()
+        .filter { it.isUp }
+        .sortedWith(compareByDescending<InterfaceFact> { it.isDefault }.thenBy { it.name })
+        .flatMap { it.addresses.asSequence() }
+        .map { it.address.trim() }
+        .filter { isIpv4Literal(it) }
+        .distinct()
+        .toList()
+
+    /** Four dotted octets, each 0..255. A scoped IPv6 host address ("fe80::1%wlan0") is not one. */
+    fun isIpv4Literal(value: String): Boolean {
+        val parts = value.split('.')
+        if (parts.size != 4) return false
+        return parts.all { part ->
+            part.isNotEmpty() && part.length <= 3 && part.all { it in '0'..'9' } &&
+                (part.toIntOrNull() ?: return false) in 0..255
+        }
+    }
+
+    /**
      * The wire shape the engine parses. `isDefault` is always written: it is required there, so an
      * omission would come back as a bad request instead of quietly meaning "no active interface".
      */

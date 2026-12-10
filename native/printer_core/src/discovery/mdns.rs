@@ -74,6 +74,10 @@ pub struct ResolvedService {
     pub host_address: String,
     pub port: i32,
     pub txt: Vec<(String, String)>,
+    /// The local address of the interface the answer arrived on, as the caller gave it. Empty
+    /// when the caller did not say; a phone can be on two networks at once, so a record that does
+    /// not say where it was heard cannot be told apart from one heard somewhere else.
+    pub interface_address: String,
 }
 
 /// Several resolved services with the same instance name, merged across service types.
@@ -84,6 +88,9 @@ pub struct MergedService {
     pub port: i32,
     pub service_types: Vec<String>,
     pub txt: Vec<(String, String)>,
+    /// The interface the merged record was heard on: the first entry that names one, so a record
+    /// merged from two interfaces still says where it was actually heard rather than nowhere.
+    pub interface_address: String,
 }
 
 /// What the merged record says, ready to be shown. Protocol support comes ONLY from which
@@ -106,6 +113,9 @@ pub struct Interpreted {
     pub txt_records: String,
     pub summary: String,
     pub device_kind: String,
+    /// The interface the record was heard on, passed through from the merge. Empty when no entry
+    /// named one, which the caller must read as "not reported", not as "the default interface".
+    pub interface_address: String,
 }
 
 /// Kotlin's `Char.isWhitespace`: Java whitespace plus every Unicode space separator.
@@ -272,6 +282,11 @@ pub fn merge_by_service_name(services: &[ResolvedService]) -> Vec<MergedService>
                 port: entries.iter().find(|e| e.port > 0).map(|e| e.port).unwrap_or(0),
                 service_types: types,
                 txt: attributes,
+                interface_address: entries
+                    .iter()
+                    .find(|e| !is_blank(&e.interface_address))
+                    .map(|e| e.interface_address.trim().to_string())
+                    .unwrap_or_default(),
             }
         })
         .collect();
@@ -316,6 +331,7 @@ pub fn interpret(merged: &MergedService) -> Interpreted {
         txt_records: txt_records_string(&merged.txt),
         summary: summary.to_string(),
         device_kind: if prints_documents { "Printer candidate" } else { "Scanner candidate" }.to_string(),
+        interface_address: merged.interface_address.clone(),
     }
 }
 
@@ -453,4 +469,52 @@ pub fn finish(id: i64) -> Vec<Interpreted> {
     let out = with_run(id, Vec::new(), |run| run.results());
     end(id);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn resolved(name: &str, service_type: &str, host: &str, port: i32, interface: &str) -> ResolvedService {
+        ResolvedService {
+            service_name: name.to_string(),
+            service_type: service_type.to_string(),
+            host_address: host.to_string(),
+            port,
+            txt: Vec::new(),
+            interface_address: interface.to_string(),
+        }
+    }
+
+    /// This file's first case. A phone on Wi-Fi and a hotspot can hear the same printer, and the
+    /// record has to say which interface it came from: two networks are two places to look, and a
+    /// result that names neither cannot be checked against the sweep that was run.
+    #[test]
+    fn a_merged_mdns_result_says_which_interface_it_came_from() {
+        let announced = vec![
+            resolved("Office", "_ipp._tcp.", "10.0.2.5", 631, "10.0.2.15"),
+            resolved("Office", "_printer._tcp.", "10.0.2.5", 515, "10.0.2.15"),
+        ];
+        let merged = merge_by_service_name(&announced);
+        assert_eq!(merged.len(), 1, "one instance name is one record");
+        assert_eq!(merged[0].interface_address, "10.0.2.15");
+
+        let shown = results(&announced);
+        assert_eq!(shown.len(), 1);
+        assert_eq!(
+            shown[0].interface_address, "10.0.2.15",
+            "what the caller shows must carry the interface, not only the merge"
+        );
+
+        // A record merged from an entry that named no interface still says where it was heard.
+        let mixed = vec![
+            resolved("Hall", "_ipp._tcp.", "10.0.2.6", 631, ""),
+            resolved("Hall", "_ipps._tcp.", "10.0.2.6", 631, "192.168.4.20"),
+        ];
+        assert_eq!(merge_by_service_name(&mixed)[0].interface_address, "192.168.4.20");
+
+        // Nothing named one: empty, which is "not reported" - never a guessed interface.
+        let silent = vec![resolved("Store", "_ipp._tcp.", "10.0.2.7", 631, "")];
+        assert_eq!(merge_by_service_name(&silent)[0].interface_address, "");
+    }
 }

@@ -1558,6 +1558,7 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
                     "hostAddress": service.host_address,
                     "port": service.port,
                     "txt": txt,
+                    "interfaceAddress": service.interface_address,
                 })
             })
             .collect();

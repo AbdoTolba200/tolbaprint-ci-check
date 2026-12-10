@@ -348,6 +348,16 @@ pub fn txt_pairs(strings: &[String]) -> Vec<(String, String)> {
 /// on the SRV's target gives the address. An instance with no SRV is not a service yet and is left
 /// out rather than reported with port 0.
 pub fn services_from_records(records: &[MdnRecord]) -> Vec<ResolvedService> {
+    services_from_records_on(records, "")
+}
+
+/// The same, with the local address of the interface the answers arrived on, so every record the
+/// run reports says where it was heard. `discover` passes the address it listened on; a caller
+/// with no interface to name passes "" and the record says nothing rather than guessing.
+pub fn services_from_records_on(
+    records: &[MdnRecord],
+    interface_address: &str,
+) -> Vec<ResolvedService> {
     let mut out: Vec<ResolvedService> = Vec::new();
     let mut seen: Vec<String> = Vec::new();
     for record in records {
@@ -407,6 +417,7 @@ pub fn services_from_records(records: &[MdnRecord]) -> Vec<ResolvedService> {
             host_address: address,
             port: i32::from(port),
             txt,
+            interface_address: interface_address.trim().to_string(),
         });
     }
     out
@@ -461,7 +472,7 @@ pub fn discover(service_types: &[String], timeout_ms: i32, interface_address: &s
             },
         }
     }
-    let services = services_from_records(&records);
+    let services = services_from_records_on(&records, interface_address);
     ListenOutcome {
         listened: true,
         ok: read_failure.is_empty(),
@@ -474,6 +485,26 @@ pub fn discover(service_types: &[String], timeout_ms: i32, interface_address: &s
 /// Binds 5353 with SO_REUSEADDR (and SO_REUSEPORT where the platform has it) and joins the mDNS
 /// group. The socket has to be created by hand: `UdpSocket::bind` cannot set a reuse flag before the
 /// bind, and without one a phone whose mDNS daemon already holds 5353 would refuse.
+/// The address the listener joins the mDNS group on.
+///
+/// A blank address is the caller saying "the interface the system picks", which is a choice this
+/// function passes on as UNSPECIFIED. Anything else must be the interface's own IPv4 address: an
+/// interface name, an IPv6 address or a typo used to become UNSPECIFIED as well, so the listener
+/// joined the group on the wrong network and the run still reported itself clean. That is the one
+/// answer a discovery pass must never give, so it is an error here instead.
+#[cfg_attr(not(unix), allow(dead_code))]
+fn listen_interface(interface_address: &str) -> Result<std::net::Ipv4Addr, String> {
+    let trimmed = interface_address.trim();
+    if trimmed.is_empty() {
+        return Ok(std::net::Ipv4Addr::UNSPECIFIED);
+    }
+    trimmed.parse::<std::net::Ipv4Addr>().map_err(|_| {
+        format!(
+            "The mDNS interface address {trimmed:?} is not an IPv4 address, so nothing listened on it and discovery did not run."
+        )
+    })
+}
+
 #[cfg(unix)]
 fn bind_multicast_socket(interface_address: &str) -> Result<UdpSocket, String> {
     use std::os::unix::io::FromRawFd;
@@ -550,13 +581,9 @@ fn bind_multicast_socket(interface_address: &str) -> Result<UdpSocket, String> {
         Ok(group) => group,
         Err(_) => return Err("The mDNS group address could not be parsed.".to_string()),
     };
-    let interface = if interface_address.trim().is_empty() {
-        std::net::Ipv4Addr::UNSPECIFIED
-    } else {
-        match interface_address.trim().parse::<std::net::Ipv4Addr>() {
-            Ok(address) => address,
-            Err(_) => std::net::Ipv4Addr::UNSPECIFIED,
-        }
+    let interface = match listen_interface(interface_address) {
+        Ok(address) => address,
+        Err(reason) => return Err(reason),
     };
     if let Err(error) = socket.join_multicast_v4(&group, &interface) {
         return Err(format!(
@@ -872,5 +899,32 @@ mod tests {
             data: RecordData::Pointer("Lonely._ipp._tcp.local".to_string()),
         }];
         assert!(services_from_records(&records).is_empty());
+    }
+
+    /// An address the listener cannot use must be reported, never turned into "listen on the
+    /// default": the second listens on a network the caller did not ask for and reads as a clean
+    /// run, which is the defect this case exists to keep out.
+    #[test]
+    fn an_interface_address_that_is_not_local_is_reported_rather_than_silently_ignored() {
+        for bad in ["wlan0", "fe80::1", "10.0.2", "10.0.2.15:5353", "10.0.2.256"] {
+            let error = listen_interface(bad)
+                .expect_err("an address that is not an IPv4 address must be reported");
+            assert!(
+                error.contains(bad),
+                "the reason must name the address it could not use, got {error:?}"
+            );
+        }
+        assert_eq!(
+            listen_interface("").expect("blank is the caller choosing the default"),
+            std::net::Ipv4Addr::UNSPECIFIED
+        );
+        assert_eq!(
+            listen_interface("   ").expect("blank is the caller choosing the default"),
+            std::net::Ipv4Addr::UNSPECIFIED
+        );
+        assert_eq!(
+            listen_interface(" 10.0.2.15 ").expect("a real address is used as given"),
+            std::net::Ipv4Addr::new(10, 0, 2, 15)
+        );
     }
 }

@@ -331,7 +331,9 @@ object RustNetBridge {
         val serviceType: String,
         val hostAddress: String,
         val port: Int,
-        val txt: List<Pair<String, String>>
+        val txt: List<Pair<String, String>>,
+        /** The interface the answer arrived on. Empty when the listener did not say. */
+        val interfaceAddress: String = ""
     )
 
     /**
@@ -1402,7 +1404,8 @@ object RustNetBridge {
                         serviceType = entry.optString("serviceType").trim(),
                         hostAddress = entry.optString("hostAddress").trim(),
                         port = entry.optInt("port", 0),
-                        txt = txt
+                        txt = txt,
+                        interfaceAddress = entry.optString("interfaceAddress").trim()
                     )
                 )
             }
@@ -3165,7 +3168,9 @@ object RustNetBridge {
         val endpointPath: String = "",
         val txtRecords: String = "",
         val summary: String = "",
-        val deviceKind: String = ""
+        val deviceKind: String = "",
+        /** The interface the answer arrived on, as the listener named it. Empty when unreported. */
+        val interfaceAddress: String = ""
     )
 
     /** Throws [DiscoveryChannelUnavailable] when the engine is not loaded or gave no plan. */
@@ -3332,13 +3337,17 @@ object RustNetBridge {
         return runCatching { nativeMdnsNextToResolve(runId).trim().toInt() }.getOrDefault(-1)
     }
 
-    /** Hands the engine one resolved service. [txt] keeps the platform's attribute order. */
-    fun mdnsResolved(runId: Long, serviceName: String, serviceType: String, hostAddress: String, port: Int, txt: List<Pair<String, String>>) {
+    /**
+     * Hands the engine one resolved service. [txt] keeps the platform's attribute order.
+     * [interfaceAddress] is the address of the interface the answer arrived on: a phone on two
+     * networks hears the same printer twice, and the record has to say where it was heard.
+     */
+    fun mdnsResolved(runId: Long, serviceName: String, serviceType: String, hostAddress: String, port: Int, txt: List<Pair<String, String>>, interfaceAddress: String) {
         if (!isRuntimeLoaded()) return
-        runCatching { nativeMdnsResolved(runId, mdnsResolvedJson(serviceName, serviceType, hostAddress, port, txt)) }
+        runCatching { nativeMdnsResolved(runId, mdnsResolvedJson(serviceName, serviceType, hostAddress, port, txt, interfaceAddress)) }
     }
 
-    internal fun mdnsResolvedJson(serviceName: String, serviceType: String, hostAddress: String, port: Int, txt: List<Pair<String, String>>): String {
+    internal fun mdnsResolvedJson(serviceName: String, serviceType: String, hostAddress: String, port: Int, txt: List<Pair<String, String>>, interfaceAddress: String): String {
         val pairs = JSONArray()
         txt.forEach { (key, value) -> pairs.put(JSONArray().put(key).put(value)) }
         return JSONObject()
@@ -3347,6 +3356,7 @@ object RustNetBridge {
             .put("hostAddress", hostAddress)
             .put("port", port)
             .put("txt", pairs)
+            .put("interfaceAddress", interfaceAddress)
             .toString()
     }
 
@@ -3374,7 +3384,8 @@ object RustNetBridge {
                 endpointPath = item.optString("endpointPath", ""),
                 txtRecords = item.optString("txtRecords", ""),
                 summary = item.optString("summary", ""),
-                deviceKind = item.optString("deviceKind", "")
+                deviceKind = item.optString("deviceKind", ""),
+                interfaceAddress = item.optString("interfaceAddress", "")
             )
         }
     }
