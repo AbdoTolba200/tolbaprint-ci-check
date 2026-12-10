@@ -131,10 +131,29 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
   final TextEditingController _pageRangeController = TextEditingController();
 
   @override
+  void initState() {
+    super.initState();
+    // One numeral format everywhere: the copies counter is the number a person actually turns up and
+    // down on this screen, so it follows the saved choice like every other count in the app instead
+    // of being the one place that always prints Western digits.
+    widget.bridge.numerals.addListener(_onNumeralsChanged);
+  }
+
+  void _onNumeralsChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
   void dispose() {
+    widget.bridge.numerals.removeListener(_onNumeralsChanged);
     _pageRangeController.dispose();
     super.dispose();
   }
+
+  /// The copies counter, in the app's saved numeral style. One is the number that stands for
+  /// "this printer cannot change copies", so it goes through the same style as any other count.
+  String _copiesText(Map<String, String> support) =>
+      widget.bridge.numeralText('${_isAvailable(support['copies']) ? _copies : 1}');
 
   /// Stable identity of the setup state this screen needs. Rebuilds with the
   /// same signature reuse the memoized future — no channel spam, no spinner
@@ -1101,10 +1120,11 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                                       padding: const EdgeInsets.symmetric(horizontal: 12),
                                       child: Semantics(
                                         label: l10n.localeName == 'ar' ? 'عدد النسخ' : 'Copies',
-                                        value: '${_isAvailable(support['copies']) ? _copies : 1}',
+                                        value: _copiesText(support),
                                         excludeSemantics: true,
                                         child: Text(
-                                          '${_isAvailable(support['copies']) ? _copies : 1}',
+                                          _copiesText(support),
+                                          key: const Key('setup-copies-value'),
                                           style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 20),
                                         ),
                                       ),

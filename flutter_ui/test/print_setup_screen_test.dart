@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tolbaprint_flutter_ui/l10n/app_localizations.dart';
 import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
+import 'package:tolbaprint_flutter_ui/src/models/numeral_style.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/capabilities_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/print_setup_screen.dart';
 
@@ -217,6 +218,56 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(CapabilitiesScreen), findsOneWidget,
         reason: 'the details button opens the full matrix, not a placeholder');
+
+    bridge.dispose();
+  });
+
+  testWidgets(
+      'the copies counter follows the saved numeral style, like the rest of the app',
+      (tester) async {
+    useTallViewport(tester);
+    // The host can send Hindi digits as the saved choice; every count in the app follows it.
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'getBootstrap':
+          return {
+            'printers': [printerMap()],
+            'jobs': const [],
+            'settings': const {},
+            'preview': previewPayload(),
+          };
+        case 'getPreviewState':
+          return previewPayload();
+        case 'getPrintSetupState':
+          return setupPayload()..['pagesPerSheetModes'] = [1, 2, 4];
+        case 'getPrinterCapabilities':
+          return capabilitiesPayload();
+        default:
+          return null;
+      }
+    });
+    final bridge = TolbaBridge();
+    await bridge.bootstrap();
+    bridge.selectPrinter('p1');
+    bridge.numerals.value = NumeralStyle.hindi;
+
+    await tester.pumpWidget(harness(bridge));
+    await tester.pumpAndSettle();
+
+    // One copy, in Hindi digits: the counter is a count like any other.
+    expect(
+      tester.widget<Text>(find.byKey(const Key('setup-copies-value'))).data,
+      '\u0661',
+    );
+
+    // A change while the screen is open redraws it: the choice is not baked in at first build.
+    bridge.numerals.value = NumeralStyle.western;
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.byKey(const Key('setup-copies-value'))).data,
+      '1',
+    );
 
     bridge.dispose();
   });
