@@ -30,6 +30,18 @@ bool sourceMayCarryPhoto(String source, {required bool hostVouches}) {
   return hostVouches;
 }
 
+/// The recorded check date, as epoch milliseconds, from the ISO date the host wrote down.
+///
+/// Zero means no date was recorded, and a catalogue picture with no date does not render. This reads the
+/// record and never invents one: there is deliberately no fallback to the current time, because a date
+/// stamped when the picture is drawn says nothing about when its source was checked.
+int checkedAtMillisFrom(Object? raw) {
+  final text = (raw ?? '').toString().trim();
+  if (text.isEmpty) return 0;
+  final parsed = DateTime.tryParse(text);
+  return parsed == null ? 0 : parsed.millisecondsSinceEpoch;
+}
+
 /// The URL a slot may load, or null.
 ///
 /// Three refusals: anything that is not https, a brand wordmark, and a source the app cannot back. A refused URL is

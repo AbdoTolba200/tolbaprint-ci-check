@@ -146,6 +146,15 @@ object PrinterVisualProfileBuilder {
                 labelEn = identitySentences?.second
             )
         )
+        // The same four provenance facts travel at the top level as well as inside "evidence", because the
+        // client reads the top-level keys: it draws what stands under the picture from them, and it refuses a
+        // picture whose source was never checked. Nested only, they reached no screen at all. The date is the
+        // one the source recorded - never this call's clock - and an empty string stays empty, so a client can
+        // tell "no date recorded" from a date.
+        for (provenanceKey in listOf("sourceTitle", "tiedBy", "checkedAt")) {
+            imageMap[provenanceKey] = image.evidence[provenanceKey]
+        }
+        imageMap["licenceName"] = image.evidence["licence"]
 
         val modelProfileMap = mapOf(
             "id" to (profile?.id ?: ""),

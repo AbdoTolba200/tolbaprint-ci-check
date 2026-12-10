@@ -23,6 +23,8 @@ void main() {
         'vendor': 'HP',
         'model': 'LaserJet Pro M404dn',
         'imageUrl': imageUrl,
+        // The date this catalogue source was checked. A literal, so a reader can see the claim.
+        'catalogResolvedAt': 1738368000000,
         'imageAssetKey': 'laser-office',
         'onlineState': 'ONLINE',
         'readinessState': 'READY',
@@ -96,6 +98,7 @@ void main() {
         'localPath': '',
         'remoteUrl': 'https://images.icecat.biz/img/brand/high/30_a1add69f66f34abba91b236beab13ff1.jpg',
         'source': 'official',
+        'checkedAt': '2025-02-01',
         'showImage': true,
         'placeholderLabelAr': 'لا توجد صورة موثّقة لهذا الطراز',
       }),
@@ -114,6 +117,7 @@ void main() {
         'localPath': '',
         'remoteUrl': 'https://images.icecat.biz/img/gallery/fe58ffa39e4ecadfa24b061adcce57d47d50a3ba.jpg',
         'source': 'official',
+        'checkedAt': '2025-02-01',
         'showImage': true,
       }),
     ));
@@ -133,6 +137,7 @@ void main() {
         'localPath': '/tmp/model.png',
         'remoteUrl': 'https://images.example/m404dn.png',
         'source': 'official',
+        'checkedAt': '2025-02-01',
         'showImage': false,
         'placeholderLabelEn': 'No verified photo of this model',
       }),
@@ -173,6 +178,7 @@ void main() {
       profile: profileWith({
         'remoteUrl': 'https://images.example/m404dn.png',
         'source': 'official',
+        'checkedAt': '2025-02-01',
         'showImage': true,
       }),
     ));
@@ -187,6 +193,7 @@ void main() {
       profile: profileWith({
         'localPath': path,
         'source': 'official',
+        'checkedAt': '2025-02-01',
         'showImage': true,
         'sourceTitle': 'Icecat open catalogue',
         'tiedBy': 'DCP-L2530DW',
@@ -220,6 +227,7 @@ void main() {
       profile: profileWith({
         'localPath': path,
         'source': 'official',
+        'checkedAt': '2025-02-01',
         'showImage': true,
         'checkedAt': '2026-12-09',
       }),
@@ -247,6 +255,7 @@ void main() {
       profile: profileWith({
         'localPath': path,
         'source': 'official',
+        'checkedAt': '2025-02-01',
         'showImage': true,
         'sourceTitle': 'Open Icecat',
         'licenceName': 'Open Content License 1.4',
@@ -270,6 +279,7 @@ void main() {
       profile: profileWith({
         'localPath': path,
         'source': 'official',
+        'checkedAt': '2025-02-01',
         'showImage': true,
         'checkedAt': '2026-01-04',
         'recordOld': true,
@@ -297,6 +307,7 @@ void main() {
       profile: profileWith({
         'localPath': path,
         'source': 'official',
+        'checkedAt': '2025-02-01',
         'showImage': true,
         'sourceTitle': 'Icecat open catalogue',
       }),
@@ -323,6 +334,7 @@ void main() {
       profile: profileWith({
         'remoteUrl': 'https://images.icecat.biz/img/gallery/x.jpg',
         'source': 'official',
+        'checkedAt': '2025-02-01',
         'showImage': true,
         'sourceTitle': 'Icecat open catalogue',
         'checkedAt': '2026-12-09',
@@ -354,7 +366,8 @@ void main() {
       profile: VisualProfileVm.fromMap({
         'ok': true,
         'printerId': 'p1',
-        'image': {'remoteUrl': 'https://images.example/x.png', 'source': 'official', 'showImage': false},
+        'image': {'remoteUrl': 'https://images.example/x.png', 'source': 'official',
+        'checkedAt': '2025-02-01', 'showImage': false},
         'components': [
           {
             'id': 'toner-black',
@@ -388,6 +401,7 @@ void main() {
       profile: profileWith({
         'localPath': '/nonexistent/never-decodes.png',
         'source': 'official',
+        'checkedAt': '2025-02-01',
         'showImage': true,
         'sourceTitle': 'Open Icecat',
       }),
@@ -411,6 +425,7 @@ void main() {
       profile: profileWith({
         'localPath': path,
         'source': 'official',
+        'checkedAt': '2025-02-01',
         'showImage': true,
         'sourceTitle': 'Open Icecat',
       }),

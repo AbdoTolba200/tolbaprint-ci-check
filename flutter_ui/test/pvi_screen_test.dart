@@ -80,6 +80,7 @@ void main() {
         'image': {
           'localPath': '',
           'remoteUrl': 'https://images.example/m404dn.png',
+          'checkedAt': '2025-02-01',
           'source': source,
           'matchConfidence': 0.92,
           'isVerifiedModel': false,

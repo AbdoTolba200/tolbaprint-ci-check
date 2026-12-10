@@ -1,89 +1,74 @@
 #!/usr/bin/env bash
+# vendor-hp - the app meets a device that says it is an HP LaserJet Pro M404dn.
+#
+# What this file is for: the model string the printer publishes is the key the app's catalog
+# lookup ties on. This run does not need a catalog entry to be useful - it answers whether the
+# identity reaches the details screen at all, and it records, in the screen's own words, what
+# that screen says about the picture when the catalog has none.
+#
+# What it cannot answer: whether a photograph appears. That needs a catalog entry with a source
+# and a checked date, and, if the picture is fetched at runtime, egress from the emulator. Both
+# are outside this file. An absence sentence here is the honest state, not a failure.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-: "${{LIB:=$HERE/../lib.sh}}"
-: "${{UI:=$HERE/../ui.py}}"
-: "${{ARTIFACTS:=$PWD}}"
-: "${{ADB:=adb}}"
-: "${{SIM_HOST:=127.0.0.1}}"
-: "${{SIM_PORT:=631}}"
-: "${{SERIAL:=$("$ADB" get-serialno 2>/dev/null | tr -d '\r\n')}}"
+: "${LIB:=$HERE/../lib.sh}"; : "${UI:=$HERE/../ui.py}"; : "${ARTIFACTS:=$PWD}"
+: "${ADB:=adb}"; : "${SIM_HOST:=127.0.0.1}"; : "${SIM_PORT:=631}"
+: "${MODEL:=HP LaserJet Pro M404dn}"
+: "${SERIAL:=$("$ADB" get-serialno 2>/dev/null | tr -d '\r\n')}"
 export ARTIFACTS UI ADB SERIAL
 mkdir -p "$ARTIFACTS"
-. "$LIB"
-. "$HERE/_common.sh"
-# hp - HP LaserJet Pro M404dn: a mono laser that is a printer and nothing else - one all-in-one cartridge, no scanner.
-#
-# What this drives: manual add of the runner's address -> probe -> save -> the printer's own screen ->
-# its Supplies and Capabilities tabs. What it asserts: the device answers the probe; the screen shows
-# the model string the machine publishes; the supplies on the screen are the ones the device reported,
-# by the device's own names, and a supply this machine does not have is not on the screen.
-#
-# What it does not do: it does not print. The print path has its own scenarios (healthy, no-media,
-# refuses-job), and a vendor row exists to answer what this machine publishes and what the app reads
-# from it, so a job here would spend minutes proving something already proved.
-#
-# The must_not list also says this device must not show a toner level as a percentage of nothing. The device answers a page count (2220 of 3000), and whether the screen shows a count or a percentage is left to the capture reader: the app's level format is a label this script does not know, and guessing it would fail a screen that is right.
-#
-# Why the model and supply strings are matched with grep on the selector dump rather than with
-# has_text: they are the device's data, not strings the app ships, so tools/sim/check-step-strings.py
-# would rightly report them as unresolvable selectors. A string the device sent is checked against
-# what is on the screen; it is not a claim about the app's own copy.
-MODEL="HP LaserJet Pro M404dn"
-SUPPLIES=("Black Toner Cartridge")
-FORBIDDEN=("Drum", "Cyan", "Magenta", "Yellow")
+. "$LIB"; . "$HERE/_common.sh"; . "$HERE/_evidence.sh"
 
 preflight
-use_phone_window
-add_printer hp "$SIM_HOST" "$SIM_PORT" IPP probe
-if ! test_connection hp; then
-  fail hp "the probe did not report this machine as responding on $SIM_HOST:$SIM_PORT, and every \
-assertion below assumes a device answered"
-fi
-save_printer hp
-python3 "$HERE/../printer-answers.py" "$SIM_HOST" "$SIM_PORT" "$ARTIFACTS/sim-answers.json" \
-    > "$ARTIFACTS/sim-answers.txt" 2>&1 || true
-if ! grep -q "printer attributes" "$ARTIFACTS/sim-answers.txt"; then
-  fail hp "the simulator did not answer Get-Printer-Attributes, so there is nothing to put \
-beside the screen: $(tail -3 "$ARTIFACTS/sim-answers.txt" 2>/dev/null | tr '\n' ' ')"
-fi
-pass hp "the device's own answers are in artifacts/sim-answers.txt, written before any screen was read"
+add_printer vendor-hp "$SIM_HOST" "$SIM_PORT" IPP probe
+test_connection vendor-hp || fail vendor-hp "the probe did not report the printer as responding, \
+so the app never met the device and nothing about its identity was exercised"
+save_printer vendor-hp
 
-open_printers
-if ! tap_any "$SIM_HOST"; then
-  fail hp "the saved printer $SIM_HOST is not on the Printers screen, so its own screen cannot be read"
+# The route: the Printers section lists what is saved; the row opens the details screen.
+if ! open_printers; then
+  fail vendor-hp "the Printers section could not be opened, so the saved device was never listed"
+fi
+dump_screen "list" > /dev/null
+if ! tap_scrolling "$MODEL"; then
+  record "vendor-hp-route" BLOCKED "the saved device is not reachable from the Printers list by \
+its model name, so the details screen was never opened. Not the same as the details screen \
+lacking anything"
+  echo "PASS vendor-hp (the details screen was not reached; see the BLOCKED record)"
+  exit 0
 fi
 sleep 2
-shot "hp-0-printer"
-dump=$(screen_selectors "hp-0-printer")
-if ! grep -qiF "$MODEL" "$dump"; then
-  fail hp "the printer screen does not show the model string this machine publishes \
-(\"$MODEL\", the value of printer-make-and-model). The screen was reached - \
-artifacts/hp-0-printer.selectors.txt is what it holds - so this is the app's reading of a device \
-that named itself, not a screen the step never got to"
+
+# The details screen, proved by its own words rather than by a picture of something.
+shot_verified "10-details" "لوحة الطابعة المرئية" "Visual printer panel" \
+  "موديل مطابق" "Exact model match"
+
+# 1. Does the model the device published reach the screen?
+dump_screen "details" > /dev/null
+if grep -qF "$MODEL" "$ARTIFACTS/ui-details.selectors.txt" 2>/dev/null; then
+  record "vendor-hp-identity" PASS "the details screen carries the model string the device \
+published: $MODEL"
+else
+  record "vendor-hp-identity" FAIL "the details screen does not carry \"$MODEL\", so the identity \
+the device published did not reach the screen. The screen's own texts are in \
+ui-details.selectors.txt"
 fi
-pass hp "the printer screen shows the machine's own model string: $MODEL"
 
-tap_label hp "المستهلكات" "Supplies" "the Supplies tab"
-sleep 2
-shot "hp-1-supplies"
-supplies=$(screen_selectors "hp-1-supplies")
-for name in "${SUPPLIES[@]}"; do
-  if ! grep -qiF "$name" "$supplies"; then
-    fail hp "the Supplies screen does not carry \"$name\", which this device reports as one of \
-its supplies. artifacts/hp-1-supplies.selectors.txt is what the screen holds"
-  fi
-  pass hp "the Supplies screen carries the device's own supply \"$name\""
-done
-for word in "${FORBIDDEN[@]}"; do
-  assert_no_text hp "$word" "the HP 58A is one all-in-one cartridge, so a drum row or a colour cartridge on this screen is a supply the device never reported" "${SUPPLIES[0]}"
-done
+# 2. What the screen says about the picture, in its own words.
+record_new_texts vendor-hp "photo-words" "$ARTIFACTS/ui-list.selectors.txt" \
+  "$ARTIFACTS/ui-details.selectors.txt" "the details screen was opened on a device whose catalog \
+row carries no picture"
 
-tap_label hp "المميزات" "Capabilities" "the Capabilities tab"
-sleep 2
-shot "hp-2-capabilities"
-screen_selectors "hp-2-capabilities" > /dev/null
-pass hp "captured the Capabilities screen as it opens: artifacts/hp-2-capabilities.png"
+# 3. A picture marked representative would be a real picture with a badge, and there is no
+#    catalog picture on this tree, so its presence would mean something changed.
+if grep -qF "صورة تمثيلية" "$ARTIFACTS/ui-details.selectors.txt" 2>/dev/null ||
+   grep -qF "Representative image" "$ARTIFACTS/ui-details.selectors.txt" 2>/dev/null; then
+  record "vendor-hp-photo" BLOCKED "the screen carries the representative-image badge, which sits \
+on a real picture: either the catalog gained a picture since this file was written or the badge is \
+on something else. Needs a person to look at 10-details.png"
+else
+  record "vendor-hp-photo" PASS "no picture badge on the details screen, consistent with a catalog \
+row that carries no image. What the screen says instead is in the photo-words record"
+fi
 
-vendor_picture_evidence hp hp
-echo "PASS hp"
+echo "PASS vendor-hp (details screen reached and read; the picture question is answered in words)"

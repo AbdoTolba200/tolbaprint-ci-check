@@ -326,9 +326,15 @@ def _vendor_checks(checker, run):
                   % ("colour" if profile["device"]["color_supported"] else "mono"),
                   response.get("color-supported") is profile["device"]["color_supported"],
                   str(response.get("color-supported")))
-    checker.check(key, "two-sided-long-edge is offered, as the sheet says",
-                  "two-sided-long-edge" in response.get_all("sides-supported"),
-                  str(response.get_all("sides-supported")))
+    # Derived from the profile, not asserted for every vendor machine. It used to require
+    # two-sided-long-edge from all five, which is true of four of them and false of the Epson
+    # EcoTank L3250: the check would have passed a device offering duplex it cannot do, and it
+    # failed the day a machine without a duplex unit was modelled honestly.
+    wanted_sides = list(profile["device"]["sides_supported"])
+    checker.check(key, "sides-supported is what this machine reports: %s"
+                  % ", ".join(wanted_sides),
+                  set(response.get_all("sides-supported")) == set(wanted_sides),
+                  "%s wanted %s" % (response.get_all("sides-supported"), wanted_sides))
     names = response.get_all("marker-names")
     wanted_names = [supply.description for supply in profile["device"]["supplies"]]
     checker.check(key, "the supplies are the ones this machine reports, by name",

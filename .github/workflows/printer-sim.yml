@@ -48,7 +48,7 @@ jobs:
           if [ -n "${{ github.event.inputs.scenarios }}" ]; then
             echo "scenarios=$(python3 -c "import json; print(json.dumps([s.strip() for s in '${{ github.event.inputs.scenarios }}'.split(',') if s.strip()]))")" >> "$GITHUB_OUTPUT"
           else
-            echo 'scenarios=["healthy","job","no-media","refuses-job","offline","self-signed-tls","out-of-range-values","answers-nothing","file-preview","print-options","queue-duplicate","recovery-after-kill","settings-export","language-locale"]' >> "$GITHUB_OUTPUT"
+            echo 'scenarios=["healthy","job","no-media","refuses-job","offline","self-signed-tls","out-of-range-values","answers-nothing","file-preview","print-options","queue-duplicate","recovery-after-kill","settings-export","language-locale","vendor-hp","vendor-epson"]' >> "$GITHUB_OUTPUT"
           fi
 
   wire:
@@ -345,6 +345,20 @@ jobs:
           echo "simulator scenario $SIM_SCENARIO is up; listening ports:${listening:- none, the scenario closes them on purpose}"
           ls -l "$GITHUB_WORKSPACE/sim-logs"
 
+      - name: Prove the runner can reach the vendors the app fetches from
+        # The app's photo path fetches a picture from the vendor's own domain at runtime
+        # (core/OnlinePrinterIdentityResolver.kt). If this runner has no egress, a capture with no
+        # photograph proves nothing about the app: the honest result is "catalogue unreachable".
+        # This step separates that from "the app cannot get a picture", so nobody has to argue it
+        # from memory later. A runner with no egress prints no-answer, and that is the finding, not
+        # a failure: the job must not stop, because the rest of the run is still worth having.
+        continue-on-error: true
+        run: |
+          for url in https://www.hp.com/ https://www.epson.com/; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "$url" || echo "no-answer")
+            echo "$url -> $code"
+          done
+
       - name: Run the app against the scenario
         # No `|| true`. A placeholder steps file fails this job on purpose: an unwritten
         # flow must never be reported as a green one.
@@ -408,6 +422,22 @@ jobs:
             sleep 1
             tail -80 artifacts/logcat-stream.txt > artifacts/logcat-stream-tail.txt 2>/dev/null || true
             exit $drive_rc
+
+      - name: Record what the app's photo resolver said
+        if: always()
+        run: |
+          out="$GITHUB_WORKSPACE/sim-logs/resolver.log"
+          mkdir -p "$(dirname "$out")"
+          adb logcat -d -v threadtime 2>/dev/null \
+            | grep -iE "OnlinePrinterIdentityResolver|showablePrinterPhotoUrl|printer photo|imageHint" \
+            > "$out" || true
+          if [ -s "$out" ]; then
+            echo "resolver said:"
+            head -40 "$out"
+          else
+            echo "the app logged nothing from its photo resolver on this run"
+            echo "(that is a finding about the app's path, not a rig fault, when the step above reached the vendor)"
+          fi
 
       - name: Show the end of the logcat stream
         if: always()

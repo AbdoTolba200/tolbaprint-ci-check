@@ -823,10 +823,10 @@ class _PviCanvas extends StatelessWidget {
         remoteUrl: profile.image?.remoteUrl,
         source: profile.image?.source ?? 'none',
         hostVouches: _hostVouches,
-        // Zero on purpose: the profile's picture is bundled with the app, so it has no check date to
-        // carry. A bundled local file still renders (the local branch returns before the URL rules);
-        // a remote URL reached through this path has no recorded date and does not, which is the rule.
-        checkedAtMs: 0,
+        // The date the host recorded for this picture's source, read from the payload's own provenance.
+        // No fallback to now: a payload that carries a picture with a source and no date is exactly the
+        // record the rule refuses, and that refusal is the answer, not a gap to fill in here.
+        checkedAtMs: checkedAtMillisFrom(profile.image?.checkedAt),
       );
 
   /// Positioned markers ride only on images that can carry them honestly: the

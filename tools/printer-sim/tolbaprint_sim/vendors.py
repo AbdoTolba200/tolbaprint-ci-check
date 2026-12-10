@@ -193,69 +193,91 @@ _profile(
 )
 
 # ---------------------------------------------------------------------------
-# Epson WorkForce Pro WF-4830 - colour inkjet multifunction, ink as a percentage
+# Epson EcoTank L3250 - colour inkjet 3-in-1 with refillable ink tanks
 # ---------------------------------------------------------------------------
+# Chosen because the app's shipped catalog carries this model, so the identity this device
+# publishes is a key a catalog row can actually tie to. Every value below is from Epson's own
+# documents for this machine, not carried over from another Epson profile: the profile this
+# replaces described a WorkForce Pro WF-4830, which is a different printer (cartridges rather
+# than tanks, automatic duplex, two trays, fax) and which the catalog does not name at all.
 _profile(
     key="epson",
     vendor="Epson",
-    model="Epson WorkForce Pro WF-4830",
+    model="Epson EcoTank L3250",
     kind="mfp",
     body=(18, 49, 79),
     panel=(238, 238, 240),
     accent=(0, 160, 80),
     sources=[
-        "Epson WorkForce Pro WF-4830 product page: 25 black / 12 colour ISO ppm, "
-        "auto 2-sided print, copy, scan and fax, 250-sheet trays x2, Apple AirPrint "
-        "and Mopria Print Service, DURABrite Ultra pigment inks, 4 cartridges "
-        "(black, cyan, magenta, yellow)",
-        "Epson support FAQ for C11CJ05201: ink cartridges 822 / 822XL, maintenance "
-        "box T6715",
+        "Epson EcoTank L3250/L3251 User's Guide, cpd60185 (files.support.epson.com): paper "
+        "sizes A4, A6, Letter, Legal, Executive, 8.5x13, Mexico-Oficio, Oficio 9, 4x6, 5x7, "
+        "8x10, 3.5x5, Half Letter and user-defined; plain paper 64-90 g/m2; plain paper "
+        "loading capacity 100 sheets at A4/Letter/Executive/Half Letter/A6 and one sheet at "
+        "Legal and the long-edge sizes; four ink tanks (cyan, magenta, yellow, black); "
+        "flatbed scanner glass; Hi-Speed USB; Wi-Fi 802.11 b/g/n on 2.4 GHz and Wi-Fi Direct",
+        "Epson L3250 brochure, revised February 2025 (mediaserver.goepson.com): maximum "
+        "resolution 5760 x 1440 dpi; draft text up to 33.0 ppm mono / 15.0 ppm colour; "
+        "ISO 24734 up to 10.0 ipm mono / 5.0 ipm colour; input up to 100 sheets of plain "
+        "paper at 80 g/m2, output up to 30 sheets; optical scan resolution 1200 x 2400 dpi; "
+        "network Wi-Fi and Wi-Fi Direct",
     ],
     unverified=[
-        "the printer-resolution values a driverless client is offered on this model; "
-        "300 and 600 dpi are what this profile reports, while the marketing maximum "
-        "(4800 x 2400 dpi) is not a driverless setting",
+        "the printer-resolution values a driverless client is offered on this model: 300 and "
+        "600 dpi are what this profile reports, while the brochure's 5760 x 1440 dpi is a "
+        "marketing maximum and not a driverless setting",
+        "whether the firmware reports the draft figure (33 / 15 ppm) or the ISO figure "
+        "(10 / 5 ipm) in its own pages-per-minute attribute; this profile reports the draft "
+        "figure because that is what the brochure leads with",
         "the marker description text the firmware uses for each ink colour",
         "the exact printer-make-and-model string the firmware sends",
+        "whether the device advertises any double-sided capability at all: the guide "
+        "describes manual two-sided printing only, so this profile offers one-sided and "
+        "nothing else",
     ],
     device=dict(
-        name="Epson WorkForce Pro WF-4830",
-        make_model="Epson WorkForce Pro WF-4830",
-        serial="SIM-EPSON-WF4830-0001",
+        name="Epson EcoTank L3250",
+        make_model="Epson EcoTank L3250",
+        serial="SIM-EPSON-L3250-0001",
         location="Test bench",
-        info="Epson WorkForce Pro WF-4830",
-        media_supported=[A4, A5, LETTER, LEGAL, PHOTO4X6],
+        info="Epson EcoTank L3250",
+        media_supported=[A4, LETTER, LEGAL, PHOTO4X6],
         media_ready=[A4],
         media_default=A4,
         media_types=["stationery", "photographic"],
-        sides_supported=["one-sided", "two-sided-long-edge"],
+        # Manual two-sided only: the guide's double-sided table is for turning the sheet by
+        # hand, and this model has no automatic duplex unit.
+        sides_supported=["one-sided"],
         color_supported=True,
         formats_supported=FORMATS,
         resolutions=[(300, 300), (600, 600)],
         supplies=[
-            Supply("Black Ink Cartridge", "inkCartridge", level=68, max_capacity=100,
+            Supply("Black Ink Tank", "inkCartridge", level=68, max_capacity=100,
                    unit="percent"),
-            Supply("Cyan Ink Cartridge", "inkCartridge", level=54, max_capacity=100,
+            Supply("Cyan Ink Tank", "inkCartridge", level=54, max_capacity=100,
                    unit="percent"),
-            Supply("Magenta Ink Cartridge", "inkCartridge", level=61, max_capacity=100,
+            Supply("Magenta Ink Tank", "inkCartridge", level=61, max_capacity=100,
                    unit="percent"),
-            Supply("Yellow Ink Cartridge", "inkCartridge", level=47, max_capacity=100,
+            Supply("Yellow Ink Tank", "inkCartridge", level=47, max_capacity=100,
                    unit="percent"),
         ],
-        trays=_tray(A4, level=250, capacity=250),
-        pages_per_minute=25,
-        pages_per_minute_color=12,
+        trays=_tray(A4, level=100, capacity=100),
+        pages_per_minute=33,
+        pages_per_minute_color=15,
         printer_icons=[ICON_PATH],
         printer_more_info="/",
     ),
     expected=[
-        "Four ink supplies are reported, one per colour, and the device says it "
-        "prints colour.",
+        "Four ink supplies are reported, one per colour, and the device says it prints colour.",
+        "The device reports one-sided only: this model has no automatic duplex, so an app "
+        "that offers two-sided printing here is offering something the printer cannot do.",
         "A 4x6 photo size is among the media it reports.",
+        "One tray, 100 sheets of plain paper.",
     ],
     must_not=[
         "must not report ink as a page count",
         "must not hide the colour capability",
+        "must not offer automatic two-sided printing",
+        "must not invent a second tray or a fax capability",
     ],
 )
 

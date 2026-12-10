@@ -36,6 +36,7 @@ Map<String, dynamic> _profile(bool hasImage) => {
           ? {
               'localPath': '',
               'remoteUrl': 'https://images.example/m404dn.png',
+              'checkedAt': '2025-02-01',
               'source': 'official',
               'matchConfidence': 0.92,
               'isVerifiedModel': true,
