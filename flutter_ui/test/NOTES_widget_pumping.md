@@ -1,5 +1,29 @@
 # Pumping widget tests in this tree
 
+## The bridge rule
+
+**A test that calls `bootstrap()` or `trackHeldJob()` disposes the bridge in its own body, not in a
+teardown.**
+
+The test binding checks for pending timers at the end of the test body, before `addTearDown` and
+`tearDown` callbacks run. A bridge disposed in a teardown is therefore still holding its ticker when
+that check fires, and the failure names a pending timer rather than the thing the test was about.
+This bit three separate tests in one night, each time because the dispose was in a teardown.
+
+```dart
+final bridge = TolbaBridge();
+await bridge.bootstrap();
+try {
+  // ... the test, including its assertions ...
+} finally {
+  bridge.dispose();          // in the body, before the binding's check
+}
+```
+
+`TolbaBridge.dispose()` cancels the ticker, the hold ticker and the event subscription, so one call
+is the whole release. If a screen is still mounted on the bridge, pump it away first
+(`await tester.pumpWidget(const SizedBox())`), then dispose.
+
 Read this before writing a widget test that asserts on a screen's contents.
 
 `StaggeredEntrance` schedules entrance timers for the widgets it wraps: up to a 300 ms stagger

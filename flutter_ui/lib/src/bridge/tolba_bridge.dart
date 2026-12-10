@@ -44,6 +44,14 @@ import '../models/print_decision.dart';
 import '../models/scan_outcome.dart';
 import '../models/undo_hold.dart';
 
+/// The Dart side of the app's one channel to the host.
+///
+/// **Tests: a test that calls [bootstrap] or [trackHeldJob] disposes the bridge in its own body, not
+/// in a teardown.** The test binding checks for pending timers at the end of the body, before
+/// teardowns run, so a bridge released in `addTearDown` is still holding its ticker when that check
+/// fires and the failure names a timer instead of the thing under test. [dispose] cancels the ticker,
+/// the hold ticker and the event subscription, so one call is the whole release. See
+/// `test/NOTES_widget_pumping.md`.
 class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   static const _channel =
       MethodChannel('com.mtolba.printerhubpro/flutter_bridge');
