@@ -74,6 +74,29 @@ data class LaunchRequest(
         }
 
         /**
+         * 50.56: what a fresh launch reads. A recreate - rotation, a theme change, the system rebuilding
+         * the activity - carries the same intent again, and reading it again would reopen a screen the
+         * user has already left. So a launch that is not fresh asks for nothing.
+         *
+         * Plain values rather than an [Intent], like [read], so the cold-start rule is a JVM test.
+         */
+        fun onColdStart(
+            savedStatePresent: Boolean,
+            action: String?,
+            dataUri: String?,
+            openSection: String?,
+        ): LaunchRequest? =
+            if (savedStatePresent) null else read(action, dataUri, openSection).takeIf { !it.asksForNothing }
+
+        /**
+         * 50.56: what a door pressed while the app is already open reads. There is no fresh/recreate
+         * question here - the intent just arrived - so it is always read, and it is read once because
+         * the caller clears it when it is delivered.
+         */
+        fun onNewIntent(action: String?, dataUri: String?, openSection: String?): LaunchRequest? =
+            read(action, dataUri, openSection).takeIf { !it.asksForNothing }
+
+        /**
          * `tolbaprint://printer?ip=..&name=..&channel=..&endpoint=..&source=..`, from a deep link or an
          * NFC tag. Parsed by hand rather than with android.net.Uri so the same code runs in a JVM test;
          * values are percent-decoded, because a printer's own name may hold spaces and Arabic.

@@ -307,11 +307,12 @@ class FlutterFrontendActivity : FlutterActivity() {
         // re-announce a link the user already saw. The pending value is one-shot anyway.
         if (savedInstanceState == null) pendingSharedLink = extractSharedLink(intent)
         // 50.51: same one-shot rule as the share above - only a fresh launch reads what the door asked for.
-        pendingLaunch = if (savedInstanceState == null) {
-            com.mtolba.printerhubpro.core.LaunchRequest.from(intent)
-        } else {
-            null
-        }
+        pendingLaunch = com.mtolba.printerhubpro.core.LaunchRequest.onColdStart(
+            savedStatePresent = savedInstanceState != null,
+            action = intent?.action,
+            dataUri = intent?.data?.toString(),
+            openSection = intent?.getStringExtra(com.mtolba.printerhubpro.core.OpenSection.EXTRA),
+        )
         pendingLaunch?.taggedPrinter?.let { tag -> saveTaggedPrinter(tag) }
         // Not at launch. A permission prompt on a cold start has no context: the user has not asked
         // for anything yet, so "don't allow" is the reasonable answer and notifications are then off
@@ -349,7 +350,11 @@ class FlutterFrontendActivity : FlutterActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         // 50.51: a door pressed while the app is open. Delivered now if Dart is listening, kept for onListen if not.
-        pendingLaunch = com.mtolba.printerhubpro.core.LaunchRequest.from(intent)
+        pendingLaunch = com.mtolba.printerhubpro.core.LaunchRequest.onNewIntent(
+            action = intent.action,
+            dataUri = intent.data?.toString(),
+            openSection = intent.getStringExtra(com.mtolba.printerhubpro.core.OpenSection.EXTRA),
+        )
         pendingLaunch?.taggedPrinter?.let { tag -> saveTaggedPrinter(tag) }
         flushPendingLaunch()
         pendingExternalUris = extractExternalUris(intent)
