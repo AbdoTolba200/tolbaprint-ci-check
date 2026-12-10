@@ -83,6 +83,10 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
   final GlobalKey<ScaffoldMessengerState> _messengerKey =
       GlobalKey<ScaffoldMessengerState>();
   AppSection _section = AppSection.dashboard;
+  /// The section a launch door asked for while onboarding was in the way. Onboarding replaces
+  /// [_section] with the first-run landing when it finishes, and the intent that named the door is
+  /// gone by then, so the request is kept here until onboarding ends. Null when no door is waiting.
+  AppSection? _doorSection;
   /// One-shot: the next document step takes the last-document action once, because a launcher
   /// shortcut asked for it. Read and cleared by the screen that owns that action.
   bool _autoUseLastPending = false;
@@ -107,7 +111,14 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
     if (request == null || !mounted) return;
     _bridge.launchRequest.value = null;
     final AppSection? landing = _applyLaunch(request);
-    if (landing != null) setState(() => _section = landing);
+    if (landing == null) return;
+    setState(() {
+      _section = landing;
+      // Onboarding covers the shell, so a door that arrives now would be replaced by the first-run
+      // landing when onboarding finishes. Keep it until then. A door can also arrive before bootstrap
+      // has decided whether onboarding runs at all, which is why !_ready counts as waiting.
+      if (_showOnboarding || !_ready) _doorSection = landing;
+    });
   }
 
   /// Applies one launch and answers where it lands, or null when it asks for nothing the shell has.
@@ -210,6 +221,11 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
       // whether it works. The preview wins; onboarding waits for a session that is not a share,
       // and hasSeenOnboarding is left alone so it still runs next time.
       _showOnboarding = !hasSeenOnboarding && pendingSharedFile.value == null;
+      if (!_showOnboarding) {
+        _doorSection = null;
+      } else if (launchedSection != null) {
+        _doorSection = launchedSection;
+      }
       _ready = true;
       // A document shared from another Android app is already prepared by
       // the native bridge; land directly in the real preview step after the
@@ -235,10 +251,15 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
     if (!mounted) return;
     setState(() {
       _showOnboarding = false;
-      _section = sectionAfterOnboarding(
-        hasSource: _bridge.preview.hasSource,
-        hasPrinter: _bridge.printers.isNotEmpty,
-      );
+      // A door that was waiting outranks the first-run landing: the user asked for that screen before
+      // onboarding appeared, and 50.51 already ranks a door above the default landing everywhere else.
+      final AppSection? door = _doorSection;
+      _doorSection = null;
+      _section = door ??
+          sectionAfterOnboarding(
+            hasSource: _bridge.preview.hasSource,
+            hasPrinter: _bridge.printers.isNotEmpty,
+          );
     });
   }
 
