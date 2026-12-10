@@ -133,10 +133,13 @@ fun ScanScreen(
     fun buildSettings(quick: Boolean): AppSettings {
         return settings.copy(
             defaultSubnet = subnet.value,
-            scanStart = if (quick) 1 else (start.value.toIntOrNull() ?: 1),
-            // .255 is the broadcast address and the engine refuses an out-of-range host instead of clamping it,
-            // so the bound is sent as it is: 254, the last usable host of the /24.
-            scanEnd = if (quick) 254 else (end.value.toIntOrNull() ?: 254).coerceAtMost(254),
+            scanStart = if (quick) 1 else ScanRangeInput.value(start.value) ?: 1,
+            // .255 is the broadcast address and the engine refuses an out-of-range host instead of clamping
+            // it, so this screen refuses too: [ScanRangeInput] words the reason under the field and the
+            // buttons that would sweep it are disabled while it stands. Nothing typed is ever narrowed to
+            // a different range here - a typed 300 used to become a sweep to 254 without a word.
+            scanEnd = if (quick) ScanRangeInput.DEFAULT_SCAN_END
+            else ScanRangeInput.value(end.value) ?: ScanRangeInput.DEFAULT_SCAN_END,
             timeoutMs = timeout.value.toIntOrNull() ?: 350,
             lanDiscoveryEnabled = lanDiscovery.value,
             mdnsEnabled = mdns.value,
@@ -211,6 +214,7 @@ fun ScanScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
                 Button(
                     onClick = { onPrepareEnvironment(buildSettings(false)) },
+                    enabled = ScanRangeInput.rangeError(start.value, end.value) == null,
                     modifier = Modifier.weight(1f),
                     shape = MaterialTheme.shapes.medium
                 ) { Text(stringResource(R.string.discover_prepare_env)) }
@@ -258,6 +262,10 @@ fun ScanScreen(
                         start.value, 
                         { start.value = it }, 
                         label = { Text(stringResource(R.string.discover_range_start)) }, 
+                        isError = ScanRangeInput.startError(start.value) != null,
+                        supportingText = {
+                            ScanRangeInput.startError(start.value)?.let { Text(it) }
+                        },
                         modifier = Modifier.weight(1f),
                         shape = MaterialTheme.shapes.medium
                     )
@@ -265,8 +273,19 @@ fun ScanScreen(
                         end.value, 
                         { end.value = it }, 
                         label = { Text(stringResource(R.string.discover_range_end)) }, 
+                        isError = ScanRangeInput.error(end.value) != null,
+                        supportingText = {
+                            ScanRangeInput.error(end.value)?.let { Text(it) }
+                        },
                         modifier = Modifier.weight(1f),
                         shape = MaterialTheme.shapes.medium
+                    )
+                }
+                ScanRangeInput.errorPair(start.value, end.value)?.let {
+                    Text(
+                        it,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
                     )
                 }
                 OutlinedTextField(
@@ -360,6 +379,7 @@ fun ScanScreen(
                         onSaveSettings(updated)
                         requestScan(updated)
                     }, 
+                    enabled = ScanRangeInput.rangeError(start.value, end.value) == null,
                     modifier = Modifier.fillMaxWidth().height(56.dp),
                     shape = MaterialTheme.shapes.large,
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary, contentColor = MaterialTheme.colorScheme.onTertiary)
