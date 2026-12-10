@@ -243,7 +243,14 @@ data class InkLevels(
 )
 
 data class AppSettings(
+    /** The boolean mirror every reader uses: true only when [themeMode] is dark. */
     val darkMode: Boolean = false,
+    /**
+     * Row 50.79: the theme the user chose - [ThemeModeSetting.LIGHT], [ThemeModeSetting.DARK] or
+     * [ThemeModeSetting.SYSTEM]. Blank means "stored before this existed": the choice is then read from
+     * [darkMode], so a file or a backup written earlier keeps meaning what it meant.
+     */
+    val themeMode: String = "",
     /**
      * Blank means "derive it from the network the phone is on" (nativeChooseSubnet). It used to be
      * "192.168.1", which made every fresh install sweep a network it was not on.

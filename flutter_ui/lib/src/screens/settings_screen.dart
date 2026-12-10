@@ -935,6 +935,13 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
               label: l10n.settingsThemeDark,
               icon: Icons.dark_mode_rounded,
             ),
+            // Row 50.79: the third choice the store could not hold. It is stored as the mode now, so
+            // choosing it survives the next launch instead of reading back as light.
+            PillSelectorItem(
+              value: ThemeMode.system,
+              label: l10n.settingsThemeAuto,
+              icon: Icons.brightness_auto_rounded,
+            ),
           ],
           value: settings.themeMode,
           onSelected: (mode) => widget.bridge.updateThemeMode(mode),

@@ -174,7 +174,9 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: |
             adb install -r app/build/outputs/apk/debug/app-x86_64-debug.apk
+            bash tools/sim/row51-62-class-load.sh || touch app/build/outputs/row51-62-probe-failed
             ./gradlew :app:connectedDebugAndroidTest --console=plain --no-daemon
+            test ! -f app/build/outputs/row51-62-probe-failed
 
       # Per class, so a red names Row38_18TrayConstraintsTest rather than only the job.
       - name: Per-class results
@@ -267,6 +269,7 @@ jobs:
         with:
           name: instrumented-results
           path: |
+            app/build/outputs/row51-62/**
             app/build/outputs/androidTest-results/**
             app/build/reports/androidTests/**
           if-no-files-found: warn

@@ -1393,7 +1393,8 @@ class AppSettingsVm {
   final int? localWebServicePort;
   final bool? localWebServicePairingRequired;
 
-  /// [previous] carries the last in-memory settings so an absent
+
+/// [previous] carries the last in-memory settings so an absent
   /// `languageCode`/`webService` key NEVER resets them: a stored language keeps winning, whatever
   /// the phone says later. With no previous value the code stays empty, and app.dart's
   /// resolveAppLocale takes the phone's language, falling back to Arabic last.
@@ -1401,7 +1402,7 @@ class AppSettingsVm {
     final languageRaw = map['languageCode']?.toString() ?? '';
     final webRaw = map['webService'];
     return AppSettingsVm(
-      themeMode: map['darkMode'] == true ? ThemeMode.dark : ThemeMode.light,
+      themeMode: themeModeFromStoredSettings(map),
       simpleMode: true,
       // Nothing stored stays nothing stored: an empty code lets app.dart take the phone's own
       // language and fall back to Arabic only when the app does not speak it. Filling in 'ar' here
@@ -2222,4 +2223,19 @@ int? _copiesBound(dynamic raw) {
   final v = raw is num ? raw.toInt() : int.tryParse('${raw ?? ''}');
   if (v == null || v < 1) return null;
   return v;
+}
+
+/// Row 50.79: the theme the host stored, read as the choice it is.
+///
+/// `themeMode` carries the choice itself - 'light', 'dark' or 'system'. A host that predates the third
+/// value sends only `darkMode`, and that boolean is then the only evidence of the choice, so it is read
+/// rather than guessed. A value this build does not know reads as light, the same fallback the host
+/// applies when it stores one.
+ThemeMode themeModeFromStoredSettings(Map<dynamic, dynamic> map) {
+  final raw = map['themeMode']?.toString().trim().toLowerCase() ?? '';
+  if (raw == 'system') return ThemeMode.system;
+  if (raw == 'dark') return ThemeMode.dark;
+  if (raw == 'light') return ThemeMode.light;
+  if (raw.isNotEmpty) return ThemeMode.light;
+  return map['darkMode'] == true ? ThemeMode.dark : ThemeMode.light;
 }

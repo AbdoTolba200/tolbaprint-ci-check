@@ -92,7 +92,9 @@ class TextPagePreviewTest {
         assertFalse(layout.ok)
         assertEquals(0, layout.pageCount)
         assertTrue(layout.pages.isEmpty())
-        assertTrue(layout.reason, layout.reason.startsWith("تعذّرت قراءة الملف:"))
+        // 50.85's ninth site: the reason is the extractor's code now, not an Arabic sentence, so a
+        // screen can word it. The sentence that used to be here is on the log line beside it.
+        assertEquals(ExtractFailureCodes.SOURCE_UNREADABLE, layout.reason)
     }
 
     @Test

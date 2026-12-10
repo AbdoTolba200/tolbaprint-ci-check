@@ -847,6 +847,22 @@ jobs:
       # why it also fails on a reason argument that is not a literal or a named forward. Since 50.95 it
       # also reads a `require(...) { "KEY" }` precondition message in the preset store, so a sentence
       # written back into that message fails here instead of reaching a screen that cannot word it.
+      #
+      # Scope, so a green here is not read as guarding the whole app. It reads twelve files under
+      # app/src/main - the validators, the preset store, the print-flow classes, the document adapter,
+      # the dispatcher, the page geometry and the two activities. The rest of app/src/main is not read,
+      # and not because it is clean: 110 files there carry Arabic, 1726 lines, most of it legitimate UI
+      # copy in the Compose shell. A rule that failed on Arabic there would red on copy that is correct
+      # where it lives, and it could not tell a refusal from a label. Bringing the rest in needs the
+      # shell question settled first, and until then this is a named gap.
+      #
+      # What it cannot see, so no green is read as more than it is: a sentence passed as a variable
+      # (`error(msg)`, the sentence built somewhere else), a toast() string, and any Compose label. At
+      # an `error(...)` position the whole argument list is read, so a `?: "sentence"` fallback and a
+      # sentence nested in a template (`error("KEY: ${"..."}")`) are seen; at `require`/`check` and a
+      # state field the message is read as a bare literal, so a template there is not. English text at
+      # a message position is deliberately not a failure: the bridge's `error("printerId is required")`
+      # checks are assertions about a caller's bug.
       - name: Every refusal key has Arabic and English wording
         run: |
           echo "This job proves every refusal key the host can emit has an ar and an en entry in flutter_ui/lib/src/models/refusal_vocabulary.dart."

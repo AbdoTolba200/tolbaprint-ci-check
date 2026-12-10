@@ -38,6 +38,7 @@ class SettingsStoreExportExhaustivenessTest {
     /** Safe to leave the device in an export, with the reason it is safe. */
     private val safe: Map<String, String> = mapOf(
         "darkMode" to "a UI theme choice",
+        "themeMode" to "the same UI theme choice as the mode itself: one of three fixed words, light, dark or system, checked by ThemeModeSetting.normalized before it is stored",
         "numeralStyle" to "the saved numeral choice, a short style name checked by NumeralStyle.parse before it is stored; no user text",
         "defaultSubnet" to "a subnet the user typed, a configuration value and not a credential",
         "scanStart" to "the start of a port range the scan walks",

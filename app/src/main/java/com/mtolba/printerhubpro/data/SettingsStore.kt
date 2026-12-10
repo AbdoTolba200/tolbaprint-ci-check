@@ -110,6 +110,8 @@ class SettingsStore(private val context: Context) {
      */
     internal object Keys {
         val darkMode = booleanPreferencesKey("darkMode")
+        /** Row 50.79: the choice itself, so "follow the system" survives a restart. */
+        val themeMode = stringPreferencesKey("themeMode")
         val defaultSubnet = stringPreferencesKey("defaultSubnet")
         val scanStart = intPreferencesKey("scanStart")
         val scanEnd = intPreferencesKey("scanEnd")
@@ -304,6 +306,7 @@ class SettingsStore(private val context: Context) {
 
     private fun applySettings(prefs: androidx.datastore.preferences.core.MutablePreferences, settings: AppSettings) {
         prefs[Keys.darkMode] = settings.darkMode
+        prefs[Keys.themeMode] = settings.themeMode
         prefs[Keys.defaultSubnet] = settings.defaultSubnet
         prefs[Keys.scanStart] = settings.scanStart
         prefs[Keys.scanEnd] = settings.scanEnd
@@ -364,6 +367,7 @@ class SettingsStore(private val context: Context) {
     private fun Preferences.toSettings(): AppSettings {
         return AppSettings(
             darkMode = this[Keys.darkMode] ?: false,
+            themeMode = ThemeModeSetting.stored(this[Keys.themeMode], this[Keys.darkMode] ?: false),
             // Blank, not "192.168.1": an unset subnet is derived from the live network by the engine.
             defaultSubnet = this[Keys.defaultSubnet] ?: "",
             scanStart = repairedScanStart(this[Keys.scanStart]),

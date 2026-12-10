@@ -268,6 +268,84 @@ const Map<String, Map<String, String>> kRefusalWording = {
     'ar': 'بعض أذونات الاكتشاف ما زالت مرفوضة.',
     'en': 'Some discovery permissions are still denied.',
   },
+  // 50.85's ninth site: the extractor's own failure codes. They travelled beside its Arabic log
+  // sentence and no screen could word them; the adapter now carries the code, not the sentence.
+  'EMPTY_FILE': {
+    'ar': 'الملف فارغ.',
+    'en': 'The file is empty.',
+  },
+  'DOCX_CONTAINER_UNREADABLE': {
+    'ar': 'تعذّر فتح ملف Word.',
+    'en': 'The Word file could not be opened.',
+  },
+  'DOCX_NO_DOCUMENT_XML': {
+    'ar': 'ملف Word هذا لا يحتوي على مستند.',
+    'en': 'This Word file holds no document.',
+  },
+  'DOCX_BODY_UNREADABLE': {
+    'ar': 'تعذّرت قراءة محتوى ملف Word.',
+    'en': 'The content of the Word file could not be read.',
+  },
+  'DOCX_NO_PRINTABLE_TEXT': {
+    'ar': 'لا يوجد نص قابل للطباعة في ملف Word.',
+    'en': 'There is no printable text in the Word file.',
+  },
+  'WORD_TEXT_UNREADABLE': {
+    'ar': 'نص هذا الملف من نوع Word غير مدعوم.',
+    'en': 'This Word file is a kind whose text the app does not read.',
+  },
+  'SHEET_NO_TEXT': {
+    'ar': 'لا يوجد نص في هذا الجدول.',
+    'en': 'There is no text in this sheet.',
+  },
+  'SLIDES_NO_TEXT': {
+    'ar': 'لا يوجد نص في هذا العرض.',
+    'en': 'There is no text in this deck.',
+  },
+  'OPENDOCUMENT_NO_TEXT': {
+    'ar': 'لا يوجد نص في هذا المستند.',
+    'en': 'There is no text in this document.',
+  },
+  'EPUB_NO_TEXT': {
+    'ar': 'لا يوجد نص مقروء في هذا الكتاب.',
+    'en': 'There is no readable text in this book.',
+  },
+  'RTF_NO_TEXT': {
+    'ar': 'لا يوجد نص في هذا الملف.',
+    'en': 'There is no text in this file.',
+  },
+  'PAGE_NO_TEXT': {
+    'ar': 'لا يوجد نص في هذه الصفحة.',
+    'en': 'There is no text on this page.',
+  },
+  'SVG_NO_TEXT': {
+    'ar': 'لا يوجد نص في هذا الرسم.',
+    'en': 'There is no text in this drawing.',
+  },
+  'ARCHIVE_EMPTY': {
+    'ar': 'هذا الملف المضغوط فارغ.',
+    'en': 'This archive is empty.',
+  },
+  'NO_PRINTABLE_TEXT': {
+    'ar': 'لا يوجد نص قابل للطباعة في هذا الملف.',
+    'en': 'There is no printable text in this file.',
+  },
+  'PDF_TEXT_UNAVAILABLE': {
+    'ar': 'لا يمكن قراءة نص هذا الـ PDF على هذا الجهاز.',
+    'en': 'The text of this PDF cannot be read on this device.',
+  },
+  'IMAGE_TEXT_UNAVAILABLE': {
+    'ar': 'لا يمكن قراءة نص هذه الصورة على هذا الجهاز.',
+    'en': 'The text of this image cannot be read on this device.',
+  },
+  'SOURCE_UNREADABLE': {
+    'ar': 'تعذّر فتح ملف المصدر.',
+    'en': 'The source file could not be opened.',
+  },
+  'SOURCE_TOO_LARGE_FOR_TEXT': {
+    'ar': 'الملف أكبر من أن يُقرأ نصه على هذا الجهاز.',
+    'en': 'The file is too large to read its text on this device.',
+  },
   // The bridge already sent these eight as keys, and the table had no words for any of them, so a
   // person saw the fallback line instead. Same class, same patch.
   'PRINTER_NOT_FOUND': {

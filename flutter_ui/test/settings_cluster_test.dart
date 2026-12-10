@@ -270,14 +270,22 @@ Finder cardThatEnters(WidgetTester tester) {
       expect(bridge.settings.themeMode, ThemeMode.light);
       expect(calls['saveAppSettings']!['darkMode'], false);
 
-      // The Automatic pill is gone. This test used to tap it and then record, in its own words, that
-      // a relaunch could not restore "system" from the backend's darkMode boolean and came back
-      // light - a control that could not keep the choice it offered. The appearance control now
-      // offers exactly the two states the host can store, and no third.
+      // Row 50.79: the Automatic pill is back, and it can keep what it offers now. It was removed
+      // when the theme was one boolean, because a relaunch could not restore "system" and came back
+      // light - a control that could not keep the choice it offered. The host stores the mode itself
+      // now, so the control and the store agree again.
       final appearance =
           tester.widget<PillSelector<ThemeMode>>(find.byType(PillSelector<ThemeMode>));
-      expect(appearance.items.map((i) => i.value), [ThemeMode.light, ThemeMode.dark]);
-      expect(find.text('تلقائي'), findsNothing);
+      expect(
+        appearance.items.map((i) => i.value),
+        [ThemeMode.light, ThemeMode.dark, ThemeMode.system],
+      );
+      expect(find.text('تلقائي'), findsOneWidget);
+
+      await tester.tap(find.text('تلقائي'));
+      await tester.pump(const Duration(milliseconds: 800));
+      expect(bridge.settings.themeMode, ThemeMode.system);
+      expect(calls['saveAppSettings']!['themeMode'], 'system');
 
       bridge.dispose();
     });

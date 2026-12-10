@@ -1515,6 +1515,8 @@ class FlutterFrontendActivity : FlutterActivity() {
                 val ippAllowSelfSignedTls = call.argument<Boolean>("ippAllowSelfSignedTls")
                 val eventNotificationsEnabled = call.argument<Boolean>("eventNotificationsEnabled")
                 val darkMode = call.argument<Boolean>("darkMode")
+                // Row 50.79: the theme as a choice, not only as a boolean. Absent means "not sent".
+                val themeMode = call.argument<String>("themeMode")
                 val snmpEnabled = call.argument<Boolean>("snmpEnabled")
                 val snmpCommunity = call.argument<String>("snmpCommunity")
                 val lanDiscoveryEnabled = call.argument<Boolean>("lanDiscoveryEnabled")
@@ -1558,7 +1560,12 @@ class FlutterFrontendActivity : FlutterActivity() {
                     ippJobPollingEnabled = ippJobPollingEnabled ?: current.ippJobPollingEnabled,
                     ippAllowSelfSignedTls = ippAllowSelfSignedTls ?: current.ippAllowSelfSignedTls,
                     eventNotificationsEnabled = eventNotificationsEnabled ?: current.eventNotificationsEnabled,
-                    darkMode = darkMode ?: current.darkMode,
+                    darkMode = themeMode?.let {
+                        com.mtolba.printerhubpro.data.ThemeModeSetting.isDark(it)
+                    } ?: darkMode ?: current.darkMode,
+                    themeMode = themeMode?.let {
+                        com.mtolba.printerhubpro.data.ThemeModeSetting.normalized(it)
+                    } ?: current.themeMode,
                     snmpEnabled = snmpEnabled ?: current.snmpEnabled,
                     snmpCommunity = snmpCommunity?.ifBlank { current.snmpCommunity } ?: current.snmpCommunity,
                     lanDiscoveryEnabled = lanDiscoveryEnabled ?: current.lanDiscoveryEnabled,
@@ -4249,14 +4256,20 @@ class FlutterFrontendActivity : FlutterActivity() {
         return try {
             val copied = contentResolver.openInputStream(uri)?.use { input ->
                 copy.outputStream().use { output -> input.copyTo(output) }
-            } ?: return failed("تعذّرت قراءة الملف: لا يمكن فتح المصدر.")
+            } ?: return failed(
+                com.mtolba.printerhubpro.printing.ExtractFailureCodes.SOURCE_UNREADABLE
+            )
             if (copied > TEXT_PREVIEW_MAX_BYTES) {
-                failed("الملف أكبر من ${TEXT_PREVIEW_MAX_BYTES / (1024 * 1024)} ميغابايت، ولا يمكن قراءة نصه على الهاتف.")
+                failed(com.mtolba.printerhubpro.printing.ExtractFailureCodes.SOURCE_TOO_LARGE_FOR_TEXT)
             } else {
                 com.mtolba.printerhubpro.printing.TolbaPrintDocumentAdapter(copy, meta.displayName).previewLayout()
             }
         } catch (error: Exception) {
-            failed("تعذّرت قراءة الملف: ${error.message ?: error.javaClass.simpleName}")
+            android.util.Log.w(
+                "FlutterFrontendActivity",
+                "text preview failed: ${error.message ?: error.javaClass.simpleName}"
+            )
+            failed(com.mtolba.printerhubpro.printing.ExtractFailureCodes.SOURCE_UNREADABLE)
         } finally {
             copy.delete()
         }

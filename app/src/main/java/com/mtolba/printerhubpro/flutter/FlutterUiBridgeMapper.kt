@@ -359,6 +359,7 @@ object FlutterUiBridgeMapper {
 
     private fun settingsSnapshotBase(settings: AppSettings): Map<String, Any?> = mapOf(
         "darkMode" to settings.darkMode,
+        "themeMode" to settings.themeMode,
         "defaultSubnet" to settings.defaultSubnet,
         "scanStart" to settings.scanStart,
         "scanEnd" to settings.scanEnd,

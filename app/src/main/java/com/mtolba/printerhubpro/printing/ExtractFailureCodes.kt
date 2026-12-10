@@ -76,6 +76,12 @@ object ExtractFailureCodes {
     /** A picture - an image, HEIC or TIFF: there is no text in it for this app to read. */
     const val IMAGE_TEXT_UNAVAILABLE = "IMAGE_TEXT_UNAVAILABLE"
 
+    /** The source could not be opened at all, before any format reader saw it. */
+    const val SOURCE_UNREADABLE = "SOURCE_UNREADABLE"
+
+    /** The source is over the cap this app reads text from, so its text was never attempted. */
+    const val SOURCE_TOO_LARGE_FOR_TEXT = "SOURCE_TOO_LARGE_FOR_TEXT"
+
     /**
      * Every code above. A test reads this set, so a new failure cannot be added without a code and a
      * sentence for it, and the screen cannot be handed a code this table never learned.
@@ -97,6 +103,8 @@ object ExtractFailureCodes {
         ARCHIVE_EMPTY,
         NO_PRINTABLE_TEXT,
         PDF_TEXT_UNAVAILABLE,
-        IMAGE_TEXT_UNAVAILABLE
+        IMAGE_TEXT_UNAVAILABLE,
+        SOURCE_UNREADABLE,
+        SOURCE_TOO_LARGE_FOR_TEXT
     )
 }

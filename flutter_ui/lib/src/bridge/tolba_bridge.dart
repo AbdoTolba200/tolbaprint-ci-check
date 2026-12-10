@@ -4747,10 +4747,12 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   void updateThemeMode(ThemeMode mode) {
     _settings = _settings.copyWith(themeMode: mode);
     _scheduleNotify();
-    // Persist the theme as the backend darkMode boolean (system falls back to light
-    // on next launch — the backend stores a boolean, not a tri-state).
-    saveAppSettings({'darkMode': mode == ThemeMode.dark})
-        .catchError((Object _) {});
+    // Row 50.79: the choice itself is what persists, so "follow the system" survives a restart. The
+    // boolean goes with it because a host that predates the third value reads only that.
+    saveAppSettings({
+      'themeMode': mode.name,
+      'darkMode': mode == ThemeMode.dark,
+    }).catchError((Object _) {});
   }
 
   void updateSimpleMode(bool value) {

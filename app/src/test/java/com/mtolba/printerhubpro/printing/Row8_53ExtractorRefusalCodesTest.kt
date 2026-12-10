@@ -118,7 +118,10 @@ class Row8_53ExtractorRefusalCodesTest {
             ExtractFailureCodes.ARCHIVE_EMPTY,
             ExtractFailureCodes.NO_PRINTABLE_TEXT,
             ExtractFailureCodes.PDF_TEXT_UNAVAILABLE,
-            ExtractFailureCodes.IMAGE_TEXT_UNAVAILABLE
+            ExtractFailureCodes.IMAGE_TEXT_UNAVAILABLE,
+            // 50.85's ninth site: the adapter's own two failures, which used to be Arabic sentences only.
+            ExtractFailureCodes.SOURCE_UNREADABLE,
+            ExtractFailureCodes.SOURCE_TOO_LARGE_FOR_TEXT
         ).forEach { assertTrue("$it is not in ExtractFailureCodes.all", it in ExtractFailureCodes.all) }
     }
 

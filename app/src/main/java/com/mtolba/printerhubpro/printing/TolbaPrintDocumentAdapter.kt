@@ -269,7 +269,9 @@ class TolbaPrintDocumentAdapter(
         cancellationSignal: CancellationSignal
     ): Array<PageRange> {
         val extracted = extractSourceText()
-        if (!extracted.ok) error(extracted.reason.ifBlank { "لا يوجد نص قابل للطباعة في هذا الملف." })
+        // The extractor carries a code beside its log sentence, and the code is what a screen can word.
+        // 50.85's ninth site: the message was a variable that could only ever be the Arabic sentence.
+        if (!extracted.ok) error(extracted.reasonCode.ifBlank { ExtractFailureCodes.NO_PRINTABLE_TEXT })
         return writeTextPages(extracted.text, requestedRanges, destination, cancellationSignal)
     }
 
@@ -279,7 +281,8 @@ class TolbaPrintDocumentAdapter(
                 ok = false,
                 text = "",
                 blocks = 0,
-                reason = "الملف أكبر من ${MAX_EXTRACTION_BYTES / (1024 * 1024)} ميغابايت، ولا يمكن قراءة نصه على الهاتف."
+                reason = "الملف أكبر من ${MAX_EXTRACTION_BYTES / (1024 * 1024)} ميغابايت، ولا يمكن قراءة نصه على الهاتف.",
+                reasonCode = ExtractFailureCodes.SOURCE_TOO_LARGE_FOR_TEXT
             )
         }
         val bytes = runCatching { file.readBytes() }.getOrElse { error ->
@@ -287,7 +290,8 @@ class TolbaPrintDocumentAdapter(
                 ok = false,
                 text = "",
                 blocks = 0,
-                reason = "تعذّرت قراءة الملف: ${error.message ?: error.javaClass.simpleName}"
+                reason = "تعذّرت قراءة الملف: ${error.message ?: error.javaClass.simpleName}",
+                reasonCode = ExtractFailureCodes.SOURCE_UNREADABLE
             )
         }
         return DocumentTextExtractor.extract(sourcePlan.kind, bytes)
@@ -344,12 +348,15 @@ class TolbaPrintDocumentAdapter(
         if (isPdfSource() || isImageSource()) return PreviewLayout.failed(PreviewLayout.NOT_A_TEXT_ROUTE)
         val text = if (isTextSource()) {
             runCatching { decodeTextFile(file) }.getOrElse {
-                return PreviewLayout.failed("تعذّرت قراءة الملف: ${it.message ?: it.javaClass.simpleName}")
+                Log.w(TAG, "text source unreadable: ${it.message ?: it.javaClass.simpleName}")
+                return PreviewLayout.failed(ExtractFailureCodes.SOURCE_UNREADABLE)
             }
         } else {
             val extracted = extractSourceText()
             if (!extracted.ok) {
-                return PreviewLayout.failed(extracted.reason.ifBlank { "لا يوجد نص قابل للطباعة في هذا الملف." })
+                return PreviewLayout.failed(
+                    extracted.reasonCode.ifBlank { ExtractFailureCodes.NO_PRINTABLE_TEXT }
+                )
             }
             extracted.text
         }

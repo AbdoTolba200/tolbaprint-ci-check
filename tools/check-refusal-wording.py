@@ -22,8 +22,35 @@ flutter_ui/lib/src/models/refusal_vocabulary.dart, and every entry there is a ke
 (a stale entry is reported too). It prints how many keys it found and where. It runs its own self-test
 first, so a green run also proves the reader still fails on a key it cannot follow.
 
+What it also fails on (since the host refusal sweep). A message written at one of the reader positions
+below may be a key, or nothing this script judges - but it may not be a sentence. That is the defect
+the sweep removed: a refusal written as a sentence in the host can only ever speak the language it was
+written in, and no screen can word it. The rule is deliberately narrow: it fails on Arabic text at a
+reader position and says nothing about English text there, because the bridge's argument checks
+(`error("printerId is required")`) are assertions about a caller's bug, not refusals a person reads.
+
+The reader positions the sentence rule covers:
+  * `error(...)` - the whole argument list, so a `?: "sentence"` fallback and a sentence nested in a
+    template (`error("KEY: ${"..."}")`) are read, not only a bare literal;
+  * `require(...) { "..." }` and `check(...) { "..." }`, as a bare literal;
+  * a refusal carried in a state field, `someError = "..."`.
+
+Scope, stated so a green here is not read as more than it is. This reads twelve files under
+app/src/main: the validators, the preset store, the two print-flow classes, the document adapter, the
+dispatcher, the page geometry, and the two activities. The rest of app/src/main is not read, and the
+reason is not that it is clean: 110 files there carry Arabic, 1726 lines of it, and most of that is
+legitimate UI copy in the Compose shell - permission rationales, screen labels, toasts. A rule that
+failed on Arabic in those files would red on copy that is correct where it lives, and it could not
+tell a refusal from a label. Bringing the rest in needs the shell question settled first.
+
 What it does NOT prove:
   * Only the constructors and files listed in SOURCES are read. A refusal built elsewhere is not seen.
+  * The sentence rule cannot see three shapes, and none of them is covered by a green run here: a
+    sentence passed as a variable (`error(msg)`, the sentence built somewhere else), a toast() string,
+    and any Compose label. At an `error(...)` position the whole argument list is read, so a
+    `?: "sentence"` fallback and a sentence nested in a template are seen; at `require(...) { ... }`,
+    `check(...) { ... }` and a state field the message is read as a bare literal, so a template there
+    is not.
   * A key built by concatenation inside a violation's own construction site is caught, but a key built
     by concatenation and passed as `x.reason` from an object this script cannot type is not followed.
   * That the wording is correct, natural Arabic, or uses its params. Native review is a person's job.
@@ -47,12 +74,13 @@ SOURCES = {
     MAIN / "repo/PrinterRepository.kt": ["refused"],
     MAIN / "data/PrinterPresetStore.kt": ["requiremsg"],
     # 50.85: the rest of the host's own refusals, one reader per shape they are written in.
-    MAIN / "printing/TolbaPrintDocumentAdapter.kt": ["requiremsg"],
+    MAIN / "printing/TolbaPrintDocumentAdapter.kt": ["requiremsg", "errormsg"],
     MAIN / "printing/PageRotation.kt": ["requiremsg"],
     MAIN / "printing/AndroidPrintDispatcher.kt": ["errormsg"],
     MAIN / "printing/PrintFlowController.kt": ["fieldmsg"],
     MAIN / "FlutterFrontendActivity.kt": ["errormsg"],
     MAIN / "MainActivity.kt": ["errormsg", "fieldmsg"],
+    MAIN / "printing/ExtractFailureCodes.kt": ["constval"],
 }
 
 # Constructors whose second argument is the reason, and whose first is the field. PageRangeProblem is
@@ -82,6 +110,18 @@ DART_ONLY = {
 }
 
 KEY = r'"([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*)"'
+# The inside of any string literal, for the three message positions that may hold a key or a sentence.
+ANY = r'((?:[^"\\]|\\.)*)'
+# What a refusal key looks like when the quotes are off.
+KEY_ONLY = re.compile(r'^[A-Z][A-Z0-9_]*(?:_[A-Z0-9]+)*$')
+# A Kotlin string literal. A template is not one literal: `"KEY: ${"x"}"` is the literal `"KEY: ${"`,
+# then the interpolated expression, then `"}"`. So Arabic can sit between two literals, where a scan
+# that only looks inside literals cannot see it.
+LITERAL_STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
+# Arabic script. A refusal written in it cannot be worded by a screen that is speaking English.
+ARABIC = re.compile('[\u0600-\u06FF]')
+# The readers whose positions the sentence rule applies to.
+MESSAGE_KINDS = ("requiremsg", "errormsg", "fieldmsg")
 SCANS = {
     "reasonvar": re.compile(r'\breason\s*=\s*([^\n,)]+)'),
     "listadd": re.compile(r'\badd\(\s*(' + KEY + r')\s*\)'),
@@ -89,12 +129,17 @@ SCANS = {
     "vocabpair": re.compile(r'"([A-Z][A-Z0-9_]*)"\s+to\s+(?:listOf|emptyList)'),
     # 50.95: `require(...) { "KEY" }` - a precondition whose message is the refusal a caller sees.
     # 50.85: a precondition whose message is the refusal a caller sees. `check` is `require` that
-    # throws IllegalStateException, so both read the same way.
-    "requiremsg": re.compile(r'(?:require|check)\([^\n]*\)\s*\{\s*("[A-Z][A-Z0-9_]*(?:_[A-Z0-9]+)*")'),
-    # 50.85: `error("KEY")` - a thrown message that is a refusal key.
-    "errormsg": re.compile(r'\berror\(\s*("[A-Z][A-Z0-9_]*(?:_[A-Z0-9]+)*")\s*\)'),
-    # 50.85: a refusal carried in a state field, `error = "KEY"`.
-    "fieldmsg": re.compile(r'\b\w*[Ee]rror\s*=\s*("[A-Z][A-Z0-9_]*(?:_[A-Z0-9]+)*")'),
+    # throws IllegalStateException, so both read the same way. These three read any literal, not only a
+    # key-shaped one, so the sentence rule below can fail on a refusal written as a sentence.
+    "requiremsg": re.compile(r'(?:require|check)\([^\n]*\)\s*\{\s*"' + ANY + r'"'),
+    # `error(...)` - a thrown message that may be a refusal key. The whole argument list is read, not
+    # only a bare literal, so a sentence inside an expression at this position is still seen.
+    "errormsg": re.compile(r'\berror\('),
+    # A refusal carried in a state field, `error = "..."`.
+    "fieldmsg": re.compile(r'\b\w*[Ee]rror\s*=\s*"' + ANY + r'"'),
+    # 50.85's ninth site: a code declared as a constant, `const val X = "KEY"`. The extractor's failure
+    # codes live this way, and the adapter now carries the code instead of its Arabic sentence.
+    "constval": re.compile(r'\bconst val \w+ = "' + ANY + r'"'),
 }
 
 
@@ -107,6 +152,17 @@ def call_args(text, open_idx):
     args, depth, start, i, n = [], 1, open_idx + 1, open_idx + 1, len(text)
     while i < n:
         c = text[i]
+        # A comment inside an argument list is not part of the argument, and its own brackets and
+        # commas are not the call's: an `error(...)` whose arguments carry a comment used to swallow
+        # the next two thousand lines and read literals out of unrelated code.
+        if text[i:i + 2] == '//':
+            j = text.find('\n', i)
+            i = n if j < 0 else j
+            continue
+        if text[i:i + 2] == '/*':
+            j = text.find('*/', i + 2)
+            i = n if j < 0 else j + 2
+            continue
         if text[i:i + 3] == '"""':
             j = text.find('"""', i + 3)
             i = n if j < 0 else j + 3
@@ -159,6 +215,83 @@ def literal(arg):
     return m.group(1) if m else None
 
 
+def forwarded_type(text, pos, receiver):
+    """The type behind `x.reasonCode` / `x.reason`, or None when this script cannot tell.
+
+    A refusal code is often carried out of a result object rather than written at the throw site, and
+    the receiver is usually a local - `val extracted = extractSourceText()` - so the declared type is
+    not on the val. It is on the function the val is assigned from, which is what this reads. The
+    function may be declared below its use (a private helper at the foot of the class), so the whole
+    file is searched and the nearest declaration wins.
+    """
+    t = declared_type(text, pos, receiver)
+    if t is not None:
+        return t
+    for m in reversed(list(re.finditer(r'\bval\s+%s\s*=\s*([A-Za-z_][\w.]*)\s*\(' % re.escape(receiver), text[:pos]))):
+        fn = m.group(1).split('.')[-1]
+        decls = list(re.finditer(r'\bfun\s+(?:<[^>]*>\s*)?%s\s*\(' % re.escape(fn), text))
+        if not decls:
+            continue
+        f = min(decls, key=lambda d: abs(d.start() - pos))
+        depth, i = 1, f.end()
+        while i < len(text) and depth:
+            if text[i] == '(':
+                depth += 1
+            elif text[i] == ')':
+                depth -= 1
+            i += 1
+        mm = re.match(r'\s*:\s*([\w.]+)', text[i:i + 120])
+        if mm:
+            return mm.group(1).split('.')[-1]
+    return None
+
+
+def read_error_message(text, pos, where, keys, problems):
+    """Read one `error(...)` argument list: every literal in it, and any `x.reasonCode` forward.
+
+    A literal here may be a key or English text (the bridge's own argument checks) - but not Arabic,
+    which is the sentence rule. A `x.reasonCode` or `x.reason` forward is accepted only when the
+    receiver's type is one of the extractor's result types, because that is the family of codes the
+    table words; anything else is reported rather than trusted.
+    """
+    args = call_args(text, pos)
+    for arg in args:
+        for lit in LITERAL_STRING.finditer(arg):
+            inner = lit.group(0)[1:-1]
+            if KEY_ONLY.match(inner):
+                keys.setdefault(inner, []).append(where)
+            elif ARABIC.search(inner):
+                problems.append(
+                    f"{where}: a refusal written as an Arabic sentence where a key belongs: "
+                    f"{inner[:60]!r}. A sentence here can only ever speak the language it was "
+                    f"written in; the key is what lets a screen word it."
+                )
+        # A sentence can also sit in a template's expression, where no literal above can see it:
+        # error("KEY: ${"..."}"). Blank the literals and read what is left.
+        outside = LITERAL_STRING.sub('""', arg)
+        hidden = ARABIC.search(outside)
+        if hidden:
+            run = outside[max(0, hidden.start() - 8):hidden.end() + 24].replace("\n", " ")
+            problems.append(
+                f"{where}: a refusal written as an Arabic sentence where a key belongs, nested in a "
+                f"template: {run.strip()!r}. A sentence here can only ever speak the language it "
+                f"was written in; the key is what lets a screen word it."
+            )
+        for fwd in re.finditer(r'\b([A-Za-z_]\w*)\.(reasonCode|reason)\b', arg):
+            receiver, field = fwd.group(1), fwd.group(2)
+            t = forwarded_type(text, pos, receiver)
+            if t is None:
+                problems.append(
+                    f"{where}: {receiver}.{field} carries a refusal but this script cannot tell what "
+                    f"type {receiver!r} is, so the code behind it cannot be traced."
+                )
+            elif not (t.endswith("TextResult") or t.endswith("DocxResult")):
+                problems.append(
+                    f"{where}: {receiver}.{field} reads off a {t}, which is not an extractor result, "
+                    f"so it is not a refusal code this script can vouch for."
+                )
+
+
 def read_reason(text, pos, arg, where, keys):
     """Classify one reason argument. Returns a problem string, or None."""
     if arg.startswith("val "):
@@ -209,6 +342,24 @@ def scan(sources):
                         continue
                     if kind == "listadd":
                         keys.setdefault(m.group(2), []).append(where)
+                        continue
+                    if kind == "constval":
+                        keys.setdefault(m.group(1), []).append(where)
+                        continue
+                    if kind == "errormsg":
+                        read_error_message(text, m.end() - 1, where, keys, problems)
+                        continue
+                    if kind in MESSAGE_KINDS:
+                        inner = m.group(1)
+                        if KEY_ONLY.match(inner):
+                            keys.setdefault(inner, []).append(where)
+                        elif ARABIC.search(inner):
+                            problems.append(
+                                f"{where}: a refusal written as an Arabic sentence where a key belongs: "
+                                f"{inner[:60]!r}. A sentence here can only ever speak the language it was "
+                                f"written in; the key is what lets a screen word it."
+                            )
+                        # English text here is a programmer precondition, not a refusal a person reads.
                         continue
                     p = read_reason(text, m.start(), m.group(1).strip(), where, keys)
                     if p:
@@ -276,6 +427,31 @@ private fun cat(m: String) = throw JobSettingsRefused("scaling", "SCALING_" + m)
 fun d() {
     add(PrintSettingViolation("quality", "HALF_WORDED"))
 }
+
+fun e() {
+    error("لا يمكن حفظ الإعداد باسم فارغ.")
+    error("printerId is required")
+    error("A_MESSAGE_KEY")
+}
+
+fun f() {
+    val extracted = extractText()
+    error(extracted.reasonCode.ifBlank { ExtractFailureCodes.NO_PRINTABLE_TEXT })
+}
+
+private fun extractText(): DocumentTextExtractor.TextResult = throw UnsupportedOperationException()
+
+fun g(other: String) {
+    error(other.reasonCode)
+}
+
+fun h() {
+    error("NO_PRINTABLE_TEXT: ${"لا يوجد نص قابل للطباعة"}")
+}
+
+fun i() {
+    error("NO_PRINTABLE_TEXT: ${ExtractFailureCodes.NO_PRINTABLE_TEXT}")
+}
 '''
 
 
@@ -293,6 +469,33 @@ def selftest():
         for needle in ("is not a plain key literal: 'v'", "which is a String", "SCALING_"):
             if needle not in joined:
                 bad.append(f"a failure did not name what was wrong: {needle}")
+    # The sentence rule: Arabic at a message position fails, an English precondition does not, and a key
+    # there is still read as a key.
+    msg_keys, msg_problems = scan([(label, SELFTEST_KOTLIN, ["errormsg"])])
+    if len(msg_problems) != 3:
+        bad.append(f"expected the Arabic message, the String forward and the nested template, "
+                   f"got {msg_problems}")
+    else:
+        if "Arabic sentence where a key belongs" not in msg_problems[0]:
+            bad.append("the sentence failure did not say what was wrong")
+        # A code carried out of an extractor result is a refusal the table words; a `.reasonCode` read
+        # off anything else is not, and must still be reported.
+        if not any("other.reasonCode" in p and "a String" in p for p in msg_problems):
+            bad.append("did not report a .reasonCode read off a String")
+        if any("extracted" in p for p in msg_problems):
+            bad.append("reported a forward from a TextResult, which is where the codes come from: " +
+                       " | ".join(p for p in msg_problems if "extracted" in p))
+        # A sentence hidden in a template's expression is not inside any literal, and a template that
+        # carries no Arabic must not be reported.
+        if not any("nested in a template" in p for p in msg_problems):
+            bad.append("did not report a sentence nested in a template's expression")
+        if sum(1 for p in msg_problems if "nested in a template" in p) != 1:
+            bad.append("reported a template that carries no Arabic, or reported one twice: " +
+                       " | ".join(p for p in msg_problems if "template" in p))
+    if "A_MESSAGE_KEY" not in msg_keys:
+        bad.append("did not read a key written at a message position")
+    if any("printerId" in p for p in msg_problems):
+        bad.append("the sentence rule must not fail on an English programmer precondition")
     _, table, failures = check([(label, SELFTEST_KOTLIN, ["violation", "refused"])], SELFTEST_TABLE)
     if not any("HALF_WORDED: no en wording" in f for f in failures):
         bad.append("did not report a key that has ar but no en")
@@ -304,7 +507,9 @@ def selftest():
             print("SELFTEST FAIL " + b)
         return 1
     print("self-test: the reader still fails on an unreadable reason, an untyped .reason, a "
-          "concatenated key, and a table entry with one language.")
+          "concatenated key, a .reasonCode off a non-extractor type, a sentence nested in a "
+          "template, and a table entry with one language; and it still accepts a code carried out "
+          "of an extractor result.")
     return 0
 
 

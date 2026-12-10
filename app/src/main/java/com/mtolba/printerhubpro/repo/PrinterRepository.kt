@@ -9710,6 +9710,7 @@ class PrinterRepository(
     private fun AppSettings.toJson(): JSONObject {
         return JSONObject().apply {
             put("darkMode", darkMode)
+            put("themeMode", themeMode)
             put("defaultSubnet", defaultSubnet)
             put("scanStart", scanStart)
             put("scanEnd", scanEnd)
@@ -9919,6 +9920,10 @@ class PrinterRepository(
     private fun JSONObject.toSettings(): AppSettings {
         return AppSettings(
             darkMode = optBoolean("darkMode", false),
+            themeMode = com.mtolba.printerhubpro.data.ThemeModeSetting.stored(
+                if (has("themeMode")) optString("themeMode") else null,
+                optBoolean("darkMode", false)
+            ),
             // Blank, not "192.168.1": an unset subnet is derived from the live network by the engine.
             defaultSubnet = optString("defaultSubnet", ""),
             scanStart = optInt("scanStart", 1),
