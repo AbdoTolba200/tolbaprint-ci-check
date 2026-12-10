@@ -90,6 +90,7 @@ const READY_DEADLINE: Duration = Duration::from_secs(20);
 struct Sim {
     child: Child,
     ipp_port: u16,
+    ipps_port: u16,
     log_dir: PathBuf,
     stderr_path: PathBuf,
     scenario: String,
@@ -118,6 +119,9 @@ impl Sim {
         // simulator then dies with "Address already in use" before it can serve anything. Three of those
         // windows per test is how this harness failed one test in a full run.
         let ipp_port: u16 = 0;
+        // The IPPS listener gets its own port the same way, so two tests running in parallel never
+        // race for the simulator's default 6631.
+        let ipps_port: u16 = 0;
         let snmp_port: u16 = 0;
         let lpd_port: u16 = 0;
         let raw_port: u16 = 0;
@@ -148,6 +152,8 @@ impl Sim {
                 "127.0.0.1",
                 "--ipp-port",
                 &ipp_port.to_string(),
+                "--ipps-port",
+                &ipps_port.to_string(),
                 "--snmp-port",
                 &snmp_port.to_string(),
                 "--lpd-port",
@@ -174,11 +180,13 @@ impl Sim {
         let mut sim = Sim {
             child,
             ipp_port,
+            ipps_port,
             log_dir,
             stderr_path,
             scenario: scenario.to_string(),
         };
         sim.wait_for_logged_ipp_port();
+        sim.wait_for_logged_ipps_port();
         sim.wait_until_listening();
         sim
     }
@@ -231,6 +239,46 @@ impl Sim {
             let text = fs::read_to_string(&path).ok()?;
             for line in text.lines() {
                 if !line.contains("\"protocol\": \"ipp\"") || !line.contains("listening on tcp/") {
+                    continue;
+                }
+                let after = line.split("listening on tcp/").nth(1)?;
+                let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
+                if let Ok(port) = digits.parse::<u16>() {
+                    return Some(port);
+                }
+            }
+        }
+        None
+    }
+
+    /// The same single-source rule for the TLS listener: the port this test connects to is the
+    /// one the simulator logged when it bound, never a number chosen here.
+    fn wait_for_logged_ipps_port(&mut self) {
+        let started = Instant::now();
+        while started.elapsed() < Duration::from_secs(5) {
+            if let Some(logged) = self.logged_port("ipps") {
+                self.ipps_port = logged;
+                return;
+            }
+            if let Ok(Some(_)) = self.child.try_wait() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// The port named in the simulator's own "listening on tcp/<port>" line for `protocol`.
+    fn logged_port(&self, protocol: &str) -> Option<u16> {
+        let needle = format!("\"protocol\": \"{protocol}\"");
+        let entries = fs::read_dir(&self.log_dir).ok()?;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("jsonl") {
+                continue;
+            }
+            let text = fs::read_to_string(&path).ok()?;
+            for line in text.lines() {
+                if !line.contains(&needle) || !line.contains("listening on tcp/") {
                     continue;
                 }
                 let after = line.split("listening on tcp/").nth(1)?;
@@ -830,3 +878,229 @@ fn row_41_5_discovery_to_send_to_status_runs_without_a_printer() {
         assert!(wire.contains(needle), "the device log has no '{needle}'. Log:\n{wire}");
     }
 }
+
+// ---------------------------------------------------------------------------
+// IPPS: the certificate belongs to the device, and trusting it is the user's decision.
+//
+// The device is the simulator's own TLS listener, presenting a real self-signed certificate over a
+// real Python ssl handshake. Every fingerprint and every date asserted below is computed here from
+// the PEM on disk, so the engine is compared with the certificate and never with its own record.
+// Each case also asserts the negative half - what the device did NOT log - because "refused before
+// writing" and "wrote and then failed" look identical from the result alone.
+// ---------------------------------------------------------------------------
+
+/// The endpoint for the TLS listener. `allow_self_signed_tls` is the app's opt-in for the
+/// certificate a LAN printer actually presents; without it the client verifies against the public
+/// roots and this certificate is correctly refused.
+fn ipps_endpoint(port: u16, timeout_ms: i32) -> IppEndpointInput {
+    IppEndpointInput {
+        host: "127.0.0.1".to_string(),
+        port: port as i32,
+        path: "/ipp/print".to_string(),
+        service_type: "_ipps._tcp.local".to_string(),
+        protocol_hint: "ipps".to_string(),
+        timeout_ms,
+        allow_self_signed_tls: true,
+    }
+}
+
+/// The DER bytes of a PEM certificate the simulator ships. Decoded here rather than taken from
+/// anything the engine recorded: that is the difference between a test and a mirror.
+fn pem_to_der(pem: &str) -> Vec<u8> {
+    // Only the block between the BEGIN and END lines: the fixture files carry comment lines above
+    // the block, and a stray '#' would decode into nonsense that still looked like bytes.
+    let body: String = pem
+        .lines()
+        .map(|line| line.trim())
+        .skip_while(|line| !line.starts_with("-----BEGIN"))
+        .skip(1)
+        .take_while(|line| !line.starts_with("-----END"))
+        .collect::<Vec<_>>()
+        .join("");
+    let six_bits = |c: u8| -> u32 {
+        match c {
+            b'A'..=b'Z' => (c - b'A') as u32,
+            b'a'..=b'z' => (c - b'a') as u32 + 26,
+            b'0'..=b'9' => (c - b'0') as u32 + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => 0,
+        }
+    };
+    let bytes = body.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len() * 3 / 4);
+    for chunk in bytes.chunks(4) {
+        let padding = chunk.iter().filter(|byte| **byte == b'=').count();
+        if chunk.len() < 2 || padding >= 3 {
+            break;
+        }
+        let mut buffer = 0u32;
+        for (index, byte) in chunk.iter().enumerate() {
+            buffer |= six_bits(*byte) << (18 - 6 * index);
+        }
+        out.push((buffer >> 16) as u8);
+        if padding < 2 {
+            out.push((buffer >> 8) as u8);
+        }
+        if padding < 1 {
+            out.push(buffer as u8);
+        }
+    }
+    out
+}
+
+fn sim_cert_der(name: &str) -> Vec<u8> {
+    let path = sim_dir().join("tolbaprint_sim").join("certs").join(name);
+    let pem = fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("could not read the certificate at {}: {error}", path.display()));
+    let der = pem_to_der(&pem);
+    assert!(
+        !der.is_empty() && der[0] == 0x30,
+        "{} did not decode to a DER SEQUENCE, so anything computed from it would be of nothing",
+        path.display()
+    );
+    der
+}
+
+/// Give the device time to log a request it was sent, then assert it never did.
+fn assert_the_device_never_logged(sim: &Sim, needle: &str, patience: Duration) {
+    let deadline = Instant::now() + patience;
+    loop {
+        let dump = sim.wire_log_dump();
+        assert!(
+            !dump.contains(needle),
+            "the device logged {needle:?}, so what this case says was never written did reach it. \
+             Its log:\n{dump}"
+        );
+        if Instant::now() >= deadline {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Case 1, and the one that can fail for a reason that is not about TLS: a first-use certificate
+/// with a document in hand. The handshake completes, the fingerprint is recorded for the user to
+/// trust, and the Print-Job is refused before a byte of the document is written.
+#[test]
+fn ipps_first_use_with_no_pin_refuses_the_document_before_writing_it() {
+    let sim = Sim::start("self-signed-tls");
+    assert!(
+        sim.ipps_port > 0,
+        "the simulator started no TLS listener, so there is no IPPS endpoint to test"
+    );
+    let expected = ipp::cert_sha256_hex(&sim_cert_der("printer-cert.pem"));
+    ipp::set_tls_pin("127.0.0.1", sim.ipps_port as i32, "");
+
+    let document = b"%PDF-1.7\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n";
+    let refused = ipp::print_job(
+        ipps_endpoint(sim.ipps_port, 5000),
+        "First use.pdf",
+        "application/pdf",
+        document,
+        1,
+        ipp::IppJobOptions::default(),
+        TRACE,
+    );
+
+    assert!(
+        !refused.ok,
+        "a document went out over a certificate nobody has trusted yet (outcome {})",
+        refused.outcome
+    );
+    assert_eq!(refused.outcome, "failed", "a refusal must not read as an uncertain send");
+    assert!(
+        refused.error.contains("has not been trusted yet"),
+        "the refusal does not say the certificate is the reason: {:?}",
+        refused.error
+    );
+    assert!(
+        refused.error.contains(&expected),
+        "the refusal does not name the fingerprint the user is being asked to trust ({expected}): {:?}",
+        refused.error
+    );
+    assert_eq!(
+        ipp::last_seen_tls_fingerprint("127.0.0.1", sim.ipps_port as i32),
+        expected,
+        "the fingerprint recorded on first use is not the one computed from the certificate on disk"
+    );
+    assert_the_device_never_logged(&sim, "Print-Job", Duration::from_millis(600));
+}
+
+/// Case 3: a pin for a different certificate. The handshake is refused, the app can name both
+/// fingerprints, and nothing reaches the device.
+#[test]
+fn ipps_a_pin_for_another_certificate_refuses_the_handshake() {
+    let sim = Sim::start("self-signed-tls");
+    assert!(
+        sim.ipps_port > 0,
+        "the simulator started no TLS listener, so there is no IPPS endpoint to test"
+    );
+    let presented = ipp::cert_sha256_hex(&sim_cert_der("printer-cert.pem"));
+    let pinned = ipp::cert_sha256_hex(&sim_cert_der("untrusted-cert.pem"));
+    assert_ne!(pinned, presented, "the two fixture certificates are the same");
+    assert!(ipp::set_tls_pin("127.0.0.1", sim.ipps_port as i32, &pinned));
+
+    let printed = ipp::print_job(
+        ipps_endpoint(sim.ipps_port, 5000),
+        "Wrong pin.pdf",
+        "application/pdf",
+        b"%PDF-1.7\n%%EOF\n",
+        1,
+        ipp::IppJobOptions::default(),
+        TRACE,
+    );
+    assert!(
+        !printed.ok,
+        "a document went to a device whose certificate does not match the pin"
+    );
+    let (expected, seen) = ipp::last_tls_pin_mismatch("127.0.0.1", sim.ipps_port as i32)
+        .expect("the mismatch was not recorded, so the app cannot show the user what changed");
+    assert_eq!(expected, pinned, "the mismatch names the wrong pinned fingerprint");
+    assert_eq!(seen, presented, "the mismatch names the wrong presented fingerprint");
+    assert_the_device_never_logged(&sim, "Print-Job", Duration::from_millis(600));
+    ipp::set_tls_pin("127.0.0.1", sim.ipps_port as i32, "");
+}
+
+/// Case 4: a pin for the plain endpoint on another port of the same address must not authorise the
+/// TLS endpoint. Same defect the version registry had, one layer down: the address is not the
+/// printer.
+#[test]
+fn ipps_a_pin_for_the_plain_endpoint_does_not_authorise_the_ipps_one() {
+    let sim = Sim::start("self-signed-tls");
+    assert!(
+        sim.ipps_port > 0,
+        "the simulator started no TLS listener, so there is no IPPS endpoint to test"
+    );
+    let expected = ipp::cert_sha256_hex(&sim_cert_der("printer-cert.pem"));
+    ipp::set_tls_pin("127.0.0.1", sim.ipp_port as i32, &expected);
+    ipp::set_tls_pin("127.0.0.1", sim.ipps_port as i32, "");
+    assert_eq!(
+        ipp::lookup_tls_pin("127.0.0.1", sim.ipps_port as i32),
+        None,
+        "a pin stored for the plain port was found for the TLS port"
+    );
+
+    let printed = ipp::print_job(
+        ipps_endpoint(sim.ipps_port, 5000),
+        "Port pin.pdf",
+        "application/pdf",
+        b"%PDF-1.7\n%%EOF\n",
+        1,
+        ipp::IppJobOptions::default(),
+        TRACE,
+    );
+    assert!(
+        !printed.ok,
+        "a pin recorded for port {} authorised a document on port {}",
+        sim.ipp_port, sim.ipps_port
+    );
+    assert!(
+        printed.error.contains("has not been trusted yet"),
+        "the refusal does not say the certificate is the reason: {:?}",
+        printed.error
+    );
+    assert_the_device_never_logged(&sim, "Print-Job", Duration::from_millis(600));
+    ipp::set_tls_pin("127.0.0.1", sim.ipp_port as i32, "");
+}
+

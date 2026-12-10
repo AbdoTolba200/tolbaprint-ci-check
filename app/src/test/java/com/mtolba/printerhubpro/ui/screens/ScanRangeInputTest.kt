@@ -1,5 +1,7 @@
 package com.mtolba.printerhubpro.ui.screens
 
+import com.mtolba.printerhubpro.data.repairedScanEnd
+import com.mtolba.printerhubpro.data.repairedScanStart
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -138,18 +140,35 @@ class ScanRangeInputTest {
     /**
      * The mirror must speak the engine's names, and the engine must still be speaking them.
      *
-     * This reads `native/printer_core/src/lib.rs` as text: if the engine renames a refusal code or
-     * moves its host bound, this test fails and the screen's copy has to be brought along. It cannot
-     * check that the two agree on anything else, and it does not run the engine.
+     * This reads the crate as text - every `.rs` under `native/printer_core/src`, not one named file.
+     * 0022 moved the host bound out of `lib.rs` into `discovery/scan_policy.rs` and spelled it as
+     * `HOSTS_IN_A_SLASH_24`, so the assertion that looked for the literal `(1..=254)` in `lib.rs`
+     * went red when the rule moved. That is not the change this test is here to catch: it has to
+     * fail when the rule changes, not when the file it lives in moves.
+     *
+     * The bound is read from the constant the crate declares it as, so the figure comes out of the
+     * declaration rather than a bare number searched for across the crate - a bare `254` also matches
+     * a comment, a doc sentence or another test's literal, and the comparison would then pass for the
+     * wrong reason. A declaration that cannot be parsed fails the test instead of skipping it, since
+     * that is itself a change worth noticing.
+     *
+     * What this still does not do: it does not run the engine, so it cannot check that the two sides
+     * agree on anything else.
      */
     @Test
     fun theRangeCodesAreTheEnginesOwn() {
         assertEquals("HOST_OUT_OF_RANGE", ScanRangeInput.HOST_OUT_OF_RANGE)
         assertEquals("RANGE_INVERTED", ScanRangeInput.RANGE_INVERTED)
 
-        val lib = File(repoRoot, "native/printer_core/src/lib.rs")
-        assertTrue("the engine source must be readable from the repo root: ${lib.path}", lib.isFile)
-        val text = lib.readText()
+        val crate = File(repoRoot, "native/printer_core/src")
+        assertTrue("the engine source must be readable from the repo root: ${crate.path}", crate.isDirectory)
+        val sources = crate.walkTopDown()
+            .filter { it.isFile && it.extension == "rs" }
+            .sortedBy { it.path }
+            .toList()
+        assertTrue("the crate has no Rust source under ${crate.path}", sources.isNotEmpty())
+        val text = sources.joinToString("\n") { it.readText() }
+
         assertTrue(
             "the engine no longer refuses with \"${ScanRangeInput.HOST_OUT_OF_RANGE}\" - the screen's copy is stale",
             text.contains("\"${ScanRangeInput.HOST_OUT_OF_RANGE}\"")
@@ -158,9 +177,37 @@ class ScanRangeInputTest {
             "the engine no longer refuses with \"${ScanRangeInput.RANGE_INVERTED}\" - the screen's copy is stale",
             text.contains("\"${ScanRangeInput.RANGE_INVERTED}\"")
         )
-        assertTrue(
-            "the engine's host bound is no longer 1..=254 - the screen's mirror no longer agrees with it",
-            text.contains("(1..=254)")
+
+        val bound = Regex("""const\s+HOSTS_IN_A_SLASH_24\s*:\s*\w+\s*=\s*(\d+)""").find(text)
+            ?.groupValues
+            ?.get(1)
+            ?: "no HOSTS_IN_A_SLASH_24 constant is declared in the crate"
+        assertEquals(
+            "the engine's host bound, read from its own declaration under ${crate.path}, is no longer " +
+                "the bound the screen mirrors",
+            ScanRangeInput.MAX_SCAN_END.toString(),
+            bound
         )
+    }
+
+    /**
+     * The repair of a stored range is held to the same figure, at the three edges.
+     *
+     * `data/SettingsStore.kt` repairs a stored value into 1..254 on read, because a stored 0 or 255
+     * predates the engine's bound and the engine refuses both. That repair carries its own copy of
+     * the number, so the test above pins the copy against the engine's declaration and this one says
+     * what the repair does below the bound, above it, and inside it. A change to either figure fails
+     * one of the two, which is what makes the pair an invariant across the two languages rather than
+     * a text check.
+     */
+    @Test
+    fun aStoredRangeIsRepairedToTheEnginesBound() {
+        assertEquals("a stored 0 is below the first host", ScanRangeInput.MIN_HOST, repairedScanEnd(0))
+        assertEquals("255 is the broadcast address, not a host", ScanRangeInput.MAX_SCAN_END, repairedScanEnd(255))
+        assertEquals("a value inside the bound is repaired to itself", 37, repairedScanEnd(37))
+        assertEquals("no stored value means the /24 default", ScanRangeInput.DEFAULT_SCAN_END, repairedScanEnd(null))
+        assertEquals("a stored start of 0 is below the first host", ScanRangeInput.MIN_HOST, repairedScanStart(0))
+        assertEquals("a stored start of 255 is not a host either", ScanRangeInput.MAX_SCAN_END, repairedScanStart(255))
+        assertEquals("a start inside the bound is repaired to itself", 37, repairedScanStart(37))
     }
 }

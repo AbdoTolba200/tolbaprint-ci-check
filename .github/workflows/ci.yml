@@ -33,6 +33,33 @@ jobs:
       # step without moving those tests to a high port in the same change.
       - name: Allow unprivileged low ports (LPD tests bind 515)
         run: sudo sysctl -w net.ipv4.ip_unprivileged_port_start=0
+      # The simulator's IPPS scenarios need a certificate pair on disk, and the public mirror
+      # refuses the committed one by name: tools/printer-sim/tolbaprint_sim/certs/printer-cert.pem
+      # and printer-key.pem sit in the mirror gate's DENY set, because the pair carries a private
+      # key and a private key does not go in a public repository. That refusal is correct, so this
+      # job makes its own pair instead of the pair being committed.
+      # This is safe because the TLS tests compute the fingerprint and the validity dates from
+      # whatever certificate is on disk, so a freshly generated pair cannot make them pass or fail
+      # for the wrong reason, and nothing here has to match the committed certificate.
+      # Without this step the three IPPS cases die before the handshake, at the simulator's
+      # load_cert_chain, and the job reports a missing file rather than anything about TLS.
+      - name: Generate simulator TLS material
+        working-directory: tools/printer-sim
+        run: |
+          set -euo pipefail
+          mkdir -p tolbaprint_sim/certs
+          if ! openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
+              -subj "/CN=TolbaPrint Lab LP-100" \
+              -addext "subjectAltName=IP:127.0.0.1,DNS:localhost,DNS:printer.local" \
+              -keyout tolbaprint_sim/certs/printer-key.pem \
+              -out tolbaprint_sim/certs/printer-cert.pem; then
+            echo "openssl could not generate the simulator's TLS pair, and the IPPS tests cannot start without it" >&2
+            exit 1
+          fi
+          # An absent or empty pair must fail here, not in the tests, where it would read as a TLS fault.
+          test -s tolbaprint_sim/certs/printer-cert.pem
+          test -s tolbaprint_sim/certs/printer-key.pem
+          openssl x509 -in tolbaprint_sim/certs/printer-cert.pem -noout -subject -dates -ext subjectAltName
       - name: Compile Rust engine tests (no run)
         working-directory: native/printer_core
         run: cargo test --locked --no-run
