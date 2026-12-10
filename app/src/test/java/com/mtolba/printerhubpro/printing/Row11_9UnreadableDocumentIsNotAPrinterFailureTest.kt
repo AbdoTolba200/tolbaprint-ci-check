@@ -98,7 +98,12 @@ class Row11_9UnreadableDocumentIsNotAPrinterFailureTest {
                 )
             ),
             protocol = PrinterProtocol.RAW,
-            payload = payload(traceId)
+            payload = payload(traceId),
+            // The plan is confirmed because this test is about what happens when the file cannot be
+            // read, not about the confirmation gate. Without it the gate refuses first with
+            // PRINT_DECISION_CHANGED and the document is never opened, so the test would assert the
+            // gate's sentence instead of the unreadable-document one.
+            planConfirmed = true
         )
 
         val error = outcome.exceptionOrNull()

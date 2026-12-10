@@ -12,7 +12,8 @@ import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.mockito.kotlin.wheneverBlocking
+import org.mockito.kotlin.any
+import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.SQLiteMode
@@ -54,10 +55,17 @@ class RefusalParamsReachDartTest {
         FrontendChannelHarness.stop()
     }
 
-    /** The one deviation: the repository call this handler makes returns the refusal instead of a job. */
+    /**
+     * The one deviation: the repository call this handler makes returns the refusal instead of a job.
+     *
+     * cancelJob is a suspend function on a spy, so it is stubbed inside the coroutine with the matcher
+     * form the other suspend stubs in this suite use. The blocking helper stubbed nothing here: the real
+     * cancelJob ran, found no job called [JOB_ID], and answered "Job not found", which BridgeErrors turns
+     * into flutter_bridge_error - so the reply under test was never the refusal's.
+     */
     private fun refuseCancelWith(error: Throwable) {
         runBlocking {
-            wheneverBlocking { harness.repo.cancelJob(JOB_ID, REASON) }
+            whenever(harness.repo.cancelJob(any(), any()))
                 .thenReturn(Result.failure<PrintJob>(error))
         }
     }
