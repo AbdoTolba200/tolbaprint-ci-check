@@ -1191,6 +1191,26 @@ pub fn job_options_refusal(
     result
 }
 
+/// The result for a Print-Job refused because there is no document: ok=false, outcome failed,
+/// nothing built and nothing sent. Its own reason so a caller can tell "we refused this" from "the
+/// printer refused it".
+///
+/// A Print-Job with zero document bytes is well-formed and the printer accepts it, so the failure
+/// is invisible on the wire: the job prints nothing or a blank sheet, spends the user's paper, and
+/// reads as success. That is why this is a gate before the request is built rather than a check on
+/// the answer.
+pub fn no_document_refusal(
+    operation: &str,
+    input: IppEndpointInput,
+    trace_request_id: &str,
+) -> IppOperationResult {
+    let mut result = base_result(operation, &input, trace_request_id);
+    result.reason = "NO_DOCUMENT".to_string();
+    result.error = "There is nothing to print: the job has no document bytes, so nothing was sent."
+        .to_string();
+    result
+}
+
 pub fn print_job(
     input: IppEndpointInput,
     document_name: &str,
@@ -1201,6 +1221,11 @@ pub fn print_job(
     trace_request_id: &str,
 ) -> IppOperationResult {
     let operation = "Print-Job";
+    // The document is the job. An empty one is refused here, before the request is built, so the
+    // app never sends a well-formed Print-Job that prints nothing.
+    if document.is_empty() {
+        return no_document_refusal(operation, input, trace_request_id);
+    }
     // Spec 34.20: read the key before the options move into the operation.
     let key = job_options.idempotency_key.trim().to_string();
     let resend_uncertain = job_options.resend_uncertain;
@@ -3907,6 +3932,75 @@ mod read_bound_tests {
         }
     }
 
+    /// §51.13-adjacent print-path row: the opening bytes of a Print-Job request compared against a
+    /// reference encoded by hand from the IPP specification, not produced by this crate.
+    ///
+    /// Source of every line of the reference, so a reader can see how much of it is independent:
+    ///   version 1.1                    RFC 8010 §3.1.1, and the pair ipp_wire.rs already asserts
+    ///   operation-id 0x0002            RFC 8011 §4.2.1, Print-Job
+    ///   request-id 7                   the input to this test, not a value read from the app
+    ///   group delimiter 0x01           RFC 8010 §3.1.2, operation attributes
+    ///   attributes-charset utf-8       RFC 8011 §4.1.4, must be the first operation attribute
+    ///   attributes-natural-language en RFC 8011 §4.1.4, must be the second
+    ///   printer-uri                    RFC 8011 §4.2.1, required for Print-Job
+    ///   group delimiter 0x02           RFC 8010 §3.1.2, job attributes
+    ///   copies as a 4-byte integer     RFC 8010 §3.1.3 (0x21), RFC 8011 §5.2.2
+    ///
+    /// DERIVED, NOT INDEPENDENT: requesting-user-name "tolbaprint", job-name "doc.pdf" and
+    /// document-format "application/pdf" are in the reference because this app emits them, not
+    /// because the spec requires them. They are marked here so nobody counts this reference as
+    /// proof of the attribute set. What it does prove independently is the framing: tag and length
+    /// encoding, both group delimiters, the order of the two required charset attributes, and the
+    /// printer-uri length being 29 rather than a truncated or padded one.
+    #[test]
+    fn the_request_head_matches_a_reference_encoded_from_the_spec() {
+        let options = super::IppJobOptions::default();
+        let (request, _diag) = super::build_print_job_request(
+            "ipp://127.0.0.1:631/ipp/print",
+            7,
+            "doc.pdf",
+            "application/pdf",
+            b"%PDF-1.7",
+            1,
+            &options,
+        );
+
+        let expected: &[u8] = &[
+        0x01, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x07, 0x01, 0x47, 0x00, 0x12,
+        0x61, 0x74, 0x74, 0x72, 0x69, 0x62, 0x75, 0x74, 0x65, 0x73, 0x2d, 0x63,
+        0x68, 0x61, 0x72, 0x73, 0x65, 0x74, 0x00, 0x05, 0x75, 0x74, 0x66, 0x2d,
+        0x38, 0x48, 0x00, 0x1b, 0x61, 0x74, 0x74, 0x72, 0x69, 0x62, 0x75, 0x74,
+        0x65, 0x73, 0x2d, 0x6e, 0x61, 0x74, 0x75, 0x72, 0x61, 0x6c, 0x2d, 0x6c,
+        0x61, 0x6e, 0x67, 0x75, 0x61, 0x67, 0x65, 0x00, 0x02, 0x65, 0x6e, 0x45,
+        0x00, 0x0b, 0x70, 0x72, 0x69, 0x6e, 0x74, 0x65, 0x72, 0x2d, 0x75, 0x72,
+        0x69, 0x00, 0x1d, 0x69, 0x70, 0x70, 0x3a, 0x2f, 0x2f, 0x31, 0x32, 0x37,
+        0x2e, 0x30, 0x2e, 0x30, 0x2e, 0x31, 0x3a, 0x36, 0x33, 0x31, 0x2f, 0x69,
+        0x70, 0x70, 0x2f, 0x70, 0x72, 0x69, 0x6e, 0x74, 0x42, 0x00, 0x14, 0x72,
+        0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x69, 0x6e, 0x67, 0x2d, 0x75, 0x73,
+        0x65, 0x72, 0x2d, 0x6e, 0x61, 0x6d, 0x65, 0x00, 0x0a, 0x74, 0x6f, 0x6c,
+        0x62, 0x61, 0x70, 0x72, 0x69, 0x6e, 0x74, 0x42, 0x00, 0x08, 0x6a, 0x6f,
+        0x62, 0x2d, 0x6e, 0x61, 0x6d, 0x65, 0x00, 0x07, 0x64, 0x6f, 0x63, 0x2e,
+        0x70, 0x64, 0x66, 0x49, 0x00, 0x0f, 0x64, 0x6f, 0x63, 0x75, 0x6d, 0x65,
+        0x6e, 0x74, 0x2d, 0x66, 0x6f, 0x72, 0x6d, 0x61, 0x74, 0x00, 0x0f, 0x61,
+        0x70, 0x70, 0x6c, 0x69, 0x63, 0x61, 0x74, 0x69, 0x6f, 0x6e, 0x2f, 0x70,
+        0x64, 0x66, 0x02, 0x21, 0x00, 0x06, 0x63, 0x6f, 0x70, 0x69, 0x65, 0x73,
+        0x00, 0x04, 0x00, 0x00, 0x00, 0x01,
+        ];
+
+        assert!(
+            request.starts_with(expected),
+            "the request head is not the bytes the spec requires\n  expected {} bytes: {:02x?}\n  got:                  {:02x?}",
+            expected.len(),
+            expected,
+            &request[..request.len().min(expected.len())]
+        );
+
+        // The document is appended verbatim after the attributes (ipp.rs, the
+        // `out.extend_from_slice(document)` in this builder). Nothing compares it with the file it
+        // came from; this pins only that the bytes handed in are the bytes that go out.
+        assert!(request.ends_with(b"%PDF-1.7"), "the document bytes must be the tail of the request");
+    }
+
     #[test]
     fn bounded_read_returns_everything_for_a_normal_response() {
         let mut reader = io::Cursor::new(vec![7u8; 20000]);
@@ -4355,6 +4449,270 @@ fn ipp_status_text(status: u16) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    /// A Print-Job with no document is refused before anything is built or sent, and the refusal is
+    /// typed: its own reason, outcome failed, no request id, no POST.
+    #[test]
+    fn an_empty_document_is_refused_before_a_request_is_built() {
+        let result = super::print_job(
+            super::IppEndpointInput {
+                host: "127.0.0.1".to_string(),
+                port: 0,
+                path: "/ipp/print".to_string(),
+                service_type: String::new(),
+                protocol_hint: "ipp".to_string(),
+                timeout_ms: 900,
+                allow_self_signed_tls: false,
+            },
+            "doc.pdf",
+            "application/pdf",
+            &[],
+            1,
+            super::IppJobOptions::default(),
+            "no-document",
+        );
+        assert_eq!(result.reason, "NO_DOCUMENT", "the refusal must name itself");
+        assert_eq!(result.outcome, "failed");
+        assert!(!result.ok);
+        assert_eq!(result.http_post_count, 0, "nothing may reach the printer");
+        assert_eq!(result.request_id, 0, "no request id was allocated");
+        assert!(result.error.contains("nothing was sent"));
+    }
+
+    /// The gate is a gate, not a wall: one byte of document is not refused for having no document,
+    /// so a formfeed-only or header-only job still goes out. What happens next is the connection.
+    #[test]
+    fn a_one_byte_document_is_not_refused_as_missing() {
+        let result = super::print_job(
+            super::IppEndpointInput {
+                host: "127.0.0.1".to_string(),
+                port: 0,
+                path: "/ipp/print".to_string(),
+                service_type: String::new(),
+                protocol_hint: "ipp".to_string(),
+                timeout_ms: 900,
+                allow_self_signed_tls: false,
+            },
+            "doc.ps",
+            "application/postscript",
+            b"\x0c",
+            1,
+            super::IppJobOptions::default(),
+            "one-byte",
+        );
+        assert_ne!(
+            result.reason, "NO_DOCUMENT",
+            "a one-byte document is a document: {}",
+            result.error
+        );
+    }
+
+    /// Row: the print path verified byte-for-byte against a reference output - the job-control
+    /// operations that follow a print (Get-Job-Attributes and Cancel-Job).
+    ///
+    /// The framing in `reference` is written here from RFC 8010 section 3.1.4 (tag, name length,
+    /// name, value length, value) and section 3.1.5 (an additional value in a set carries a
+    /// zero-length name), deliberately not shared with the engine's own append helpers: if the two
+    /// implementations disagree, that is the point.
+    ///
+    /// DERIVED, NOT INDEPENDENT: the engine's choice to identify the job by printer-uri plus job-id
+    /// rather than by job-uri, the requesting-user-name "tolbaprint", and the list of
+    /// requested-attributes are this app's own choices - RFC 8011 permits either identifier form and
+    /// does not fix the attribute list. INDEPENDENT: the two operation ids (Cancel-Job 0x0008 and
+    /// Get-Job-Attributes 0x0009, RFC 8011 sections 4.3.4 and 4.3.3), the required operation
+    /// attributes and their order, the integer encoding of job-id, the keyword tag on
+    /// requested-attributes, and the additional-value form of the rest of that set.
+    #[test]
+    fn the_job_control_requests_match_a_reference_encoded_from_the_spec() {
+        fn attribute(out: &mut Vec<u8>, tag: u8, name: &str, value: &[u8]) {
+            out.push(tag);
+            out.extend_from_slice(&(name.len() as u16).to_be_bytes());
+            out.extend_from_slice(name.as_bytes());
+            out.extend_from_slice(&(value.len() as u16).to_be_bytes());
+            out.extend_from_slice(value);
+        }
+        fn additional(out: &mut Vec<u8>, tag: u8, value: &[u8]) {
+            out.push(tag);
+            out.extend_from_slice(&0u16.to_be_bytes());
+            out.extend_from_slice(&(value.len() as u16).to_be_bytes());
+            out.extend_from_slice(value);
+        }
+        fn head(op: u16, request_id: u32) -> Vec<u8> {
+            let mut out = vec![0x01, 0x01];
+            out.extend_from_slice(&op.to_be_bytes());
+            out.extend_from_slice(&request_id.to_be_bytes());
+            out.push(0x01); // operation-attributes-tag
+            attribute(&mut out, 0x47, "attributes-charset", b"utf-8");
+            attribute(&mut out, 0x48, "attributes-natural-language", b"en");
+            attribute(&mut out, 0x45, "printer-uri", URI.as_bytes());
+            attribute(&mut out, 0x21, "job-id", &42i32.to_be_bytes());
+            attribute(&mut out, 0x42, "requesting-user-name", b"tolbaprint");
+            out
+        }
+        const URI: &str = "ipp://192.168.1.50/ipp/print";
+
+        // Cancel-Job: RFC 8011 4.3.4. The optional message is a nameWithoutLanguage.
+        let mut expected = head(0x0008, 7);
+        attribute(&mut expected, 0x42, "message", b"user cancelled");
+        expected.push(0x03);
+        let got = super::build_cancel_job_request(URI, 42, "user cancelled", 7);
+        assert_eq!(
+            got, expected,
+            "the Cancel-Job request is not the bytes the spec requires"
+        );
+
+        // Get-Job-Attributes: RFC 8011 4.3.3. requested-attributes is a 1setOf keyword: the first
+        // value carries the name, the rest are additional values with a zero-length name.
+        let requested = [
+            "job-id",
+            "job-state",
+            "job-state-reasons",
+            "job-impressions-completed",
+            "job-media-sheets-completed",
+            "job-k-octets",
+            "job-name",
+        ];
+        let mut expected = head(0x0009, 7);
+        attribute(&mut expected, 0x44, "requested-attributes", requested[0].as_bytes());
+        for value in requested.iter().skip(1) {
+            additional(&mut expected, 0x44, value.as_bytes());
+        }
+        expected.push(0x03);
+        let got = super::build_get_job_attributes_request(URI, 42, 7);
+        assert_eq!(
+            got, expected,
+            "the Get-Job-Attributes request is not the bytes the spec requires"
+        );
+    }
+
+    /// Row: the print path verified byte-for-byte against a reference output - Get-Printer-
+    /// Attributes, the operation every later request's version bytes depend on.
+    ///
+    /// Framing written here from RFC 8010 3.1.4 and 3.1.5, not shared with the engine's helpers.
+    ///
+    /// The unfiltered request is compared as a complete byte string: it carries only the required
+    /// operation attributes and then the end-of-attributes tag. The filtered request cannot be
+    /// compared as a complete string without freezing the app's own list of wanted attributes into
+    /// the test, which would be a snapshot and not a reference, so it is compared on the part the
+    /// specification fixes - the required attributes in order - plus the two properties that make
+    /// filtering work at all: exactly one requested-attributes set, non-empty, and nothing after the
+    /// end-of-attributes tag.
+    ///
+    /// DERIVED, NOT INDEPENDENT: the contents of the filtered list. INDEPENDENT: the operation id
+    /// 0x0004 (RFC 8011 4.2.1), the required operation attributes and their order, the keyword tag
+    /// on the set, and the absence of the set in the unfiltered form.
+    #[test]
+    fn the_printer_attributes_request_matches_a_reference_encoded_from_the_spec() {
+        fn attribute(out: &mut Vec<u8>, tag: u8, name: &str, value: &[u8]) {
+            out.push(tag);
+            out.extend_from_slice(&(name.len() as u16).to_be_bytes());
+            out.extend_from_slice(name.as_bytes());
+            out.extend_from_slice(&(value.len() as u16).to_be_bytes());
+            out.extend_from_slice(value);
+        }
+        const URI: &str = "ipp://192.168.1.50/ipp/print";
+
+        // Get-Printer-Attributes is operation 0x000b (RFC 8011 4.2.1). I first wrote 0x0004,
+        // which is Validate-Job, and the engine disagreed: the engine was right and the reference
+        // was corrected to the registry value.
+        let mut expected = vec![0x01, 0x01, 0x00, 0x0b, 0x00, 0x00, 0x00, 0x07, 0x01];
+        attribute(&mut expected, 0x47, "attributes-charset", b"utf-8");
+        attribute(&mut expected, 0x48, "attributes-natural-language", b"en");
+        attribute(&mut expected, 0x45, "printer-uri", URI.as_bytes());
+
+        // Unfiltered: the required attributes, then the end-of-attributes tag, and nothing else.
+        let mut unfiltered_expected = expected.clone();
+        unfiltered_expected.push(0x03);
+        let unfiltered = super::build_get_printer_attributes_request_with(URI, 7, false);
+        assert_eq!(
+            unfiltered, unfiltered_expected,
+            "the unfiltered Get-Printer-Attributes request is not the bytes the spec requires"
+        );
+
+        // Filtered: the same required head, then one non-empty requested-attributes set.
+        let filtered = super::build_get_printer_attributes_request_with(URI, 7, true);
+        assert!(
+            filtered.starts_with(&expected),
+            "the filtered request does not open with the required operation attributes"
+        );
+        assert_eq!(
+            filtered.last(),
+            Some(&0x03),
+            "the request must end with the end-of-attributes tag"
+        );
+        let name = b"requested-attributes";
+        let mut occurrences = 0usize;
+        let mut set_at: Option<usize> = None;
+        let mut at = 0usize;
+        while at + name.len() <= filtered.len() {
+            if &filtered[at..at + name.len()] == &name[..] {
+                occurrences += 1;
+                if set_at.is_none() {
+                    set_at = Some(at);
+                }
+            }
+            at += 1;
+        }
+        assert_eq!(
+            occurrences, 1,
+            "a filtered request needs exactly one requested-attributes set, found {occurrences}"
+        );
+        let set_at = set_at.expect("the set must be present");
+        // tag, name length, name, value length, first value: the set must carry at least one value.
+        let value_len_at = set_at + name.len();
+        let first_value_len =
+            u16::from_be_bytes([filtered[value_len_at], filtered[value_len_at + 1]]) as usize;
+        assert!(
+            first_value_len > 0,
+            "the requested-attributes set must name at least one attribute"
+        );
+
+        // The version probe: the two version bytes of every later request to a host come from what
+        // the probe recorded for that host, not from a constant. Recording 2.0 for one host must
+        // move those two bytes and nothing else, and a host with nothing recorded must still ask at
+        // 1.1 (RFC 8010 3.1.1: the version is the first two bytes of the message).
+        // The version probe: Get-Printer-Attributes always asks at 1.1, whatever the registry
+        // says, because the probe is what learns the answer - a probe that depended on its own
+        // result could never move a host off the default. The negotiated version then shows up on
+        // the operations that follow (RFC 8010 3.1.1: the version is the first two bytes).
+        const PROBED: &str = "ipp://10.9.9.9/ipp/print";
+        let unprobed = super::build_get_printer_attributes_request_with(PROBED, 7, false);
+        assert_eq!(
+            &unprobed[0..2],
+            &[0x01, 0x01],
+            "the probe itself must ask at 1.1 before anything is known about the host"
+        );
+        super::version_registry()
+            .lock()
+            .unwrap()
+            .insert(super::version_host_key(PROBED), [0x02, 0x00]);
+        let probed_query = super::build_get_printer_attributes_request_with(PROBED, 7, false);
+        assert_eq!(
+            &probed_query[0..2],
+            &[0x01, 0x01],
+            "the probe must keep asking at 1.1 even once a version is recorded for the host"
+        );
+        let (job, _diag) = super::build_print_job_request(
+            PROBED,
+            7,
+            "Probe.pdf",
+            "application/pdf",
+            b"%PDF-1.4",
+            1,
+            &super::IppJobOptions::default(),
+        );
+        assert_eq!(
+            &job[0..2],
+            &[0x02, 0x00],
+            "a host the probe recorded as IPP 2.0 must be sent jobs at 2.0"
+        );
+        super::version_registry()
+            .lock()
+            .unwrap()
+            .remove(&super::version_host_key(PROBED));
+        let after = super::build_get_printer_attributes_request_with(PROBED, 7, false);
+        assert_eq!(&after[0..2], &[0x01, 0x01], "the registry entry must be gone again");
+    }
+
     #[test]
     fn a_resolution_value_keeps_its_units() {
         // 600 x 600, units 3 = dots per inch. Literal bytes, not encoder output: the
@@ -4926,6 +5284,172 @@ mod tests {
         assert_eq!(status["pinned"], serde_json::json!(false));
         assert_eq!(status["pinMismatch"], serde_json::json!(false));
         assert_eq!(status["code"], serde_json::json!(""));
+    }
+
+    /// Row: the print path verified byte-for-byte against a reference output. Second reference,
+    /// for the job-attributes group, where both historical bugs on this path lived (the inverted
+    /// orientation enums and the forced PORTRAIT).
+    ///
+    /// The reference was written out by hand from RFC 8010 and RFC 8011; it was not read back from
+    /// `build_print_job_request`, and no value in it was taken from the builder. Each attribute says
+    /// where its bytes come from.
+    ///
+    /// DERIVED, NOT INDEPENDENT, and marked so: the ORDER of the attributes inside each group (the
+    /// specification fixes the two required charset attributes first and the two group delimiters,
+    /// but not the order of the rest), and the choice of the app's own values for requesting-user-name
+    /// and job-name. What the reference proves independently is every tag, every name length, every
+    /// value length and every value encoding: an enum sent as a keyword, an integer sent as an enum,
+    /// a length off by one, a value truncated or padded, or an enum mapped backwards all fail it.
+    ///
+    /// The values are the ones a user picks in the app and deliberately not the defaults: landscape
+    /// (4) rather than portrait (3), "fit" rather than the "auto" default, quality 5 rather than 4,
+    /// two page ranges rather than one, two finishing enums rather than one. A builder that forces
+    /// a value, or that drops an attribute the user chose, cannot pass.
+    ///
+    /// Not covered here, and left to the row rather than pretended done: media-col margins,
+    /// number-up, media-type, job-password / job-hold-until (secure print, which has its own
+    /// guards), and the PWG 5100.11 accounting names (job-account-id, job-accounting-user-id),
+    /// which are operation attributes from a PWG document and not RFC 8011 attributes at all.
+    #[test]
+    fn the_job_attributes_match_a_reference_encoded_from_the_spec() {
+        let options = super::IppJobOptions {
+            media: "iso_a4_210x297mm".to_string(),
+            media_source: "tray-2".to_string(),
+            sides: "two-sided-long-edge".to_string(),
+            print_color_mode: "monochrome".to_string(),
+            print_quality: 5,
+            print_scaling: "fit".to_string(),
+            page_range: "1-3,7".to_string(),
+            orientation: "landscape".to_string(),
+            finishings: vec!["staple".to_string(), "punch".to_string()],
+            collate: "collated".to_string(),
+            ..super::IppJobOptions::default()
+        };
+        let (request, _diag) = super::build_print_job_request(
+            "ipp://192.168.1.50/ipp/print",
+            42,
+            "Quarterly",
+            "application/pdf",
+            b"%PDF-1.4",
+            2,
+            &options,
+        );
+
+        let expected: &[u8] = &[
+            // IPP/1.1 (0x01 0x01), Print-Job (0x0002), request-id 42 (0x0000002a).
+            // RFC 8010 §3.1.1, §3.1.2, §3.1.3. The version is 1.1 because this URI is plain
+            // ipp:// and nothing has probed a version for this host in this process.
+            0x01, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x2a,
+            // operation-attributes-tag. RFC 8010 §3.1.6.
+            0x01,
+            // attributes-charset, charset tag 0x47, name 18, value "utf-8" length 5.
+            // RFC 8011 §4.1.4: it is the first operation attribute.
+            0x47, 0x00, 0x12, 0x61, 0x74, 0x74, 0x72, 0x69, 0x62, 0x75, 0x74, 0x65,
+            0x73, 0x2d, 0x63, 0x68, 0x61, 0x72, 0x73, 0x65, 0x74, 0x00, 0x05, 0x75,
+            0x74, 0x66, 0x2d, 0x38,
+            // attributes-natural-language, naturalLanguage tag 0x48, name 27, value "en" length 2.
+            // RFC 8011 §4.1.4: it is the second operation attribute.
+            0x48, 0x00, 0x1b, 0x61, 0x74, 0x74, 0x72, 0x69, 0x62, 0x75, 0x74, 0x65,
+            0x73, 0x2d, 0x6e, 0x61, 0x74, 0x75, 0x72, 0x61, 0x6c, 0x2d, 0x6c, 0x61,
+            0x6e, 0x67, 0x75, 0x61, 0x67, 0x65, 0x00, 0x02, 0x65, 0x6e,
+            // printer-uri, uri tag 0x45, name 11, value "ipp://192.168.1.50/ipp/print" length 28.
+            // RFC 8011 §4.1.5: required in every request, and its syntax is uri.
+            0x45, 0x00, 0x0b, 0x70, 0x72, 0x69, 0x6e, 0x74, 0x65, 0x72, 0x2d, 0x75,
+            0x72, 0x69, 0x00, 0x1c, 0x69, 0x70, 0x70, 0x3a, 0x2f, 0x2f, 0x31, 0x39,
+            0x32, 0x2e, 0x31, 0x36, 0x38, 0x2e, 0x31, 0x2e, 0x35, 0x30, 0x2f, 0x69,
+            0x70, 0x70, 0x2f, 0x70, 0x72, 0x69, 0x6e, 0x74,
+            // requesting-user-name, nameWithoutLanguage tag 0x42, name 20, value length 10.
+            // RFC 8011 §5.4.3. DERIVED: the value "tolbaprint" is this app's own name for itself.
+            0x42, 0x00, 0x14, 0x72, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x69, 0x6e,
+            0x67, 0x2d, 0x75, 0x73, 0x65, 0x72, 0x2d, 0x6e, 0x61, 0x6d, 0x65, 0x00,
+            0x0a, 0x74, 0x6f, 0x6c, 0x62, 0x61, 0x70, 0x72, 0x69, 0x6e, 0x74,
+            // job-name, nameWithoutLanguage tag 0x42, name 8, value "Quarterly" length 9.
+            // RFC 8011 §5.4.4. DERIVED: the value is this test's own input document name.
+            0x42, 0x00, 0x08, 0x6a, 0x6f, 0x62, 0x2d, 0x6e, 0x61, 0x6d, 0x65, 0x00,
+            0x09, 0x51, 0x75, 0x61, 0x72, 0x74, 0x65, 0x72, 0x6c, 0x79,
+            // document-format, mimeMediaType tag 0x49, name 15, value "application/pdf" length 15.
+            // RFC 8011 §4.1.7.
+            0x49, 0x00, 0x0f, 0x64, 0x6f, 0x63, 0x75, 0x6d, 0x65, 0x6e, 0x74, 0x2d,
+            0x66, 0x6f, 0x72, 0x6d, 0x61, 0x74, 0x00, 0x0f, 0x61, 0x70, 0x70, 0x6c,
+            0x69, 0x63, 0x61, 0x74, 0x69, 0x6f, 0x6e, 0x2f, 0x70, 0x64, 0x66,
+            // job-attributes-tag. RFC 8010 §3.1.6.
+            0x02,
+            // copies, integer tag 0x21, name 6, value 4 bytes = 2. RFC 8011 §5.2.2.
+            0x21, 0x00, 0x06, 0x63, 0x6f, 0x70, 0x69, 0x65, 0x73, 0x00, 0x04, 0x00,
+            0x00, 0x00, 0x02,
+            // media, keyword tag 0x44, name 5, value "iso_a4_210x297mm" length 16.
+            // RFC 8011 §5.2.3 (media), PWG 5101.1 for the keyword itself.
+            0x44, 0x00, 0x05, 0x6d, 0x65, 0x64, 0x69, 0x61, 0x00, 0x10, 0x69, 0x73,
+            0x6f, 0x5f, 0x61, 0x34, 0x5f, 0x32, 0x31, 0x30, 0x78, 0x32, 0x39, 0x37,
+            0x6d, 0x6d,
+            // media-source, keyword tag 0x44, name 12, value "tray-2" length 6.
+            // RFC 8011 §5.2.4 (media-source), PWG 5101.1 for the keyword.
+            0x44, 0x00, 0x0c, 0x6d, 0x65, 0x64, 0x69, 0x61, 0x2d, 0x73, 0x6f, 0x75,
+            0x72, 0x63, 0x65, 0x00, 0x06, 0x74, 0x72, 0x61, 0x79, 0x2d, 0x32,
+            // sides, keyword tag 0x44, name 5, value "two-sided-long-edge" length 19.
+            // RFC 8011 §5.2.8.
+            0x44, 0x00, 0x05, 0x73, 0x69, 0x64, 0x65, 0x73, 0x00, 0x13, 0x74, 0x77,
+            0x6f, 0x2d, 0x73, 0x69, 0x64, 0x65, 0x64, 0x2d, 0x6c, 0x6f, 0x6e, 0x67,
+            0x2d, 0x65, 0x64, 0x67, 0x65,
+            // print-color-mode, keyword tag 0x44, name 16, value "monochrome" length 10.
+            // RFC 8011 §5.2.6 (print-color-mode), PWG 5100.13 for the keyword.
+            0x44, 0x00, 0x10, 0x70, 0x72, 0x69, 0x6e, 0x74, 0x2d, 0x63, 0x6f, 0x6c,
+            0x6f, 0x72, 0x2d, 0x6d, 0x6f, 0x64, 0x65, 0x00, 0x0a, 0x6d, 0x6f, 0x6e,
+            0x6f, 0x63, 0x68, 0x72, 0x6f, 0x6d, 0x65,
+            // print-quality, enum tag 0x23, name 13, 4-byte enum 5 = high.
+            // RFC 8011 §5.2.7: 3 = draft, 4 = normal, 5 = high. Not the 4 default.
+            0x23, 0x00, 0x0d, 0x70, 0x72, 0x69, 0x6e, 0x74, 0x2d, 0x71, 0x75, 0x61,
+            0x6c, 0x69, 0x74, 0x79, 0x00, 0x04, 0x00, 0x00, 0x00, 0x05,
+            // print-scaling, keyword tag 0x44, name 13, value "fit" length 3.
+            // RFC 8011 §5.2.9: auto | auto-fit | fill | fit | none. Not the auto default.
+            0x44, 0x00, 0x0d, 0x70, 0x72, 0x69, 0x6e, 0x74, 0x2d, 0x73, 0x63, 0x61,
+            0x6c, 0x69, 0x6e, 0x67, 0x00, 0x03, 0x66, 0x69, 0x74,
+            // page-ranges, rangeOfInteger tag 0x33, name 11, first value 8 bytes = 1..3,
+            // then the second range 7..7 as an additional value: tag 0x33, name length 0,
+            // value length 8. RFC 8011 §5.2.5 (1setOf rangeOfInteger), RFC 8010 §3.1.5
+            // for the additional value with a zero-length name.
+            0x33, 0x00, 0x0b, 0x70, 0x61, 0x67, 0x65, 0x2d, 0x72, 0x61, 0x6e, 0x67,
+            0x65, 0x73, 0x00, 0x08, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x03,
+            0x33, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00,
+            0x07,
+            // orientation-requested, enum tag 0x23, name 21, 4-byte enum 4 = landscape.
+            // RFC 8011 §5.3.6: 3 = portrait, 4 = landscape, 5 = reverse-landscape,
+            // 6 = reverse-portrait. This is the attribute the inverted-enum bug reversed.
+            0x23, 0x00, 0x15, 0x6f, 0x72, 0x69, 0x65, 0x6e, 0x74, 0x61, 0x74, 0x69,
+            0x6f, 0x6e, 0x2d, 0x72, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x65, 0x64,
+            0x00, 0x04, 0x00, 0x00, 0x00, 0x04,
+            // finishings, enum tag 0x23, name 10, first enum 4 = staple, then the second
+            // enum 5 = punch as an additional value (zero-length name). RFC 8011 §5.3.4:
+            // 3 = none, 4 = staple, 5 = punch. Both in one attribute, not two attributes.
+            0x23, 0x00, 0x0a, 0x66, 0x69, 0x6e, 0x69, 0x73, 0x68, 0x69, 0x6e, 0x67,
+            0x73, 0x00, 0x04, 0x00, 0x00, 0x00, 0x04, 0x23, 0x00, 0x00, 0x00, 0x04,
+            0x00, 0x00, 0x00, 0x05,
+            // multiple-document-handling, keyword tag 0x44, name 26,
+            // value "separate-documents-collated-copies" length 34. RFC 8011 §5.3.5: the
+            // keyword for a collated multi-document job.
+            0x44, 0x00, 0x1a, 0x6d, 0x75, 0x6c, 0x74, 0x69, 0x70, 0x6c, 0x65, 0x2d,
+            0x64, 0x6f, 0x63, 0x75, 0x6d, 0x65, 0x6e, 0x74, 0x2d, 0x68, 0x61, 0x6e,
+            0x64, 0x6c, 0x69, 0x6e, 0x67, 0x00, 0x22, 0x73, 0x65, 0x70, 0x61, 0x72,
+            0x61, 0x74, 0x65, 0x2d, 0x64, 0x6f, 0x63, 0x75, 0x6d, 0x65, 0x6e, 0x74,
+            0x73, 0x2d, 0x63, 0x6f, 0x6c, 0x6c, 0x61, 0x74, 0x65, 0x64, 0x2d, 0x63,
+            0x6f, 0x70, 0x69, 0x65, 0x73,
+            // end-of-attributes-tag. RFC 8010 §3.1.7. The document follows immediately.
+            0x03,
+        ];
+
+        assert!(
+            request.starts_with(expected),
+            "the job attributes are not the bytes the spec requires\n  expected {} bytes: {:02x?}\n  got:                  {:02x?}",
+            expected.len(),
+            expected,
+            &request[..request.len().min(expected.len())]
+        );
+        // The document follows the end-of-attributes tag, and these 8 bytes are the whole of it.
+        assert_eq!(
+            &request[expected.len()..],
+            b"%PDF-1.4",
+            "the document must follow the attributes verbatim and be the whole tail"
+        );
     }
 
     #[test]
