@@ -27,7 +27,7 @@ class SubnetChoiceBridgeTest {
 
     /** The engine's reply for a blank stored subnet and the emulator's wlan0 10.0.2.15/24. */
     private val emulatorRange =
-        """{"ok":true,"range":{"prefix":"10.0.2","startHost":1,"endHost":254,"source":"derived","interfacePrefixIsNotA24":false,"interface":{"name":"wlan0","address":"10.0.2.15","prefixLen":24,"isDefault":true},"interfaceNetwork":"10.0.2.0/24"}}"""
+        """{"ok":true,"range":{"prefix":"10.0.2","startHost":1,"endHost":254,"source":"derived","sweepLeavesPartOfTheNetworkUnswept":false,"interface":{"name":"wlan0","address":"10.0.2.15","prefixLen":24,"isDefault":true},"interfaceNetwork":"10.0.2.0/24"}}"""
 
     @Test
     fun theKotlinSideReadsTheRangeTheEngineReturnsForTheEmulator() {
@@ -42,16 +42,16 @@ class SubnetChoiceBridgeTest {
         assertEquals("10.0.2.15", range.interfaceAddress)
         assertEquals(24, range.interfacePrefixLength)
         assertEquals("10.0.2.0/24", range.interfaceNetwork)
-        assertFalse(range.interfacePrefixIsNotA24)
+        assertFalse(range.sweepLeavesPartOfTheNetworkUnswept)
     }
 
     @Test
     fun aNarrowedRangeSurvivesTheTripAndSaysSo() {
         val json =
-            """{"ok":true,"range":{"prefix":"10.7.3","startHost":1,"endHost":254,"source":"derived","interfacePrefixIsNotA24":true,"interface":{"name":"wlan0","address":"10.7.3.9","prefixLen":16,"isDefault":true},"interfaceNetwork":"10.7.0.0/16"}}"""
+            """{"ok":true,"range":{"prefix":"10.7.3","startHost":1,"endHost":254,"source":"derived","sweepLeavesPartOfTheNetworkUnswept":true,"interface":{"name":"wlan0","address":"10.7.3.9","prefixLen":16,"isDefault":true},"interfaceNetwork":"10.7.0.0/16"}}"""
         val range = RustNetBridge.parseSubnetChoice(json).range
         assertNotNull(range)
-        assertTrue("a /16 interface must arrive flagged", range!!.interfacePrefixIsNotA24)
+        assertTrue("a /16 interface must arrive flagged", range!!.sweepLeavesPartOfTheNetworkUnswept)
         assertEquals(16, range.interfacePrefixLength)
         assertEquals("10.7.0.0/16", range.interfaceNetwork)
     }
@@ -59,14 +59,14 @@ class SubnetChoiceBridgeTest {
     @Test
     fun aStoredRangeNamesNoInterface() {
         val json =
-            """{"ok":true,"range":{"prefix":"192.168.1","startHost":10,"endHost":50,"source":"stored","interfacePrefixIsNotA24":false,"interface":null}}"""
+            """{"ok":true,"range":{"prefix":"192.168.1","startHost":10,"endHost":50,"source":"stored","sweepLeavesPartOfTheNetworkUnswept":false,"interface":null}}"""
         val range = RustNetBridge.parseSubnetChoice(json).range
         assertNotNull(range)
         assertEquals("192.168.1", range!!.prefix)
         assertEquals("stored", range.source)
         assertEquals("", range.interfaceName)
         assertEquals(0, range.interfacePrefixLength)
-        assertFalse(range.interfacePrefixIsNotA24)
+        assertFalse(range.sweepLeavesPartOfTheNetworkUnswept)
     }
 
     @Test
@@ -119,11 +119,11 @@ class SubnetChoiceBridgeTest {
 
     @Test
     fun aListedRangeMissingAKeyTheSentenceNeedsMakesTheReplyUnreadable() {
-        // A renamed interfacePrefixIsNotA24 used to arrive as false, so a partial sweep stopped
+        // A renamed sweepLeavesPartOfTheNetworkUnswept used to arrive as false, so a partial sweep stopped
         // saying it was partial and no test noticed. Checked on every listed range, not only the
         // first: the sentence is built from whichever range the sweep covered.
         val json =
-            """{"ok":true,"range":{"prefix":"10.0.2","startHost":1,"endHost":254,"source":"derived","interfacePrefixIsNotA24":false,"interface":{"name":"wlan0","address":"10.0.2.15","prefixLen":24,"isDefault":true,"transport":"wifi"},"interfaceNetwork":"10.0.2.0/24"},"ranges":[{"prefix":"10.0.2","startHost":1,"endHost":254,"source":"derived","interfacePrefixIsNotA24":false,"interface":{"name":"wlan0","address":"10.0.2.15","prefixLen":24,"isDefault":true,"transport":"wifi"},"interfaceNetwork":"10.0.2.0/24"},{"prefix":"10.4.0","startHost":1,"endHost":254,"source":"derived","interface":{"name":"eth0","address":"10.4.0.9","prefixLen":24,"isDefault":false,"transport":"ethernet"},"interfaceNetwork":"10.4.0.0/24"}],"storedIncluded":false}"""
+            """{"ok":true,"range":{"prefix":"10.0.2","startHost":1,"endHost":254,"source":"derived","sweepLeavesPartOfTheNetworkUnswept":false,"interface":{"name":"wlan0","address":"10.0.2.15","prefixLen":24,"isDefault":true,"transport":"wifi"},"interfaceNetwork":"10.0.2.0/24"},"ranges":[{"prefix":"10.0.2","startHost":1,"endHost":254,"source":"derived","sweepLeavesPartOfTheNetworkUnswept":false,"interface":{"name":"wlan0","address":"10.0.2.15","prefixLen":24,"isDefault":true,"transport":"wifi"},"interfaceNetwork":"10.0.2.0/24"},{"prefix":"10.4.0","startHost":1,"endHost":254,"source":"derived","interface":{"name":"eth0","address":"10.4.0.9","prefixLen":24,"isDefault":false,"transport":"ethernet"},"interfaceNetwork":"10.4.0.0/24"}],"storedIncluded":false}"""
         val choice = RustNetBridge.parseSubnetChoice(json)
         assertNull(choice.range)
         assertEquals("RANGE_UNREADABLE", choice.failure)

@@ -141,12 +141,29 @@ pub struct SweepRange {
 }
 
 impl SweepRange {
-    /// True when the interface was not a /24, so the sweep is the /24 that
-    /// contains its address rather than the whole of the interface's own subnet
-    /// (a /16, a /8) or exactly it (a /25). The caller must be able to say so
-    /// instead of letting a partial sweep read as a full one.
-    pub fn interface_prefix_is_not_a_24(&self) -> bool {
-        matches!(&self.interface, Some(chosen) if chosen.prefix_len != 24)
+    /// True when part of the interface's own network falls outside the sweep.
+    ///
+    /// The sweep is the /24 that contains the interface address, so the interface network is
+    /// covered whole exactly when it is not wider than a /24: a /16 or a /8 leaves most of itself
+    /// unswept and must say so, while a /25 or a /26 sits inside the swept /24 and leaves nothing
+    /// out. This is a set comparison - what is outside the swept /24 - and not a size comparison.
+    /// Asking "is the prefix 24" called a /25 a partial sweep over a network that was covered
+    /// whole, which sends the user looking for a part of the network that was never missed; a
+    /// wrong warning is worse than none, because the next thing they do is go and look.
+    /// `None` for an override or a stored range: the user's range is not tied to an interface,
+    /// and claiming it came from one would hide that.
+    pub fn sweep_leaves_part_of_the_network_unswept(&self) -> bool {
+        match (&self.interface, self.interface_network.as_deref()) {
+            (Some(chosen), Some(network)) => {
+                let width = network
+                    .rsplit_once('/')
+                    .and_then(|(_, mask)| mask.parse::<u32>().ok())
+                    .unwrap_or(chosen.prefix_len as u32);
+                width < 24
+            }
+            (Some(chosen), None) => chosen.prefix_len < 24,
+            (None, _) => false,
+        }
     }
 }
 
@@ -678,7 +695,7 @@ mod tests {
         assert_eq!(chosen.name, "wlan0");
         assert_eq!(chosen.address, "10.0.2.15");
         assert_eq!(range.interface_network.as_deref(), Some("10.0.2.0/24"));
-        assert!(!range.interface_prefix_is_not_a_24());
+        assert!(!range.sweep_leaves_part_of_the_network_unswept());
     }
 
     #[test]
@@ -775,7 +792,7 @@ mod tests {
         assert_eq!(range.prefix, "10.7.3");
         assert_eq!((range.start_host, range.end_host), (1, 254));
         assert!(
-            range.interface_prefix_is_not_a_24(),
+            range.sweep_leaves_part_of_the_network_unswept(),
             "a /16 interface must be reported as not a /24: the sweep is one /24 of it, not the network"
         );
         assert_eq!(
@@ -789,11 +806,55 @@ mod tests {
             panic!("a /25 with a private address is still sweepable");
         };
         assert_eq!(range.prefix, "10.0.2");
-        assert!(range.interface_prefix_is_not_a_24());
+        assert!(
+            !range.sweep_leaves_part_of_the_network_unswept(),
+            "a /25 sits inside the swept /24, so the whole interface network is covered and \
+             there is nothing left out to announce"
+        );
         assert_eq!(
             range.interface_network.as_deref(),
             Some("10.0.2.128/25"),
-            "a /25 is not a /24 either, and its network is not the /24 that was swept"
+            "the network is still named address and mask together, even when it is covered whole"
+        );
+    }
+
+    #[test]
+    fn the_partial_sweep_flag_says_what_was_left_out_and_not_how_long_the_prefix_is() {
+        // The flag answers a set question: does any part of the interface's own network fall
+        // outside the /24 that is actually swept? The sweep is always the /24 containing the
+        // interface address, so the interface network is covered whole exactly when it is not
+        // wider than a /24. A /8 and a /16 leave most of the network out and must say so; a /24
+        // is the network exactly; a /25 and a /26 sit inside the swept /24, so nothing is left
+        // out and there is nothing to announce. All five are named here, in both directions,
+        // because a flag that reads "partial" over a complete sweep sends the user looking for a
+        // part of the network that was never missed.
+        let mut wrong = Vec::new();
+        for (address, prefix_len, expected) in [
+            ("10.7.3.9", 8u8, true),
+            ("10.7.3.9", 16, true),
+            ("10.7.3.9", 24, false),
+            ("10.0.2.200", 25, false),
+            ("10.0.2.200", 26, false),
+        ] {
+            let interfaces = vec![interface("wlan0", true, true, address, prefix_len)];
+            let SubnetChoice::Sweep(range) = choose_sweep_range(None, None, 1, 254, &interfaces) else {
+                panic!("a /{prefix_len} with a private address is still sweepable");
+            };
+            let actual = range.sweep_leaves_part_of_the_network_unswept();
+            if actual != expected {
+                wrong.push(format!(
+                    "/{prefix_len} on {address}: swept {} for an interface network of {:?}, flag said \
+                     {actual} and the sweep {} it",
+                    range.prefix,
+                    range.interface_network,
+                    if expected { "leaves part of it out" } else { "covers the whole of" },
+                ));
+            }
+        }
+        assert!(
+            wrong.is_empty(),
+            "the flag must say what the sweep left out, not how long the prefix is:\n{}",
+            wrong.join("\n")
         );
     }
 

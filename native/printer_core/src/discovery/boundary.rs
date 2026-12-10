@@ -23,7 +23,7 @@
 //!
 //! # Why the plan carries a sentence
 //!
-//! `SweepRange::interface_prefix_is_not_a_24` exists because a sweep of the /24
+//! `SweepRange::sweep_leaves_part_of_the_network_unswept` exists because a sweep of the /24
 //! inside a /16 is not the /16, and a partial sweep that reads as a full one is the
 //! same defect as sweeping 192.168.1 on a network that is not 192.168.1. The caller
 //! shows this sentence instead of composing its own.
@@ -124,7 +124,7 @@ pub fn plan_for(facts: &AndroidFacts) -> serde_json::Value {
             "networkKind": facts.network.kind,
             "source": range.source.label(),
             "interface": range.interface.as_ref().map(|chosen| chosen.name.clone()),
-            "narrowed": range.interface_prefix_is_not_a_24(),
+            "narrowed": range.sweep_leaves_part_of_the_network_unswept(),
             "note": sweep_note(&range),
         }),
         SubnetChoice::Refused(refusal) => json!({
@@ -161,7 +161,7 @@ pub fn plan_for(facts: &AndroidFacts) -> serde_json::Value {
 /// misleading on its own.
 fn sweep_note(range: &super::subnet_choice::SweepRange) -> String {
     let hosts = format!("{}.{}-{}", range.prefix, range.start_host, range.end_host);
-    match (&range.interface, range.interface_prefix_is_not_a_24()) {
+    match (&range.interface, range.sweep_leaves_part_of_the_network_unswept()) {
         (Some(chosen), true) => format!(
             "scanned {} of a {}/{} network",
             hosts, chosen.address, chosen.prefix_len

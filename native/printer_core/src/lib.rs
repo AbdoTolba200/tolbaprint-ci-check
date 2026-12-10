@@ -2274,13 +2274,13 @@ fn start_discovery_json(
 /// One range, as the bridge reads it. Shared by `range` and `ranges` so the two can never describe
 /// the same range differently.
 fn range_payload(range: &SweepRange) -> Value {
-    let interface_prefix_is_not_a_24 = range.interface_prefix_is_not_a_24();
+    let sweep_leaves_part_of_the_network_unswept = range.sweep_leaves_part_of_the_network_unswept();
     json!({
         "prefix": range.prefix,
         "startHost": range.start_host,
         "endHost": range.end_host,
         "source": range.source.label(),
-        "interfacePrefixIsNotA24": interface_prefix_is_not_a_24,
+        "sweepLeavesPartOfTheNetworkUnswept": sweep_leaves_part_of_the_network_unswept,
         "interfaceNetwork": range.interface_network,
         "interface": range.interface.as_ref().map(|chosen| json!({
             "name": chosen.name,
@@ -2375,7 +2375,7 @@ mod subnet_bridge_tests {
         assert_eq!(v["ok"], true, "{v}");
         assert_eq!(v["range"]["prefix"], "10.0.2", "{v}");
         assert_eq!(v["range"]["source"], "derived", "{v}");
-        assert_eq!(v["range"]["interfacePrefixIsNotA24"], false, "{v}");
+        assert_eq!(v["range"]["sweepLeavesPartOfTheNetworkUnswept"], false, "{v}");
         assert_eq!(v["range"]["interfaceNetwork"], "10.0.2.0/24", "{v}");
         assert_eq!(v["range"]["interface"]["name"], "wlan0", "{v}");
         assert_eq!(v["range"]["startHost"], 1, "{v}");
@@ -2386,7 +2386,7 @@ mod subnet_bridge_tests {
     ///
     /// `ScanPlanBridgeTest` pins the keys Kotlin emits for the interface facts. Nothing pinned the
     /// keys this reply emits, so a rename here reached the screen as a default: a renamed
-    /// `interfacePrefixIsNotA24` reads as false, and a partial sweep stops saying it was partial
+    /// `sweepLeavesPartOfTheNetworkUnswept` reads as false, and a partial sweep stops saying it was partial
     /// while every test stays green. Exact, not a subset, so a key Kotlin stops reading shows up
     /// here too.
     #[test]
@@ -2406,7 +2406,7 @@ mod subnet_bridge_tests {
                 "endHost",
                 "interface",
                 "interfaceNetwork",
-                "interfacePrefixIsNotA24",
+                "sweepLeavesPartOfTheNetworkUnswept",
                 "prefix",
                 "source",
                 "startHost",

@@ -68,8 +68,8 @@ class DiscoverySubnetChoiceTest {
         )
         assertTrue(
             "the engine's not-a-/24 flag disagrees with the platform's prefix: platform $platform, " +
-                "flag ${range.interfacePrefixIsNotA24} (json: $json)",
-            (platform.prefixLength != 24) == range.interfacePrefixIsNotA24
+                "flag ${range.sweepLeavesPartOfTheNetworkUnswept} (json: $json)",
+            (platform.prefixLength != 24) == range.sweepLeavesPartOfTheNetworkUnswept
         )
         assertEquals(
             "the engine's interface network is not the one this address and prefix make: platform $platform " +

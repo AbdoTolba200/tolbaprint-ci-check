@@ -578,7 +578,7 @@ object PrinterNetworkTools {
                 interfaceAddress = r.interfaceAddress,
                 interfacePrefixLength = r.interfacePrefixLength,
                 interfaceNetwork = r.interfaceNetwork,
-                narrowed = r.interfacePrefixIsNotA24,
+                narrowed = r.sweepLeavesPartOfTheNetworkUnswept,
                 transport = r.transport
             )
         }

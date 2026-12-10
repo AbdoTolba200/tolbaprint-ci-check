@@ -2583,7 +2583,7 @@ object RustNetBridge {
 
     /**
      * The range the engine chose for one sweep (native/printer_core/src/discovery/subnet_choice.rs).
-     * [source] is "override", "stored" or "derived". [interfacePrefixIsNotA24] is true when the
+     * [source] is "override", "stored" or "derived". [sweepLeavesPartOfTheNetworkUnswept] is true when the
      * interface is not a /24, so the sweep covers one /24 of its network and the screen has to say so.
      */
     data class SubnetRange(
@@ -2591,7 +2591,7 @@ object RustNetBridge {
         val startHost: Int,
         val endHost: Int,
         val source: String,
-        val interfacePrefixIsNotA24: Boolean,
+        val sweepLeavesPartOfTheNetworkUnswept: Boolean,
         val interfaceName: String,
         val interfaceAddress: String,
         val interfacePrefixLength: Int,
@@ -2686,7 +2686,7 @@ object RustNetBridge {
                     " interface=" + range.interfaceName + " " + range.interfaceAddress + "/" +
                     range.interfacePrefixLength +
                     (if (range.interfaceNetwork.isBlank()) "" else " network=" + range.interfaceNetwork) +
-                    " narrowed=" + range.interfacePrefixIsNotA24 +
+                    " narrowed=" + range.sweepLeavesPartOfTheNetworkUnswept +
                     " settings=" + settings
             choice.engineUnavailable ->
                 "sweep: not run, the engine is not loaded; settings=" + settings
@@ -2701,7 +2701,7 @@ object RustNetBridge {
     }
 
     /** The keys every range carries, and that the sweep sentence is built from. */
-    private val REQUIRED_RANGE_KEYS = listOf("startHost", "endHost", "source", "interfacePrefixIsNotA24")
+    private val REQUIRED_RANGE_KEYS = listOf("startHost", "endHost", "source", "sweepLeavesPartOfTheNetworkUnswept")
 
     internal fun parseSubnetChoice(raw: String): SubnetChoice {
         val json = JSONObject(raw)
@@ -2764,7 +2764,7 @@ object RustNetBridge {
             startHost = rangeJson.optInt("startHost", 0),
             endHost = rangeJson.optInt("endHost", 0),
             source = rangeJson.optString("source", ""),
-            interfacePrefixIsNotA24 = rangeJson.optBoolean("interfacePrefixIsNotA24", false),
+            sweepLeavesPartOfTheNetworkUnswept = rangeJson.optBoolean("sweepLeavesPartOfTheNetworkUnswept", false),
             interfaceName = iface?.optString("name", "").orEmpty(),
             interfaceAddress = iface?.optString("address", "").orEmpty(),
             interfacePrefixLength = iface?.optInt("prefixLen", 0) ?: 0,

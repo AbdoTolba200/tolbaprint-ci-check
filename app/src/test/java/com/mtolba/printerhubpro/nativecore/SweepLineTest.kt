@@ -17,7 +17,7 @@ class SweepLineTest {
         startHost = 1,
         endHost = 254,
         source = "derived",
-        interfacePrefixIsNotA24 = false,
+        sweepLeavesPartOfTheNetworkUnswept = false,
         interfaceName = "wlan0",
         interfaceAddress = "10.0.2.16",
         interfacePrefixLength = 24,
