@@ -100,7 +100,7 @@ void main() {
 /// so reading that card compares nothing. The screen has nine wrapped cards and a couple of bare ones, and which
 /// index is which is a detail of the layout, so the test finds a wrapped one by structure instead of pinning an
 /// index. If no card is wrapped any more, this fails rather than passing quietly.
-Finder _cardThatEnters(WidgetTester tester) {
+Finder cardThatEnters(WidgetTester tester) {
   final cards = find.byType(SectionCard);
   final count = cards.evaluate().length;
   for (var i = 0; i < count; i++) {
@@ -177,7 +177,7 @@ Finder _cardThatEnters(WidgetTester tester) {
     // construction. Turn one of them back on with an offset and this fails at once - verified by doing it: the
     // first read comes back 6.4 px lower than the settled one.
     await tester.pump();
-    final card = _cardThatEnters(tester);
+    final card = cardThatEnters(tester);
     final first = tester.getRect(card);
     await tester.pump(const Duration(milliseconds: 150));
     final middle = tester.getRect(card);
