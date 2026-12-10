@@ -508,12 +508,18 @@ _on_home_surface() {
   # The app's own words for the surfaces behind onboarding, from the arb: navHome, navPrinters,
   # navJobs, navFiles, navSettings, and the empty-state titles the first run shows. Any one of
   # them is proof that onboarding is behind us; their absence is not proof that it is not.
+  # Substring, not exact, and that distinction is the whole check. The Flutter frontend publishes
+  # this screen through content DESCRIPTIONS, and the nav bar's are "Home\nTab 1 of 6" - an exact
+  # match for "Home" finds nothing on the app's own home screen. Run 101 proved it: preflight failed
+  # with "neither on its onboarding nor on its home surface" while the dump showed the six-tab bar,
+  # the discovery panel and the empty state. ui.py matches text then desc, case-insensitively.
   local marker
   for marker in "الرئيسية" "Home" "الطابعات" "Printers" "الوظائف" "Jobs" \
                 "الملفات" "Files" "الإعدادات" "Settings" \
+                "Tab 1 of 6" "Tab 2 of 6" \
                 "لا توجد طابعات محفوظة بعد" "No printers yet" \
                 "إدارة الطابعات المحفوظة" "Manage saved printers"; do
-    if has_text_exact "$marker" > /dev/null 2>&1; then return 0; fi
+    if has_text "$marker" > /dev/null 2>&1; then return 0; fi
   done
   return 1
 }
