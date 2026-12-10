@@ -51,4 +51,27 @@ object PrinterAddressUsability {
         hasRealEndpoint(printer) ||
             isDialable(printer.ip) ||
             isDialable(printer.connectionAddress)
+
+    /**
+     * Why this row cannot be sent to, in words that are true of it.
+     *
+     * A refusal that arrives earlier but says the wrong thing is not an improvement, so the two cases are
+     * kept apart: a device the app knows only by its MAC is a different situation from a row that reported
+     * nothing at all, and the person can act on the first ("connect again, it will report an address")
+     * while the second is a printer that is off or on another network.
+     */
+    fun refusalMessage(printer: PrinterDevice): String {
+        val mac = listOf(printer.connectionAddress, printer.ip)
+            .map { it.trim() }
+            .firstOrNull { MAC.matches(it) }
+        return if (mac != null) {
+            "This printer (${printer.name}) has no address to send to: it is known only by its MAC " +
+                "address ($mac), which identifies the device but is not a place a print job can be sent. " +
+                "Connect to it again so it reports an address, then try the print."
+        } else {
+            "This printer (${printer.name}) has no address to send to: it reported no IPP, RAW or LPD " +
+                "endpoint, and neither of its address fields could be dialled. Check that it is switched " +
+                "on and on the same network, then try again."
+        }
+    }
 }

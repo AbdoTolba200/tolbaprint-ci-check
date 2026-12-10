@@ -66,6 +66,7 @@ import com.mtolba.printerhubpro.model.PrintJob
 import com.mtolba.printerhubpro.model.PrintPayload
 import com.mtolba.printerhubpro.model.PrintQuality
 import com.mtolba.printerhubpro.model.PrinterDevice
+import com.mtolba.printerhubpro.model.PrinterAddressUsability
 import com.mtolba.printerhubpro.model.PrinterHealthResult
 import com.mtolba.printerhubpro.model.PrinterOnlineState
 import com.mtolba.printerhubpro.model.ReachabilityTruth
@@ -4447,19 +4448,16 @@ class PrinterRepository(
          */
         needs: RecordedJobNeeds? = null
     ): Result<Unit> {
-        // Check if printer has ANY real protocol endpoint before attempting
-        val hasRealEndpoint = printer.rawSupported || printer.ippSupported || printer.lpdSupported ||
-            printer.resolvedIppUrl().isNotBlank() ||
-            printer.endpointPortResolved() > 0 ||
-            printer.endpointServiceType.isNotBlank() ||
-            printer.connectionType.contains("USB", true) ||
-            printer.connectionType.contains("Bluetooth", true)
-        
-        if (!hasRealEndpoint && printer.ip == "0.0.0.0" && printer.connectionAddress.isBlank()) {
-            android.util.Log.w("PrinterRepository", "Printer ${printer.name} has no real protocol endpoint")
+        // 32.5 follow-on: the address rule decides whether there is anywhere to send this at all, and it
+        // is the same rule the Wi-Fi Direct rows are judged by (PrinterAddressUsability). The check this
+        // replaces was dead for the one row it was written for: a peer sits on 0.0.0.0 and holds its MAC in
+        // connectionAddress, which is never blank, so it passed here, reached fallbackSequence with no
+        // protocol resolved, and failed there saying the printer had reported no protocol - when the app
+        // had never asked it anything, because a MAC is an identifier and not an address to dial.
+        if (!PrinterAddressUsability.hasUsableAddress(printer)) {
+            android.util.Log.w("PrinterRepository", "Printer ${printer.name} has no usable address")
             return Result.failure(IllegalStateException(
-                "This printer (${printer.name}) has no supported protocol endpoint. " +
-                "It may be incomplete, virtual, or disconnected. Please verify the printer supports IPP, RAW, LPD, or is connected via USB/Bluetooth."
+                PrinterAddressUsability.refusalMessage(printer)
             ))
         }
         
@@ -5247,20 +5245,14 @@ class PrinterRepository(
     suspend fun printTestPage(printer: PrinterDevice, settings: AppSettings? = null): Result<Unit> {
         android.util.Log.d("PrinterRepository", "Test print initiated for ${printer.name} (${printer.ip}) protocol=${printer.defaultProtocol}")
         
-        // Check if printer has any real protocol endpoint
-        val hasRealEndpoint = printer.rawSupported || printer.ippSupported || printer.lpdSupported ||
-            printer.resolvedIppUrl().isNotBlank() ||
-            printer.endpointPortResolved() > 0 ||
-            printer.endpointServiceType.isNotBlank() ||
-            printer.connectionType.contains("USB", true) ||
-            printer.connectionType.contains("Bluetooth", true)
-        
-        if (!hasRealEndpoint) {
-            android.util.Log.w("PrinterRepository", "Test print unavailable: ${printer.name} has no protocol endpoint")
+        // 32.5 follow-on: the same address rule as the submit guard. The check this replaces refused on
+        // "no protocol endpoint" alone, which is the overreach in the other direction: a Wi-Fi Direct peer
+        // whose group gave it a real address has somewhere to send, and was refused here anyway.
+        if (!PrinterAddressUsability.hasUsableAddress(printer)) {
+            android.util.Log.w("PrinterRepository", "Test print unavailable: ${printer.name} has no usable address")
             return Result.failure(IllegalStateException(
                 "Test print unavailable for ${printer.name}. " +
-                "This device does not support any known print protocol (IPP, RAW, LPD) and is not connected via USB or Bluetooth. " +
-                "It may be a virtual printer that requires additional setup or connection."
+                PrinterAddressUsability.refusalMessage(printer)
             ))
         }
         
