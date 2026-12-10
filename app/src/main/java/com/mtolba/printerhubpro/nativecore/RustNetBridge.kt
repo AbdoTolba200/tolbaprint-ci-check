@@ -549,6 +549,12 @@ object RustNetBridge {
         val colorModes: List<String>,
         val qualityModes: List<String>,
         val mediaTypes: List<String>,
+        /**
+         * 6.28-6.33 / 32.7: the finishing operations the printer itself reported, under the app's own
+         * lowercase names ("staple", "punch", "booklet"...). Empty means it reported none, which is
+         * "not reported" - never "this device cannot finish".
+         */
+        val finishingOptions: List<String> = emptyList(),
         val capabilityTruth: String,
         /** The printer's own default media (IPP media-default) as it answered. Empty = not reported. */
         val mediaDefault: String = "",
@@ -2373,6 +2379,7 @@ object RustNetBridge {
             colorModes = capabilitiesObj.optJSONArray("colorModes").jsonStringList(),
             qualityModes = capabilitiesObj.optJSONArray("qualityModes").jsonStringList(),
             mediaTypes = capabilitiesObj.optJSONArray("mediaTypes").jsonStringList(),
+            finishingOptions = capabilitiesObj.optJSONArray("finishingOptions").jsonStringList(),
             capabilityTruth = capabilitiesObj.optString("capabilityTruth", obj.optString("capabilityTruth", "NOT_REPORTED")),
             // Spec 8.30: carried through exactly as the Rust merge received it. A printer that
             // reported no default leaves these empty, which the app reads as NOT_REPORTED.

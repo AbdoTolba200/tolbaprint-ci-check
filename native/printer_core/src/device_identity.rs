@@ -1113,6 +1113,8 @@ mod tests {
                 color_modes: vec!["monochrome".to_string()],
                 quality_modes: vec!["normal".to_string()],
                 media_types: vec!["stationery".to_string()],
+                // A fixture, not a printer answer: it reports no finishing and no default media.
+                finishing_options: vec![],
                 // A fixture, not a printer answer: it reports no default media.
                 media_default: String::new(),
                 media_col_default: String::new(),
@@ -1200,6 +1202,7 @@ mod tests {
                 color_modes: vec![],
                 quality_modes: vec![],
                 media_types: vec![],
+                finishing_options: vec![],
                 media_default: String::new(),
                 media_col_default: String::new(),
                 capability_truth: "NOT_REPORTED".to_string(),

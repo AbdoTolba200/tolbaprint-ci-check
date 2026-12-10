@@ -1,3 +1,4 @@
+use crate::capabilities::models::{finishing_option_from_enum, finishing_option_name};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -44,6 +45,12 @@ pub struct CapabilityModel {
     pub color_modes: Vec<String>,
     pub quality_modes: Vec<String>,
     pub media_types: Vec<String>,
+    /// 6.28-6.33 / spec 355-363: the finishing operations the printer itself reported
+    /// (`finishings-supported`, RFC 8011 5.2.6 enums) under the app's own names, lowercase
+    /// ("staple", "punch", "booklet"...). Empty means the printer reported no finishing, which is
+    /// "not reported", never "this device cannot finish".
+    #[serde(default)]
+    pub finishing_options: Vec<String>,
     /// The printer's own default media (IPP media-default), exactly as it answered. Empty when
     /// the printer did not report one; empty is "not reported", never "pick a supported size".
     pub media_default: String,
@@ -102,6 +109,7 @@ pub fn merge_capability_status(
     let color_modes = values_of(&ipp_attributes, "print-color-mode-supported");
     let quality_modes = values_of(&ipp_attributes, "print-quality-supported");
     let media_types = values_of(&ipp_attributes, "media-type-supported");
+    let finishing_options = finishing_options_of(&ipp_attributes);
     // The printer's own default media. Empty means it did not report one: that stays
     // NOT_REPORTED and is never filled in with a supported size.
     let media_default = first_of(&ipp_attributes, "media-default");
@@ -177,6 +185,7 @@ pub fn merge_capability_status(
         || !color_modes.is_empty()
         || !quality_modes.is_empty()
         || !media_types.is_empty()
+        || !finishing_options.is_empty()
     {
         "AVAILABLE".to_string()
     } else if !copies_values.is_empty() {
@@ -275,6 +284,7 @@ pub fn merge_capability_status(
             color_modes: uniq(color_modes),
             quality_modes: uniq(quality_modes),
             media_types: uniq(media_types),
+            finishing_options,
             media_default,
             media_col_default,
             capability_truth,
@@ -342,6 +352,32 @@ fn first_of(attrs: &[(String, String)], key: &str) -> String {
         .find(|(name, _)| name == key)
         .map(|(_, value)| value.clone())
         .unwrap_or_default()
+}
+
+/// The finishing operations `finishings-supported` names, under this app's own names.
+///
+/// The attribute is a set of RFC 8011 5.2.6 enums, not keywords, so each value goes through the same
+/// table the request writer uses ([`finishing_option_from_enum`]) and then through the one naming
+/// function ([`finishing_option_name`]) the payload and the decision layer compare against. 3
+/// ("none") and every enum this app does not model are dropped, exactly as the capability extractor
+/// drops them: an unmodelled enum is not a finishing the app can ask a printer for.
+fn finishing_options_of(attrs: &[(String, String)]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for raw in values_of(attrs, "finishings-supported") {
+        for token in raw.split(|c: char| c == ',' || c == ';' || c == '|' || c == ' ') {
+            let Ok(value) = token.trim().parse::<i32>() else {
+                continue;
+            };
+            let Some(option) = finishing_option_from_enum(value) else {
+                continue;
+            };
+            let name = finishing_option_name(&option).to_string();
+            if !out.contains(&name) {
+                out.push(name);
+            }
+        }
+    }
+    out
 }
 
 fn parse_snmp_trays(snmp: &Value) -> Vec<MergedTray> {
@@ -1018,6 +1054,61 @@ mod tests {
         assert_eq!(
             silent_merged.capabilities.paper_sizes,
             vec!["iso_a4_210x297mm".to_string()]
+        );
+    }
+
+    /// 6.28-6.33 / 32.7: the finishing the printer reported reaches the payload under the app's own
+    /// names, in reported order, with 3 ("none") and unmodelled enums dropped.
+    #[test]
+    fn finishings_supported_is_carried_as_app_names() {
+        let ipp = serde_json::json!({"ok": true, "attributes": [
+            {"name": "finishings-supported", "value": "3"},
+            {"name": "finishings-supported", "value": "4"},
+            {"name": "finishings-supported", "value": "5"},
+            {"name": "finishings-supported", "value": "10"},
+            {"name": "finishings-supported", "value": "13"},
+            {"name": "finishings-supported", "value": "6"},
+            {"name": "finishings-supported", "value": "4"}
+        ]})
+        .to_string();
+        let merged = merge_capability_status(&ipp, "", "", "trace-finishings");
+        assert_eq!(
+            merged.capabilities.finishing_options,
+            vec![
+                "staple".to_string(),
+                "punch".to_string(),
+                "fold".to_string(),
+                "booklet".to_string()
+            ]
+        );
+        assert_eq!(merged.capability_truth, "AVAILABLE");
+    }
+
+    /// 29.12: a printer that never listed finishings leaves the list empty. Empty is "not reported",
+    /// so nothing downstream may read it as "this device cannot finish".
+    #[test]
+    fn no_finishings_attribute_stays_empty() {
+        let ipp = serde_json::json!({"ok": true, "attributes": [
+            {"name": "media-supported", "value": "iso_a4_210x297mm"}
+        ]})
+        .to_string();
+        let merged = merge_capability_status(&ipp, "", "", "trace-finishings-none");
+        assert!(merged.capabilities.finishing_options.is_empty());
+    }
+
+    /// The key the Kotlin side reads: camelCase, so `finishingOptions` and not `finishing_options`.
+    /// A rename here would empty the app's finishing list without failing anything else.
+    #[test]
+    fn finishing_options_serialize_under_the_camel_case_key() {
+        let ipp = serde_json::json!({"ok": true, "attributes": [
+            {"name": "finishings-supported", "value": "4"}
+        ]})
+        .to_string();
+        let merged = merge_capability_status(&ipp, "", "", "trace-finishings-json");
+        let value = serde_json::to_value(&merged).expect("merged result serializes");
+        assert_eq!(
+            value["capabilities"]["finishingOptions"],
+            serde_json::json!(["staple"])
         );
     }
 }

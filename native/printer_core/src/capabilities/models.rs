@@ -192,9 +192,28 @@ pub fn finishing_option_from_enum(value: i32) -> Option<FinishingOption> {
     }
 }
 
+/// The app's own name for a finishing option: lowercase, one spelling shared by the capability
+/// payload, the decision layer and the plan.
+///
+/// The read side and the write side already share one table ([`finishing_option_from_enum`] and
+/// [`finishing_wire_enum`]); this is the third face of that table, so a name written into
+/// `capabilitiesJson` and a name carried on a job requirement cannot drift apart.
+pub fn finishing_option_name(option: &FinishingOption) -> &'static str {
+    match option {
+        FinishingOption::Staple => "staple",
+        FinishingOption::Punch => "punch",
+        FinishingOption::Bind => "bind",
+        FinishingOption::SaddleStitch => "saddle-stitch",
+        FinishingOption::EdgeStitch => "edge-stitch",
+        FinishingOption::Fold => "fold",
+        FinishingOption::Trim => "trim",
+        FinishingOption::Booklet => "booklet",
+    }
+}
+
 #[cfg(test)]
 mod finishing_table_tests {
-    use super::{finishing_option_from_enum, finishing_wire_enum, FinishingOption};
+    use super::{finishing_option_from_enum, finishing_option_name, finishing_wire_enum, FinishingOption};
 
     const ALL: [FinishingOption; 8] = [
         FinishingOption::Staple,
@@ -232,6 +251,20 @@ mod finishing_table_tests {
         assert_eq!(finishing_option_from_enum(0), None);
         assert_eq!(finishing_option_from_enum(-1), None);
         assert_eq!(finishing_option_from_enum(999), None);
+    }
+
+    /// What it would catch: two options sharing one name, or a name carrying capitals, so the
+    /// capability payload and a job requirement compare unequal for the same operation.
+    #[test]
+    fn every_finishing_name_is_lowercase_and_unique() {
+        let mut seen: Vec<&'static str> = Vec::new();
+        for option in ALL.iter() {
+            let name = finishing_option_name(option);
+            assert_eq!(name, name.to_lowercase(), "{name} is not lowercase");
+            assert!(!seen.contains(&name), "{name} names two options");
+            seen.push(name);
+        }
+        assert_eq!(seen.len(), ALL.len());
     }
 }
 

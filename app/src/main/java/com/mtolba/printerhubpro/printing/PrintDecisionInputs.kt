@@ -38,6 +38,11 @@ object PrintDecisionInputs {
             supplies = readSupplies(printer.inkLevelsJson, printer.capabilitiesJson),
             supportedMediaSizes = tokens(printer.supportedPaperSizes),
             supportedMediaTypes = tokens(printer.supportedMediaTypes),
+            // 6.28-6.33 / 32.5: the finishing operations the printer reported, or null when it reported
+            // none. The reader below always existed; until the capability payload carried the values and
+            // TruthfulStateEngine wrote them, this field was always null and PrintDecisionEngine's
+            // FINISHING_UNSUPPORTED constraint could never fire.
+            supportedFinishings = reportedFinishings(printer.capabilitiesJson).takeIf { it.isNotEmpty() },
             supportsColor = colorSupport(printer),
             supportsDuplex = duplexSupport(printer),
             supportedFlipEdges = flipEdges(printer),
@@ -195,8 +200,13 @@ object PrintDecisionInputs {
         return out.takeIf { it.isNotEmpty() }
     }
 
-    /** Finishings the printer reported, from finishings-supported (IPP) or finishings, as it named them. */
-    private fun reportedFinishings(capabilitiesJson: String): List<String> {
+    /**
+     * Finishings the printer reported, from finishings-supported (IPP) or finishings, as it named them.
+     *
+     * Internal because the plan builder reads the same key to fill `PrinterCaps.staple`: one reader, so
+     * the plan's guard and the selection constraint cannot disagree about what the printer reported.
+     */
+    internal fun reportedFinishings(capabilitiesJson: String): List<String> {
         val obj = runCatching { JSONObject(capabilitiesJson.ifBlank { "{}" }) }.getOrNull() ?: return emptyList()
         val raw = mutableListOf<String>()
         for (key in listOf("finishings-supported", "finishings")) {

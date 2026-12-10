@@ -27,7 +27,8 @@ class PrintDecisionInputsTest {
         reachability: String = "REACHABLE",
         online: String = "ONLINE",
         trayTruth: String = "NOT_REPORTED",
-        lastSeen: Long = 0L
+        lastSeen: Long = 0L,
+        capabilitiesJson: String = ""
     ) = PrinterDevice(
         id = id,
         name = "Printer $id",
@@ -40,7 +41,8 @@ class PrintDecisionInputsTest {
         inkLevelsJson = inkJson,
         supportedColorModes = colorModes,
         supportedDuplexModes = duplexModes,
-        lastSeen = lastSeen
+        lastSeen = lastSeen,
+        capabilitiesJson = capabilitiesJson
     )
 
     @Test
@@ -146,5 +148,52 @@ class PrintDecisionInputsTest {
         assertEquals("colour", decision.chosenPrinterId)
         assertTrue(decision.explanation.isNotEmpty())
         assertTrue(decision.snapshotFacts.isNotEmpty())
+    }
+
+    /**
+     * 6.28-6.33 / 29.12 / 32.5: the finishings the capability payload carries become the snapshot's
+     * reported finishings, and a printer that reported none keeps null. Null is "not reported" and
+     * refuses nothing, so the two cases must not collapse into one.
+     */
+    @Test
+    fun `reported finishings reach the snapshot and absence stays unknown`() {
+        val reported = PrintDecisionInputs.snapshot(
+            device(capabilitiesJson = "{\"finishings-supported\":[\"staple\",\"punch\"]}"),
+            nowMs = 1_000L
+        )
+        assertEquals(listOf("staple", "punch"), reported.supportedFinishings)
+
+        val silent = PrintDecisionInputs.snapshot(device(), nowMs = 1_000L)
+        assertNull(silent.supportedFinishings)
+    }
+
+    /**
+     * The join this patch exists for, end to end: one capability payload in, one compatibility finding
+     * out. A printer that reports staple passes a stapling job; a printer that reports punch and no
+     * staple refuses it. Both printers reported finishing, so neither answer is the "unknown" branch.
+     */
+    @Test
+    fun `a stapling job is allowed only on a printer that reported staple`() {
+        val stapler = PrintDecisionInputs.snapshot(
+            device(id = "stapler", capabilitiesJson = "{\"finishings-supported\":[\"staple\",\"punch\"]}"),
+            nowMs = 1_000L
+        )
+        val puncher = PrintDecisionInputs.snapshot(
+            device(id = "puncher", capabilitiesJson = "{\"finishings-supported\":[\"punch\"]}"),
+            nowMs = 1_000L
+        )
+        val facts = DocumentFacts(totalPages = 2)
+        val stapling = PrintSettings(staple = true)
+        fun capsOf(snapshot: PrinterSnapshot) = PrinterCaps(
+            staple = snapshot.supportedFinishings?.any { it.equals("staple", ignoreCase = true) }
+        )
+        assertEquals(
+            emptyList<String>(),
+            PrintCompatibility.check(stapling, capsOf(stapler), facts).map { it.code }
+        )
+        assertEquals(
+            listOf("STAPLE_UNSUPPORTED"),
+            PrintCompatibility.check(stapling, capsOf(puncher), facts).map { it.code }
+        )
     }
 }

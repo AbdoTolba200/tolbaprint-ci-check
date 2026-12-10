@@ -4533,6 +4533,10 @@ class FlutterFrontendActivity : FlutterActivity() {
             trayName = chosen("paperSource"), mediaSize = chosen("paperSize"),
             mediaType = chosen("mediaType"), colour = colour, quality = quality,
             duplex = chosen("duplexMode")?.uppercase() in setOf("DUPLEX_LONG", "DUPLEX_SHORT"),
+            // 32.7 / 749: the finishing the user asked for, when they asked for one. Blank is "no
+            // finishing": nothing is chosen for them, and the plan's التشطيب line says "بدون" for a
+            // reason rather than because the app never looked.
+            staple = chosen("finishing")?.equals("staple", ignoreCase = true) == true,
             copies = (draft["copies"] as? Number)?.toInt() ?: 1,
             selectedPages = session?.selectedPages?.takeIf { it.isNotEmpty() }?.sorted(),
             // 32.3: the margin and the scaling the user picked, when they picked one. A null here is
@@ -4547,10 +4551,17 @@ class FlutterFrontendActivity : FlutterActivity() {
         val sizes = list(printer.supportedPaperSizes)
         val colours = list(printer.supportedColorModes)
         val duplexes = list(printer.supportedDuplexModes)
+        // 6.28-6.33 / 32.5: the finishing the printer itself reported, so a stapling request is allowed
+        // on a printer that staples and refused on one that said it cannot. A printer that reported no
+        // finishing leaves this null, and null refuses nothing.
+        val finishings = com.mtolba.printerhubpro.printing.PrintDecisionInputs
+            .reportedFinishings(printer.capabilitiesJson)
+            .takeIf { it.isNotEmpty() }
         val caps = com.mtolba.printerhubpro.printing.PrinterCaps(
             mediaSizes = sizes,
             colour = colours?.let { values -> values.any { it.uppercase() in setOf("COLOR", "COLOUR") } },
-            duplex = duplexes?.let { values -> values.any { it.uppercase() in setOf("DUPLEX_LONG", "DUPLEX_SHORT") } }
+            duplex = duplexes?.let { values -> values.any { it.uppercase() in setOf("DUPLEX_LONG", "DUPLEX_SHORT") } },
+            staple = finishings?.any { it.equals("staple", ignoreCase = true) }
         )
         val facts = com.mtolba.printerhubpro.printing.DocumentFacts(
             totalPages = session?.totalPages?.takeIf { it > 0 },

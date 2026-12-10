@@ -39,6 +39,15 @@ class PrintCompatibilityTest {
         assertEquals(listOf("STAPLE_UNSUPPORTED"), codes(PrinterCaps(staple = false)))
     }
 
+    /**
+     * 32.5: the guard has to be able to ALLOW, not only refuse. Before the capability payload carried
+     * finishings there was no build in which this could pass, because nothing ever set staple = true.
+     */
+    @Test
+    fun `a printer that reported a stapler allows staple`() {
+        assertEquals(emptyList<String>(), codes(PrinterCaps(staple = true)))
+    }
+
     @Test
     fun `a size outside the list is rejected and the fix names the sizes`() {
         val found = PrintCompatibility.check(settings, PrinterCaps(mediaSizes = listOf("A5", "Letter")), DocumentFacts(totalPages = 3))

@@ -84,6 +84,14 @@ object TruthfulStateEngine {
             put("colorModes", JSONArray(merged.capabilities.colorModes))
             put("qualityModes", JSONArray(merged.capabilities.qualityModes))
             put("mediaTypes", JSONArray(merged.capabilities.mediaTypes))
+            // 6.28-6.33 / 29.12 / 32.7: the finishing operations the printer itself reported, written
+            // under the key PrintDecisionInputs already reads. Nothing is written when the printer
+            // listed none, so the stored snapshot keeps "not reported" instead of claiming the device
+            // cannot finish. This is the writer that was missing: the reader existed, the key was
+            // never written, and the selection constraint could only ever see duplex-unit.
+            if (merged.capabilities.finishingOptions.isNotEmpty()) {
+                put("finishings-supported", JSONArray(merged.capabilities.finishingOptions))
+            }
             // Spec 8.30 media-default: the printer's own default media, written through the one
             // place its keys live (printing/CapabilityKeys.kt) so the reader in the brain facts
             // cannot drift from this writer. Nothing is written when the printer reported none.
