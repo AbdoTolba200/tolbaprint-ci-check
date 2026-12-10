@@ -349,4 +349,11 @@ dependencies {
     androidTestImplementation 'com.tom-roush:pdfbox-android:2.0.27.0'
     androidTestImplementation 'androidx.room:room-ktx:2.6.1'
     androidTestImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1'
+
+}
+// 8.55: the slide renderer's witness writes real pictures. Point it at a directory under the build so a CI step can
+// upload it; without this the test renders into a container that dies and nobody ever sees a page.
+tasks.withType(Test).configureEach {
+    systemProperty 'tolba.slide.render.outDir',
+        layout.buildDirectory.dir('slide-render').get().asFile.absolutePath
 }

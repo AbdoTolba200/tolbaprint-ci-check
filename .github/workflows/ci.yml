@@ -414,6 +414,17 @@ jobs:
             fi
             exit "$status"
           done
+      # 8.55: the slide renderer's witness writes one PNG per slide and a PDF beside them. Uploading them is what
+      # makes the proof a picture a person can look at instead of a green test, and it is also the only way to see
+      # what a page actually looked like when a pixel assertion goes red. always() so a failing run still hands
+      # over the images.
+      - name: Upload rendered slides
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: slide-render
+          path: app/build/slide-render
+          if-no-files-found: warn
       # A dependency download failure runs no tests at all. Zero executed tests must say so
       # in words: it is neither a pass nor a red suite, and it must never read as either.
       - name: The failing tests, named in the run summary
