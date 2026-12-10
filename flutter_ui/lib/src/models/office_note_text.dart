@@ -136,6 +136,19 @@ class OfficeNoteText {
       'ar': 'الصورة لا تحتوي على نص يمكن قراءته',
       'en': 'a picture holds no text this app can read',
     },
+    // The two the source never reached. They are raised by TolbaPrintDocumentAdapter before any format
+    // reader sees the file (SOURCE_UNREADABLE, and SOURCE_TOO_LARGE_FOR_TEXT at the size cap), so a person
+    // whose file was too large to read was told "the reader did not say why" about a reason the host had
+    // named. The host's own two codes are worded here as clauses, not sentences, because that is the place
+    // in the refusal they fill.
+    'SOURCE_UNREADABLE': {
+      'ar': 'تعذّر فتح الملف',
+      'en': 'the file could not be opened',
+    },
+    'SOURCE_TOO_LARGE_FOR_TEXT': {
+      'ar': 'الملف أكبر من أن يُقرأ نصه',
+      'en': 'the file is too large to read its text',
+    },
   };
 
   /// Every reason code this table words. A code outside this set is not printed; [whyClause] answers
