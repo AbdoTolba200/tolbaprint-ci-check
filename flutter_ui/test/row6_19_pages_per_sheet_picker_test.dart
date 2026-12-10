@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tolbaprint_flutter_ui/src/screens/print_flow_shared.dart';
 import 'package:tolbaprint_flutter_ui/l10n/app_localizations.dart';
 import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/print_setup_screen.dart';
@@ -183,7 +184,9 @@ void main() {
 
     await tester.tap(fieldFinder('pagesPerSheet'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('2').last);
+    // The entry now carries its own noun ("صفحتان في الورقة", row 50.x pages-per-sheet labels), so it
+    // is no longer a bare digit: tap the entry by the label the screen itself builds for that count.
+    await tester.tap(find.text(pagesPerSheetLabel('ar', 2)).last);
     await tester.pumpAndSettle();
 
     // The draft is what the submit map is built from, so this is the number the job carries.

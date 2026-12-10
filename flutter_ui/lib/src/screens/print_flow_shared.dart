@@ -118,6 +118,13 @@ const Map<String, Map<String, String>> _pfs = {
   'setupScalingLegacy': {'ar': 'التحجيم', 'en': 'Scaling'},
   'setupFinishing': {'ar': 'التشطيب', 'en': 'Finishing'},
   'setupFinishingNone': {'ar': 'بدون', 'en': 'None'},
+  // One entry of the pages-per-sheet picker. The count carries its own noun, because under a field
+  // labelled "pages per sheet" a bare digit read as a count of something else. Arabic takes three
+  // plural forms here: "صفحتان" for two, "صفحات" for three to ten, and the singular "صفحة" above ten.
+  'pagesPerSheetOne': {'ar': 'صفحة واحدة في الورقة', 'en': '{n} page per sheet'},
+  'pagesPerSheetTwo': {'ar': 'صفحتان في الورقة', 'en': '{n} pages per sheet'},
+  'pagesPerSheetFew': {'ar': '{n} صفحات في الورقة', 'en': '{n} pages per sheet'},
+  'pagesPerSheetMany': {'ar': '{n} صفحة في الورقة', 'en': '{n} pages per sheet'},
   // Confirm.
   'confirmEstimatedSheets': {
     'ar': 'الأوراق التقديرية',
@@ -285,6 +292,26 @@ String pfsFmt(
     text = text.replaceAll('{$name}', value);
   });
   return text;
+}
+
+/// One entry of the pages-per-sheet picker, said as a count of pages and not as a bare digit.
+///
+/// The picker used to offer "2", "4", "16" with no noun at all, under a field labelled pages per
+/// sheet: a number that could have been copies, or pages, or anything else the screen counts. The
+/// count now carries its unit and the Arabic plural the number takes. [formatNumeral] is the app's
+/// numeral style, so the digits here are the same digits as the rest of the screen.
+String pagesPerSheetLabel(
+  String localeName,
+  int pages, {
+  String Function(String)? formatNumeral,
+}) {
+  final n = formatNumeral == null ? '$pages' : formatNumeral('$pages');
+  final key = pages == 1
+      ? 'pagesPerSheetOne'
+      : pages == 2
+          ? 'pagesPerSheetTwo'
+          : (pages >= 3 && pages <= 10 ? 'pagesPerSheetFew' : 'pagesPerSheetMany');
+  return pfsFmt(localeName, key, values: {'n': n});
 }
 
 /// The five steps of the print journey, in order.

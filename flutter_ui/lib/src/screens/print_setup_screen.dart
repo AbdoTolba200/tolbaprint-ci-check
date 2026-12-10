@@ -1324,7 +1324,10 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                                         id: 'DEFAULT',
                                         label: pfs(l10n.localeName, 'setupPrinterDefault')),
                                     for (final n in setup.pagesPerSheetModes)
-                                      OptionItemVm(id: '$n', label: '$n'),
+                                      OptionItemVm(
+                                          id: '$n',
+                                          label: pagesPerSheetLabel(l10n.localeName, n,
+                                              formatNumeral: widget.bridge.numeralText)),
                                   ],
                                   value: _pagesPerSheet?.toString() ?? 'DEFAULT',
                                   supportState: 'available',
