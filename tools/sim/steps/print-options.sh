@@ -29,8 +29,13 @@ enter_print_flow print-options
 if ! goto_setup print-options; then
   fail print-options "the app could not load print settings, so the option controls cannot be driven"
 fi
+# The finishing control is the one the runs could not photograph: every other shot this
+# harness takes stops before the setup screen, and a green run leaves no image of it. Taken
+# here, after the screen has loaded and before anything is tapped, so the picture is of the
+# control as it arrives rather than after a value was chosen.
+shot "setup-finishing" || true
 
-for pair in "عدد النسخ|Copies" "الطباعة على الوجهين|Duplex printing" "الألوان|Color" "الجودة|Quality" "اتجاه الطباعة|Orientation"; do
+for pair in "عدد النسخ|Copies" "الطباعة على الوجهين|Duplex printing" "الألوان|Color" "الجودة|Quality" "اتجاه الطباعة|Orientation" "التشطيب|Finishing"; do
   ar=${pair%%|*}; en=${pair##*|}
   if has_text "$ar" > /dev/null 2>&1 || has_text "$en" > /dev/null 2>&1; then
     pass print-options "the $en control is on the setup screen"
