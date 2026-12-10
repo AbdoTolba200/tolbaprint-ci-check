@@ -1986,6 +1986,15 @@ class FlutterFrontendActivity : FlutterActivity() {
                 val current = repo.settings.first()
                 // repo.saveSettings starts/stops the LocalWebServiceBackend itself.
                 repo.saveSettings(current.copy(localWebServiceEnabled = enabled))
+                // The reply is what the service says about itself now. When that cannot be read, the old
+                // map answered "off" and the screen flipped the switch back on a read that never happened;
+                // an answer we do not have is reported as one we do not have.
+                runCatching { repo.localWebServiceState() }.getOrNull()
+                    ?: return@respondAsync mapOf(
+                        "ok" to false,
+                        "error" to "WEB_SERVICE_STATE_UNAVAILABLE",
+                        "message" to "The service was asked to turn ${if (enabled) "on" else "off"} but did not report its state."
+                    )
                 mapOf("ok" to true, "webService" to webServiceStateMap())
             }
 
@@ -5242,7 +5251,11 @@ class FlutterFrontendActivity : FlutterActivity() {
         }
 
         val latestJobs = repo.jobs.first()
-        val submittedJob = latestJobs.firstOrNull { it.traceId == plan.requestId } ?: latestJobs.firstOrNull()
+        // This submission's own row, or nothing. The newest row in the table is not evidence about this job:
+        // handing it over would let the live monitor watch a different job, and a wrong job that looks
+        // finished is worse than no job at all. The screen already falls back to the request id, which is
+        // this submission's own identifier.
+        val submittedJob = latestJobs.firstOrNull { it.traceId == plan.requestId }
 
         // B4's per-request transport record: whether the document went out encrypted and, when it was
         // sent unencrypted by the user's own choice, the note. Null keys stay null; the UI shows nothing for them.
@@ -5749,7 +5762,18 @@ class FlutterFrontendActivity : FlutterActivity() {
         if (!dir.exists()) dir.mkdirs()
         val file = File(dir, fileName)
         withContext(Dispatchers.IO) { file.writeText(content) }
-        withContext(Dispatchers.Main) { shareExportedFile(file, mime) }
+        // The export the user can reach is the one that left the app. The file is written either way, but a
+        // chooser that never opened means nothing was handed over, and saying "ok" here made the screen show
+        // "exported" over an app-private path nobody can open.
+        val shared = withContext(Dispatchers.Main) { shareExportedFile(file, mime) }
+        if (!shared) {
+            return mapOf(
+                "ok" to false,
+                "error" to "EXPORT_SHARE_UNAVAILABLE",
+                "message" to "The file was written but no app could take it: ${file.name}",
+                "path" to file.absolutePath
+            )
+        }
         return mapOf("ok" to true, "path" to file.absolutePath)
     }
 
@@ -5759,19 +5783,24 @@ class FlutterFrontendActivity : FlutterActivity() {
         return "tolba_${base}_$stamp.$ext"
     }
 
-    private fun shareExportedFile(file: File, mime: String) {
-        runCatching {
-            val authority = "${applicationContext.packageName}.fileprovider"
-            val uri = FileProvider.getUriForFile(applicationContext, authority, file)
-            val intent = Intent(Intent.ACTION_SEND).apply {
-                type = mime
-                putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_SUBJECT, file.name)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            startActivity(Intent.createChooser(intent, "Share TolbaPrint export"))
+    /**
+     * Hands [file] to the system share sheet. Returns false when no chooser could be opened, so the caller
+     * reports that instead of an export the user never received. The failure is also logged, because a
+     * FileProvider or manifest problem behind it is not something the screen can name.
+     */
+    private fun shareExportedFile(file: File, mime: String): Boolean = runCatching {
+        val authority = "${applicationContext.packageName}.fileprovider"
+        val uri = FileProvider.getUriForFile(applicationContext, authority, file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = mime
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, file.name)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-    }
+        startActivity(Intent.createChooser(intent, "Share TolbaPrint export"))
+    }.onFailure { error ->
+        Log.w("TolbaPrintExport", "share chooser unavailable for ${file.name}", error)
+    }.isSuccess
 
     /**
      * V2 importData: SAF ACTION_OPEN_DOCUMENT through the legacy

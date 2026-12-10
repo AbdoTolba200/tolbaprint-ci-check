@@ -12,7 +12,7 @@ import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -65,8 +65,26 @@ class RefusalParamsReachDartTest {
      */
     private fun refuseCancelWith(error: Throwable) {
         runBlocking {
-            whenever(harness.repo.cancelJob(any(), any()))
+            // anyOrNull on both arguments on purpose: mockito-kotlin's any() does not match a null, and
+            // cancelJob's reason is a defaulted parameter, so a matcher that misses the call the handler
+            // makes leaves the real implementation answering instead of the stub.
+            whenever(harness.repo.cancelJob(anyOrNull(), anyOrNull()))
                 .thenReturn(Result.failure<PrintJob>(error))
+
+            // The stub has to be in effect before the reply is asserted, and this line is what makes the
+            // test establish that instead of assuming it. This test was order-sensitive once: on
+            // 48487153220 attempt 1 the stub silently did not take, the real cancelJob ran, answered
+            // "Job not found", and the failure surfaced three lines below as a code mismatch
+            // (flutter_bridge_error where JOB_SETTINGS_REFUSED was expected) that reads like a product
+            // bug. The same commit passed on attempt 2 with no push. Order-sensitive is not flaky: if this
+            // goes red, read the answer printed here and find out why the stub did not take, do not
+            // re-run it until it goes green.
+            val answered = harness.repo.cancelJob(JOB_ID, REASON)
+            check(answered.exceptionOrNull() === error) {
+                "the stub did not take: cancelJob($JOB_ID, $REASON) answered $answered instead of the " +
+                    "refusal this test installed. The handler would have been answered by the real " +
+                    "repository, so the reply asserted below would not be the one this test set up."
+            }
         }
     }
 

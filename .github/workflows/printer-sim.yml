@@ -285,12 +285,13 @@ jobs:
 
       - name: Start the simulated printer
         run: |
-          mkdir -p "$GITHUB_WORKSPACE/sim-logs"
+          mkdir -p "$GITHUB_WORKSPACE/sim-logs" "$GITHUB_WORKSPACE/sim-capture"
           cd tools/printer-sim
           nohup python3 -u -m tolbaprint_sim.cli serve \
             --scenario "$SIM_SCENARIO" \
             --host 0.0.0.0 \
             --log-dir "$GITHUB_WORKSPACE/sim-logs" \
+            --capture-dir "$GITHUB_WORKSPACE/sim-capture" \
             --quiet > "$GITHUB_WORKSPACE/sim-logs/simulator.out" 2>&1 &
           echo $! > "$GITHUB_WORKSPACE/sim-logs/simulator.pid"
           pid=$(cat "$GITHUB_WORKSPACE/sim-logs/simulator.pid")
@@ -387,6 +388,51 @@ jobs:
             adb shell pidof com.mtolba.printerhubpro > artifacts/pid.txt || true
             timeout 90 adb logcat -d -v threadtime > artifacts/logcat.txt || true
             exit $drive_rc
+
+      - name: Index the screenshots and read what the app sent
+        if: always()
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          mkdir -p artifacts/screenshots artifacts/capture
+          if [ -d sim-capture ]; then cp -r sim-capture/. artifacts/capture/ ; fi
+          printf '%s\n' "${{ github.run_id }}" > artifacts/run.txt
+          printf '%s\n' "${{ github.sha }}" > artifacts/commit.txt
+          printf '%s\n' "API 34 emulator, x86_64, swiftshader, scenario ${{ matrix.scenario }}" \
+            > artifacts/device.txt
+          printf '%s\n' "debug APK (app-x86_64-debug.apk), built by this run" > artifacts/build.txt
+          # A run that sent nothing must not fail the job before the index has said so in words:
+          # check-capture.py exits 2 when the directory holds no document, and the index then leaves
+          # every produced-bytes row open with "no capture report was produced". Silence is the
+          # failure this exists to remove.
+          python3 tools/sim/check-capture.py \
+            --capture-dir artifacts/capture \
+            --out artifacts/capture-report.json \
+            --summary | tee -a "$GITHUB_STEP_SUMMARY" || true
+          python3 tools/sim/shots-index.py \
+            --artifacts artifacts \
+            --rows tools/sim/shots/rows.json \
+            --capture-report artifacts/capture-report.json \
+            --only-scenario "${{ matrix.scenario }}" \
+            --out artifacts/screenshots/index.md \
+            --summary | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the screenshots, the index and the drive's own record
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-${{ matrix.scenario }}-${{ github.sha }}
+          # steps.jsonl travels with the images on purpose: it is the record that says
+          # which step each picture belongs to and whether that step passed. An image
+          # without it cannot be read against a claim.
+          path: |
+            artifacts/screenshots/index.md
+            artifacts/step-*.png
+            artifacts/steps.jsonl
+            artifacts/logcat.txt
+            artifacts/capture/**
+            artifacts/capture-report.json
+          if-no-files-found: warn
 
       - name: Capture logcat whatever happened
         # Belt and braces: this step runs even when the step above failed before it could

@@ -19,7 +19,11 @@ object JobCancelMessages {
      * @param transport        the job's recorded transport (a JobTransport name), or null when not recorded.
      *                         An IPP name on a row carried over USB or Bluetooth is not an IPP job: nothing can
      *                         be confirmed on the printer for it.
-     * @param reason           the raw cancel reason, used verbatim for non-IPP jobs.
+     * @param reason           what the app told the printer (the IPP Cancel-Job message). It is NOT displayed:
+     *                         the only value any caller supplies is the host's own English default, and this
+     *                         sentence is read inside an Arabic row. A raw host string shown in the app's own
+     *                         language is the defect this parameter used to cause - a cancelled USB job whose
+     *                         explanation read "Cancelled by user" in the middle of an Arabic card.
      */
     fun build(
         printerConfirmed: Boolean,
@@ -35,12 +39,19 @@ object JobCancelMessages {
         return when {
             printerConfirmed && jobId > 0 ->
                 "أُلغيت المهمة على الطابعة عبر IPP (job-id=$jobId)."
+            // The printer was asked and did not confirm. The job is cancelled here, not there, and that is
+            // the fact the sentence has to carry - so it says the job was cancelled locally, not that the
+            // cancellation was cancelled, which is what the previous wording said.
             isIpp && cancelAttempted ->
-                "أُلغي الإلغاء محليًا فقط؛ لم يؤكد الطابعة الإلغاء (قد تستمر الطباعة)."
+                "أُلغيت المهمة محليًا فقط؛ لم تؤكد الطابعة الإلغاء (قد تستمر الطباعة)."
+            // No IPP handle: nothing was asked of the printer at all, so it can neither confirm nor refuse.
             isIpp ->
-                "أُلغي الإلغاء محليًا فقط (لا مقبض IPP لمتابعة الطباعة)."
+                "أُلغيت المهمة محليًا فقط؛ لا يوجد مقبض IPP لإلغائها على الطابعة، وقد تستمر الطباعة."
+            // A cable, Bluetooth, RAW or LPD job has no printer-side cancel at all: the app stopped feeding
+            // it and says so. The host's English reason is not shown; it stays in the journey log and in the
+            // message the printer was given.
             else ->
-                reason.ifBlank { "أُلغي الإلغاء محليًا فقط." }
+                "أُلغيت المهمة محليًا فقط."
         }
     }
 }

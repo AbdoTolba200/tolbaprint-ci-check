@@ -108,7 +108,7 @@ def named_shot(artifacts, name):
     return []
 
 
-def build(manifest, steps, artifacts, sim_lines=None, only=None):
+def build(manifest, steps, artifacts, sim_lines=None, only=None, report=None):
     """Row-level results for one run. Pure, so --selftest can prove every branch.
 
     `only` narrows the manifest to the one scenario this job ran. A matrix job that
@@ -127,12 +127,23 @@ def build(manifest, steps, artifacts, sim_lines=None, only=None):
     for record in steps:
         by_name.setdefault(record["name"], []).append(record)
 
+    # Where each record sits in the file. steps.jsonl is append-only in drive order, so
+    # a record's position says whether it came before or after a row's evidence. A step
+    # that failed earlier stopped the journey, and the screens after it were never
+    # reached; a step that failed later is a separate defect and does not unmake a
+    # picture already taken. Without this, one accessibility failure at the end of a
+    # file would void the eleven screenshots taken before it.
+    position = {}
+    for index, record in enumerate(steps):
+        position[record["name"]] = index
+    first_bad = next((index for index, record in enumerate(steps)
+                      if record["status"] != "PASS"), None)
+
     closed, open_rows, excluded = [], [], []
     for scenario, spec in manifest.get("scenarios", {}).items():
         if only and scenario != only:
             continue
         scenario_steps = spec.get("steps_recorded", True)
-        failing = [record for record in steps if record["status"] != "PASS"]
         for row in spec.get("rows", []):
             entry = {"scenario": scenario, "id": row["id"], "kind": row.get("kind", "S"),
                      "claim": row.get("claim", ""),
@@ -154,14 +165,16 @@ def build(manifest, steps, artifacts, sim_lines=None, only=None):
                 entry["reason"] = "this scenario is not driven by a steps file yet"
                 open_rows.append(entry)
                 continue
-            if failing:
-                entry["reason"] = ("the scenario recorded %d step(s) that did not pass, "
-                                   "starting with %r: %s" % (
-                                       len(failing), failing[0]["name"],
-                                       failing[0]["detail"][:140]))
-                open_rows.append(entry)
-                continue
             if row.get("step"):
+                reached = position.get(row["step"])
+                if first_bad is not None and (reached is None or first_bad < reached):
+                    early = steps[first_bad]
+                    entry["reason"] = ("the scenario stopped before this row's evidence: "
+                                       "%r recorded %s (%s)" % (
+                                           early["name"], early["status"],
+                                           early["detail"][:120]))
+                    open_rows.append(entry)
+                    continue
                 records = by_name.get(row["step"], [])
                 if not records:
                     entry["reason"] = ("step %r never ran in this scenario, so there is no "
@@ -169,6 +182,11 @@ def build(manifest, steps, artifacts, sim_lines=None, only=None):
                     open_rows.append(entry)
                     continue
                 entry["detail"] = records[-1]["detail"]
+                if records[-1]["status"] != "PASS":
+                    entry["reason"] = "step %r recorded %s: %s" % (
+                        row["step"], records[-1]["status"], records[-1]["detail"][:160])
+                    open_rows.append(entry)
+                    continue
             if row.get("image"):
                 entry["shots"] = named_shot(artifacts, row["image"])
                 if not entry["shots"]:
@@ -184,12 +202,34 @@ def build(manifest, steps, artifacts, sim_lines=None, only=None):
                     open_rows.append(entry)
                     continue
             else:
+                if first_bad is not None:
+                    early = steps[first_bad]
+                    entry["reason"] = ("the scenario recorded %d step(s) that did not pass, "
+                                       "starting with %r: %s" % (
+                                           len(steps) - 1, early["name"],
+                                           early["detail"][:140]))
+                    open_rows.append(entry)
+                    continue
                 for record in steps:
                     entry["shots"].extend(shots_for(artifacts, record["name"]))
                 if not entry["shots"]:
                     entry["reason"] = "the scenario passed but left no screenshot files"
                     open_rows.append(entry)
                     continue
+            if row.get("fact"):
+                # A row about produced bytes is closed by what the bytes are, not by the
+                # file being there. The report is check-capture.py's, and a missing report
+                # leaves the row open: "no measurement" is not "measured, and it holds".
+                fact = row["fact"]
+                got = ((report or {}).get("picked") or {}).get(fact.get("key"))
+                if got != fact.get("equals"):
+                    entry["reason"] = (
+                        "the captured document reports %s=%r and this row needs %r%s" % (
+                            fact.get("key"), got, fact.get("equals"),
+                            "" if report else "; no capture report was produced"))
+                    open_rows.append(entry)
+                    continue
+                entry["detail"] = "%s=%r" % (fact.get("key"), got)
             if row.get("file_glob"):
                 entry["files"] = [os.path.basename(path) for path in
                                   sorted(glob.glob(os.path.join(artifacts,
@@ -315,7 +355,7 @@ def selftest():
     closed, open_rows, _ = build(manifest, failing, artifacts)
     check("a FAILED step closes nothing even though the shots exist",
           [entry["id"] for entry in closed] == [] and
-          any("did not pass" in entry["reason"] and "goto_setup" in entry["reason"]
+          any("recorded FAIL" in entry["reason"] and "goto_setup" in entry["reason"]
               for entry in open_rows),
           (closed, open_rows))
 
@@ -344,6 +384,28 @@ def selftest():
     check("a scenario name that matches nothing closes nothing and does not raise",
           closed == [] and open_rows == [], (closed, open_rows))
 
+    # a row closed by what the bytes are, not by the file being present
+    with open(os.path.join(artifacts, "produced.pdf"), "wb") as fh:
+        fh.write(b"%PDF-1.7\n")
+    manifest3 = {"scenarios": {"slides": {"steps_recorded": True, "rows": [
+        {"id": "8.55", "kind": "F", "image": "step-goto_setup-before.png",
+         "file_glob": "produced.pdf",
+         "fact": {"key": "pdf_pages", "equals": 3},
+         "claim": "one image per slide", "does_not_prove": "that the image looks like the slide"},
+    ]}}}
+    report = {"picked": {"pdf_pages": 3, "format": "pdf"}}
+    closed, open_rows, _ = build(manifest3, [], artifacts, report=report)
+    check("a produced-bytes row closes when the report agrees",
+          [entry["id"] for entry in closed] == ["8.55"], (closed, open_rows))
+    closed, open_rows, _ = build(manifest3, [], artifacts,
+                                 report={"picked": {"pdf_pages": 4}})
+    check("it stays open when the report disagrees, and says both numbers",
+          closed == [] and "4" in open_rows[0]["reason"] and "3" in open_rows[0]["reason"],
+          open_rows)
+    closed, open_rows, _ = build(manifest3, [], artifacts, report=None)
+    check("it stays open when no report was produced at all",
+          closed == [] and "no capture report" in open_rows[0]["reason"], open_rows)
+
     # a capture the manifest names by hand, and a row that is out of reach
     with open(os.path.join(artifacts, "05-paper-size.png"), "wb") as fh:
         fh.write(b"\x89PNG\r\n\x1a\n" + b"y" * 20)
@@ -370,10 +432,15 @@ def selftest():
     page = render(closed, open_rows, {"run": "1"}, excluded)
     check("the page carries the out-of-reach rows in their own section",
           "Not closable by an emulator run" in page and "45.4" in page)
-    check("one non-PASS record disqualifies every row of the scenario",
-          [entry["id"] for entry in build(manifest2,
-              steps + [{"name": "healthy-labeltext", "status": "FAIL", "detail": "no label"}],
-              artifacts)[0]] == [])
+    closed_after, open_after, _ = build(manifest2,
+        steps + [{"name": "healthy-labeltext", "status": "FAIL", "detail": "no label"}],
+        artifacts)
+    check("a failure after a row's evidence does not unmake it",
+          [entry["id"] for entry in closed_after] == ["0.5"], closed_after)
+    closed_before, open_before, _ = build(manifest2,
+        [{"name": "healthy", "status": "FAIL", "detail": "probe refused"}] + steps, artifacts)
+    check("a failure before a row's evidence leaves it open",
+          closed_before == [] and "probe refused" in open_before[0]["reason"], open_before)
 
     with open(os.path.join(root, "broken.jsonl"), "w") as fh:
         fh.write('{"name": "ok", "status": "PASS"}\nnot json at all\n')
@@ -381,7 +448,7 @@ def selftest():
     check("a line the drive wrote badly is kept as UNREADABLE, not dropped",
           [record["status"] for record in records] == ["PASS", "UNREADABLE"], records)
 
-    print("\n%d checks, %d failed" % (len(failures) + 22, len(failures)))
+    print("\n%d checks, %d failed" % (len(failures) + 25, len(failures)))
     return 0 if not failures else 1
 
 
@@ -392,6 +459,8 @@ def main():
     parser.add_argument("--rows", default="tools/sim/shots/rows.json")
     parser.add_argument("--out", default=None)
     parser.add_argument("--strict", action="store_true")
+    parser.add_argument("--capture-report", default=None,
+                        help="check-capture.py's JSON, for rows whose evidence is produced bytes")
     parser.add_argument("--only-scenario", default=None,
                         help="index only this scenario's rows (one matrix job)")
     parser.add_argument("--summary", action="store_true")
@@ -407,9 +476,13 @@ def main():
         path = os.path.join(args.artifacts, "%s.txt" % name)
         if os.path.exists(path):
             header[name] = open(path, encoding="utf-8").read().strip()
+    report = None
+    if args.capture_report and os.path.exists(args.capture_report):
+        with open(args.capture_report, encoding="utf-8") as handle:
+            report = json.load(handle)
     closed, open_rows, excluded = build(manifest, steps, args.artifacts,
                                         sim_log_lines(args.artifacts),
-                                        only=args.only_scenario)
+                                        only=args.only_scenario, report=report)
     page = render(closed, open_rows, header, excluded)
     if args.out:
         os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
