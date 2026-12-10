@@ -569,6 +569,10 @@ jobs:
         run: |
           python3 - <<'PYEOF'
           import glob, sys, xml.etree.ElementTree as ET
+          # 50.83 / 50.84: the capabilities reload test and the purge-does-not-revert test both reach
+          # the engine, so the gate has to see their skips too. They were added when the gate caught
+          # them missing on a run where every test passed. Nothing here is relaxed: these two now have
+          # to run, not skip, whenever the host engine is built.
           engine = {
               'DiscoveryFingerprintSignalsTest', 'NonPrinterMarkerBoundaryTest', 'TokenEvidenceTest',
               'FingerprintBridgeShapesTest', 'StoredVerdictTest', 'DiscoveryIdentityMergeTest',
@@ -579,6 +583,7 @@ jobs:
               'PrinterPresetMarginsTest', 'MdnsOwnershipTest', 'SsdpOwnershipTest',
               'Row51_27And51_28DeviceStateDisplayTest', 'Row20_3BackupRoundTripTest',
               'Row37_3DiscoveryHistoryGuardTest',
+              'Row50_83CapabilitiesSurviveAColdStartTest', 'Row50_84PurgeDoesNotRevertAWriteTest',
           }
           # Robolectric classes that cannot load the native library, with the skips observed at #178 -
           # the first run after the save path stopped asking the engine for answers it already had, which
