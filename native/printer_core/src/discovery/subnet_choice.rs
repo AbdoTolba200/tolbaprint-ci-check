@@ -275,6 +275,126 @@ fn derive(interfaces: &[NetworkInterface]) -> SubnetChoice {
     }
 }
 
+/// The ranges one sweep covers, and why when it covers none.
+///
+/// One /24 per interface the phone is on: every interface that is up and carries a private IPv4
+/// address, not only the one Android names as the active network. A phone with a VPN up is on two
+/// networks at once and the printer may be on either of them; deriving a single range made the
+/// answer depend on which network Android happened to call active, so with the VPN up the home
+/// Wi-Fi was never swept and with it down the office VPN never was.
+///
+/// A prefix the user saved is swept as well, never instead of the interfaces. The stored value is a
+/// setting, and a setting the app silently stopped using would be one that does not work; but a
+/// phone that moved to another network would otherwise keep sweeping the network it used to be on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SweepPlan {
+    pub ranges: Vec<SweepRange>,
+    /// True when the stored prefix is one of the ranges, so a caller can say why it was swept
+    /// without comparing strings.
+    pub stored_included: bool,
+    /// Why there is no range at all. Always `Some` when `ranges` is empty.
+    pub no_usable: Option<NoUsableInterfaceReason>,
+    pub interfaces_seen: usize,
+    pub addresses_seen: usize,
+}
+
+/// The plan, as one pure function: the same inputs as [`choose_sweep_range`], one range per network
+/// instead of one range in total.
+pub fn choose_sweep_ranges(
+    override_prefix: Option<&str>,
+    stored_prefix: Option<&str>,
+    start_host: u8,
+    end_host: u8,
+    interfaces: &[NetworkInterface],
+) -> SweepPlan {
+    let interfaces_seen = interfaces.len();
+    let addresses_seen = interfaces.iter().map(|i| i.addresses.len()).sum();
+    if let Some(prefix) = override_prefix.filter(|value| !is_blank(value)) {
+        // A range typed for this sweep is the whole sweep: it is the person saying where to look.
+        return SweepPlan {
+            ranges: vec![user_range(prefix, start_host, end_host, SubnetSource::Override)],
+            stored_included: false,
+            no_usable: None,
+            interfaces_seen,
+            addresses_seen,
+        };
+    }
+    let mut ranges = derive_all(interfaces);
+    let stored_included = match stored_prefix.filter(|value| !is_blank(value)) {
+        Some(prefix) => {
+            ranges.insert(0, user_range(prefix, start_host, end_host, SubnetSource::Stored));
+            true
+        }
+        None => false,
+    };
+    // The name stays `NoActiveInterfaceNamed` even though the rule no longer looks for one active
+    // interface: the reason crosses the bridge into a mapper arm, a bridge default and five test
+    // files, and renaming it here would reach the screen as an unmapped token. The rename is its own
+    // coordinated patch; this one keeps the wire name and says what it means in this comment.
+    let no_usable = if ranges.is_empty() {
+        Some(NoUsableInterfaceReason::NoActiveInterfaceNamed)
+    } else {
+        None
+    };
+    SweepPlan {
+        ranges,
+        stored_included,
+        no_usable,
+        interfaces_seen,
+        addresses_seen,
+    }
+}
+
+/// One /24 per up interface with a private IPv4 address, the active interface's first, and one per
+/// network even when an interface carries two addresses on the same one.
+fn derive_all(interfaces: &[NetworkInterface]) -> Vec<SweepRange> {
+    let mut found: Vec<(bool, SweepRange)> = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    for interface in interfaces {
+        if !interface.is_up {
+            continue;
+        }
+        for address in &interface.addresses {
+            let Some(octets) = parse_ipv4(&address.address) else {
+                continue;
+            };
+            if is_loopback(octets) || is_link_local(octets) || is_unspecified(octets) {
+                continue;
+            }
+            // The same gate the sweep itself uses: an address this app may not sweep is not a range.
+            if !is_private_subnet_prefix(&prefix_of(octets)) {
+                continue;
+            }
+            let prefix = prefix_of(octets);
+            if seen.iter().any(|known| known == &prefix) {
+                continue;
+            }
+            seen.push(prefix.clone());
+            found.push((
+                interface.is_default,
+                SweepRange {
+                    prefix,
+                    start_host: 1,
+                    end_host: 254,
+                    source: SubnetSource::Derived,
+                    interface: Some(ChosenInterface {
+                        name: interface.name.clone(),
+                        address: address.address.clone(),
+                        prefix_len: address.prefix_len,
+                        is_default: interface.is_default,
+                    }),
+                    interface_network: Some(network_of(octets, address.prefix_len)),
+                },
+            ));
+        }
+    }
+    // The active interface first, then a stable order, so two runs name the ranges the same way.
+    found.sort_by(|(a_default, a), (b_default, b)| {
+        b_default.cmp(a_default).then_with(|| a.prefix.cmp(&b.prefix))
+    });
+    found.into_iter().map(|(_, range)| range).collect()
+}
+
 /// Dotted quad, using the same octet rule as the sweep gate: one to three ASCII
 /// digits, no signs, no spaces inside. Anything else (an IPv6 address, a
 /// hostname) is not an address this sweep model can use.

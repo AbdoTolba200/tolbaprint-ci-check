@@ -2226,6 +2226,26 @@ fn start_discovery_json(
     })
 }
 
+/// One range, as the bridge reads it. Shared by `range` and `ranges` so the two can never describe
+/// the same range differently.
+fn range_payload(range: &SweepRange) -> Value {
+    let interface_prefix_is_not_a_24 = range.interface_prefix_is_not_a_24();
+    json!({
+        "prefix": range.prefix,
+        "startHost": range.start_host,
+        "endHost": range.end_host,
+        "source": range.source.label(),
+        "interfacePrefixIsNotA24": interface_prefix_is_not_a_24,
+        "interfaceNetwork": range.interface_network,
+        "interface": range.interface.as_ref().map(|chosen| json!({
+            "name": chosen.name,
+            "address": chosen.address,
+            "prefixLen": chosen.prefix_len,
+            "isDefault": chosen.is_default,
+        })),
+    })
+}
+
 /// The subnet decision (see `discovery::subnet_choice`), as data in and data out.
 ///
 /// `{"ok":true,"range":{...}}` when there is a range to sweep;
@@ -2240,7 +2260,7 @@ fn choose_subnet_json(
     interfaces_json: &str,
 ) -> Value {
     use discovery::subnet_choice::{
-        choose_sweep_range, NetworkInterface, NoUsableInterfaceReason, SubnetChoice,
+        choose_sweep_ranges, NetworkInterface, NoUsableInterfaceReason, SweepRange,
     };
 
     let interfaces: Vec<NetworkInterface> = match serde_json::from_str(interfaces_json) {
@@ -2255,55 +2275,45 @@ fn choose_subnet_json(
         return json!({ "ok": false, "code": "HOST_OUT_OF_RANGE", "start": start_host, "end": end_host });
     }
 
-    match choose_sweep_range(
+    let plan = choose_sweep_ranges(
         Some(override_prefix),
         Some(stored_prefix),
         start_host as u8,
         end_host as u8,
         &interfaces,
-    ) {
-        SubnetChoice::Sweep(range) => {
-            let interface_prefix_is_not_a_24 = range.interface_prefix_is_not_a_24();
-            json!({
-                "ok": true,
-                "range": {
-                    "prefix": range.prefix,
-                    "startHost": range.start_host,
-                    "endHost": range.end_host,
-                    "source": range.source.label(),
-                    "interfacePrefixIsNotA24": interface_prefix_is_not_a_24,
-                    "interfaceNetwork": range.interface_network,
-                    "interface": range.interface.map(|chosen| json!({
-                        "name": chosen.name,
-                        "address": chosen.address,
-                        "prefixLen": chosen.prefix_len,
-                        "isDefault": chosen.is_default,
-                    })),
-                }
-            })
-        }
-        SubnetChoice::NoUsableInterface {
-            reason,
-            interfaces_seen,
-            addresses_seen,
-        } => {
-            let active = match &reason {
-                NoUsableInterfaceReason::ActiveInterfaceHasNoSweepableAddress { name } => {
-                    Some(name.clone())
-                }
-                NoUsableInterfaceReason::NoActiveInterfaceNamed => None,
-            };
-            json!({
-                "ok": true,
-                "range": null,
-                "noUsableInterface": true,
-                "reason": reason.label(),
-                "interface": active,
-                "interfacesSeen": interfaces_seen,
-                "addressesSeen": addresses_seen,
-            })
-        }
+    );
+    if plan.ranges.is_empty() {
+        let reason = plan
+            .no_usable
+            .unwrap_or(NoUsableInterfaceReason::NoActiveInterfaceNamed);
+        // The name travels with the reason when there is one, so a caller that showed it before
+        // still gets it.
+        let active = match &reason {
+            NoUsableInterfaceReason::ActiveInterfaceHasNoSweepableAddress { name } => {
+                Some(name.clone())
+            }
+            NoUsableInterfaceReason::NoActiveInterfaceNamed => None,
+        };
+        return json!({
+            "ok": true,
+            "range": null,
+            "ranges": [],
+            "noUsableInterface": true,
+            "reason": reason.label(),
+            "interface": active,
+            "interfacesSeen": plan.interfaces_seen,
+            "addressesSeen": plan.addresses_seen,
+        });
     }
+    let ranges: Vec<Value> = plan.ranges.iter().map(range_payload).collect();
+    json!({
+        "ok": true,
+        // The first range stays where it was, so a caller that reads one range keeps working; a
+        // caller that reads `ranges` sweeps every network the phone is on at once.
+        "range": ranges[0].clone(),
+        "ranges": ranges,
+        "storedIncluded": plan.stored_included,
+    })
 }
 
 #[cfg(test)]
@@ -2335,16 +2345,50 @@ mod subnet_bridge_tests {
     }
 
     #[test]
-    fn a_usable_interface_without_the_active_flag_is_no_range_not_interface_order() {
-        // Two usable /24s, neither flagged: the caller did not say which interface
-        // carries the active network, so there is no range. Picking one by order is
-        // the fall-through this rule exists to prevent.
+    fn every_up_interface_gets_its_own_range_not_only_the_flagged_one() {
+        // The rule changed: an interface the phone is on is a network to sweep whether or not the
+        // platform calls it the active one. The flag now only orders the list, because a phone with
+        // a VPN up is on two networks at once and the printer may be on either. The old test here
+        // asserted that two unflagged interfaces gave no range at all, which is the rule this
+        // replaces - it is rewritten rather than deleted so the change is visible in the diff.
         let interfaces = r#"[{"name":"eth0","isUp":true,"isDefault":false,"addresses":[{"address":"10.4.0.9","prefixLen":24}]},{"name":"wlan0","isUp":true,"isDefault":false,"addresses":[{"address":"10.0.2.15","prefixLen":24}]}]"#;
         let v = choose_subnet_json("", "", 1, 254, interfaces);
         assert_eq!(v["ok"], true, "{v}");
-        assert!(v["range"].is_null(), "{v}");
-        assert_eq!(v["reason"], "noActiveInterfaceNamed", "{v}");
-        assert_eq!(v["interfacesSeen"], 2, "{v}");
+        assert_eq!(v["ranges"].as_array().map(|list| list.len()), Some(2), "{v}");
+        assert_eq!(v["ranges"][0]["prefix"], "10.0.2", "{v}");
+        assert_eq!(v["ranges"][1]["prefix"], "10.4.0", "{v}");
+        // The first range stays where a caller that reads one range already looks.
+        assert_eq!(v["range"]["prefix"], "10.0.2", "{v}");
+    }
+
+    #[test]
+    fn a_vpn_up_and_a_wifi_up_give_two_ranges_with_the_active_one_first() {
+        // The case the change exists for: the VPN is the active network, the home Wi-Fi is still a
+        // network the phone is on, and a printer on either has to be found.
+        let interfaces = r#"[{"name":"wlan0","isUp":true,"isDefault":false,"addresses":[{"address":"192.168.21.5","prefixLen":24}]},{"name":"tun0","isUp":true,"isDefault":true,"addresses":[{"address":"10.8.0.6","prefixLen":24}]}]"#;
+        let v = choose_subnet_json("", "", 1, 254, interfaces);
+        assert_eq!(v["ranges"].as_array().map(|list| list.len()), Some(2), "{v}");
+        assert_eq!(v["ranges"][0]["interface"]["name"], "tun0", "{v}");
+        assert_eq!(v["ranges"][1]["interface"]["name"], "wlan0", "{v}");
+        assert_eq!(v["ranges"][1]["prefix"], "192.168.21", "{v}");
+    }
+
+    #[test]
+    fn a_saved_subnet_is_swept_as_well_as_the_interfaces_never_instead_of_them() {
+        let interfaces = r#"[{"name":"wlan0","isUp":true,"isDefault":true,"addresses":[{"address":"192.168.21.5","prefixLen":24}]}]"#;
+        let v = choose_subnet_json("", "10.9.9", 1, 254, interfaces);
+        assert_eq!(v["storedIncluded"], true, "{v}");
+        assert_eq!(v["ranges"].as_array().map(|list| list.len()), Some(2), "{v}");
+        assert_eq!(v["ranges"][0]["source"], "stored", "{v}");
+        assert_eq!(v["ranges"][1]["source"], "derived", "{v}");
+    }
+
+    #[test]
+    fn a_down_interface_is_not_a_network_to_sweep() {
+        let interfaces = r#"[{"name":"wlan0","isUp":true,"isDefault":true,"addresses":[{"address":"192.168.21.5","prefixLen":24}]},{"name":"tun0","isUp":false,"isDefault":false,"addresses":[{"address":"10.8.0.6","prefixLen":24}]}]"#;
+        let v = choose_subnet_json("", "", 1, 254, interfaces);
+        assert_eq!(v["ranges"].as_array().map(|list| list.len()), Some(1), "{v}");
+        assert_eq!(v["ranges"][0]["prefix"], "192.168.21", "{v}");
     }
 
     #[test]
