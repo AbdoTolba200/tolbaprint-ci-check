@@ -44,3 +44,10 @@ rebuild_spec.py
 # --- a README is fine; anything else at the root is not ---
 README.md
 README_AR.md
+
+# --- the one document a test reads, and nothing else from docs/ ---
+# native/printer_core/tests/budget_consistency.rs includes this file at compile time and compares
+# its numbers against the engine's own constants in both directions. Without it in the mirror the
+# include cannot resolve in the CI checkout, and rust-tests fails at the compile step instead of at
+# an assertion. One exact path on purpose: never a directory, never a glob, nothing else from docs/.
+docs/PERFORMANCE_BUDGET.md
