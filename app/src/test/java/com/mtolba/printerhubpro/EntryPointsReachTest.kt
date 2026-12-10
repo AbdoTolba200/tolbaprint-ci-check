@@ -128,9 +128,23 @@ class EntryPointsReachTest {
                 compose.contains(action),
             )
         }
+        // The link and the tag carry the same URI, checked as a scheme/host pair inside the filter that
+        // declares it rather than as one substring: a manifest reformatted so the two attributes sit on
+        // separate lines, or in the other order, is not a defect and must not turn this red.
+        val linkFilter = intentFilters(flutter).firstOrNull {
+            it.contains("android.intent.action.VIEW") && it.contains("android.intent.category.BROWSABLE")
+        }
+        assertNotNull("the manifest must declare a VIEW filter for the tolbaprint link", linkFilter)
         assertTrue(
-            "the tolbaprint://printer link and an NFC tag carry the same URI",
-            flutter.contains("android:scheme=\"tolbaprint\" android:host=\"printer\""),
+            "the tolbaprint://printer link must carry scheme tolbaprint and host printer on the same <data> " +
+                "element, in either order",
+            dataPairs(linkFilter!!).contains("tolbaprint" to "printer"),
+        )
+        val nfcFilter = intentFilters(flutter).firstOrNull { it.contains("android.nfc.action.NDEF_DISCOVERED") }
+        assertNotNull("the manifest must declare an NDEF_DISCOVERED filter for an NFC tag", nfcFilter)
+        assertTrue(
+            "an NFC tag must carry the same tolbaprint://printer URI the link does",
+            dataPairs(nfcFilter!!).contains("tolbaprint" to "printer"),
         )
         assertTrue(
             "the launcher shortcuts belong to the activity the launcher starts",
@@ -213,6 +227,10 @@ class EntryPointsReachTest {
             "a recreate must not replay a launch the user already left",
             activity.contains("if (savedInstanceState == null)"),
         )
+        // This assertion, the one below it, and the AppScreen.CHOOSE_FILE check in the case above are
+        // name-absence checks: they catch a behaviour coming back under the name it had before, and a
+        // rename defeats them. They are kept because a revert is far more likely than a rename, and this
+        // comment is here so the next reader knows what they do and do not cover.
         assertFalse(
             "the Compose activity must not decide a launch destination any more; InitialScreen is gone",
             composeActivity.contains("InitialScreen"),
@@ -222,4 +240,116 @@ class EntryPointsReachTest {
             !activity.contains("METHOD_OPEN_NATIVE_PRINT"),
         )
     }
+
+    // ---------------------------------------------------------------------------------------------
+    // Bounding the component list, rather than reading it.
+    //
+    // Every case above asks about a component it already knows by name: the tile, the widget, the two
+    // activities, the shortcuts. None of them would notice a component nobody has named yet. A third
+    // activity declared with a LAUNCHER filter, an <activity-alias> pointing at MainActivity and
+    // exported, or a fourth exported component are all doors that leave every assertion above green.
+    // These three cases bound the list instead.
+    // ---------------------------------------------------------------------------------------------
+
+    private data class Component(val tag: String, val name: String, val exported: String?, val block: String)
+
+    private val componentOpen = Regex("<(activity-alias|activity|service|receiver|provider)(?=[\\s/>])")
+
+    /** Every component the manifest declares, in document order, with the body of its element. */
+    private fun components(): List<Component> {
+        val found = mutableListOf<Component>()
+        componentOpen.findAll(manifest).forEach { m ->
+            val tag = m.groupValues[1]
+            val open = manifest.indexOf('>', m.range.first)
+            assertTrue("the manifest's <$tag element must be closed", open > m.range.first)
+            val openTag = manifest.substring(m.range.first, open + 1)
+            val block: String
+            if (openTag.trimEnd().endsWith("/>")) {
+                block = openTag
+            } else {
+                val close = manifest.indexOf("</$tag>", open)
+                assertTrue("the manifest's <$tag block must be closed", close > open)
+                block = manifest.substring(m.range.first, close)
+            }
+            val name = Regex("android:name=\"([^\"]+)\"").find(block)?.groupValues?.get(1) ?: ""
+            val exported = Regex("android:exported=\"([^\"]+)\"").find(block)?.groupValues?.get(1)
+            found += Component(tag, name, exported, block)
+        }
+        assertTrue("guard must see the manifest's components, saw ${found.size}", found.size >= 5)
+        return found
+    }
+
+    /** The intent filters a component declares, each on its own, so a door can be read per filter. */
+    private fun intentFilters(block: String): List<String> =
+        Regex("<intent-filter\\b.*?</intent-filter>", RegexOption.DOT_MATCHES_ALL)
+            .findAll(block).map { it.value }.toList()
+
+    /** The scheme/host pairs a block declares, each taken from one <data> element, attribute order free. */
+    private fun dataPairs(block: String): Set<Pair<String, String>> =
+        Regex("<data\\b[^>]*>").findAll(block).mapNotNull { m ->
+            val scheme = Regex("android:scheme=\"([^\"]+)\"").find(m.value)?.groupValues?.get(1)
+            val host = Regex("android:host=\"([^\"]+)\"").find(m.value)?.groupValues?.get(1)
+            if (scheme != null && host != null) scheme to host else null
+        }.toSet()
+
+    @Test
+    fun `the manifest declares exactly two activities and no aliases`() {
+        val all = components()
+        assertEquals(
+            "the app must declare exactly two activities: FlutterFrontendActivity, which every door opens, " +
+                "and the Compose shell it still carries. A third activity is a screen reachable by a path " +
+                "nothing in this file looks at, because every other case here reads a component it already " +
+                "knows by name.",
+            listOf(".FlutterFrontendActivity", ".MainActivity"),
+            all.filter { it.tag == "activity" }.map { it.name },
+        )
+        assertTrue(
+            "no <activity-alias> may be declared. An alias carries its own exported flag and its own intent " +
+                "filters, so it is a door that leaves the activity it points at looking clean - the exact " +
+                "shape of the hole this case exists to close.",
+            all.none { it.tag == "activity-alias" },
+        )
+    }
+
+    @Test
+    fun `exactly three components are exported, and they are the three that must be`() {
+        val exported = components().filter { it.exported == "true" }.map { "${it.tag} ${it.name}" }.sorted()
+        assertEquals(
+            "three components are exported, each for its own reason: FlutterFrontendActivity is the app the " +
+                "launcher and every other door starts; TolbaPrintPrintService is bound by the system's print " +
+                "framework behind BIND_PRINT_SERVICE; QuickPrintTileService is bound by the tile host behind " +
+                "BIND_QUICK_SETTINGS_TILE. A fourth exported component is a door any app on the device can " +
+                "open by name, and no other test in the tree would see it.",
+            listOf(
+                "activity .FlutterFrontendActivity",
+                "service .service.TolbaPrintPrintService",
+                "service .tile.QuickPrintTileService",
+            ).sorted(),
+            exported,
+        )
+    }
+
+    @Test
+    fun `no component other than the Flutter activity carries a filter that opens the app`() {
+        val doorActions = listOf(
+            "android.intent.action.MAIN",
+            "android.intent.action.VIEW",
+            "android.intent.action.SEND",
+            "android.nfc.action.NDEF_DISCOVERED",
+            "com.mtolba.printerhubpro.action.QUICK_PRINT",
+        )
+        val offenders = components()
+            .filter { it.name != ".FlutterFrontendActivity" }
+            .filter { c -> doorActions.any { c.block.contains(it) } }
+            .map { "${it.tag} ${it.name}" }
+        assertEquals(
+            "only FlutterFrontendActivity may receive an intent that opens the app. Every other component " +
+                "either listens for something the system sends it (a tile update, an appwidget update, a " +
+                "print service bind) or is not exported at all. A door on any other component is a second " +
+                "way in, and the cases above would not see it because none of them reads that component.",
+            emptyList<String>(),
+            offenders,
+        )
+    }
+
 }

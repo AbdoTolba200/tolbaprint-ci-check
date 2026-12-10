@@ -33,6 +33,10 @@ class PrintServiceOpensNothingTest {
 
     @Test
     fun `the queued-job path starts no activity`() {
+        // Six names, checked as absent. A service that reached a screen through a broadcast and a
+        // receiver would not name any of them. This case is worth keeping because the direct call is the
+        // one that has actually happened; the failJob count in the next case is the part that cannot be
+        // renamed around.
         listOf(
             "startActivity" to "starting an activity from the print service would put a screen in front of " +
                 "another app's print dialog",

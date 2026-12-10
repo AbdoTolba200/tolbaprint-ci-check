@@ -45,6 +45,10 @@ class FrameworkPrintPathReachTest {
             "flutter_ui/lib/src/bridge/tolba_bridge.dart"
         ).readText()
 
+        // This case is a name check on two files: the four tokens below are the names the framework path
+        // used. A framework path reached through PrintDocumentAdapter directly, or PrintHelper for images,
+        // or the same flag under a new name, would pass it. The case after this one is the guard - it
+        // enumerates the printing directory and asserts the exact set of files that know PrintManager.
         frameworkTokens.forEach { token ->
             assertFalse(
                 "FlutterFrontendActivity.kt names $token. The Flutter app prints DIRECT_BACKEND raw bytes; a " +
