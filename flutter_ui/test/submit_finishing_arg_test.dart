@@ -38,18 +38,22 @@ void main() {
           finishing: finishing,
         );
 
+    // The bridge ticks after every submit, and the tick calls getPrinters with no arguments, so the
+    // last call is not the submit. Pick the submit by name instead of by position.
+    MethodCall submitCall() => calls.lastWhere((call) => call.method == 'submitPrintPlan');
+
     await submit(finishing: 'staple');
-    final chosen = calls.last.arguments as Map;
+    final chosen = submitCall().arguments as Map;
     expect(chosen['finishing'], 'staple',
         reason: 'the finishing the person chose has to leave the app with the job');
 
     await submit(finishing: null);
-    final unchosen = calls.last.arguments as Map;
+    final unchosen = submitCall().arguments as Map;
     expect(unchosen.containsKey('finishing'), isFalse,
         reason: 'nobody chose a finishing: the key is absent, not empty');
 
     await submit(finishing: '   ');
-    final blank = calls.last.arguments as Map;
+    final blank = submitCall().arguments as Map;
     expect(blank.containsKey('finishing'), isFalse,
         reason: 'a blank choice is nobody choosing, not a finishing named ""');
   });
