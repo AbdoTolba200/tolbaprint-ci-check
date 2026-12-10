@@ -97,6 +97,10 @@ pub struct ChosenInterface {
     pub address: String,
     pub prefix_len: u8,
     pub is_default: bool,
+    /// The platform's link transport for the interface this range came from. Kotlin reads it off
+    /// the range (`parseSubnetRange`) to say which network was swept, so it has to travel with the
+    /// chosen interface rather than only with the input facts.
+    pub transport: String,
 }
 
 /// A range to sweep, with where it came from.
@@ -250,6 +254,7 @@ fn derive(interfaces: &[NetworkInterface]) -> SubnetChoice {
                     address: address.address.clone(),
                     prefix_len: address.prefix_len,
                     is_default: interface.is_default,
+                    transport: interface.transport.clone(),
                 },
                 octets,
             ));
@@ -391,6 +396,7 @@ fn derive_all(interfaces: &[NetworkInterface]) -> Vec<SweepRange> {
                         address: address.address.clone(),
                         prefix_len: address.prefix_len,
                         is_default: interface.is_default,
+                        transport: interface.transport.clone(),
                     }),
                     interface_network: Some(network_of(octets, address.prefix_len)),
                 },

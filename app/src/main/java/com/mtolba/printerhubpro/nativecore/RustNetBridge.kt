@@ -2679,6 +2679,9 @@ object RustNetBridge {
         }
     }
 
+    /** The keys every range carries, and that the sweep sentence is built from. */
+    private val REQUIRED_RANGE_KEYS = listOf("startHost", "endHost", "source", "interfacePrefixIsNotA24")
+
     internal fun parseSubnetChoice(raw: String): SubnetChoice {
         val json = JSONObject(raw)
         if (!json.optBoolean("ok", false)) {
@@ -2696,6 +2699,24 @@ object RustNetBridge {
             emptyList()
         }
         val rangeJson = json.optJSONObject("range")
+        // optInt and optBoolean turn a renamed key into 0 and false, which is how a partial sweep
+        // stops announcing itself while every test stays green. A range without them is unreadable,
+        // not a clean sweep: the same rule parseScanPlan follows when it refuses a plan with no
+        // `ok` flag. One emitter writes this payload today (range_payload in lib.rs, pinned by
+        // the_range_reply_emits_exactly_the_keys_kotlin_reads), so this guards a future producer as
+        // much as this one.
+        //
+        // This check reads the raw objects, before any of them is parsed, and it has to. parseSubnetRange
+        // answers null for a range it cannot read and the mapNotNull above drops it, so a check placed
+        // inside the parse would let a malformed range disappear and the reply still read clean.
+        val rawRanges = mutableListOf<org.json.JSONObject>()
+        for (index in 0 until (listed?.length() ?: 0)) {
+            listed?.optJSONObject(index)?.let { rawRanges.add(it) }
+        }
+        rangeJson?.let { rawRanges.add(it) }
+        if (rawRanges.any { obj -> REQUIRED_RANGE_KEYS.any { !obj.has(it) } }) {
+            return SubnetChoice(range = null, failure = "RANGE_UNREADABLE")
+        }
         if (rangeJson == null && ranges.isEmpty()) {
             return SubnetChoice(
                 range = null,

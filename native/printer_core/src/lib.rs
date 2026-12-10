@@ -2274,6 +2274,7 @@ fn range_payload(range: &SweepRange) -> Value {
             "address": chosen.address,
             "prefixLen": chosen.prefix_len,
             "isDefault": chosen.is_default,
+            "transport": chosen.transport,
         })),
     })
 }
