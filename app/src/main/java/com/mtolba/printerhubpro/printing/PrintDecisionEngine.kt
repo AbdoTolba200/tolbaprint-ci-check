@@ -62,12 +62,12 @@ object PrintDecisionEngine {
             r == "media-needed" || r == "paper-needed"
     }
 
-    private fun protocolWeight(protocol: String): Pair<Double, String> = when (protocol.trim().uppercase()) {
-        "IPPS" -> 5.0 to "IPPS مشفّر"
-        "IPP" -> 4.0 to "IPP"
-        "RAW", "JETDIRECT", "9100" -> 2.0 to "RAW (9100)"
-        "LPD" -> 1.0 to "LPD"
-        else -> 0.5 to (protocol.ifBlank { "غير معلن" })
+    private fun protocolWeight(protocol: String): Triple<Double, String, String> = when (protocol.trim().uppercase()) {
+        "IPPS" -> Triple(5.0, "IPPS مشفّر", "IPPS (encrypted)")
+        "IPP" -> Triple(4.0, "IPP", "IPP")
+        "RAW", "JETDIRECT", "9100" -> Triple(2.0, "RAW (9100)", "RAW (9100)")
+        "LPD" -> Triple(1.0, "LPD", "LPD")
+        else -> Triple(0.5, protocol.ifBlank { "غير معلن" }, protocol.ifBlank { "not declared" })
     }
 
     fun decide(
@@ -87,10 +87,10 @@ object PrintDecisionEngine {
                 chosenPrinterName = null,
                 eligible = emptyList(),
                 rejected = emptyList(),
-                tray = TrayDecision(null, null, emptyList(), Reason("NO_PRINTER", "لا توجد طابعة معروفة.", null)),
+                tray = TrayDecision(null, null, emptyList(), Reason("NO_PRINTER", "لا توجد طابعة معروفة.", null, textEn = "There is no known printer.")),
                 duplex = false,
                 color = false,
-                warnings = listOf(Reason("NO_PRINTER", "لا توجد طابعة معروفة.", null)),
+                warnings = listOf(Reason("NO_PRINTER", "لا توجد طابعة معروفة.", null, textEn = "There is no known printer.")),
                 explanation = listOf("لا توجد طابعة معروفة لهذه المهمة."),
                 snapshotFacts = emptyList(),
                 needsUserConfirmation = true,
@@ -114,12 +114,12 @@ object PrintDecisionEngine {
                 chosenPrinterName = null,
                 eligible = eligible,
                 rejected = rejected,
-                tray = TrayDecision(null, null, emptyList(), Reason("NO_ELIGIBLE_PRINTER", "لا طابعة تحقق الشروط الإلزامية.", null)),
+                tray = TrayDecision(null, null, emptyList(), Reason("NO_ELIGIBLE_PRINTER", "لا طابعة تحقق الشروط الإلزامية.", null, textEn = "No printer meets the required conditions.")),
                 duplex = false,
                 color = false,
                 warnings = buildList {
-                    add(Reason("NO_ELIGIBLE_PRINTER", "لا طابعة تحقق شروط هذه المهمة. راجع أسباب الاستبعاد.", null))
-                    rejected.forEach { add(Reason("REJECTED_${it.printerId}", "${it.displayName}: ${it.blockers.joinToString("؛ ") { b -> b.textAr }}", null)) }
+                    add(Reason("NO_ELIGIBLE_PRINTER", "لا طابعة تحقق شروط هذه المهمة. راجع أسباب الاستبعاد.", null, textEn = "No printer meets this job's conditions. See the reasons each one was ruled out."))
+                    rejected.forEach { add(Reason("REJECTED_${it.printerId}", "${it.displayName}: ${it.blockers.joinToString("؛ ") { b -> b.textAr }}", null, textEn = "${it.displayName}: ${it.blockers.joinToString("; ") { b -> b.textEn }}")) }
                 },
                 explanation = buildList {
                     add("لم يتم اختيار طابعة: كل الطابعات المعروفة استُبعدت.")
@@ -142,11 +142,12 @@ object PrintDecisionEngine {
             warnings += Reason(
                 "STALE_STATE",
                 "بيانات هذه الطابعة عمرها ${chosenSnapshot.snapshotAgeSeconds} ثانية؛ قد لا تعكس حالتها الآن.",
-                chosenSnapshot.stateSource
+                chosenSnapshot.stateSource,
+                textEn = "This printer's data is ${chosenSnapshot.snapshotAgeSeconds} seconds old; it may not reflect its state now."
             )
         }
         if (needs.pages == null) {
-            warnings += Reason("PAGES_UNKNOWN", "عدد صفحات المستند غير معروف؛ التقديرات المبنية عليه غير مؤكدة.", null)
+            warnings += Reason("PAGES_UNKNOWN", "عدد صفحات المستند غير معروف؛ التقديرات المبنية عليه غير مؤكدة.", null, textEn = "The document's page count is unknown; estimates built on it are not confirmed.")
         }
         // 29.6: the user's own approval limit. Above it, nothing is sent without them.
         val overApprovalLimit = policy.approvalPageLimit?.let { limit ->
@@ -157,32 +158,33 @@ object PrintDecisionEngine {
                 "APPROVAL_LIMIT",
                 "المهمة ${needs.effectivePages} صفحة، وهو أكثر من حد الموافقة (${policy.approvalPageLimit}); " +
                     "تحتاج موافقتك قبل الإرسال.",
-                null
+                null,
+                textEn = "The job is ${needs.effectivePages} pages, which is more than the approval limit (${policy.approvalPageLimit}); it needs your approval before it is sent."
             )
         }
         if (needs.colorContent == true && chosenSnapshot.supportsColor == null) {
-            warnings += Reason("COLOR_UNCONFIRMED", "الطابعة لم تؤكد دعم الطباعة الملونة.", chosenSnapshot.capabilitySource)
+            warnings += Reason("COLOR_UNCONFIRMED", "الطابعة لم تؤكد دعم الطباعة الملونة.", chosenSnapshot.capabilitySource, textEn = "The printer did not confirm that it supports colour printing.")
         }
         if (needs.wantsDuplex && chosenSnapshot.supportsDuplex == null) {
-            warnings += Reason("DUPLEX_UNCONFIRMED", "الطابعة لم تؤكد دعم الوجهين.", chosenSnapshot.capabilitySource)
+            warnings += Reason("DUPLEX_UNCONFIRMED", "الطابعة لم تؤكد دعم الوجهين.", chosenSnapshot.capabilitySource, textEn = "The printer did not confirm that it supports two-sided printing.")
         }
         if (needs.pageSizes.filter { it.isNotBlank() }.distinct().size > 1) {
-            warnings += Reason("MIXED_PAGE_SIZES", "المستند يحتوي أكثر من مقاس صفحة؛ درج واحد لا يخدمها كلها، راجع الخطة.", null)
+            warnings += Reason("MIXED_PAGE_SIZES", "المستند يحتوي أكثر من مقاس صفحة؛ درج واحد لا يخدمها كلها، راجع الخطة.", null, textEn = "The document has more than one page size; one tray cannot serve them all, see the plan.")
         }
         if (needs.minDpi != null && chosenSnapshot.supportedResolutionsDpi == null) {
-            warnings += Reason("RESOLUTION_UNCONFIRMED", "الطابعة لم تعلن دقاتها المدعومة.", chosenSnapshot.capabilitySource)
+            warnings += Reason("RESOLUTION_UNCONFIRMED", "الطابعة لم تعلن دقاتها المدعومة.", chosenSnapshot.capabilitySource, textEn = "The printer did not declare the resolutions it supports.")
         }
         if (needs.collate == true && chosenSnapshot.supportsCollate == null) {
-            warnings += Reason("COLLATE_UNCONFIRMED", "الطابعة لم تؤكد دعم ترتيب النسخ.", chosenSnapshot.capabilitySource)
+            warnings += Reason("COLLATE_UNCONFIRMED", "الطابعة لم تؤكد دعم ترتيب النسخ.", chosenSnapshot.capabilitySource, textEn = "The printer did not confirm that it supports collating copies.")
         }
         if (needs.scaling != null && chosenSnapshot.supportedScalings == null) {
-            warnings += Reason("SCALING_UNCONFIRMED", "الطابعة لم تعلن أنماط التحجيم المدعومة.", chosenSnapshot.capabilitySource)
+            warnings += Reason("SCALING_UNCONFIRMED", "الطابعة لم تعلن أنماط التحجيم المدعومة.", chosenSnapshot.capabilitySource, textEn = "The printer did not declare the scaling modes it supports.")
         }
         if (needs.marginsMm != null && chosenSnapshot.minMarginMm == null) {
-            warnings += Reason("MARGIN_UNCONFIRMED", "الطابعة لم تعلن أقل هامش تدعمه.", chosenSnapshot.capabilitySource)
+            warnings += Reason("MARGIN_UNCONFIRMED", "الطابعة لم تعلن أقل هامش تدعمه.", chosenSnapshot.capabilitySource, textEn = "The printer did not declare the smallest margin it supports.")
         }
         if (!needs.finishing.isNullOrBlank() && chosenSnapshot.supportedFinishings == null) {
-            warnings += Reason("FINISHING_UNCONFIRMED", "الطابعة لم تعلن التشطيبات المدعومة.", chosenSnapshot.capabilitySource)
+            warnings += Reason("FINISHING_UNCONFIRMED", "الطابعة لم تعلن التشطيبات المدعومة.", chosenSnapshot.capabilitySource, textEn = "The printer did not declare the finishing it supports.")
         }
         // 29.5 / 30.5: capability values that came from a model file or an old read are shown as what
         // they are. When the document depends on one of them, the user is told the result may differ
@@ -192,13 +194,15 @@ object PrintDecisionEngine {
             warnings += Reason(
                 "CAPABILITY_NOT_LIVE_CONFIRMED",
                 chosenTrust.note,
-                chosenTrust.protocol.ifBlank { chosenSnapshot.capabilitySource }
+                chosenTrust.protocol.ifBlank { chosenSnapshot.capabilitySource },
+                textEn = chosenTrust.noteEn
             )
             if (needs.colorContent == true && chosenSnapshot.supportsColor == true) {
                 warnings += Reason(
                     "COLOR_FROM_INFERENCE",
                     "دعم الألوان هنا غير مؤكد من الطابعة نفسها؛ قد يخرج المستند رماديًا.",
-                    chosenSnapshot.capabilitySource
+                    chosenSnapshot.capabilitySource,
+                    textEn = "Colour support here is not confirmed by the printer itself; the document may come out grey."
                 )
             }
         }
@@ -211,7 +215,8 @@ object PrintDecisionEngine {
             warnings += Reason(
                 "OUTPUT_AREA_ALMOST_FULL",
                 "الطابعة تعلن أن منطقة الإخراج تقترب من الامتلاء؛ أفرغها إن أمكن.",
-                chosenSnapshot.stateSource
+                chosenSnapshot.stateSource,
+                textEn = "The printer reports that the output area is nearly full; empty it if you can."
             )
         }
 
@@ -306,22 +311,22 @@ object PrintDecisionEngine {
         val reasons = mutableListOf<Reason>()
 
         if (snapshot.reachable == false) {
-            blockers += Reason("PRINTER_OFFLINE", "الطابعة غير متاحة على الشبكة.", snapshot.stateSource)
+            blockers += Reason("PRINTER_OFFLINE", "الطابعة غير متاحة على الشبكة.", snapshot.stateSource, textEn = "The printer is not reachable on the network.")
         }
         snapshot.stateReasons.filter { isHardStop(it) }.forEach { stop ->
-            blockers += Reason("STATE_${stop.uppercase()}", "حالة تمنع الطباعة الآن: $stop.", snapshot.stateSource)
+            blockers += Reason("STATE_${stop.uppercase()}", "حالة تمنع الطباعة الآن: $stop.", snapshot.stateSource, textEn = "A state that stops printing now: $stop.")
         }
 
         if (needs.colorContent == true && snapshot.supportsColor == false) {
-            blockers += Reason("COLOR_UNSUPPORTED", "المستند ملوّن والطابعة لا تدعم الألوان.", snapshot.capabilitySource)
+            blockers += Reason("COLOR_UNSUPPORTED", "المستند ملوّن والطابعة لا تدعم الألوان.", snapshot.capabilitySource, textEn = "The document is in colour and the printer does not support colour.")
         }
         if (needs.wantsDuplex && snapshot.supportsDuplex == false) {
-            blockers += Reason("DUPLEX_UNSUPPORTED", "الوجهين مطلوب والطابعة لا تدعمه.", snapshot.capabilitySource)
+            blockers += Reason("DUPLEX_UNSUPPORTED", "الوجهين مطلوب والطابعة لا تدعمه.", snapshot.capabilitySource, textEn = "Two-sided printing is required and the printer does not support it.")
         }
         // 34.11: a flip edge is refused only when the printer listed its edges and the wanted one is not there.
         val edges = snapshot.supportedFlipEdges
         if (needs.wantsDuplex && needs.flipEdge != null && edges != null && needs.flipEdge !in edges) {
-            blockers += Reason("FLIP_EDGE_UNSUPPORTED", "اتجاه التقليب المطلوب (${needs.flipEdge}) غير مدعوم في هذه الطابعة.", snapshot.capabilitySource)
+            blockers += Reason("FLIP_EDGE_UNSUPPORTED", "اتجاه التقليب المطلوب (${needs.flipEdge}) غير مدعوم في هذه الطابعة.", snapshot.capabilitySource, textEn = "The flip edge requested (${needs.flipEdge}) is not supported on this printer.")
         }
         // 32.3: layout. Refused when the printer reported it cannot, never approximated or clipped.
         needs.scaling?.let { wanted ->
@@ -331,25 +336,26 @@ object PrintDecisionEngine {
                     "SCALING_UNSUPPORTED",
                     "التحجيم المطلوب ($wanted) غير مدعوم في هذه الطابعة.",
                     snapshot.capabilitySource,
-                    mapOf("mode" to wanted)
+                    mapOf("mode" to wanted),
+                    textEn = "The requested scaling ($wanted) is not supported on this printer."
                 )
             }
         }
         needs.marginsMm?.let { wanted ->
             val min = snapshot.minMarginMm
             if (min != null && wanted < min) {
-                blockers += Reason("MARGIN_UNSUPPORTED", "الهامش المطلوب ($wanted مم) أصغر من أقل هامش تطبعه هذه الطابعة ($min مم).", snapshot.capabilitySource)
+                blockers += Reason("MARGIN_UNSUPPORTED", "الهامش المطلوب ($wanted مم) أصغر من أقل هامش تطبعه هذه الطابعة ($min مم).", snapshot.capabilitySource, textEn = "The margin requested ($wanted mm) is smaller than the smallest margin this printer prints ($min mm).")
             }
         }
         // 30.2: collation and finishing are hard constraints only when the printer said no. Not
         // reporting them is unknown, which becomes a warning later and never a rejection.
         if (needs.collate == true && snapshot.supportsCollate == false) {
-            blockers += Reason("COLLATE_UNSUPPORTED", "الترتيب (Collate) مطلوب والطابعة لا تدعمه.", snapshot.capabilitySource)
+            blockers += Reason("COLLATE_UNSUPPORTED", "الترتيب (Collate) مطلوب والطابعة لا تدعمه.", snapshot.capabilitySource, textEn = "Collating is required and the printer does not support it.")
         }
         needs.finishing?.takeIf { it.isNotBlank() }?.let { wanted ->
             val reported = snapshot.supportedFinishings
             if (reported != null && reported.none { it.equals(wanted, ignoreCase = true) }) {
-                blockers += Reason("FINISHING_UNSUPPORTED", "التشطيب $wanted مطلوب والطابعة لا تعلنه.", snapshot.capabilitySource)
+                blockers += Reason("FINISHING_UNSUPPORTED", "التشطيب $wanted مطلوب والطابعة لا تعلنه.", snapshot.capabilitySource, textEn = "The finishing $wanted is required and the printer does not declare it.")
             }
         }
         // 30.2: weight. Blocked only when every tray reported a weight and none is close to the one
@@ -359,7 +365,7 @@ object PrintDecisionEngine {
             if (weights.isNotEmpty() && weights.all { it != null } &&
                 weights.none { kotlin.math.abs(it!! - wanted) <= wanted / 10 }
             ) {
-                blockers += Reason("WEIGHT_UNSUPPORTED", "لا درج معلن يحمل ورقًا بوزن $wanted جم.", snapshot.stateSource)
+                blockers += Reason("WEIGHT_UNSUPPORTED", "لا درج معلن يحمل ورقًا بوزن $wanted جم.", snapshot.stateSource, textEn = "No declared tray carries paper of $wanted g.")
             }
         }
         // 7a3: block only when the printer's list is readable and really lacks the size. An
@@ -370,20 +376,20 @@ object PrintDecisionEngine {
             // to an unreadable entry is not proof: the unreadable one may be the tray we need.
             val allReadable = verdicts.size == snapshot.supportedMediaSizes.size
             if (verdicts.isNotEmpty() && allReadable && verdicts.none { it }) {
-                blockers += Reason("SIZE_UNSUPPORTED", "الطابعة لا تعلن دعم مقاس ${needs.mediaSize}.", snapshot.capabilitySource)
+                blockers += Reason("SIZE_UNSUPPORTED", "الطابعة لا تعلن دعم مقاس ${needs.mediaSize}.", snapshot.capabilitySource, textEn = "The printer does not declare support for the size ${needs.mediaSize}.")
             }
         }
         if (needs.mediaType != null && snapshot.supportedMediaTypes != null &&
             snapshot.supportedMediaTypes.none { it.equals(needs.mediaType, ignoreCase = true) }
         ) {
-            blockers += Reason("MEDIA_UNSUPPORTED", "الطابعة لا تعلن دعم نوع الوسيط ${needs.mediaType}.", snapshot.capabilitySource)
+            blockers += Reason("MEDIA_UNSUPPORTED", "الطابعة لا تعلن دعم نوع الوسيط ${needs.mediaType}.", snapshot.capabilitySource, textEn = "The printer does not declare support for the media type ${needs.mediaType}.")
         }
         if (needs.mediaSize != null && snapshot.supportedMediaSizes == null) {
             val reportedSizes = snapshot.trays.mapNotNull { it.mediaSize?.trim() }.filter { it.isNotEmpty() }
             val verdicts = reportedSizes.mapNotNull { MediaSizeKey.compatible(needs.mediaSize, it) }
             val allReadable = verdicts.size == reportedSizes.size
             if (verdicts.isNotEmpty() && allReadable && verdicts.none { it }) {
-                blockers += Reason("NO_TRAY_WITH_SIZE", "لا درج معلن يحتوي ${needs.mediaSize}.", snapshot.stateSource)
+                blockers += Reason("NO_TRAY_WITH_SIZE", "لا درج معلن يحتوي ${needs.mediaSize}.", snapshot.stateSource, textEn = "No declared tray holds ${needs.mediaSize}.")
             }
         }
 
@@ -396,7 +402,7 @@ object PrintDecisionEngine {
                 val verdicts = snapshot.supportedMediaSizes.mapNotNull { MediaSizeKey.compatible(size, it) }
                 val allReadable = verdicts.size == snapshot.supportedMediaSizes.size
                 if (verdicts.isNotEmpty() && allReadable && verdicts.none { it }) {
-                    blockers += Reason("PAGE_SIZE_UNSUPPORTED", "الطابعة لا تعلن دعم مقاس $size الموجود في المستند.", snapshot.capabilitySource)
+                    blockers += Reason("PAGE_SIZE_UNSUPPORTED", "الطابعة لا تعلن دعم مقاس $size الموجود في المستند.", snapshot.capabilitySource, textEn = "The printer does not declare support for the size $size the document uses.")
                 }
             }
         }
@@ -405,7 +411,7 @@ object PrintDecisionEngine {
         needs.minDpi?.let { wanted ->
             val reported = snapshot.supportedResolutionsDpi
             if (reported != null && reported.isNotEmpty() && reported.max() < wanted) {
-                blockers += Reason("RESOLUTION_UNSUPPORTED", "المهمة تحتاج $wanted نقطة/بوصة وأعلى دقة معلنة ${reported.max()}.", snapshot.capabilitySource)
+                blockers += Reason("RESOLUTION_UNSUPPORTED", "المهمة تحتاج $wanted نقطة/بوصة وأعلى دقة معلنة ${reported.max()}.", snapshot.capabilitySource, textEn = "The job needs $wanted dpi and the highest declared resolution is ${reported.max()}.")
             }
         }
         // 6k0-consumers: the tray JSON has carried one entry per output bin since 6k0, but nothing read
@@ -417,7 +423,8 @@ object PrintDecisionEngine {
                 "OUTPUT_BIN_FULL",
                 "كل درجات الإخراج المذكورة ممتلئة (${bins.joinToString("، ") { binName(it) }})؛ لا مكان للورق. " +
                     "أفرغها ثم أعد المحاولة. آخر قراءة قبل ${snapshot.snapshotAgeSeconds} ثانية.",
-                bins.first().source
+                bins.first().source,
+                textEn = "Every output bin named is full (${bins.joinToString(", ") { binName(it) }}); there is no room for paper. Empty them and try again. Last reading ${snapshot.snapshotAgeSeconds} seconds ago."
             )
         }
 
@@ -438,10 +445,10 @@ object PrintDecisionEngine {
         val queued = snapshot.queuedJobs
         if (queued != null) {
             record("queue", policy.weights.queue, -(queued.coerceIn(0, 10) * policy.weights.queue))
-            reasons += Reason("QUEUE", "الطابور معلن: $queued مهمة.", snapshot.stateSource)
+            reasons += Reason("QUEUE", "الطابور معلن: $queued مهمة.", snapshot.stateSource, textEn = "The queue is declared: $queued jobs.")
         } else {
             record("queue", policy.weights.queue, -2.0 * policy.weights.queue)
-            reasons += Reason("QUEUE_UNKNOWN", "عدد مهام الطابور غير معلن؛ لم أفترض أنه فارغ.", null)
+            reasons += Reason("QUEUE_UNKNOWN", "عدد مهام الطابور غير معلن؛ لم أفترض أنه فارغ.", null, textEn = "The number of queued jobs is not declared; I did not assume the queue is empty.")
         }
 
         // 30.7: the printer's own wait estimate is a cost, scored under the queue weight and always
@@ -453,7 +460,8 @@ object PrintDecisionEngine {
             reasons += Reason(
                 "QUEUE_ESTIMATE",
                 "تقدير الطابعة: نحو $waitMinutes دقيقة حتى ينتهي ما قبل هذه المهمة (تقدير لا قراءة).",
-                snapshot.stateSource
+                snapshot.stateSource,
+                textEn = "The printer's estimate: about $waitMinutes minutes until what is ahead of this job finishes (an estimate, not a reading)."
             )
         }
 
@@ -463,15 +471,15 @@ object PrintDecisionEngine {
         val fill = bestTray?.levelPercent
         if (fill != null) {
             record("resources", policy.weights.resources, (fill.coerceIn(0, 100) / 100.0) * 6.0 * policy.weights.resources)
-            reasons += Reason("RESOURCES", "الدرج ${bestTray.name}: ${fill}% معلن.", bestTray.source)
+            reasons += Reason("RESOURCES", "الدرج ${bestTray.name}: ${fill}% معلن.", bestTray.source, textEn = "Tray ${bestTray.name}: ${fill}% declared.")
         } else {
             record("resources", policy.weights.resources, -1.0 * policy.weights.resources)
-            reasons += Reason("RESOURCES_UNKNOWN", "مستوى الورق غير معلن على الأدراج المطابقة.", null)
+            reasons += Reason("RESOURCES_UNKNOWN", "مستوى الورق غير معلن على الأدراج المطابقة.", null, textEn = "The paper level is not declared on the matching trays.")
         }
 
         if (snapshot.snapshotAgeSeconds > policy.staleAfterSeconds) {
             record("freshness", policy.weights.freshness, -5.0 * policy.weights.freshness)
-            reasons += Reason("STALE", "بيانات الطابعة عمرها ${snapshot.snapshotAgeSeconds} ثانية.", snapshot.stateSource)
+            reasons += Reason("STALE", "بيانات الطابعة عمرها ${snapshot.snapshotAgeSeconds} ثانية.", snapshot.stateSource, textEn = "The printer's data is ${snapshot.snapshotAgeSeconds} seconds old.")
         } else {
             record("freshness", policy.weights.freshness, 2.0 * policy.weights.freshness)
         }
@@ -488,7 +496,8 @@ object PrintDecisionEngine {
             reasons += Reason(
                 "CAPABILITY_${trust.source.name}",
                 trust.note,
-                trust.protocol.ifBlank { snapshot.capabilitySource }
+                trust.protocol.ifBlank { snapshot.capabilitySource },
+                textEn = trust.noteEn
             )
         }
 
@@ -500,13 +509,14 @@ object PrintDecisionEngine {
             reasons += Reason(
                 "OUTPUT_BIN_FULL",
                 "درج إخراج ممتلئ: ${fullBins.joinToString("، ") { binName(it) }}.",
-                fullBins.first().source
+                fullBins.first().source,
+                textEn = "Output bin full: ${fullBins.joinToString(", ") { binName(it) }}."
             )
         }
 
-        val (protocolScore, protocolLabel) = protocolWeight(snapshot.protocol)
+        val (protocolScore, protocolLabel, protocolLabelEn) = protocolWeight(snapshot.protocol)
         record("reliability", policy.weights.reliability, protocolScore * policy.weights.reliability)
-        reasons += Reason("PROTOCOL", "الاتصال: $protocolLabel.", null)
+        reasons += Reason("PROTOCOL", "الاتصال: $protocolLabel.", null, textEn = "Connection: $protocolLabelEn.")
 
         // These two are flat nudges, not weighted ones: the weight recorded for them is the 1.0 that
         // was actually applied, so the sum of the recorded points still equals the score.
@@ -514,13 +524,13 @@ object PrintDecisionEngine {
         if (snapshot.supportsDuplex != null) record("capability_reported_duplex", 1.0, 1.0)
         if (snapshot.isDefault) {
             record("preference", policy.weights.preference, 3.0 * policy.weights.preference)
-            reasons += Reason("DEFAULT", "هي الطابعة الافتراضية للمستخدم.", null)
+            reasons += Reason("DEFAULT", "هي الطابعة الافتراضية للمستخدم.", null, textEn = "It is the user's default printer.")
         }
         // 29.6: the printer the user named by hand outranks the system default. It is still only a
         // score: a hard constraint above has already rejected it if it cannot take the job.
         if (policy.preferredPrinterId != null && snapshot.printerId == policy.preferredPrinterId) {
             record("preference", policy.weights.preference, 6.0 * policy.weights.preference)
-            reasons += Reason("PREFERRED", "هذه هي الطابعة التي تفضّلها.", null)
+            reasons += Reason("PREFERRED", "هذه هي الطابعة التي تفضّلها.", null, textEn = "This is the printer you prefer.")
         }
 
         return PrinterEvaluation(
@@ -558,7 +568,8 @@ object PrintDecisionEngine {
                     "OUTPUT_BIN_FULL",
                     "درج الإخراج ${full.joinToString("، ") { binName(it) }} ممتلئ؛ قد تتوقف الطابعة إن كان " +
                         "الدرج الممتلئ هو الذي ستخرج إليه الأوراق.",
-                    full.first().source
+                    full.first().source,
+                    textEn = "The output bin ${full.joinToString(", ") { binName(it) }} is full; the printer may stop if the full bin is where the sheets go."
                 )
             )
         }
@@ -568,7 +579,8 @@ object PrintDecisionEngine {
             Reason(
                 "OUTPUT_BIN_UNKNOWN",
                 "حالة درج الإخراج غير معلنة من الطابعة؛ لم أفترض أن به مساحة.",
-                bins.first().source
+                bins.first().source,
+                textEn = "The output bin state is not declared by the printer; I did not assume it has room."
             )
         )
     }
@@ -580,7 +592,7 @@ object PrintDecisionEngine {
         if (snapshot.trays.isEmpty()) {
             return TrayDecision(
                 null, null, emptyList(),
-                Reason("TRAYS_NOT_REPORTED", "الطابعة لا تعلن أدراجها؛ اختر الدرج بنفسك.", snapshot.stateSource)
+                Reason("TRAYS_NOT_REPORTED", "الطابعة لا تعلن أدراجها؛ اختر الدرج بنفسك.", snapshot.stateSource, textEn = "The printer does not declare its trays; choose the tray yourself.")
             )
         }
         val matching = snapshot.trays.filter { trayMatches(needs, it) }
@@ -589,9 +601,12 @@ object PrintDecisionEngine {
             val known = snapshot.trays.joinToString("، ") { tray ->
                 "${tray.name}: ${tray.mediaSize ?: "مقاس غير معلن"}"
             }
+            val knownEn = snapshot.trays.joinToString(", ") { tray ->
+                "${tray.name}: ${tray.mediaSize ?: "size not declared"}"
+            }
             return TrayDecision(
                 null, null, emptyList(),
-                Reason("NO_MATCHING_TRAY", "لا درج مطابق للمطلوب. الأدراج المعلنة: $known.", snapshot.stateSource)
+                Reason("NO_MATCHING_TRAY", "لا درج مطابق للمطلوب. الأدراج المعلنة: $known.", snapshot.stateSource, textEn = "No tray matches what was asked. Declared trays: $knownEn.")
             )
         }
         // 7a P1: RFC 3805 levelPercent 0 is empty. Never choose an empty tray, and say so.
@@ -602,7 +617,8 @@ object PrintDecisionEngine {
                 Reason(
                     "TRAY_EMPTY",
                     "كل درج مطابق معلن فارغ: ${matching.joinToString("، ") { it.name }}. أعد التعبئة أو اختر درجًا آخر.",
-                    matching.first().source
+                    matching.first().source,
+                    textEn = "Every matching tray is declared empty: ${matching.joinToString(", ") { it.name }}. Refill it or choose another tray."
                 )
             )
         }
@@ -613,23 +629,25 @@ object PrintDecisionEngine {
         reasons += Reason(
             "TRAY_MATCH",
             "${chosen.name}: مقاس ${chosen.mediaSize ?: "غير معلن"}، نوع ${chosen.mediaType ?: "غير معلن"}.",
-            chosen.source
+            chosen.source,
+            textEn = "${chosen.name}: size ${chosen.mediaSize ?: "not declared"}, type ${chosen.mediaType ?: "not declared"}."
         )
         if (chosen.levelPercent != null) {
-            reasons += Reason("TRAY_LEVEL", "المستوى المعلن ${chosen.levelPercent}%.", chosen.source)
+            reasons += Reason("TRAY_LEVEL", "المستوى المعلن ${chosen.levelPercent}%.", chosen.source, textEn = "The declared level is ${chosen.levelPercent}%.")
         }
         var warning: Reason? = null
         if (emptied.isNotEmpty() && emptied.none { it.name == chosen.name }) {
             reasons += Reason(
                 "TRAY_EMPTY",
                 "درج ${emptied.joinToString(", ") { it.name }} يطابق الطلب لكنه معلن فارغ؛ لم يُختر.",
-                emptied.first().source
+                emptied.first().source,
+                textEn = "Tray ${emptied.joinToString(", ") { it.name }} matches the request but is declared empty; it was not chosen."
             )
         }
         if (chosen.levelPercent == null) {
-            warning = Reason("TRAY_LEVEL_UNKNOWN", "كمية الورق في ${chosen.name} غير معلنة.", chosen.source)
+            warning = Reason("TRAY_LEVEL_UNKNOWN", "كمية الورق في ${chosen.name} غير معلنة.", chosen.source, textEn = "The amount of paper in ${chosen.name} is not declared.")
         } else if (chosen.levelPercent <= policy.lowPaperThresholdPercent) {
-            warning = Reason("TRAY_LOW", "ورق ${chosen.name} منخفض (${chosen.levelPercent}%).", chosen.source)
+            warning = Reason("TRAY_LOW", "ورق ${chosen.name} منخفض (${chosen.levelPercent}%).", chosen.source, textEn = "Paper in ${chosen.name} is low (${chosen.levelPercent}%).")
         }
         return TrayDecision(chosen.id, chosen.name, reasons, warning)
     }
@@ -650,7 +668,8 @@ object PrintDecisionEngine {
                 out += Reason(
                     "SUPPLY_UNKNOWN_${supply.channel}",
                     "مستوى ${supply.channel} غير معلن من الطابعة.",
-                    supply.source
+                    supply.source,
+                    textEn = "The ${supply.channel} level is not declared by the printer."
                 )
                 return@forEach
             }
@@ -658,7 +677,8 @@ object PrintDecisionEngine {
                 out += Reason(
                     "SUPPLY_LOW_${supply.channel}",
                     "${supply.channel}: ${level}% فقط. قد لا تكفي هذه المهمة.",
-                    supply.source
+                    supply.source,
+                    textEn = "${supply.channel}: only ${level}%. This job may not have enough."
                 )
             }
         }
@@ -922,25 +942,31 @@ data class DecisionPolicy(
  * can word it in the language it is showing. [textAr] stays the engine's own sentence: the surfaces
  * that only show text (the comparison rows, the explanation bullets, the job log) keep reading it,
  * and a screen that does not know the code shows it too.
+ *
+ * Row 50.97: [textEn] is the same sentence in English, written next to the Arabic because the UI is
+ * bilingual and the rule is not. Empty means no English was written for this reason, and the panel
+ * then shows [textAr] rather than a blank line. The code stays the machine key and is never what the
+ * user reads.
  */
 data class Reason(
     val code: String,
     val textAr: String,
     val source: String? = null,
-    val params: Map<String, String>? = null
+    val params: Map<String, String>? = null,
+    val textEn: String = ""
 )
 
 /**
  * One reason as the bridge sends it.
  *
- * The code and the values its sentence needs travel with the text, so a screen can word the refusal in
- * the language it is showing. The text stays for a screen that does not know the code, and for the
- * surfaces that only show text; params is always a map, never null, so the wire shape does not change
- * with the reason.
+ * The code, the values its sentence needs and both sentences travel together, so a screen can word
+ * the refusal in the language it is showing, and a screen that does not know the code still has the
+ * sentence. params is always a map, never null, so the wire shape does not change with the reason.
  */
 fun Reason.toWire(): Map<String, Any?> = mapOf(
     "code" to code,
     "text" to textAr,
+    "textEn" to textEn,
     "params" to (params ?: emptyMap<String, String>())
 )
 

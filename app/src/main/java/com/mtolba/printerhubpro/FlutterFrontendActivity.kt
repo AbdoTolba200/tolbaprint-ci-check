@@ -5704,15 +5704,19 @@ class FlutterFrontendActivity : FlutterActivity() {
         "marginNote" to decision.marginNote,
         "marginNoteEn" to decision.marginNoteEn,
         "explanation" to decision.explanation,
+        // 50.97: both sentences travel. The code stays the machine key; the panel picks the
+        // sentence for the current locale and falls back to the Arabic when there is no English.
         "warnings" to decision.warnings.map {
-            mapOf("code" to it.code, "text" to it.textAr, "source" to it.source)
+            mapOf("code" to it.code, "text" to it.textAr, "textEn" to it.textEn, "source" to it.source)
         },
         "eligible" to decision.eligible.map {
             mapOf(
                 "printerId" to it.printerId,
                 "name" to it.displayName,
                 "score" to it.score,
-                "reasons" to it.reasons.map { reason -> reason.textAr },
+                // Same shape as the rejected printers: code, params and both sentences, so one
+                // parser on the Dart side reads both lists.
+                "reasons" to it.reasons.map { reason -> reason.toWire() },
                 // 36.6: how the score was made; empty list when the engine reports no weights. Needs E14's PrinterEvaluation.weights.
                 "weights" to it.weights.map { w ->
                     mapOf("dimension" to w.dimension, "weight" to w.weight, "points" to w.points)
@@ -5726,6 +5730,7 @@ class FlutterFrontendActivity : FlutterActivity() {
                 // 50.96: the code and the values its sentence needs travel with the sentence, so the
                 // screen can word the refusal in the language it is showing. The text stays for a
                 // screen that does not know the code, and for the surfaces that only show text.
+                // 50.97: both sentences travel with it, so the screen does not have to translate.
                 "reasons" to it.blockers.map { blocker -> blocker.toWire() }
             )
         },

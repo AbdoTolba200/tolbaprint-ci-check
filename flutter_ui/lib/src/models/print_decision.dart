@@ -1,10 +1,25 @@
 /// A note from the print decision engine: a warning or a change, with its source.
+///
+/// [text] is the engine's Arabic sentence and stays the source of meaning; [textEn] is the same
+/// sentence in English (row 50.97). Empty English is "the host wrote none", never "nothing to say":
+/// [decisionSentence] then shows the Arabic instead of a blank line.
 class DecisionNote {
-  const DecisionNote({required this.code, required this.text, required this.source});
+  const DecisionNote({
+    required this.code,
+    required this.text,
+    required this.source,
+    this.textEn = '',
+  });
   final String code;
   final String text;
+  final String textEn;
   final String source;
 }
+
+/// The sentence to show for [lang]. The host sends both languages for a reason it can phrase; the
+/// panel picks, so a language switch does not need a new call and the two can never disagree.
+String decisionSentence(String lang, String ar, String en) =>
+    lang == 'ar' || en.trim().isEmpty ? ar : en;
 
 /// One line of how a candidate's score was made (36.6). Advanced Mode renders it; Simple Mode ignores it.
 class DecisionWeight {
@@ -20,9 +35,18 @@ class DecisionWeight {
 /// The code is what lets a screen say the same refusal in the language on screen. A host that sends
 /// only text still works: [code] is then empty and [text] is shown as the host wrote it.
 class DecisionReason {
-  const DecisionReason({required this.code, required this.text, this.params = const <String, String>{}});
+  const DecisionReason({
+    required this.code,
+    required this.text,
+    this.textEn = '',
+    this.params = const <String, String>{},
+  });
   final String code;
   final String text;
+
+  /// The same sentence in English (row 50.97). Empty means the host wrote none, and
+  /// [decisionReasonText] then shows [text] rather than a blank line.
+  final String textEn;
   final Map<String, String> params;
 }
 
@@ -106,6 +130,7 @@ class PrintDecisionVm {
                 DecisionNote(
                   code: '${i['code'] ?? ''}',
                   text: '${i['text'] ?? ''}'.trim(),
+                  textEn: '${i['textEn'] ?? ''}'.trim(),
                   source: '${i['source'] ?? ''}'.trim(),
                 ),
           ]
@@ -140,6 +165,7 @@ class PrintDecisionVm {
                 DecisionReason(
                   code: '${i['code'] ?? ''}'.trim(),
                   text: '${i['text'] ?? ''}',
+                  textEn: '${i['textEn'] ?? ''}'.trim(),
                   params: paramsOf(i['params']),
                 )
               else if (i is String)

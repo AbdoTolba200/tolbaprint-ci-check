@@ -82,7 +82,8 @@ object PrintOrchestrator {
             warnings += Reason(
                 "USER_CHOICE_DIFFERS",
                 "اختيارك ${chosenByUser.displayName}؛ التقييم كان يفضّل ${decision.chosenPrinterName ?: "طابعة أخرى"}.",
-                null
+                null,
+                textEn = "Your choice is ${chosenByUser.displayName}; the evaluation preferred ${decision.chosenPrinterName ?: "another printer"}."
             )
         }
 
@@ -113,7 +114,8 @@ object PrintOrchestrator {
                 "USER_CHOICE_INVALID",
                 "الطابعة التي اخترتها لم تعد صالحة: " +
                     (blockers?.joinToString("؛ ") { it.textAr } ?: "لم تعد من الطابعات المؤهلة."),
-                null
+                null,
+                textEn = "The printer you chose is no longer valid: " + (blockers?.joinToString("; ") { it.textEn } ?: "it is no longer one of the eligible printers.")
             )
         }
 
@@ -199,15 +201,16 @@ object PrintOrchestrator {
      */
     fun mayMoveAutomatically(plan: Plan, journal: JobCheckpointJournal, key: String): Reason? {
         if (!plan.canSwitchAutomatically) {
-            return Reason("AUTO_SWITCH_NOT_ALLOWED", "لم تختر سياسة التحويل التلقائي أو الخطة تحتاج قرارك.", null)
+            return Reason("AUTO_SWITCH_NOT_ALLOWED", "لم تختر سياسة التحويل التلقائي أو الخطة تحتاج قرارك.", null, textEn = "Automatic switching is not the chosen policy, or the plan needs your decision.")
         }
         val checkpoint = journal.get(key)
-            ?: return Reason("JOB_NOT_RECORDED", "لا سجل لهذه المهمة، فلا أستطيع التأكد أنها لم تُرسل.", null)
+            ?: return Reason("JOB_NOT_RECORDED", "لا سجل لهذه المهمة، فلا أستطيع التأكد أنها لم تُرسل.", null, textEn = "There is no record of this job, so I cannot confirm it was not sent.")
         if (checkpoint.stage != CheckpointStage.PREPARED) {
             return Reason(
                 "JOB_ALREADY_SENT",
                 "المهمة وصلت مرحلة ${checkpoint.stage.name}؛ قد تكون طُبعت أو تُطبع الآن، فلا تحويل تلقائي.",
-                null
+                null,
+                textEn = "The job reached the ${checkpoint.stage.name} stage; it may have printed or be printing now, so there is no automatic switch."
             )
         }
         return null

@@ -58,7 +58,8 @@ object PrintDecisionRecordRows {
         // of the current types.
         put("explanation", org.json.JSONArray().apply { decision.explanation.forEach { put(it) } })
         put("warnings", org.json.JSONArray(decision.warnings.map {
-            org.json.JSONObject().put("code", it.code).put("text", it.textAr).put("source", it.source)
+            org.json.JSONObject().put("code", it.code).put("text", it.textAr)
+                .put("textEn", it.textEn).put("source", it.source)
         }))
         put("snapshotFacts", org.json.JSONArray().apply { decision.snapshotFacts.forEach { put(it) } })
         // 36.6: each eligible printer also keeps the weights its score was built from, so the record

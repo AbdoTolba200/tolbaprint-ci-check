@@ -119,14 +119,16 @@ object PrintSupplyForecast {
                     "SUPPLY_MAY_NOT_LAST_${supply.channel}",
                     "${supply.channel}: المتبقي المقدَّر ${supply.estimatedPagesRemaining ?: "؟"} صفحة، " +
                         "والمهمة تحتاج ${pages ?: "؟"}. تقدير لا قراءة.",
-                    "estimate"
+                    "estimate",
+                    textEn = "${supply.channel}: an estimated ${supply.estimatedPagesRemaining ?: "?"} pages left, and the job needs ${pages ?: "?"}. An estimate, not a reading."
                 )
             }
             if (supply.reportedPercent == null) {
                 warnings += Reason(
                     "SUPPLY_UNREPORTED_${supply.channel}",
                     "${supply.channel}: الطابعة لم تبلغ عن مستواه.",
-                    null
+                    null,
+                    textEn = "${supply.channel}: the printer did not report its level."
                 )
             }
         }
@@ -137,7 +139,8 @@ object PrintSupplyForecast {
                 "PAPER_MAY_NOT_LAST",
                 "${paper.trayName ?: "الدرج"}: المتبقي المقدَّر ${paper.estimatedSheetsRemaining ?: "؟"} ورقة، " +
                     "والمهمة تحتاج ${pages ?: "؟"}.",
-                "estimate"
+                "estimate",
+                textEn = "${paper.trayName ?: "Tray"}: an estimated ${paper.estimatedSheetsRemaining ?: "?"} sheets left, and the job needs ${pages ?: "?"}."
             )
         }
 
@@ -152,7 +155,8 @@ object PrintSupplyForecast {
             Reason(
                 "MONO_FALLBACK",
                 "لون واحد أو أكثر قد لا يكفي هذه المهمة. يمكن الطباعة بالأبيض والأسود إن كان المحتوى يسمح.",
-                "estimate"
+                "estimate",
+                textEn = "One or more colours may not be enough for this job. It can be printed in black and white if the content allows it."
             )
         } else {
             null

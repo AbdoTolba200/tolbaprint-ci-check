@@ -23,7 +23,7 @@ object PaperSelectionGuard {
         if (tray == null) {
             return TrayVerification(
                 compatible = false,
-                reasons = listOf(Reason("TRAY_UNKNOWN", "لم أجد هذا الدرج في آخر قراءة للطابعة.", null)),
+                reasons = listOf(Reason("TRAY_UNKNOWN", "لم أجد هذا الدرج في آخر قراءة للطابعة.", null, textEn = "I did not find this tray in the printer's last reading.")),
                 warnings = emptyList()
             )
         }
@@ -36,7 +36,8 @@ object PaperSelectionGuard {
                 warnings += Reason(
                     "TRAY_SIZE_UNKNOWN",
                     "${tray.name}: مقاس الورق غير معلن من الطابعة؛ تحقق منه بنفسك.",
-                    tray.source
+                    tray.source,
+                    textEn = "${tray.name}: the paper size is not declared by the printer; check it yourself."
                 )
             } else if (!size.equals(needs.mediaSize, ignoreCase = true)) {
                 return TrayVerification(
@@ -45,13 +46,14 @@ object PaperSelectionGuard {
                         Reason(
                             "TRAY_SIZE_MISMATCH",
                             "${tray.name} معلن بمقاس $size والمطلوب ${needs.mediaSize}.",
-                            tray.source
+                            tray.source,
+                            textEn = "${tray.name} is declared as $size and ${needs.mediaSize} was asked for."
                         )
                     ),
                     warnings = emptyList()
                 )
             } else {
-                reasons += Reason("TRAY_SIZE_OK", "${tray.name}: المقاس $size مطابق.", tray.source)
+                reasons += Reason("TRAY_SIZE_OK", "${tray.name}: المقاس $size مطابق.", tray.source, textEn = "${tray.name}: the size $size matches.")
             }
         }
 
@@ -61,7 +63,8 @@ object PaperSelectionGuard {
                 warnings += Reason(
                     "TRAY_TYPE_UNKNOWN",
                     "${tray.name}: نوع الوسيط غير معلن؛ لا أفترض أنه ${needs.mediaType}.",
-                    tray.source
+                    tray.source,
+                    textEn = "${tray.name}: the media type is not declared; I do not assume it is ${needs.mediaType}."
                 )
             } else if (!type.equals(needs.mediaType, ignoreCase = true)) {
                 return TrayVerification(
@@ -70,7 +73,8 @@ object PaperSelectionGuard {
                         Reason(
                             "TRAY_TYPE_MISMATCH",
                             "${tray.name} معلن بنوع $type والمطلوب ${needs.mediaType}.",
-                            tray.source
+                            tray.source,
+                            textEn = "${tray.name} is declared as type $type and ${needs.mediaType} was asked for."
                         )
                     ),
                     warnings = emptyList()
@@ -79,7 +83,8 @@ object PaperSelectionGuard {
                 reasons += Reason(
                     "TRAY_TYPE_DECLARED",
                     "${tray.name}: النوع $type كما تعلنه الطابعة (إعداد معلن، وليس تحققًا ماديًا من الورق).",
-                    tray.source
+                    tray.source,
+                    textEn = "${tray.name}: the type is $type as the printer declares it (a declared setting, not a physical check of the paper)."
                 )
             }
         }
@@ -87,21 +92,23 @@ object PaperSelectionGuard {
         if (tray.ready == false) {
             return TrayVerification(
                 compatible = false,
-                reasons = listOf(Reason("TRAY_NOT_READY", "${tray.name} ليست جاهزة الآن.", tray.source)),
+                reasons = listOf(Reason("TRAY_NOT_READY", "${tray.name} ليست جاهزة الآن.", tray.source, textEn = "${tray.name} is not ready right now.")),
                 warnings = emptyList()
             )
         }
         if (tray.ready == null) {
-            warnings += Reason("TRAY_STATE_UNKNOWN", "${tray.name}: حالة الدرج غير معلنة.", tray.source)
+            warnings += Reason("TRAY_STATE_UNKNOWN", "${tray.name}: حالة الدرج غير معلنة.", tray.source, textEn = "${tray.name}: the tray state is not declared.")
         }
         when {
             tray.levelPercent == null -> warnings += Reason(
-                "TRAY_LEVEL_UNKNOWN", "${tray.name}: كمية الورق غير معلنة.", tray.source
+                "TRAY_LEVEL_UNKNOWN", "${tray.name}: كمية الورق غير معلنة.", tray.source,
+                textEn = "${tray.name}: the paper amount is not declared."
             )
             tray.levelPercent <= 15 -> warnings += Reason(
-                "TRAY_LOW", "${tray.name}: الورق منخفض (${tray.levelPercent}%).", tray.source
+                "TRAY_LOW", "${tray.name}: الورق منخفض (${tray.levelPercent}%).", tray.source,
+                textEn = "${tray.name}: paper is low (${tray.levelPercent}%)."
             )
-            else -> reasons += Reason("TRAY_LEVEL", "${tray.name}: ${tray.levelPercent}% معلن.", tray.source)
+            else -> reasons += Reason("TRAY_LEVEL", "${tray.name}: ${tray.levelPercent}% معلن.", tray.source, textEn = "${tray.name}: ${tray.levelPercent}% declared.")
         }
         return TrayVerification(compatible = true, reasons = reasons, warnings = warnings)
     }
@@ -127,7 +134,8 @@ object PaperSelectionGuard {
             "MONO_FALLBACK_AVAILABLE",
             "${colourLow.channel}: ${colourLow.levelPercent}% فقط. يمكنك الطباعة بالأبيض والأسود بدلًا من ذلك؛ " +
                 "المستند ملوّن، فالقرار لك وليس للتطبيق.",
-            colourLow.source
+            colourLow.source,
+            textEn = "${colourLow.channel}: only ${colourLow.levelPercent}%. You can print in black and white instead; the document is in colour, so that decision is yours, not the app's."
         )
     }
 

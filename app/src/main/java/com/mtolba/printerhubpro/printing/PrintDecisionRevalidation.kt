@@ -188,7 +188,8 @@ object PrintDecisionRevalidation {
         val trayChange = Reason(
             "TRAY_CHANGED",
             "الدرج المطلوب لم يعد معلنًا من الطابعة: ${plan.tray.label}. لن تُرسل المهمة الآن؛ اختر درجًا متاحًا أو أعد المحاولة.",
-            null
+            null,
+            textEn = "The tray the job asks for is no longer declared by the printer: ${plan.tray.label}. The job is not being sent now; choose an available tray or try again."
         )
         return Revalidation(
             valid = false,
@@ -216,7 +217,8 @@ object PrintDecisionRevalidation {
         return Reason(
             "CONFIRMATION_MISSING",
             "هذه الخطة تحتاج تأكيدك قبل الإرسال ولم يصل معها تأكيد. راجع إعدادات الطباعة، ثم أرسلها من زر الطباعة.",
-            null
+            null,
+            textEn = "This plan needs your confirmation before it is sent and no confirmation came with it. Check the print settings, then send it from the print button."
         )
     }
 
@@ -235,7 +237,7 @@ object PrintDecisionRevalidation {
             ?: return Revalidation(
                 valid = false,
                 mustReaskUser = true,
-                changes = listOf(Reason("NO_PREVIOUS_DECISION", "لا يوجد قرار سابق للتحقق منه.", null))
+                changes = listOf(Reason("NO_PREVIOUS_DECISION", "لا يوجد قرار سابق للتحقق منه.", null, textEn = "There is no previous decision to check."))
             )
 
         val changes = mutableListOf<Reason>()
@@ -247,27 +249,42 @@ object PrintDecisionRevalidation {
             } else {
                 blockers.joinToString("؛ ") { it.textAr }
             }
-            changes += Reason("PRINTER_CHANGED", "الطابعة المختارة سابقًا تغيّرت حالتها: $why", null)
+            // The English sentence carries the blockers' English, not their Arabic: a sentence that
+            // starts in one language and ends in another is the defect this row is about.
+            val whyEn = if (blockers.isNullOrEmpty()) {
+                "it is no longer eligible for this job."
+            } else {
+                blockers.joinToString("; ") { it.textEn }
+            }
+            changes += Reason(
+                "PRINTER_CHANGED",
+                "الطابعة المختارة سابقًا تغيّرت حالتها: $why",
+                null,
+                textEn = "The printer chosen earlier changed state: $whyEn"
+            )
         }
         if (fresh.tray.trayId != previous.tray.trayId) {
             changes += Reason(
                 "TRAY_CHANGED",
                 "الدرج تغيّر: ${previous.tray.trayName ?: "غير محدد"} → ${fresh.tray.trayName ?: "غير محدد"}.",
-                null
+                null,
+                textEn = "The tray changed: ${previous.tray.trayName ?: "not set"} to ${fresh.tray.trayName ?: "not set"}."
             )
         }
         if (fresh.duplex != previous.duplex) {
             changes += Reason(
                 "DUPLEX_CHANGED",
                 "الوجهين تغيّر: ${if (previous.duplex) "مطلوب" else "غير مطلوب"} → ${if (fresh.duplex) "مطلوب" else "غير مطلوب"}.",
-                null
+                null,
+                textEn = "Two-sided changed: ${if (previous.duplex) "required" else "not required"} to ${if (fresh.duplex) "required" else "not required"}."
             )
         }
         if (fresh.color != previous.color) {
             changes += Reason(
                 "COLOR_CHANGED",
                 "الألوان تغيّرت: ${if (previous.color) "ملون" else "أبيض وأسود"} → ${if (fresh.color) "ملون" else "أبيض وأسود"}.",
-                null
+                null,
+                textEn = "Colour changed: ${if (previous.color) "colour" else "black and white"} to ${if (fresh.color) "colour" else "black and white"}."
             )
         }
 

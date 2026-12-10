@@ -48,7 +48,13 @@ data class CapabilityTrust(
     /** True only for a fresh, successful capability query. Nothing inferred is ever confirmed. */
     val liveConfirmed: Boolean,
     /** One line for the decision explanation, in the user's language. */
-    val note: String
+    val note: String,
+    /**
+     * The same line in English (row 50.97). The rule is one rule and it lives here, so its sentence
+     * lives here too, in both languages, and the panel picks by locale. Empty means no English was
+     * written for this state; the panel then shows [note].
+     */
+    val noteEn: String = ""
 )
 
 object CapabilityTrustRules {
@@ -99,7 +105,8 @@ object CapabilityTrustRules {
             ageMs = ageMs,
             confidence = confidence,
             liveConfirmed = liveConfirmed,
-            note = describe(printer, source, protocols, freshness, ageMs)
+            note = describe(printer, source, protocols, freshness, ageMs),
+            noteEn = describeEn(printer, source, protocols, freshness, ageMs)
         )
     }
 
@@ -174,6 +181,42 @@ object CapabilityTrustRules {
                 "قدرات من ملف الشركة (${printer.vendorProfile.trim()})؛ لم تؤكدها الطابعة."
             CapabilitySource.STORED_SNAPSHOT -> "قدرات محفوظة بلا مصدر ولا وقت تحقق."
             CapabilitySource.NONE -> "لا توجد أي بيانات قدرات لهذه الطابعة."
+        }
+    }
+
+    /** [describe] in English. Same branches, same facts, nothing added. */
+    private fun describeEn(
+        printer: PrinterDevice,
+        source: CapabilitySource,
+        protocols: List<String>,
+        freshness: CapabilityFreshness,
+        ageMs: Long
+    ): String {
+        val via = if (protocols.isEmpty()) "no recorded protocol" else protocols.joinToString(", ")
+        return when (source) {
+            CapabilitySource.LIVE_PROTOCOL -> when (freshness) {
+                CapabilityFreshness.FRESH -> "Capabilities read from the printer now over $via."
+                CapabilityFreshness.STALE -> "Capabilities read from the printer over $via ${formatAgeEn(ageMs)} ago; they may have changed."
+                CapabilityFreshness.UNKNOWN -> "Capabilities recorded from the printer over $via with no reading time."
+            }
+            CapabilitySource.CATALOG_MODEL -> {
+                val named = printer.catalogModelName.trim().ifBlank { printer.catalogSource.trim() }
+                "Capabilities from the model file ($named); the printer has not confirmed them, and they may differ from this device."
+            }
+            CapabilitySource.VENDOR_PROFILE ->
+                "Capabilities from the vendor profile (${printer.vendorProfile.trim()}); the printer has not confirmed them."
+            CapabilitySource.STORED_SNAPSHOT -> "Capabilities stored with no source and no verification time."
+            CapabilitySource.NONE -> "There is no capability data at all for this printer."
+        }
+    }
+
+    private fun formatAgeEn(ageMs: Long): String {
+        val minutes = ageMs / 60_000L
+        return when {
+            minutes < 1L -> "less than a minute"
+            minutes < 60L -> "$minutes minutes"
+            minutes < 60L * 24L -> "${minutes / 60L} hours"
+            else -> "${minutes / (60L * 24L)} days"
         }
     }
 

@@ -203,7 +203,9 @@ class _PrintDecisionPanelState extends State<PrintDecisionPanel> {
                   InlineBanner(
                     variant: InlineBannerVariant.warning,
                     dense: true,
-                    message: w.source.isEmpty ? w.text : '${w.text}\n${t('source')}: ${isolateValue(w.source)}',
+                    message: w.source.isEmpty
+                        ? decisionSentence(lang, w.text, w.textEn)
+                        : '${decisionSentence(lang, w.text, w.textEn)}\n${t('source')}: ${isolateValue(w.source)}',
                   ),
                   const SizedBox(height: 6),
                 ],
@@ -309,7 +311,7 @@ Future<bool> showDecisionChangesDialog(BuildContext context, List<DecisionNote> 
             Text(t('changedBody')),
             const SizedBox(height: 10),
             for (final c in changes) ...[
-              BidiText(c.text, style: const TextStyle(fontWeight: FontWeight.w700)),
+              BidiText(decisionSentence(lang, c.text, c.textEn), style: const TextStyle(fontWeight: FontWeight.w700)),
               if (c.source.isNotEmpty)
                 Text('${t('source')}: ${isolateValue(c.source)}', style: const TextStyle(fontSize: 11)),
               const SizedBox(height: 8),
@@ -342,7 +344,10 @@ Future<bool> showDecisionChangesDialog(BuildContext context, List<DecisionNote> 
 /// reason did before.
 String decisionReasonText(String lang, DecisionReason r) {
   final key = r.code.trim();
-  return key.isNotEmpty && hasRefusalWording(key) ? refusalText(lang, key, params: r.params) : r.text;
+  if (key.isNotEmpty && hasRefusalWording(key)) return refusalText(lang, key, params: r.params);
+  // The app does not know this code, so the host's sentence is what there is. Row 50.97: it sends
+  // that sentence in both languages, and this picks the one the screen is showing.
+  return decisionSentence(lang, r.text, r.textEn);
 }
 
 /// Row 30.6: raised when Print is pressed on a printer the engine ruled out. The inline line in the plan panel can be
