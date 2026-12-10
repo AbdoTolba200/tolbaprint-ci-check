@@ -125,7 +125,15 @@ class CancelJobPrinterAnswerTest {
         val updated = runBlocking { repo.cancelJob(job.id) }.getOrThrow()
 
         assertFalse("claims the printer cancelled it", updated.message.contains("على الطابعة"))
-        assertTrue(updated.message.contains("لم يؤكد"))
+        // The whole sentence, not a fragment of it: this test pins the words a person reads for a
+        // printer that was asked and did not confirm, so a fragment would let the sentence change
+        // around it. JobCancelMessages.kt, the isIpp && cancelAttempted branch.
+        assertTrue(
+            "the sentence for an IPP cancel the printer did not confirm",
+            updated.message.contains(
+                "أُلغيت المهمة محليًا فقط؛ لم تؤكد الطابعة الإلغاء (قد تستمر الطباعة)."
+            )
+        )
         assertTrue("a failed cancel left nothing for a later poll to reconcile", isTracked(repo, job.traceId))
         assertEquals(JobStatus.CANCELED.name, updated.status)
     }
