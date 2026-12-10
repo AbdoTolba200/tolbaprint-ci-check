@@ -491,6 +491,12 @@ void main() {
       await tester.pumpWidget(scaffoldHarness(WebServiceScreen(bridge: bridge)));
       await tester.pump();
 
+      // Nothing you cannot see takes a tap, and the entrance is what makes the control real: the toggle's card sits
+      // at zero opacity until its stagger fires and its fade runs, and a tap in that window is dropped on purpose.
+      // So the clock moves past the stagger, then past the fade, before the tap below.
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 200));
+
       await tester.tap(find.byKey(const Key('web-toggle')));
       await tester.pump();
       final toggle = tester.widget<PremiumButton>(find.byKey(const Key('web-toggle')));

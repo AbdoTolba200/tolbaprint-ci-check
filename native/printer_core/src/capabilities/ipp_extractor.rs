@@ -1786,6 +1786,44 @@ mod print_setting_limits_tests {
         assert_eq!(finishings(vec!["35"]), vec![FinishingOption::Staple], "35 is staple-triple-bottom");
     }
 
+    /// §38.24: the stapling and punching flags must be backed by a claim that says where the value
+    /// came from, and the claim must exist only when the printer actually reported a finishing list.
+    /// Before this, the two fields were the OR of whatever any source had ever said: a device that
+    /// stopped reporting its finishings kept its old true, and nothing recorded when it was learned.
+    #[test]
+    fn ipp_finishing_claims_back_the_stapling_and_punching_flags() {
+        let staple = extract(vec![("finishings-supported", 0x23, "4")]).capabilities;
+        assert!(staple.stapling_supported, "the printer listed staple");
+        assert_eq!(
+            staple.attribute_claim(attribute::STAPLING).map(|c| c.value.clone()),
+            Some(serde_json::Value::Bool(true)),
+            "staple was reported, so the claim says so"
+        );
+        assert!(!staple.punching_supported);
+        assert_eq!(
+            staple.attribute_claim(attribute::PUNCHING).map(|c| c.value.clone()),
+            Some(serde_json::Value::Bool(false)),
+            "a printer that listed its finishings and not punch has said no, not nothing"
+        );
+
+        let punch = extract(vec![("finishings-supported", 0x23, "5")]).capabilities;
+        assert!(punch.punching_supported);
+        assert!(!punch.stapling_supported);
+        assert_eq!(
+            punch.attribute_claim(attribute::STAPLING).map(|c| c.value.clone()),
+            Some(serde_json::Value::Bool(false))
+        );
+
+        let silent = extract(vec![("printer-name", 0x42, "Quiet")]).capabilities;
+        assert!(!silent.stapling_supported);
+        assert!(!silent.punching_supported);
+        assert!(
+            silent.attribute_claim(attribute::STAPLING).is_none(),
+            "a printer that reported no finishings has said neither, so there is no claim"
+        );
+        assert!(silent.attribute_claim(attribute::PUNCHING).is_none());
+    }
+
     /// Every boundary of every range, both sides. Expected values are the IANA IPP registry
     /// (finishings): 6 cover, 7 bind, 8 saddle-stitch, 9 edge-stitch, 10 fold, 11 trim,
     /// 12 bale, 13 booklet-maker, 14 jog-offset, 15 coat, 16 laminate, 19 unassigned,
@@ -2970,42 +3008,5 @@ mod marker_supplies_tests {
         assert!(stored_marker_supplies("{}").is_none());
         assert!(stored_marker_supplies("not json").is_none());
         assert!(stored_marker_supplies(r#"{"ippMarkerSupplies":[{"level":50}]}"#).is_none());
-    }
-    /// §38.24: the stapling and punching flags must be backed by a claim that says where the value
-    /// came from, and the claim must exist only when the printer actually reported a finishing list.
-    /// Before this, the two fields were the OR of whatever any source had ever said: a device that
-    /// stopped reporting its finishings kept its old true, and nothing recorded when it was learned.
-    #[test]
-    fn ipp_finishing_claims_back_the_stapling_and_punching_flags() {
-        let staple = extract(vec![("finishings-supported", 0x23, "4")]).capabilities;
-        assert!(staple.stapling_supported, "the printer listed staple");
-        assert_eq!(
-            staple.attribute_claim(attribute::STAPLING).map(|c| c.value.clone()),
-            Some(serde_json::Value::Bool(true)),
-            "staple was reported, so the claim says so"
-        );
-        assert!(!staple.punching_supported);
-        assert_eq!(
-            staple.attribute_claim(attribute::PUNCHING).map(|c| c.value.clone()),
-            Some(serde_json::Value::Bool(false)),
-            "a printer that listed its finishings and not punch has said no, not nothing"
-        );
-
-        let punch = extract(vec![("finishings-supported", 0x23, "5")]).capabilities;
-        assert!(punch.punching_supported);
-        assert!(!punch.stapling_supported);
-        assert_eq!(
-            punch.attribute_claim(attribute::STAPLING).map(|c| c.value.clone()),
-            Some(serde_json::Value::Bool(false))
-        );
-
-        let silent = extract(vec![("printer-name", 0x42, "Quiet")]).capabilities;
-        assert!(!silent.stapling_supported);
-        assert!(!silent.punching_supported);
-        assert!(
-            silent.attribute_claim(attribute::STAPLING).is_none(),
-            "a printer that reported no finishings has said neither, so there is no claim"
-        );
-        assert!(silent.attribute_claim(attribute::PUNCHING).is_none());
     }
 }
