@@ -294,7 +294,6 @@ void main() {
         'jobs': const [],
         'settings': const {},
       });
-      addTearDown(bridge.dispose);
 
       // 7 printers with non-empty recommendedAction → 7 alerts (cap was 6).
       expect(bridge.alerts.length, 7);
@@ -305,6 +304,7 @@ void main() {
       expect(bridge.alerts.firstWhere((a) => a.id == 'alert_p0').severity, 'info');
       // Every alert summary is the backend action text — nothing synthesized.
       expect(bridge.alerts.every((a) => a.summary.startsWith('Check supplies')), isTrue);
+      bridge.dispose();
     });
 
     test('selectPrinter no longer injects a synthetic "Selected X" alert', () async {
@@ -313,7 +313,6 @@ void main() {
         'jobs': const [],
         'settings': const {},
       });
-      addTearDown(bridge.dispose);
 
       final before = bridge.alerts.length;
       bridge.selectPrinter('p1');
@@ -321,6 +320,7 @@ void main() {
       expect(bridge.alerts.length, before);
       expect(bridge.alerts.any((a) => a.id == 'printer-focus'), isFalse);
       expect(bridge.alerts.any((a) => a.title.startsWith('Selected')), isFalse);
+      bridge.dispose();
     });
 
     test('printerById: exact id matches, unknown/empty id → null', () async {
@@ -329,7 +329,6 @@ void main() {
         'jobs': const [],
         'settings': const {},
       });
-      addTearDown(bridge.dispose);
 
       expect(bridge.printerById('p2')!.displayName, 'Second');
       expect(bridge.printerById('does-not-exist'), isNull);
@@ -337,6 +336,7 @@ void main() {
       // detailsFor composes on printerById: unknown id surfaces a structured
       // failure the FutureBuilder renders, never a silent first-printer view.
       await expectLater(bridge.detailsFor('does-not-exist'), throwsStateError);
+      bridge.dispose();
     });
 
     test('webService hydrates from bootstrap settings payload', () async {
@@ -354,13 +354,13 @@ void main() {
           },
         },
       });
-      addTearDown(bridge.dispose);
 
       expect(bridge.webService.running, isTrue);
       expect(bridge.webService.enabled, isTrue);
       expect(bridge.webService.port, 18737);
       expect(bridge.webService.connectedClients, 1);
       expect(bridge.settings.languageCode, 'en');
+      bridge.dispose();
     });
   });
 
@@ -380,7 +380,6 @@ void main() {
         return null; // _tick companions
       });
       final bridge = TolbaBridge();
-      addTearDown(bridge.dispose);
 
       final result = await bridge.saveManualPrinter(
         name: 'Copy Room HP',
@@ -390,6 +389,7 @@ void main() {
       expect(result.available, isTrue);
       expect(result.ok, isTrue);
       expect(result.printer!.id, 'new-1');
+      bridge.dispose();
     });
 
     test('backend ok:false surfaces the stable error code', () async {
@@ -398,7 +398,6 @@ void main() {
         return {'ok': false, 'error': 'PRINTER_NOT_FOUND'};
       });
       final bridge = TolbaBridge();
-      addTearDown(bridge.dispose);
 
       final deleted = await bridge.deletePrinter('ghost');
       expect(deleted.available, isTrue);
@@ -409,12 +408,12 @@ void main() {
       expect(rescanned.ok, isFalse);
       expect(rescanned.error, 'PRINTER_NOT_FOUND');
       expect(rescanned.printer, isNull);
+      bridge.dispose();
     });
 
     test('missing bridge method degrades to available:false, never throws', () async {
       // No handler registered → MissingPluginException for every method.
       final bridge = TolbaBridge();
-      addTearDown(bridge.dispose);
 
       final deleted = await bridge.deletePrinter('p1');
       expect(deleted.available, isFalse);
@@ -449,6 +448,7 @@ void main() {
       expect(profile.ok, isFalse);
       expect(profile.error, 'UNAVAILABLE');
       expect(profile.printerId, 'p1');
+      bridge.dispose();
     });
 
     test('toggleFavorite / printTestPage / clearJobs payloads', () async {
@@ -477,7 +477,6 @@ void main() {
         return null; // _tick companions
       });
       final bridge = TolbaBridge();
-      addTearDown(bridge.dispose);
 
       expect((await bridge.toggleFavorite('p1')).isFavorite, isTrue);
       final page = await bridge.printTestPage('p1');
@@ -489,6 +488,7 @@ void main() {
       expect((await bridge.saveAiApiKey('sk-test')).ok, isTrue);
       expect((await bridge.clearAiApiKey()).ok, isTrue);
       expect((await bridge.stopDiscovery()).ok, isTrue);
+      bridge.dispose();
     });
 
     test('export/import validate kinds and parse counts/paths', () async {
@@ -504,7 +504,6 @@ void main() {
         return null;
       });
       final bridge = TolbaBridge();
-      addTearDown(bridge.dispose);
 
       final exported = await bridge.exportData('jobsCsv');
       expect(exported.ok, isTrue);
@@ -521,6 +520,7 @@ void main() {
       final bogusImport = await bridge.importData('jobsCsv');
       expect(bogusImport.ok, isFalse);
       expect(bogusImport.error, 'UNSUPPORTED_KIND');
+      bridge.dispose();
     });
 
     test('AI key status parses without exposing the raw key', () async {
@@ -532,13 +532,13 @@ void main() {
         return null;
       });
       final bridge = TolbaBridge();
-      addTearDown(bridge.dispose);
 
       final status = await bridge.getAiKeyStatus();
       expect(status.ok, isTrue);
       expect(status.hasKey, isTrue);
       expect(status.maskedPreview, 'AIza…9f2');
       expect(status.providerId, 'gemini');
+      bridge.dispose();
     });
 
     test('setWebServiceEnabled/getWebServiceState hydrate bridge state', () async {
@@ -559,13 +559,13 @@ void main() {
         return null;
       });
       final bridge = TolbaBridge();
-      addTearDown(bridge.dispose);
 
       final result = await bridge.setWebServiceEnabled(false);
       expect(result.ok, isTrue);
       expect(result.webService!.enabled, isFalse);
       expect(bridge.webService.enabled, isFalse);
       expect(bridge.webService.running, isFalse);
+      bridge.dispose();
     });
 
     test('getPrinterVisualProfile: ok:false and PlatformException degrade structurally', () async {
@@ -577,12 +577,12 @@ void main() {
         throw PlatformException(code: 'NOPE');
       });
       final bridge = TolbaBridge();
-      addTearDown(bridge.dispose);
 
       final failed = await bridge.getPrinterVisualProfile('p1');
       expect(failed.ok, isFalse);
       expect(failed.error, 'PROFILE_BUILD_FAILED');
       expect(failed.printerId, 'p1');
+      bridge.dispose();
     });
   });
 }

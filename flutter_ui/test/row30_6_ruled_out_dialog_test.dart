@@ -77,7 +77,7 @@ void main() {
     const channel = MethodChannel('com.mtolba.printerhubpro/flutter_bridge');
     const eventsChannel = MethodChannel('com.mtolba.printerhubpro/events');
 
-    Future<List<MethodCall>> pumpConfirm(WidgetTester tester, {required bool selectedIsRuledOut}) async {
+    Future<({TolbaBridge bridge, List<MethodCall> calls})> pumpConfirm(WidgetTester tester, {required bool selectedIsRuledOut}) async {
       final calls = <MethodCall>[];
       final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       messenger.setMockMethodCallHandler(eventsChannel, (c) async {
@@ -125,13 +125,14 @@ void main() {
       await tester.pump(const Duration(milliseconds: 600));
       await tester.pump(const Duration(milliseconds: 600));
       await tester.pump(const Duration(milliseconds: 600));
-      addTearDown(() async {
-        await tester.pumpWidget(const SizedBox());
-        bridge.dispose();
+      // The channel handlers are cleared in a teardown because they are not timers. The bridge is
+      // released by the test body through _close, because the binding checks for pending timers
+      // before teardowns run and a bridge disposed there is still holding its ticker.
+      addTearDown(() {
         messenger.setMockMethodCallHandler(channel, null);
         messenger.setMockMethodCallHandler(eventsChannel, null);
       });
-      return calls;
+      return (bridge: bridge, calls: calls);
     }
 
     int submits(List<MethodCall> calls) =>
@@ -139,7 +140,8 @@ void main() {
 
     testWidgets('Print on a ruled-out printer asks first and sends nothing; go back sends nothing',
         (tester) async {
-      final calls = await pumpConfirm(tester, selectedIsRuledOut: true);
+      final host = await pumpConfirm(tester, selectedIsRuledOut: true);
+      final calls = host.calls;
       expect(calls.any((c) => c.method == 'explainPrintDecision'), isTrue, reason: 'the plan was loaded and shown');
       await tester.tap(find.byKey(const Key('confirm-submit')));
       await tester.pump(const Duration(milliseconds: 600));
@@ -156,10 +158,12 @@ void main() {
       await tester.pump(const Duration(milliseconds: 600));
       expect(find.byKey(const ValueKey('ruled-out-dialog')), findsNothing);
       expect(submits(calls), 0, reason: 'going back sends nothing');
+      await _close(tester, host.bridge);
     });
 
     testWidgets('print anyway sends exactly once, for the printer the user kept', (tester) async {
-      final calls = await pumpConfirm(tester, selectedIsRuledOut: true);
+      final host = await pumpConfirm(tester, selectedIsRuledOut: true);
+      final calls = host.calls;
       await tester.tap(find.byKey(const Key('confirm-submit')));
       await tester.pump(const Duration(milliseconds: 600));
       await tester.pump(const Duration(milliseconds: 600));
@@ -170,6 +174,7 @@ void main() {
       final sent = calls.where((c) => c.method == 'submitPrintPlan').toList();
       expect(sent, hasLength(1));
       expect((sent.single.arguments as Map)['printerId'], 'pMine', reason: 'never swapped to the suggested printer');
+      await _close(tester, host.bridge);
     });
 
     testWidgets('a printer the engine chose is not interrupted by the dialog', (tester) async {
@@ -180,4 +185,10 @@ void main() {
       expect(find.byKey(const ValueKey('ruled-out-dialog')), findsNothing);
     });
   });
+}
+
+/// The bridge rule: unmount the screen, then release the bridge, inside the test body.
+Future<void> _close(WidgetTester tester, TolbaBridge bridge) async {
+  await tester.pumpWidget(const SizedBox());
+  bridge.dispose();
 }

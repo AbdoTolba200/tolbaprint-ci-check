@@ -139,7 +139,7 @@ void main() {
 
   testWidgets('ActiveTabIconHasNoSecondBlobBehindIt', (t) async {
     final b = TolbaBridge();
-    addTearDown(b.dispose);
+    // The bridge rule (test/NOTES_widget_pumping.md): released in the test body, not in a teardown.
     t.view.physicalSize = const Size(320, 640);
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.reset);
@@ -171,5 +171,7 @@ void main() {
     expect(t.getSize(icon).width, 26);
     expect(t.widget<Icon>(icon).color, TolbaColors.primary);
     expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+    b.dispose();
   });
 }

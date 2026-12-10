@@ -43,7 +43,8 @@ void main() {
     });
     final bridge = TolbaBridge();
     await bridge.bootstrap();
-    addTearDown(bridge.dispose);
+    // The rule (test/NOTES_widget_pumping.md): a test that bootstraps disposes the bridge in its own
+    // body, not in a teardown - the binding checks for pending timers before teardowns run.
     return bridge;
   }
 
@@ -85,6 +86,7 @@ void main() {
     expect(outcome, SettingsSaveOutcome.saved);
     expect(bridge.settings.scanStart, 10);
     expect(bridge.settings.scanTimeoutMs, 800);
+    bridge.dispose();
   });
 
   test('Row20_2AHostThatIgnoresTheScanKeysReadsAsNotStoredNeverAsSaved', () async {
@@ -92,6 +94,7 @@ void main() {
     final outcome = await bridge.saveScanSettings(defaultSubnet: '10.0.0', scanStart: 2);
     expect(outcome, SettingsSaveOutcome.notStored);
     expect(bridge.settings.defaultSubnet, isNull);
+    bridge.dispose();
   });
 
   test('Row20_2RetentionZeroIsSentAndCheckedAsZero', () async {
@@ -100,17 +103,20 @@ void main() {
     );
     expect(await bridge.saveJobRetention(0), SettingsSaveOutcome.saved);
     expect(bridge.settings.jobRetentionDays, 0);
+    bridge.dispose();
   });
 
   test('Row20_2ARetentionWriteTheHostDoesNotStoreIsNotReportedAsSaved', () async {
     final bridge = await bridgeWith(onSave: (call) => settingsMap());
     expect(await bridge.saveJobRetention(90), SettingsSaveOutcome.notStored);
     expect(bridge.settings.jobRetentionDays, isNull);
+    bridge.dispose();
   });
 
   test('Row20_2AFailedRetentionWriteIsFailedNotSaved', () async {
     final bridge = await bridgeWith(onSave: (call) => throw PlatformException(code: 'invalid_retention_days'));
     expect(await bridge.saveJobRetention(7), SettingsSaveOutcome.failed);
     expect(bridge.settings.jobRetentionDays, isNull);
+    bridge.dispose();
   });
 }

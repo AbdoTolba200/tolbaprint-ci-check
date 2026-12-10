@@ -41,9 +41,10 @@ void main() {
 
   Future<TolbaBridge> started() async {
     final bridge = TolbaBridge();
-    addTearDown(bridge.dispose);
     // bootstrap opens the event channel; nothing else in the bridge does.
     await bridge.bootstrap();
+    // The rule (test/NOTES_widget_pumping.md): the caller disposes it in its own body, not in a
+    // teardown - the binding checks for pending timers before teardowns run.
     return bridge;
   }
 
@@ -69,6 +70,7 @@ void main() {
     await push({'type': 'url_fetch_progress', 'token': 'tok-1', 'bytes': 2048, 'total': null});
     expect(bridge.urlFetchProgress.value?['bytes'], 2048);
     expect(bridge.urlFetchProgress.value?['total'], isNull);
+    bridge.dispose();
   });
 
   test('the token makes a download cancellable, and a cancel reaches the host', () async {
@@ -83,6 +85,7 @@ void main() {
     expect(await bridge.cancelUrlFetch('tok-9'), isTrue);
     final cancelCall = calls.lastWhere((c) => c.method == 'cancelUrlFetch');
     expect((cancelCall.arguments as Map)['token'], 'tok-9');
+    bridge.dispose();
   });
 
   test('a fetch with no token sends none - the uncancellable call stays what it was', () async {
@@ -93,6 +96,7 @@ void main() {
     expect((fetchCall.arguments as Map).containsKey('token'), isFalse,
         reason: 'no token means no progress events and nothing to cancel, which the host reads as '
             'the old behaviour');
+    bridge.dispose();
   });
 
   test('a cancelled download comes back cancelled and has no file to use', () async {
@@ -104,6 +108,7 @@ void main() {
     expect(done['reason'], 'CANCELLED');
     expect((done['outputPath'] ?? '').toString(), isEmpty,
         reason: 'a cancelled fetch has no output path, so no caller can use it as a print source');
+    bridge.dispose();
   });
 
   test('a cancel the host no longer holds is not reported as a cancel', () async {
@@ -120,5 +125,6 @@ void main() {
     });
     expect(await bridge.cancelUrlFetch('tok-gone'), isFalse,
         reason: 'the download had already finished, so the flag was never set');
+    bridge.dispose();
   });
 }

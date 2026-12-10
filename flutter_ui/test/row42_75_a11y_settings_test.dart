@@ -108,9 +108,10 @@ void main() {
       });
       final bridge = TolbaBridge();
       await tester.runAsync(() => bridge.bootstrap());
-      addTearDown(() async {
-        await tester.pumpWidget(const SizedBox());
-        bridge.dispose();
+      // The channel handlers are cleared in a teardown because they are not timers. The bridge is
+      // released by the test body through _close, because the binding checks for pending timers
+      // before teardowns run and a bridge disposed there is still holding its ticker.
+      addTearDown(() {
         messenger.setMockMethodCallHandler(channel, null);
         messenger.setMockMethodCallHandler(eventsChannel, null);
       });
@@ -166,6 +167,13 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.byKey(const ValueKey('queue-k1')), findsOneWidget, reason: 'the job itself is still listed');
       expect(find.byKey(const ValueKey('queue-suggestion-k1')), findsNothing);
+      await _close(tester, host.bridge);
     });
   });
+}
+
+/// The bridge rule: unmount the screen, then release the bridge, inside the test body.
+Future<void> _close(WidgetTester tester, TolbaBridge bridge) async {
+  await tester.pumpWidget(const SizedBox());
+  bridge.dispose();
 }

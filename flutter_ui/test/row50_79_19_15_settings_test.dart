@@ -41,13 +41,20 @@ Future<_Host> _start(WidgetTester tester) async {
   });
   final bridge = TolbaBridge();
   await tester.runAsync(() => bridge.bootstrap());
-  addTearDown(() async {
-    await tester.pumpWidget(const SizedBox());
-    bridge.dispose();
+  // The channel handlers are cleared in a teardown because they are not timers. The bridge itself is
+  // released by the test body through _close: the binding checks for pending timers before teardowns
+  // run, so a bridge disposed there is still holding its ticker when the check fires.
+  addTearDown(() {
     messenger.setMockMethodCallHandler(_channel, null);
     messenger.setMockMethodCallHandler(_events, null);
   });
   return _Host(bridge, calls);
+}
+
+/// The bridge rule: unmount the screen, then release the bridge, inside the test body.
+Future<void> _close(WidgetTester tester, TolbaBridge bridge) async {
+  await tester.pumpWidget(const SizedBox());
+  bridge.dispose();
 }
 
 Future<void> _pumpSettings(WidgetTester tester, TolbaBridge bridge, {Size size = const Size(800, 6000), double textScale = 1}) async {
@@ -85,6 +92,7 @@ void main() {
     expect(find.text('Light'), findsOneWidget);
     expect(find.text('Dark'), findsOneWidget);
     expect(find.text('Automatic'), findsNothing);
+    await _close(tester, host.bridge);
   });
 
   testWidgets('row 19.15: the appearance pills do not overlap each other at 320dp and 200% text',
@@ -103,5 +111,6 @@ void main() {
             reason: 'pill $i $rects[i] overlaps pill $j $rects[j]'.replaceFirst('$rects', ''));
       }
     }
+    await _close(tester, host.bridge);
   });
 }
