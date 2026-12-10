@@ -765,6 +765,9 @@ class FlutterFrontendActivity : FlutterActivity() {
                     mapOf("ok" to false, "alternative" to null, "reasonAr" to null)
                 } else {
                     val needs = JobNeeds(
+                        finishing = com.mtolba.printerhubpro.printing.PrintJobNeedsBuilder.finishingToken(
+                            call.argument<String>(FlutterUiBridgeContract.ARG_FINISHING)
+                        ),
                         pages = call.argument<Int>(FlutterUiBridgeContract.ARG_PAGES)?.takeIf { it > 0 },
                         copies = (call.argument<Int>(FlutterUiBridgeContract.ARG_COPIES) ?: 1).coerceIn(1, 999),
                         colorContent = call.argument<Boolean>(FlutterUiBridgeContract.ARG_COLOR_CONTENT),
@@ -2220,6 +2223,9 @@ class FlutterFrontendActivity : FlutterActivity() {
 
             FlutterUiBridgeContract.METHOD_EXPLAIN_PRINT_DECISION -> respondAsync(result) {
                 val needs = JobNeeds(
+                    finishing = com.mtolba.printerhubpro.printing.PrintJobNeedsBuilder.finishingToken(
+                        call.argument<String>(FlutterUiBridgeContract.ARG_FINISHING)
+                    ),
                     pages = call.argument<Int>(FlutterUiBridgeContract.ARG_PAGES)?.takeIf { it > 0 },
                     copies = (call.argument<Int>(FlutterUiBridgeContract.ARG_COPIES) ?: 1).coerceIn(1, 999),
                     colorContent = call.argument<Boolean>(FlutterUiBridgeContract.ARG_COLOR_CONTENT),
@@ -2239,6 +2245,9 @@ class FlutterFrontendActivity : FlutterActivity() {
                 val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID).orEmpty()
                 if (printerId.isBlank()) error("printerId is required")
                 val needs = JobNeeds(
+                    finishing = com.mtolba.printerhubpro.printing.PrintJobNeedsBuilder.finishingToken(
+                        call.argument<String>(FlutterUiBridgeContract.ARG_FINISHING)
+                    ),
                     pages = call.argument<Int>(FlutterUiBridgeContract.ARG_PAGES)?.takeIf { it > 0 },
                     copies = (call.argument<Int>(FlutterUiBridgeContract.ARG_COPIES) ?: 1).coerceIn(1, 999),
                     colorContent = call.argument<Boolean>(FlutterUiBridgeContract.ARG_COLOR_CONTENT),
@@ -2422,6 +2431,9 @@ class FlutterFrontendActivity : FlutterActivity() {
                 val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID).orEmpty()
                 if (printerId.isBlank()) error("printerId is required")
                 val needs = JobNeeds(
+                    finishing = com.mtolba.printerhubpro.printing.PrintJobNeedsBuilder.finishingToken(
+                        call.argument<String>(FlutterUiBridgeContract.ARG_FINISHING)
+                    ),
                     pages = call.argument<Int>(FlutterUiBridgeContract.ARG_PAGES)?.takeIf { it > 0 },
                     copies = (call.argument<Int>(FlutterUiBridgeContract.ARG_COPIES) ?: 1).coerceIn(1, 999),
                     colorContent = call.argument<Boolean>(FlutterUiBridgeContract.ARG_COLOR_CONTENT),
@@ -2455,6 +2467,9 @@ class FlutterFrontendActivity : FlutterActivity() {
 
             FlutterUiBridgeContract.METHOD_RECORD_PRINT_DECISION -> respondAsync(result) {
                 val needs = JobNeeds(
+                    finishing = com.mtolba.printerhubpro.printing.PrintJobNeedsBuilder.finishingToken(
+                        call.argument<String>(FlutterUiBridgeContract.ARG_FINISHING)
+                    ),
                     pages = call.argument<Int>(FlutterUiBridgeContract.ARG_PAGES)?.takeIf { it > 0 },
                     copies = (call.argument<Int>(FlutterUiBridgeContract.ARG_COPIES) ?: 1).coerceIn(1, 999),
                     colorContent = call.argument<Boolean>(FlutterUiBridgeContract.ARG_COLOR_CONTENT),

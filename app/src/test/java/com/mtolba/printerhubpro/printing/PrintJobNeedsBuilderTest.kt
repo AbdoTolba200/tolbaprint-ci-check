@@ -109,6 +109,29 @@ class PrintJobNeedsBuilderTest {
         )
     }
 
+    @Test fun `the finishing a decision was made with is recorded and reaches the planner`() {
+        val recorded = RecordedJobNeeds.from(
+            JobNeeds(pages = 4, copies = 2, wantsDuplex = false, finishing = "staple")
+        )
+        assertEquals("staple", recorded.finishing)
+        assertEquals("staple", recorded.toJobNeeds()!!.finishing)
+    }
+
+    @Test fun `a job that asked for no finishing records none and never an empty constraint`() {
+        assertNull(RecordedJobNeeds.from(JobNeeds(pages = 4, copies = 1, wantsDuplex = false)).finishing)
+        assertNull(RecordedJobNeeds(pages = 4, copies = 1, wantsDuplex = false).toJobNeeds()!!.finishing)
+    }
+
+    @Test fun `only finishings the capability vocabulary knows become a constraint`() {
+        assertEquals("staple", PrintJobNeedsBuilder.finishingToken("Stapling"))
+        assertEquals("punch", PrintJobNeedsBuilder.finishingToken("hole punch"))
+        assertEquals("saddle-stitch", PrintJobNeedsBuilder.finishingToken("saddle_stitch"))
+        assertEquals("booklet", PrintJobNeedsBuilder.finishingToken("booklet-maker"))
+        assertNull("blank asks for nothing", PrintJobNeedsBuilder.finishingToken("  "))
+        assertNull("\"none\" asks for nothing", PrintJobNeedsBuilder.finishingToken("none"))
+        assertNull("an unknown word is not a constraint", PrintJobNeedsBuilder.finishingToken("emboss"))
+    }
+
     @Test fun `a record that never determined copies or sides cannot become needs`() {
         assertNull("no copies: never one by default", RecordedJobNeeds(pages = 5, wantsDuplex = false).toJobNeeds())
         assertNull("no sides: never simplex by default", RecordedJobNeeds(pages = 5, copies = 2).toJobNeeds())

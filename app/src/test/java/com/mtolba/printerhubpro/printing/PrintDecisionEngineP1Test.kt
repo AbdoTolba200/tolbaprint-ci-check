@@ -13,7 +13,8 @@ class PrintDecisionEngineP1Test {
         id: String = "p1",
         reasons: List<String> = emptyList(),
         sizes: List<String>? = listOf("iso_a4_210x297mm", "na_letter_8.5x11in"),
-        trays: List<ReportedTray> = listOf(ReportedTray("t1", "Tray 1", "iso_a4_210x297mm", "stationery", 60))
+        trays: List<ReportedTray> = listOf(ReportedTray("t1", "Tray 1", "iso_a4_210x297mm", "stationery", 60)),
+        finishings: List<String>? = null
     ) = PrinterSnapshot(
         printerId = id,
         displayName = "Printer $id",
@@ -24,6 +25,7 @@ class PrintDecisionEngineP1Test {
         trays = trays,
         supportedMediaSizes = sizes,
         supportedMediaTypes = listOf("stationery"),
+        supportedFinishings = finishings,
         supportsColor = true,
         supportsDuplex = true,
         queuedJobs = 0,
@@ -31,6 +33,28 @@ class PrintDecisionEngineP1Test {
         capabilitySource = "ipp",
         snapshotAgeSeconds = 5
     )
+
+    /**
+     * 2.4 Capability Detection / 34.11: a finishing the job needs is a hard constraint, but only
+     * against a printer that reported its finishings. A printer that reported some and not this one
+     * is refused; a printer that reported none is unknown, which is a warning and never a refusal.
+     */
+    @Test
+    fun `a stapling job is refused only by a printer that reported no staple`() {
+        val needs = JobNeeds(pages = 2, mediaSize = "A4", finishing = "staple")
+
+        val reported = PrintDecisionEngine.decide(needs, listOf(printer(finishings = listOf("staple", "punch"))))
+        assertEquals("p1", reported.chosenPrinterId)
+        assertFalse(reported.warnings.any { it.code == "FINISHING_UNSUPPORTED" })
+
+        val refuses = PrintDecisionEngine.decide(needs, listOf(printer(finishings = listOf("punch"))))
+        assertEquals(null, refuses.chosenPrinterId)
+        assertTrue(refuses.rejected.single().blockers.any { it.code == "FINISHING_UNSUPPORTED" })
+
+        val silent = PrintDecisionEngine.decide(needs, listOf(printer(finishings = null)))
+        assertEquals("p1", silent.chosenPrinterId)
+        assertTrue(silent.warnings.any { it.code == "FINISHING_UNCONFIRMED" })
+    }
 
     @Test
     fun `A4 against ipp keyword is not rejected`() {

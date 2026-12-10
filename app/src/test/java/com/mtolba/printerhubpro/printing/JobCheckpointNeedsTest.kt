@@ -68,6 +68,30 @@ class JobCheckpointNeedsTest {
         assertEquals(CheckpointStage.SENDING, second.get("k2")!!.stage)
     }
 
+    @Test fun `a recorded finishing survives the file store and reaches the planner`() {
+        val file = File(tmp.root, "checkpoints.json")
+        val first = journal(FileCheckpointStore(file))
+        first.begin("k8", "p1")
+        assertTrue(first.recordNeeds("k8", needs().copy(finishing = "staple")))
+
+        val second = journal(FileCheckpointStore(file))
+        assertEquals("staple", second.recordedNeeds("k8")!!.finishing)
+        assertEquals("staple", second.recordedNeeds("k8")!!.toJobNeeds()!!.finishing)
+    }
+
+    @Test fun `a checkpoint written before finishing existed reads as not recorded`() {
+        val file = File(tmp.root, "old-finishing.json")
+        val entry = JSONObject().put("key", "k9").put("printerId", "p1").put("stage", "UNKNOWN")
+            .put("attempt", 1).put("updatedAtMs", 5L).put("detail", "app stopped while sending")
+            .put("progress", JSONObject().put("copies", 1).put("pagesPerCopy", 2))
+            .put("needs", JSONObject().put("copies", 2).put("wantsDuplex", false))
+        file.writeText(JSONArray().put(entry).toString())
+
+        val j = journal(FileCheckpointStore(file))
+        assertNull(j.recordedNeeds("k9")!!.finishing)
+        assertNull(j.recordedNeeds("k9")!!.toJobNeeds()!!.finishing)
+    }
+
     @Test fun `a record that never determined copies cannot become needs`() {
         val j = journal()
         j.begin("k3", "p1")

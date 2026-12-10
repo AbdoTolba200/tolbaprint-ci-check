@@ -222,6 +222,31 @@ object PrintJobNeedsBuilder {
     /** The same rule for a quality: UNKNOWN is the printer's default, not a quality called UNKNOWN. */
     fun qualityToken(raw: String?): String? =
         raw?.trim()?.lowercase()?.takeIf { it.isNotEmpty() && it != "unknown" }
+
+    /**
+     * 34.11 / 2.4 Capability Detection: the finishing a job asks for, in the one vocabulary the
+     * capability payload uses - "staple", "punch", "bind", "saddle-stitch", "edge-stitch", "fold",
+     * "trim", "booklet".
+     *
+     * A word outside that set is null, not a constraint. An unrecognised value would read as a
+     * finishing no printer reports, and the selection would then refuse every printer for a word
+     * nothing can honour. Blank, "none" and "auto" are null for the same reason they are null
+     * everywhere else here: nobody asked for finishing.
+     */
+    fun finishingToken(raw: String?): String? {
+        val key = raw?.trim()?.lowercase()?.replace('_', '-')?.replace(' ', '-').orEmpty()
+        return when (key) {
+            "staple", "staples", "stapling" -> "staple"
+            "punch", "punching", "hole-punch", "holepunch" -> "punch"
+            "bind", "binding" -> "bind"
+            "saddle-stitch", "saddlestitch", "saddle" -> "saddle-stitch"
+            "edge-stitch", "edgestitch" -> "edge-stitch"
+            "fold", "folding" -> "fold"
+            "trim", "trimming" -> "trim"
+            "booklet", "booklet-maker", "bookletmaker" -> "booklet"
+            else -> null
+        }
+    }
 }
 
 /**
@@ -268,7 +293,13 @@ data class RecordedJobNeeds(
     /** 32.3: the percentage for "custom", and only for "custom"; null otherwise. */
     val scalingPercent: Int? = null,
     /** 29.2: the file's type ("pdf", "docx", "image"); null when nobody named it. */
-    val fileType: String? = null
+    val fileType: String? = null,
+    /**
+     * 34.11 / 813: the finishing the job asked for, in the capability vocabulary ("staple"...).
+     * Null when it was not recorded - never "no finishing" - so a replacement printer is checked
+     * against a finishing only when the job really asked for one.
+     */
+    val finishing: String? = null
 ) {
     companion object {
         /**
@@ -299,7 +330,8 @@ data class RecordedJobNeeds(
             marginsMm = needs.marginsMm,
             scaling = needs.scaling,
             scalingPercent = needs.scalingPercent,
-            fileType = needs.fileType
+            fileType = needs.fileType,
+            finishing = needs.finishing?.takeIf { it.isNotBlank() }
         )
     }
 
@@ -359,7 +391,11 @@ data class RecordedJobNeeds(
             marginsMm = marginsMm,
             scaling = scaling,
             scalingPercent = scalingPercent,
-            fileType = fileType
+            fileType = fileType,
+            // 813: the finishing the job asked for reaches the planner, so the replacement printer is
+            // checked against it. Absent stays null: a job nobody recorded a finishing for must not
+            // be compared as if it asked for none.
+            finishing = finishing?.takeIf { it.isNotBlank() }
         )
     }
 }

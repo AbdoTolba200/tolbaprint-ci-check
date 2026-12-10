@@ -424,7 +424,9 @@ internal fun readNeeds(o: JSONObject?): RecordedJobNeeds? {
         marginsMm = o.intOrNull("marginsMm"),
         scaling = o.stringOrNull("scaling"),
         scalingPercent = o.intOrNull("scalingPercent"),
-        fileType = o.stringOrNull("fileType")
+        fileType = o.stringOrNull("fileType"),
+        // 813: absent in a record written before this key existed, and absent reads as not recorded.
+        finishing = o.stringOrNull("finishing")
     )
 }
 
@@ -453,6 +455,7 @@ internal fun writeNeeds(needs: RecordedJobNeeds): JSONObject {
     needs.scaling?.let { o.put("scaling", it) }
     needs.scalingPercent?.let { o.put("scalingPercent", it) }
     needs.fileType?.let { o.put("fileType", it) }
+    needs.finishing?.let { o.put("finishing", it) }
     return o
 }
 
