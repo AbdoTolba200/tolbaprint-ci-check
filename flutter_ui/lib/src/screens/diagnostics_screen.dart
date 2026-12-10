@@ -308,7 +308,7 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
                   if (holds.isEmpty) return const SizedBox.shrink();
                   return Padding(
                     padding: const EdgeInsets.only(top: 16),
-                    child: HeldJobsSection(
+                    child: ArrivalHoldSection(
                       key: const ValueKey('held-jobs-live'),
                       holds: holds,
                       localeName: Localizations.localeOf(context).languageCode,

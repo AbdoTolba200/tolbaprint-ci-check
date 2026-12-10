@@ -257,8 +257,8 @@ class HeldJobTile extends StatelessWidget {
 /// Empty draws nothing at all. No card, no "nothing is held" line: an empty
 /// section here means the host listed no holds, and a sentence saying so would
 /// be the app answering a question it did not ask.
-class HeldJobsSection extends StatelessWidget {
-  const HeldJobsSection({
+class ArrivalHoldSection extends StatelessWidget {
+  const ArrivalHoldSection({
     super.key,
     required this.holds,
     required this.localeName,

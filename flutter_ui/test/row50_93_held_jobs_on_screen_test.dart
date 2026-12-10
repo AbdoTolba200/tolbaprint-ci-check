@@ -18,7 +18,7 @@ import 'package:tolbaprint_flutter_ui/src/widgets/arrival_hold_section.dart';
 /// and this test answers getArrivalHolds from a mock, so it witnesses the screen's half only.
 ///
 /// Mutations that must make these fail:
-///  * unmounting HeldJobsSection from the diagnostics screen, or mounting it with a constant empty
+///  * unmounting ArrivalHoldSection from the diagnostics screen, or mounting it with a constant empty
 ///    list, leaves no tile for a hold the bridge knows about;
 ///  * dropping `bridge.arrivalHolds` in favour of the per-job getter leaves nothing to iterate;
 ///  * passing no onCancel drops the cancel button, and the second test then finds no 'held-cancel'.

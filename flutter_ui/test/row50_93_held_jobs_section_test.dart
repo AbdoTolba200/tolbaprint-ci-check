@@ -14,7 +14,7 @@ import 'package:tolbaprint_flutter_ui/src/widgets/arrival_hold_section.dart';
 /// Mutation that turns it red: make fromHost invent a condition for a record with
 /// no value or no clock (the "network" case with an empty name, or "time" with no
 /// holdAt) and the refusal tests fail. Drop the `holds.isEmpty` early return in
-/// HeldJobsSection and the empty-section test finds a section that should not be
+/// ArrivalHoldSection and the empty-section test finds a section that should not be
 /// there. Remove the per-hold loop and the one-tile-per-hold test fails.
 ///
 /// What it does not prove: that the host answers at all. At this sha nothing in
@@ -150,7 +150,7 @@ void main() {
       await t.pumpWidget(MaterialApp(
         home: Scaffold(
           body: SingleChildScrollView(
-            child: HeldJobsSection(
+            child: ArrivalHoldSection(
               holds: holds,
               localeName: 'ar',
               onCancel: onCancel,
