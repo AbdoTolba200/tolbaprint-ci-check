@@ -88,7 +88,13 @@ data class CapabilityInputs(
     val supportedColorModes: String,
     val supportedDuplexModes: String,
     val supportedResolutions: String,
-    val supportedMediaTypes: String
+    val supportedMediaTypes: String,
+    /**
+     * 50.19: which sources contributed to this snapshot, as the capability JSON records them
+     * (`sourceProtocols`, written from the Rust provenance model: IPP, PPD, SNMP, ...). Empty on rows
+     * written before that field existed, which is why the old two-word rule is still the fallback.
+     */
+    val sourceProtocols: List<String> = emptyList()
 ) {
     companion object {
         fun from(printer: PrinterDevice): CapabilityInputs = CapabilityInputs(
@@ -100,8 +106,24 @@ data class CapabilityInputs(
             supportedColorModes = printer.supportedColorModes,
             supportedDuplexModes = printer.supportedDuplexModes,
             supportedResolutions = printer.supportedResolutions,
-            supportedMediaTypes = printer.supportedMediaTypes
+            supportedMediaTypes = printer.supportedMediaTypes,
+            sourceProtocols = sourceProtocolsOf(printer)
         )
+
+        /**
+         * Reads the contributing sources out of the stored capability JSON. A row with no JSON, no field, or
+         * a malformed one answers empty, and every caller treats empty as "not recorded" rather than "none".
+         */
+        private fun sourceProtocolsOf(printer: PrinterDevice): List<String> {
+            if (printer.capabilitiesJson.isBlank()) return emptyList()
+            return runCatching {
+                val array = org.json.JSONObject(printer.capabilitiesJson).optJSONArray("sourceProtocols")
+                    ?: return emptyList()
+                (0 until array.length())
+                    .map { array.optString(it).trim() }
+                    .filter { it.isNotEmpty() }
+            }.getOrDefault(emptyList())
+        }
     }
 }
 
@@ -110,9 +132,24 @@ object CapabilityConfidence {
     const val SOURCE_LIVE_QUERY = "استعلام مباشر"
     const val SOURCE_SAVED = "محفوظ"
 
+    /**
+     * 50.19: the source rule above answered "live query" or "saved". That was enough while the only live
+     * read was an IPP attribute query. A PPD fetched from the device is a live read of a different source,
+     * and under the old rule both came out as the same word - two genuinely different sources rendered
+     * identically, which is exactly what "every phrase is traceable to an attribute whose source is known"
+     * forbids. The snapshot records which sources contributed, so the label names them: "live query (PPD)".
+     *
+     * A row with nothing recorded keeps the old word, which is still true as far as it goes.
+     */
+    private fun resolveSource(lastCapabilitiesSync: Long, sources: List<String>): String {
+        val base = if (lastCapabilitiesSync > 0) SOURCE_LIVE_QUERY else SOURCE_SAVED
+        val named = sources.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        return if (named.isEmpty()) base else "$base (${named.joinToString("، ")})"
+    }
+
     fun buildAttributes(inputs: CapabilityInputs): List<CapabilityAttribute> {
         val truth = safeCapabilityAvailability(inputs.capabilityTruth)
-        val source = resolveSource(inputs.lastCapabilitiesSync)
+        val source = resolveSource(inputs.lastCapabilitiesSync, inputs.sourceProtocols)
         val verifiedAt = inputs.lastCapabilitiesSync
 
         fun attribute(key: String, label: String, raw: String): CapabilityAttribute {
@@ -209,6 +246,4 @@ object CapabilityConfidence {
 
     fun capabilityInputs(printer: PrinterDevice): CapabilityInputs = CapabilityInputs.from(printer)
 
-    private fun resolveSource(lastCapabilitiesSync: Long): String =
-        if (lastCapabilitiesSync > 0) SOURCE_LIVE_QUERY else SOURCE_SAVED
 }
