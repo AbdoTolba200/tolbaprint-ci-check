@@ -1099,6 +1099,9 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     String? quality,
     required String colorMode,
     required String duplexMode,
+    /// 34.11: the finishing the person chose, in the app's own vocabulary. Null or empty is
+    /// "nobody chose one", and the host then sends no finishings attribute at all.
+    String? finishing,
     required String scalingMode,
     required String mediaType,
     required String pageRange,
@@ -1120,6 +1123,9 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
       // 30.2 stage B: carried on every document's own submit, so a job's plans are as answered as a
       // single document's. Only ever sent as true; absent already means nobody confirmed.
       if (planConfirmed) 'planConfirmed': true,
+      // 34.11: absent when nothing was chosen, so the engine can tell "no finishing asked for"
+      // from "a finishing was named" - an empty string would be the second fact said badly.
+      if (finishing != null && finishing.trim().isNotEmpty) 'finishing': finishing.trim(),
       if (planNeedsConfirmation != null) 'planNeedsConfirmation': planNeedsConfirmation,
       // 38.21: always present on a job, true or false. Absent means "no answer of
       // its own" and the engine then falls back to the plan's confirmation, which
@@ -1360,7 +1366,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                   quality: _payloadValue(draft, 'quality'),
                   colorMode: _draftValue(draft, 'colorMode', 'AUTO'),
                   duplexMode: _draftValue(draft, 'duplexMode', 'SIMPLEX'),
-        finishing: _draftValue(draft, 'finishing', ''),
+                  finishing: _draftValue(draft, 'finishing', ''),
                   scalingMode: _draftValue(draft, 'scalingMode', ''),
                   mediaType: _draftValue(draft, 'mediaType', 'Auto'),
                   pageRange: rangeOverride ?? _draftValue(draft, 'pageRange', setup.pageRange),
@@ -1386,7 +1392,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
           quality: _payloadValue(draft, 'quality'),
           colorMode: _draftValue(draft, 'colorMode', 'AUTO'),
           duplexMode: _draftValue(draft, 'duplexMode', 'SIMPLEX'),
-        finishing: _draftValue(draft, 'finishing', ''),
+                  finishing: _draftValue(draft, 'finishing', ''),
           scalingMode: _draftValue(draft, 'scalingMode', ''),
           mediaType: _draftValue(draft, 'mediaType', 'Auto'),
           pageRange: rangeOverride ?? _draftValue(draft, 'pageRange', setup.pageRange),
