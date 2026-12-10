@@ -116,4 +116,16 @@ class SubnetChoiceBridgeTest {
             assertNull(choice.range)
         }
     }
+
+    @Test
+    fun aListedRangeMissingAKeyTheSentenceNeedsMakesTheReplyUnreadable() {
+        // A renamed interfacePrefixIsNotA24 used to arrive as false, so a partial sweep stopped
+        // saying it was partial and no test noticed. Checked on every listed range, not only the
+        // first: the sentence is built from whichever range the sweep covered.
+        val json =
+            """{"ok":true,"range":{"prefix":"10.0.2","startHost":1,"endHost":254,"source":"derived","interfacePrefixIsNotA24":false,"interface":{"name":"wlan0","address":"10.0.2.15","prefixLen":24,"isDefault":true,"transport":"wifi"},"interfaceNetwork":"10.0.2.0/24"},"ranges":[{"prefix":"10.0.2","startHost":1,"endHost":254,"source":"derived","interfacePrefixIsNotA24":false,"interface":{"name":"wlan0","address":"10.0.2.15","prefixLen":24,"isDefault":true,"transport":"wifi"},"interfaceNetwork":"10.0.2.0/24"},{"prefix":"10.4.0","startHost":1,"endHost":254,"source":"derived","interface":{"name":"eth0","address":"10.4.0.9","prefixLen":24,"isDefault":false,"transport":"ethernet"},"interfaceNetwork":"10.4.0.0/24"}],"storedIncluded":false}"""
+        val choice = RustNetBridge.parseSubnetChoice(json)
+        assertNull(choice.range)
+        assertEquals("RANGE_UNREADABLE", choice.failure)
+    }
 }

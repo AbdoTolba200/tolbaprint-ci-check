@@ -2404,7 +2404,11 @@ mod subnet_bridge_tests {
             .map(String::as_str)
             .collect();
         interface_keys.sort_unstable();
-        assert_eq!(interface_keys, ["address", "isDefault", "name", "prefixLen"], "{v}");
+        assert_eq!(
+            interface_keys,
+            ["address", "isDefault", "name", "prefixLen", "transport"],
+            "the interface object must carry the transport Kotlin reads: {v}"
+        );
     }
 
     #[test]
