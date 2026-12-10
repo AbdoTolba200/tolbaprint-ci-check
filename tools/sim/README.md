@@ -25,10 +25,9 @@ suite does not care about the resolution. Anything that does (a `tap_xy`
 fallback) only means something on this exact profile, which is why the runner
 records `wm size`, `wm density`, the SDK level and the device name in every
 `verdict.json`, and why raw coordinates need `--allow-coordinates`.
-- The APK must contain `lib/x86_64/`. A build with `-PenableLlm=true` produces
-  arm64 only and cannot install on an x86_64 emulator; the runner checks the zip
-  before it boots anything and stops with that message rather than failing at
-  `adb install`.
+- The APK must contain `lib/x86_64/`. A build configured for arm64 only cannot
+  install on an x86_64 emulator; the runner checks the zip before it boots
+  anything and stops with that message rather than failing at `adb install`.
 
 ## A file handed to the app must be one the app can open
 

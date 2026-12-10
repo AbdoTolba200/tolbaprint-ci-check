@@ -161,7 +161,7 @@ def check_apk(apk):
         raise RunFailed(
             "this APK has no x86_64 native libraries (it has: %s). An x86_64 emulator "
             "cannot install it (INSTALL_FAILED_NO_MATCHING_ABIS). app/build.gradle drops "
-            "to arm64-v8a only with -PenableLlm=true, and ABI splits mean the file is "
+            "to arm64-v8a only when the build is configured that way, and ABI splits mean the file is "
             "app-x86_64-debug.apk rather than app-debug.apk." % (", ".join(abis) or "none"))
     for needed in ("lib/x86_64/libflutter.so", "lib/x86_64/libprinter_core.so"):
         if needed not in names:

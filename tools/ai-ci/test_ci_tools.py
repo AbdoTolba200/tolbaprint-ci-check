@@ -36,19 +36,5 @@ class T(unittest.TestCase):
             bad = self.apk(d, {"lib/arm64-v8a/liba.so": fake_elf(16384), "lib/x86_64/libb.so": fake_elf(4096)}, stored=False)
             self.assertEqual(run(os.path.join(HERE, "check_elf_align.py"), "--only-arm64", bad).returncode, 1)
 
-    def test_model_hash(self):
-        data = b"gguf-bytes" * 1000; h = hashlib.sha256(data).hexdigest()
-        with tempfile.TemporaryDirectory() as d:
-            p = os.path.join(d, "m.gguf"); open(p, "wb").write(data)
-            self.assertEqual(run(os.path.join(HERE, "verify_model_asset.py"), "--file", p, "--sha256", h).returncode, 0)
-            self.assertEqual(run(os.path.join(HERE, "verify_model_asset.py"), "--file", p, "--sha256", "0" * 64).returncode, 1)
-            apk = os.path.join(d, "x.apk")
-            with zipfile.ZipFile(apk, "w") as z:
-                z.writestr(zipfile.ZipInfo("assets/m.gguf"), data, compress_type=zipfile.ZIP_STORED)
-            self.assertEqual(run(os.path.join(HERE, "verify_model_asset.py"), "--apk", apk, "--asset", "assets/m.gguf", "--sha256", h).returncode, 0)
-            apk2 = os.path.join(d, "y.apk")
-            with zipfile.ZipFile(apk2, "w", zipfile.ZIP_DEFLATED) as z: z.writestr("assets/m.gguf", data)
-            self.assertEqual(run(os.path.join(HERE, "verify_model_asset.py"), "--apk", apk2, "--asset", "assets/m.gguf", "--sha256", h).returncode, 1)
-
 if __name__ == "__main__":
     unittest.main()

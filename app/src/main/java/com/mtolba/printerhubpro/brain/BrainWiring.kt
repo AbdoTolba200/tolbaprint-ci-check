@@ -1,37 +1,20 @@
 package com.mtolba.printerhubpro.brain
 
-import android.content.ComponentCallbacks2
 import android.content.Context
-import android.content.res.Configuration
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import com.mtolba.printerhubpro.brain.cloud.CloudProvider
 import com.mtolba.printerhubpro.brain.cloud.ConsentAwareMemoryStore
-import com.mtolba.printerhubpro.brain.local.BrainTaskCodec
-import com.mtolba.printerhubpro.brain.local.LocalModelFactory
-import com.mtolba.printerhubpro.brain.local.LocalModelProvider
-import com.mtolba.printerhubpro.brain.local.LocalModelRuntime
-import com.mtolba.printerhubpro.brain.local.LocalTextInterpreter
-import com.mtolba.printerhubpro.brain.local.ModelState
 import com.mtolba.printerhubpro.brain.memory.BrainMemoryFactory
 import com.mtolba.printerhubpro.repo.PrinterRepository
 
 /** What the print flow needs: the router, and the history source for [com.mtolba.printerhubpro.printing.PrintFlowController.suggestSettings]. */
 class BrainHandles(val router: BrainRouter, val history: PrintHistorySource)
 
-/** The on-device model pieces (Team 2) as the router wants them. */
-class LocalModelHandles(
-    val runtime: LocalModelRuntime,
-    val provider: DecisionProvider,
-    val text: LocalTextProvider
-) {
-    fun ready(): Boolean = runtime.state.value == ModelState.Ready
-}
-
 /**
  * Builds the router once per owner (hold the result in a `by lazy`). Order inside the router stays
- * rules, then on-device model, then cloud. With no [local] provider (no -PenableLlm build, or no
- * model on the device) the router goes rules, then cloud, and silently falls back to rules.
+ * rules, then the local provider, then cloud. There is no on-device model in this build, so [local]
+ * and [localText] are null and the router goes rules, then cloud, and silently falls back to rules.
  *
  * The router-level gate below is a placeholder that rejects everything. Every real call passes its
  * own gate built from the live printer state (see PrintFlowController.suggestSettings), so nothing
@@ -45,7 +28,7 @@ object BrainWiring {
         aiEnabled: () -> Boolean,
         /** AppSettings.aiProviderId at call time. Read live, not captured. */
         aiProviderId: () -> String,
-        /** On-device provider, or null. Build it only when -PenableLlm is on. */
+        /** Local provider, or null. Nothing supplies one today; a local source can take this slot. */
         local: DecisionProvider? = null,
         /** True when the on-device model is loaded and can answer now. Ignored when [local] is null. */
         localReady: () -> Boolean = { false },
@@ -80,32 +63,6 @@ object BrainWiring {
             cloudEligible = setOf(TaskType.SUGGEST_SETTINGS, TaskType.EXPLAIN_FAULT)
         )
         return BrainHandles(router, handles.memory)
-    }
-
-    /**
-     * Builds the on-device model runtime once, starts loading it in the background and frees it on memory
-     * pressure. Safe in a build without -PenableLlm or without a packaged model: the runtime then never reaches
-     * Ready, [LocalModelHandles.ready] stays false, and the router answers from rules (and cloud when allowed).
-     * Call once per process (BrainUiAdapter.install does).
-     */
-    fun localModel(context: Context): LocalModelHandles {
-        val app = context.applicationContext
-        val runtime = LocalModelFactory.create(app)
-        runtime.startLoad()
-        app.registerComponentCallbacks(object : ComponentCallbacks2 {
-            override fun onTrimMemory(level: Int) {
-                if (level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL || level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
-                    runtime.unloadIfIdle()
-                }
-            }
-
-            override fun onLowMemory() {
-                runtime.unloadIfIdle()
-            }
-
-            override fun onConfigurationChanged(newConfig: Configuration) = Unit
-        })
-        return LocalModelHandles(runtime, LocalModelProvider(runtime, BrainTaskCodec()), LocalTextInterpreter(runtime))
     }
 
     private fun isOnline(context: Context): Boolean = try {

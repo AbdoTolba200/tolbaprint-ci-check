@@ -638,11 +638,9 @@ class BrainUiAdapter private constructor(
             installed ?: run {
                 val app = context.applicationContext
                 val snap = SettingsSnapshot()
-                val lm = BrainWiring.localModel(app)
-                val handles = BrainWiring.create(
-                    app, repo, { snap.aiEnabled }, { snap.aiProviderId },
-                    local = lm.provider, localReady = { lm.ready() }, localText = lm.text
-                )
+                // No on-device model in this build: the router goes rules, then cloud. The seam
+                // (DecisionProvider / LocalTextProvider) stays open for a local source to return.
+                val handles = BrainWiring.create(app, repo, { snap.aiEnabled }, { snap.aiProviderId })
                 val mem = BrainMemoryFactory.get(app)
                 val adapter = BrainUiAdapter(repo, handles, mem.store, mem.phrases, snap)
                 BrainUiBridge.port = adapter
