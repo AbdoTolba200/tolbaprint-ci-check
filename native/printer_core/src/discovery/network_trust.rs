@@ -422,9 +422,8 @@ mod tests {
         assert!(!is_private_lan_host("2001:4860:4860::8888"));
     }
 
-    /// The parity corpus: the same rows Kotlin's PrivateNetworkGuard is held to, so the two copies
-    /// cannot drift while the Kotlin one is still in the tree, and so deleting it is a proven change
-    /// rather than a hopeful one.
+    /// The parity corpus: the same rows the JVM tests read through `PrivateLanHostCorpus`, so a test on
+    /// either side cannot drift from this rule now that Kotlin keeps no copy of it.
     const PARITY_CORPUS: &str =
         include_str!("../../../../tools/fixtures/private_lan_hosts.json");
 

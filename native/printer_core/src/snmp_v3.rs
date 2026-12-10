@@ -560,7 +560,7 @@ pub struct PrinterEvidence {
 /// credential goes only to a host that is both on the private LAN and has already shown it is a
 /// printer. Unauthenticated SNMP is untouched by this rule: identification stays as broad as it is.
 ///
-/// The LAN test is `PrivateNetworkGuard.isPrivateLanHost`'s, rule for rule, including its refusal of
+/// The LAN test is [`is_private_lan_host`]'s, rule for rule, including its refusal of
 /// loopback: this device is never a printer.
 pub fn credential_access(host: &str, evidence: &PrinterEvidence) -> Result<(), CredentialRefusal> {
     if !is_private_lan_host(host) {
