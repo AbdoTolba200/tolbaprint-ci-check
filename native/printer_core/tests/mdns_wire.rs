@@ -25,6 +25,11 @@ fn service(name: &str, kind: &str, host: &str, port: i32, txt: &[(&str, &str)]) 
         host_address: host.into(),
         port,
         txt: kv(txt),
+        // These cases are about what a record says, not which interface it arrived on, so the
+        // helper states the empty answer explicitly. Where it was heard is asserted by
+        // `mdns::tests::a_merged_mdns_result_says_which_interface_it_came_from`, which builds its
+        // own records with an interface on them.
+        interface_address: String::new(),
     }
 }
 

@@ -2229,6 +2229,10 @@ fn start_discovery_json(
 /// One range, as the bridge reads it. Shared by `range` and `ranges` so the two can never describe
 /// the same range differently.
 fn range_payload(range: &SweepRange) -> Value {
+    // `range_payload` lives outside `choose_subnet_json`, so it needs its own import: the type is
+    // defined in `discovery::subnet_choice` and is not in scope at file level.
+    use discovery::subnet_choice::SweepRange;
+
     let interface_prefix_is_not_a_24 = range.interface_prefix_is_not_a_24();
     json!({
         "prefix": range.prefix,
@@ -2260,7 +2264,7 @@ fn choose_subnet_json(
     interfaces_json: &str,
 ) -> Value {
     use discovery::subnet_choice::{
-        choose_sweep_ranges, NetworkInterface, NoUsableInterfaceReason, SweepRange,
+        choose_sweep_ranges, NetworkInterface, NoUsableInterfaceReason,
     };
 
     let interfaces: Vec<NetworkInterface> = match serde_json::from_str(interfaces_json) {

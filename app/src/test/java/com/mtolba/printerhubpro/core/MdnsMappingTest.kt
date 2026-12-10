@@ -63,10 +63,20 @@ class MdnsMappingTest {
     @Test
     fun aResolvedServiceGoesToTheEngineWithItsAttributesAsOrderedPairs() {
         val json = org.json.JSONObject(
-            RustNetBridge.mdnsResolvedJson("P", "_ipp._tcp.", "10.0.0.1", 631, listOf("rp" to "ipp/print", "ty" to "X"))
+            RustNetBridge.mdnsResolvedJson(
+                serviceName = "P",
+                serviceType = "_ipp._tcp.",
+                hostAddress = "10.0.0.1",
+                port = 631,
+                txt = listOf("rp" to "ipp/print", "ty" to "X"),
+                // The interface the answer arrived on travels with the record; this case now
+                // proves it reaches the engine instead of being dropped on the way.
+                interfaceAddress = "10.0.2.15"
+            )
         )
         assertEquals("P", json.getString("serviceName"))
         assertEquals(631, json.getInt("port"))
+        assertEquals("10.0.2.15", json.getString("interfaceAddress"))
         val txt = json.getJSONArray("txt")
         assertEquals("rp", txt.getJSONArray(0).getString(0))
         assertEquals("ipp/print", txt.getJSONArray(0).getString(1))
