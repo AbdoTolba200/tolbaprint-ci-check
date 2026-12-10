@@ -447,12 +447,42 @@ disable_soft_keyboard() {
 
 preflight() {
   # The tree has to be readable at all, or every selector below is a guess.
-  if ! ui semantics > "$ARTIFACTS/semantics.txt" 2>&1; then
-    fail preflight "the accessibility tree has no usable nodes, so no selector can \
-match. This is the Flutter semantics gap, not a missing widget: no accessibility \
-service is enabled on this image and the app does not call ensureSemantics(). Use a \
-google_apis image (TalkBack ships there; the runner enables it) or add \
-SemanticsBinding.instance.ensureSemantics() behind a debug flag."
+  #
+  # Run 103 failed here with uiautomator's own "ERROR: null root node returned by
+  # UiTestAutomationBridge" and the message below told the reader that no accessibility service
+  # was enabled on the image. That was a claim nothing had measured: ui.py never got as far as
+  # counting nodes, and the image was already the google_apis one the message recommended. Two
+  # different faults were being reported as one, with a remedy that was already in place.
+  #
+  # They are now kept apart, and a read that fails is retried before it is called a fault, because
+  # uiautomator cannot get a window root while the window is still coming up and the preflight
+  # runs moments after `am start`.
+  local attempt rc=0
+  for attempt in $(seq 1 "${TREE_ATTEMPTS:-20}"); do
+    ui semantics > "$ARTIFACTS/semantics.txt" 2>&1
+    rc=$?
+    [ "$rc" -eq 0 ] && break
+    # The service test only means anything once a tree has been read, so a read failure is
+    # retried rather than diagnosed. One second between attempts: the window attach is what
+    # this waits for, and it either happens quickly or not at all.
+    sleep "${TREE_RETRY_SLEEP:-1}"
+  done
+  if [ "$rc" -ne 0 ]; then
+    _preflight_tree_evidence
+    if grep -q "null root node" "$ARTIFACTS/semantics.txt" 2>/dev/null; then
+      fail preflight "uiautomator could not read a window root after $attempt attempt(s): \
+\"$(head -1 "$ARTIFACTS/semantics.txt")\" - the accessibility service question was never \
+reached, so this is a window that was not there, not a semantics gap. Evidence collected: \
+ui-preflight-focus.txt, ui-preflight-a11y.txt, ui-preflight-window.txt"
+    fi
+    if grep -q "semantics off" "$ARTIFACTS/semantics.txt" 2>/dev/null; then
+      fail preflight "the tree was read and carries no usable nodes: semantics is off, so the \
+image has no accessibility service running and every selector below would miss. Evidence: \
+ui-preflight-a11y.txt lists the enabled services. This is the case the google_apis remedy is for."
+    fi
+    fail preflight "the accessibility tree could not be read after $attempt attempt(s): \
+\"$(head -1 "$ARTIFACTS/semantics.txt")\" - neither a window fault nor the semantics-off case \
+could be established, so the evidence is in ui-preflight-*.txt rather than in this sentence"
   fi
   local pid
   pid=$(adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r\n')
@@ -462,6 +492,20 @@ SemanticsBinding.instance.ensureSemantics() behind a debug flag."
   disable_soft_keyboard
   pass preflight "semantics tree readable, $PACKAGE pid $pid"
   dismiss_onboarding
+}
+
+_preflight_tree_evidence() {
+  # What the device was actually showing and doing when the read failed. Written next to the
+  # dump so the next person argues from these files instead of from the preflight's guess.
+  local out="${ARTIFACTS:-$PWD}"
+  { adb shell dumpsys window 2>/dev/null | grep -E "mCurrentFocus|mFocusedApp" || true; } \
+    > "$out/ui-preflight-focus.txt" 2>&1
+  { adb shell settings get secure enabled_accessibility_services 2>/dev/null || true
+    adb shell settings get secure accessibility_enabled 2>/dev/null || true
+    adb shell dumpsys accessibility 2>/dev/null | head -30 || true; } \
+    > "$out/ui-preflight-a11y.txt" 2>&1
+  { adb shell dumpsys window windows 2>/dev/null | grep -E "Window\{|isOnScreen|mHasSurface" \
+      | head -40 || true; } > "$out/ui-preflight-window.txt" 2>&1
 }
 
 dismiss_onboarding() {
