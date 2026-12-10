@@ -8,13 +8,17 @@
 //! same name on the other. Anything this list cannot recognise as a read is refused; it never
 //! guesses.
 //!
-//! A refusal means no bytes are written: every caller checks here before its write.
+//! A refusal means no bytes are written: every caller checks here before its write, and SNMP asks
+//! before the request can be built at all.
 //!
 //! What this does not cover, said plainly:
-//!  - `SnmpRead` and `TlsCertRead` have no sender in this crate yet. The engine's SNMP reads are
-//!    built in `snmp.rs`, which refuses any PDU tag but Get/GetNext at its build site, and its TLS
-//!    check is passive (it reads a greeting and writes nothing). Their rules are here so the list
-//!    is one list, and so the first sender that uses them cannot skip it.
+//!  - `SnmpRead` has no caller at a write site: the engine's SNMP reads are built in `snmp.rs`,
+//!    which asks this guard inside `build_snmp_request`, so a message that is not a read cannot be
+//!    constructed and the refusal happens before any socket exists. Its only production write site
+//!    is the send in `snmp_request`, which can only send a message this guard has passed.
+//!  - `TlsCertRead` has no caller in this crate yet. The engine's TLS check is passive (it reads a
+//!    greeting and writes nothing). Its rule is here so the list is one list, and so the first
+//!    sender that uses it cannot skip it.
 //!  - SLP's UDP 427 service request is not one of the four kinds and does not pass through here.
 
 /// The probes the engine may send, spelled as the Kotlin enum spells them.

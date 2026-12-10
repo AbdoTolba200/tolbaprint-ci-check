@@ -12,6 +12,10 @@ pub mod capabilities;
 pub mod ipp;
 #[path = "../src/snmp.rs"]
 pub mod snmp;
+// snmp.rs asks the probe allow-list at construction (spec 51.4), so this binary declares it too.
+#[path = "../src/probe_guard.rs"]
+pub mod probe_guard;
+
 
 // The engine modules reach the shared duplicate-suppression answer through
 // `crate::duplicate_suppression`, so this binary declares the same module.

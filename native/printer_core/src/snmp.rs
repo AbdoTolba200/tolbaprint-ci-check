@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use std::io;
 use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use crate::probe_guard::{self, ProbeKind};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1183,6 +1184,14 @@ fn build_snmp_request(
         ],
     );
     let message = ber_sequence(&[ber_integer(0), ber_octet_string(community.as_bytes()), pdu]);
+    // The probe allow-list, asked where the request is made rather than where it is sent. Until now
+    // the only thing keeping a Set off the wire was that both callers passed a read tag; the build
+    // site wrapped whatever tag it was handed, so a third caller passing 0xA3 would have produced a
+    // Set and nothing would have stopped it. Refusing here means such a message cannot be built at
+    // all: no socket is bound yet, no address is resolved, and no deadline is spent. The refusal
+    // carries the guard's own code, so a refused tag reads as "probe SNMP_READ refused: <code>" and
+    // never as a printer that stayed silent.
+    probe_guard::check(ProbeKind::SnmpRead, &message).map_err(|refusal| refusal.line())?;
     Ok(message)
 }
 
@@ -2245,5 +2254,76 @@ mod error_state_tests {
         assert_eq!(map_error_state(Some(&[]), "0"), "NONE");
         assert_eq!(map_error_state(Some(&[]), "none"), "NONE");
         assert_eq!(map_error_state(Some(&[]), "warning: low toner"), "WARNING");
+    }
+}
+
+#[cfg(test)]
+mod builder_guard_tests {
+    use super::*;
+
+    const SYS_DESCR: &str = "1.3.6.1.2.1.1.1.0";
+
+    /// The two read tags the engine uses must still build, or the guard blinds the probe it is
+    /// protecting.
+    #[test]
+    fn the_two_read_tags_the_engine_uses_still_build() {
+        for tag in [0xA0u8, 0xA1] {
+            let built = build_snmp_request("public", 7, SYS_DESCR, tag);
+            assert!(built.is_ok(), "tag 0x{tag:02X} is a read and must build");
+        }
+    }
+
+    /// A Set tag cannot become a message at all. Before this, the builder wrapped whatever tag it
+    /// was handed and only the callers' habits kept a Set off the wire.
+    #[test]
+    fn a_set_tag_is_refused_at_construction_by_name() {
+        let set = build_snmp_request("public", 7, SYS_DESCR, 0xA3).expect_err("a Set is not a probe");
+        assert!(
+            set.contains("SNMP_SET_REFUSED"),
+            "the refusal must name the Set: {set}"
+        );
+        assert!(set.contains("SNMP_READ"), "the refusal must name the probe: {set}");
+
+        let unknown = build_snmp_request("public", 7, SYS_DESCR, 0xA4).expect_err("0xA4 is not a read");
+        assert!(
+            unknown.contains("SNMP_PDU_NOT_READ"),
+            "an unrecognised tag is refused as a non-read: {unknown}"
+        );
+    }
+
+    /// The half a construction-only test cannot see: a refused tag must put nothing on the wire, and
+    /// it must not come back reading like a device that did not answer.
+    #[test]
+    fn a_refused_tag_sends_nothing_and_does_not_read_as_a_silent_printer() {
+        let agent = std::net::UdpSocket::bind("127.0.0.1:0").expect("bind an agent");
+        let port = agent.local_addr().expect("local_addr").port();
+        agent
+            .set_read_timeout(Some(Duration::from_millis(200)))
+            .expect("read timeout");
+        TEST_SNMP_PORT.with(|p| p.set(Some(port)));
+
+        let refused = snmp_request(
+            "127.0.0.1",
+            "public",
+            SYS_DESCR,
+            Budget::new(Duration::from_millis(900)),
+            0xA3,
+        );
+        TEST_SNMP_PORT.with(|p| p.set(None));
+
+        let error = refused.expect_err("a Set is refused before anything is sent");
+        assert!(
+            error.contains("SNMP_SET_REFUSED"),
+            "the refusal must name the Set, not the printer: {error}"
+        );
+        assert!(
+            !error.contains("timeout") && !error.contains("deadline"),
+            "a refusal must never read as a device that did not answer: {error}"
+        );
+
+        let mut buf = [0u8; 1500];
+        if let Ok((size, _)) = agent.recv_from(&mut buf) {
+            panic!("a refused tag put {size} bytes on the wire");
+        }
     }
 }
