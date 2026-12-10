@@ -979,19 +979,17 @@ object RustNetBridge {
     }
 
     /**
-     * 51.8: the CN and O of the certificate [host] presents on [port]. The handshake and the subject
-     * walk both run in the engine; a device that presents no usable subject answers two empty strings,
-     * never a name assembled from something else.
+     * 51.8 + 51.40: the certificate [host] presents on [port], as the engine's JSON state - the same
+     * shape the PJL identity read answers: {"state":"read","commonName":"...","organization":"..."},
+     * {"state":"namedNothing"}, or {"state":"notRead","kind":"...","reason":"..."}. The handshake and
+     * the subject walk both run in the engine, and the state is the engine's: a refused port and a
+     * device that answered and named nothing must not arrive here as the same thing.
+     * [com.mtolba.printerhubpro.network.TlsIdentityReader.parse] turns it into a case, so the state is
+     * read in one place and a contract break is loud there instead of showing up as a blank field.
      */
-    fun tlsIdentityOf(host: String, port: Int = 443, timeoutMs: Int = 1200): Pair<String, String> {
+    fun tlsIdentityRead(host: String, port: Int = 443, timeoutMs: Int = 1200): String {
         requireRuntimeActive()
-        val raw = nativeTlsIdentityOf(host, port, timeoutMs)
-        return try {
-            val json = JSONObject(raw)
-            json.optString("commonName").orEmpty() to json.optString("organization").orEmpty()
-        } catch (error: Exception) {
-            throw IllegalStateException("Rust TLS identity read failed: ${error.message}", error)
-        }
+        return nativeTlsIdentityOf(host, port, timeoutMs)
     }
 
     /**

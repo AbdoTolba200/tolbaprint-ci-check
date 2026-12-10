@@ -563,10 +563,13 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     })
 }
 
-/// 51.8: the CN and O of the certificate the device on `port` presents. The handshake, the socket
-/// read and the subject walk are the engine's; Kotlin calls this instead of opening its own TLS
-/// socket. Answers JSON so both fields cross in one call: {"commonName": "...", "organization": "..."},
-/// and answers empty fields rather than an error when the device presented no usable subject.
+/// 51.8 + 51.40: the certificate the device on `port` presents, as what the read established. The
+/// handshake, the socket read and the subject walk are the engine's; Kotlin calls this instead of
+/// opening its own TLS socket. Answers the state as JSON - {"state":"read","commonName":"...",
+/// "organization":"..."}, {"state":"namedNothing"}, or {"state":"notRead","kind":"...","reason":"..."}
+/// - the same shape the PJL identity read answers, so a refused port and a device that named nothing
+/// stay two different records. Nothing here throws and nothing is shown to the user: a closed port is
+/// the normal state of most hosts on a /24.
 #[no_mangle]
 pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeTlsIdentityOf(
     mut env: JNIEnv,
@@ -579,12 +582,10 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
         let host = to_rust_string(env, host);
         let port = if port <= 0 || port > 65535 { 443 } else { port as u16 };
         let timeout = std::time::Duration::from_millis(if timeout_ms <= 0 { 1200 } else { timeout_ms as u64 });
-        let identity = tls_identity::read_tls_identity(&host, port, timeout)
-            .unwrap_or_default();
-        let json = safe_json_string(json!({
-            "commonName": identity.common_name,
-            "organization": identity.organization
-        }));
+        // 51.40: the state crosses, not a defaulted empty identity. `unwrap_or_default` used to stand
+        // here, and it is why a refused port was recorded as a device that answered and named nothing.
+        let read = tls_identity::read_tls_identity(&host, port, timeout);
+        let json = safe_json_string(json!(read));
         env.new_string(json).unwrap().into_raw()
     })
 }

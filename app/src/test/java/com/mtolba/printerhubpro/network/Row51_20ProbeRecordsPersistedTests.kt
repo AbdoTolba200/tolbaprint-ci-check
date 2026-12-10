@@ -36,11 +36,24 @@ class Row51_20ProbeRecordsPersistedTests {
         assertEquals(1, r.attempt)
     }
 
-    @Test fun recordedTlsReadUsesTlsCertReadAndNoPayload() {
+    /**
+     * 51.40 for the certificate read: the TLS twin of recordedPjlReadOnClosedPortIsRecordedWithResultAndDuration
+     * above, and it exists because the TLS read was the one that still wrote NO_IDENTITY for a refused port. A
+     * device that answered and named nothing is a different record from a port nobody was listening on, and the
+     * record is the only place that distinction survives: nothing here is shown to the user, because a closed 443
+     * is the normal state of most hosts on a /24.
+     */
+    @Test fun recordedTlsReadOnRefusedPortIsRecordedUnreachableLikeThePjlOne() {
         val runner = ProbeRunner({ 0L })
         TlsIdentityReader.readRecorded(runner, "127.0.0.1", 1, 300)
         assertEquals(listOf(ProbeKind.TLS_CERT_READ), runner.records.map { it.kind })
-        assertEquals("NO_IDENTITY", runner.records.single().result)
+        val record = runner.records.single()
+        assertEquals("UNREACHABLE", record.result)
+        assertTrue(
+            "a refused port must not be written down as a device that named nothing: " + record.result,
+            record.result != "NO_IDENTITY"
+        )
+        assertEquals(1, record.attempt)
     }
 
     @Test fun recordsAreWrittenIntoTheStoredEvidenceJson() {

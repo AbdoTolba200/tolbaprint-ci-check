@@ -573,6 +573,11 @@ jobs:
           # the engine, so the gate has to see their skips too. They were added when the gate caught
           # them missing on a run where every test passed. Nothing here is relaxed: these two now have
           # to run, not skip, whenever the host engine is built.
+          #
+          # Keep every comment about this set OUTSIDE the braces. The two scripts below read the set with
+          # re.findall(r"'([^']+)'", block), so an apostrophe in a comment inside it is read as a set
+          # member: one added note about "the gate's own error" turned two class names into phantom
+          # members and made the gate report the real classes missing and three junk entries stale.
           engine = {
               'DiscoveryFingerprintSignalsTest', 'NonPrinterMarkerBoundaryTest', 'TokenEvidenceTest',
               'FingerprintBridgeShapesTest', 'StoredVerdictTest', 'DiscoveryIdentityMergeTest',
