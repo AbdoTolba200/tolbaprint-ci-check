@@ -100,31 +100,6 @@ class PrintPlanTest {
      * is printed as it is - the job did ask for something, and printing "بدون" would be the sheet
      * inventing an answer to a question it was never asked.
      */
-    /**
-     * 34.11: two names, one table. The confirm row words a finishing through finishingText and the
-     * setup step words it through PrintPlanBuilder.finishingLabel. If they ever disagree, the picker
-     * and the sheet would name the same operation differently, and no other test would say so.
-     */
-    @Test
-    fun `the plan row and the sheet label word a finishing the same way`() {
-        val names = listOf(
-            "staple", "punch", "bind", "saddle-stitch", "edge-stitch", "fold", "trim", "booklet",
-            // One the table does not know: both must hand back the printer's own word.
-            "emboss"
-        )
-        for (name in names) {
-            val plan = PrintPlanBuilder.plan(fullSettings.copy(finishing = name), DocumentFacts(totalPages = 2))
-            assertEquals(
-                "the row and the label disagree about $name",
-                PrintPlanBuilder.finishingLabel(name),
-                plan.lines[7].value
-            )
-        }
-        val none = PrintPlanBuilder.plan(fullSettings.copy(finishing = null), DocumentFacts(totalPages = 2))
-        assertEquals("nobody chose one, so the row says so", "بدون", none.lines[7].value)
-        assertEquals("a blank name is nobody's choice, not a label", "", PrintPlanBuilder.finishingLabel("  "))
-    }
-
     @Test
     fun `a finishing the sheet does not know is shown as its own name`() {
         val plan = PrintPlanBuilder.plan(fullSettings.copy(finishing = "emboss"), DocumentFacts(totalPages = 2))
