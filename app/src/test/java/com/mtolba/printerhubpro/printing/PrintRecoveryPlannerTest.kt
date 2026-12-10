@@ -18,7 +18,7 @@ class PrintRecoveryPlannerTest {
         color: Boolean? = true,
         duplex: Boolean? = true,
         sizes: List<String>? = listOf("iso_a4_210x297mm", "na_letter_8.5x11in"),
-        flipEdges: List<String>? = null,
+        flipEdges: Set<String>? = null,
         collate: Boolean? = null,
         finishings: List<String>? = null
     ) = PrinterSnapshot(
