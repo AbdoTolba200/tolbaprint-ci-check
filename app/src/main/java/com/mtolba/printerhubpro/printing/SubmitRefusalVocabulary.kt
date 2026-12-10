@@ -38,7 +38,7 @@ object SubmitRefusalVocabulary {
         "TRAY_UNKNOWN" to listOf("tray", "supportedTrays"),
         "COLOUR_UNSUPPORTED" to emptyList(),
         "DUPLEX_UNSUPPORTED" to emptyList(),
-        "STAPLE_UNSUPPORTED" to emptyList(),
+        "FINISHING_UNSUPPORTED" to emptyList(),
         "COPIES_ABOVE_LIMIT" to listOf("max", "requested"),
         // Not blocking: listed so a reader can tell a missing entry from a code that carries nothing.
         "COLOUR_CONTENT_TO_MONO" to listOf("colourPages"),
@@ -51,7 +51,7 @@ object SubmitRefusalVocabulary {
         "TRAY_UNKNOWN",
         "COLOUR_UNSUPPORTED",
         "DUPLEX_UNSUPPORTED",
-        "STAPLE_UNSUPPORTED",
+        "FINISHING_UNSUPPORTED",
         "COPIES_ABOVE_LIMIT"
     )
 

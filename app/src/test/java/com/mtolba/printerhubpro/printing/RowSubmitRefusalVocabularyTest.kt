@@ -23,7 +23,7 @@ class RowSubmitRefusalVocabularyTest {
         colour = PrintColour.COLOUR,
         quality = PrintQuality.NORMAL,
         duplex = true,
-        staple = true,
+        finishing = "staple",
         copies = 5
     )
 
@@ -31,7 +31,7 @@ class RowSubmitRefusalVocabularyTest {
         mediaSizes = listOf("A5", "Letter"),
         colour = false,
         duplex = false,
-        staple = false,
+        finishings = emptySet(),
         trays = listOf("Tray 1", "Tray 2"),
         maxCopies = 2
     )

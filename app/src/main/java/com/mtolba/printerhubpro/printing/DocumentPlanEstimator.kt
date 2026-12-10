@@ -468,7 +468,17 @@ data class PrintSettings(
     val colour: PrintColour? = null,
     val quality: PrintQuality? = null,
     val duplex: Boolean = false,
-    val staple: Boolean = false,
+    /**
+     * 34.11: the finishing the person chose, in the app's own vocabulary ("staple", "punch",
+     * "bind", "saddle-stitch", "edge-stitch", "fold", "trim", "booklet"), or null when they chose
+     * none.
+     *
+     * A name rather than a Boolean: the printer reports eight finishings and the sheet offers what
+     * it reported, so the plan has to be able to say which one was asked for. Null is "nobody
+     * asked", which is not the same fact as "no finishing", and the sheet row prints them
+     * differently.
+     */
+    val finishing: String? = null,
     val copies: Int = 1,
     val selectedPages: List<Int>? = null,
     /** 32.3: the margin the user asked for, in whole millimetres. Null is "not chosen", not zero. */
@@ -497,7 +507,8 @@ data class PrintPlan(
     val colour: PrintColour?,
     val quality: PrintQuality?,
     val duplex: Boolean,
-    val staple: Boolean,
+    /** 34.11: the finishing name the plan was built from, or null when nobody chose one. */
+    val finishing: String?,
     val copies: Int,
     /** Pages that will print; null means every page of the file. */
     val pages: List<Int>?,
@@ -540,7 +551,7 @@ object PrintPlanBuilder {
             line("اللون", settings.colour?.label),
             line("الجودة", settings.quality?.label),
             PlanLine("الوجهان", if (settings.duplex) "نعم" else "لا", true),
-            PlanLine("التشطيب", if (settings.staple) "تدبيس" else "بدون", true),
+            PlanLine("التشطيب", finishingText(settings.finishing), true),
             PlanLine("النسخ", copies.toString(), true),
             PlanLine("الصفحات", pagesText(pages, facts.totalPages), true),
             // 32.3: margins and scaling are part of what the file needs, so they belong on the sheet.
@@ -565,7 +576,7 @@ object PrintPlanBuilder {
             colour = settings.colour,
             quality = settings.quality,
             duplex = settings.duplex,
-            staple = settings.staple,
+            finishing = settings.finishing,
             copies = copies,
             pages = pages,
             marginMm = settings.marginMm,
@@ -584,6 +595,29 @@ object PrintPlanBuilder {
     }
 
     /** The margin as a person reads it. Null is "not chosen", never "zero". */
+    /**
+     * 34.11: the finishing row's value. "بدون" is printed only when nobody asked for one; a name this
+     * table does not know is printed as the printer's own word, because the job did ask for
+     * something and saying it asked for nothing would be the sheet inventing an answer.
+     */
+    private fun finishingText(name: String?): String {
+        val trimmed = name?.trim().orEmpty()
+        if (trimmed.isEmpty()) return "بدون"
+        return FINISHING_LABELS[trimmed.lowercase()] ?: trimmed
+    }
+
+    /** The app's finishing names in the sheet's own words. Names come from the capability reader. */
+    private val FINISHING_LABELS = mapOf(
+        "staple" to "تدبيس",
+        "punch" to "تخريم",
+        "bind" to "تجليد",
+        "saddle-stitch" to "تجليد سلكي",
+        "edge-stitch" to "خياطة الحافة",
+        "fold" to "طي",
+        "trim" to "قص",
+        "booklet" to "كتيّب"
+    )
+
     private fun marginText(marginMm: Int?): String = marginMm?.let { "$it مم" } ?: NOT_CHOSEN
 
     /**
@@ -627,7 +661,12 @@ data class PrinterCaps(
     val mediaSizes: List<String>? = null,
     val colour: Boolean? = null,
     val duplex: Boolean? = null,
-    val staple: Boolean? = null,
+    /**
+     * 34.11: the finishing names the printer reported, in the app's own vocabulary. Null means it
+     * reported none at all - unknown, and it refuses nothing; an empty set is a report that named
+     * no finishing, which is a printer saying it has none.
+     */
+    val finishings: Set<String>? = null,
     val trays: List<String>? = null,
     val maxCopies: Int? = null
 )
@@ -680,11 +719,19 @@ object PrintCompatibility {
             )
         }
 
-        if (settings.staple && caps.staple == false) {
+        // 34.11: the same both-directions rule the decision engine follows. A printer that reported
+        // its finishings and does not list this one has said no, and the fix names the one thing to
+        // change. A printer that reported nothing has said neither yes nor no, so nothing is claimed
+        // here and the decision layer treats it as unconfirmed rather than unsupported.
+        val wantedFinishing = settings.finishing?.trim().orEmpty()
+        val reportedFinishings = caps.finishings
+        if (wantedFinishing.isNotEmpty() && reportedFinishings != null &&
+            reportedFinishings.none { it.trim().equals(wantedFinishing, ignoreCase = true) }
+        ) {
             out += Incompatibility(
-                "STAPLE_UNSUPPORTED",
-                "الطابعة لا تدعم التدبيس.",
-                "أوقف التدبيس.",
+                "FINISHING_UNSUPPORTED",
+                "الطابعة لا تدعم ${finishingText(wantedFinishing)} للتشطيب.",
+                "أوقف ${finishingText(wantedFinishing)}، أو اطبع بدون تشطيب.",
                 true
             )
         }

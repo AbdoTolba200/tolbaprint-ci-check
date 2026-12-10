@@ -4536,7 +4536,7 @@ class FlutterFrontendActivity : FlutterActivity() {
             // 32.7 / 749: the finishing the user asked for, when they asked for one. Blank is "no
             // finishing": nothing is chosen for them, and the plan's التشطيب line says "بدون" for a
             // reason rather than because the app never looked.
-            staple = chosen("finishing")?.equals("staple", ignoreCase = true) == true,
+            finishing = chosen("finishing"),
             copies = (draft["copies"] as? Number)?.toInt() ?: 1,
             selectedPages = session?.selectedPages?.takeIf { it.isNotEmpty() }?.sorted(),
             // 32.3: the margin and the scaling the user picked, when they picked one. A null here is
@@ -4551,9 +4551,9 @@ class FlutterFrontendActivity : FlutterActivity() {
         val sizes = list(printer.supportedPaperSizes)
         val colours = list(printer.supportedColorModes)
         val duplexes = list(printer.supportedDuplexModes)
-        // 6.28-6.33 / 32.5: the finishing the printer itself reported, so a stapling request is allowed
-        // on a printer that staples and refused on one that said it cannot. A printer that reported no
-        // finishing leaves this null, and null refuses nothing.
+        // 6.28-6.33 / 32.5 / 34.11: the finishings the printer itself reported, so a request for one is
+        // allowed on a printer that reported it and refused on one that reported its list without it.
+        // A printer that reported no finishing leaves this null, and null refuses nothing.
         val finishings = com.mtolba.printerhubpro.printing.PrintDecisionInputs
             .reportedFinishings(printer.capabilitiesJson)
             .takeIf { it.isNotEmpty() }
@@ -4561,7 +4561,9 @@ class FlutterFrontendActivity : FlutterActivity() {
             mediaSizes = sizes,
             colour = colours?.let { values -> values.any { it.uppercase() in setOf("COLOR", "COLOUR") } },
             duplex = duplexes?.let { values -> values.any { it.uppercase() in setOf("DUPLEX_LONG", "DUPLEX_SHORT") } },
-            staple = finishings?.any { it.equals("staple", ignoreCase = true) }
+            // 34.11: the whole reported set, not a Boolean about stapling: the confirm sheet shows
+            // the name that was asked for and the check compares that name against this set.
+            finishings = finishings?.map { it.trim().lowercase() }?.toSet()
         )
         val facts = com.mtolba.printerhubpro.printing.DocumentFacts(
             totalPages = session?.totalPages?.takeIf { it > 0 },

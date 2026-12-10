@@ -203,8 +203,9 @@ object PrintDecisionInputs {
     /**
      * Finishings the printer reported, from finishings-supported (IPP) or finishings, as it named them.
      *
-     * Internal because the plan builder reads the same key to fill `PrinterCaps.staple`: one reader, so
-     * the plan's guard and the selection constraint cannot disagree about what the printer reported.
+     * Internal because the plan builder reads the same key to fill `PrinterCaps.finishings`: one
+     * reader, so the plan's guard and the selection constraint cannot disagree about what the printer
+     * reported.
      */
     internal fun reportedFinishings(capabilitiesJson: String): List<String> {
         val obj = runCatching { JSONObject(capabilitiesJson.ifBlank { "{}" }) }.getOrNull() ?: return emptyList()

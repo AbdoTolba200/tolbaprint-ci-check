@@ -183,16 +183,16 @@ class PrintDecisionInputsTest {
             nowMs = 1_000L
         )
         val facts = DocumentFacts(totalPages = 2)
-        val stapling = PrintSettings(staple = true)
+        val stapling = PrintSettings(finishing = "staple")
         fun capsOf(snapshot: PrinterSnapshot) = PrinterCaps(
-            staple = snapshot.supportedFinishings?.any { it.equals("staple", ignoreCase = true) }
+            finishings = snapshot.supportedFinishings?.map { it.trim().lowercase() }?.toSet()
         )
         assertEquals(
             emptyList<String>(),
             PrintCompatibility.check(stapling, capsOf(stapler), facts).map { it.code }
         )
         assertEquals(
-            listOf("STAPLE_UNSUPPORTED"),
+            listOf("FINISHING_UNSUPPORTED"),
             PrintCompatibility.check(stapling, capsOf(puncher), facts).map { it.code }
         )
     }

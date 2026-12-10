@@ -2,6 +2,7 @@ package com.mtolba.printerhubpro.printing
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -19,7 +20,7 @@ class PrintPlanTest {
         colour = PrintColour.MONO,
         quality = PrintQuality.NORMAL,
         duplex = true,
-        staple = false,
+        finishing = null,
         copies = 1,
         selectedPages = null
     )
@@ -88,10 +89,29 @@ class PrintPlanTest {
     }
 
     @Test
-    fun `staple is shown as the finishing when it is on`() {
-        val plan = PrintPlanBuilder.plan(fullSettings.copy(staple = true), DocumentFacts(totalPages = 2))
+    fun `a chosen finishing is shown by name and carried on the plan`() {
+        val plan = PrintPlanBuilder.plan(fullSettings.copy(finishing = "staple"), DocumentFacts(totalPages = 2))
         assertEquals("تدبيس", plan.lines[7].value)
-        assertTrue(plan.staple)
+        assertEquals("staple", plan.finishing)
+    }
+
+    /**
+     * 34.11: the row prints "بدون" only when nobody asked. A name the sheet's own table does not know
+     * is printed as it is - the job did ask for something, and printing "بدون" would be the sheet
+     * inventing an answer to a question it was never asked.
+     */
+    @Test
+    fun `a finishing the sheet does not know is shown as its own name`() {
+        val plan = PrintPlanBuilder.plan(fullSettings.copy(finishing = "emboss"), DocumentFacts(totalPages = 2))
+        assertEquals("emboss", plan.lines[7].value)
+        assertEquals("emboss", plan.finishing)
+    }
+
+    @Test
+    fun `no finishing is shown as none`() {
+        val plan = PrintPlanBuilder.plan(fullSettings.copy(finishing = null), DocumentFacts(totalPages = 2))
+        assertEquals("بدون", plan.lines[7].value)
+        assertNull(plan.finishing)
     }
 
     @Test

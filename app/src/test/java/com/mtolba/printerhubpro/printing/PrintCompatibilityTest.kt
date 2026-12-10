@@ -10,7 +10,7 @@ class PrintCompatibilityTest {
 
     private val settings = PrintSettings(
         printerName = "P", trayName = "Tray 1", mediaSize = "A4", mediaType = "عادي",
-        colour = PrintColour.COLOUR, quality = PrintQuality.NORMAL, duplex = true, staple = true, copies = 5
+        colour = PrintColour.COLOUR, quality = PrintQuality.NORMAL, duplex = true, finishing = "staple", copies = 5
     )
 
     private fun codes(caps: PrinterCaps, facts: DocumentFacts = DocumentFacts(totalPages = 3), s: PrintSettings = settings) =
@@ -35,17 +35,33 @@ class PrintCompatibilityTest {
     }
 
     @Test
-    fun `a printer without a stapler rejects staple`() {
-        assertEquals(listOf("STAPLE_UNSUPPORTED"), codes(PrinterCaps(staple = false)))
+    fun `a printer that reported other finishings rejects the one asked for`() {
+        val found = PrintCompatibility.check(settings, PrinterCaps(finishings = setOf("punch")), DocumentFacts(totalPages = 3))
+        assertEquals(listOf("FINISHING_UNSUPPORTED"), found.map { it.code })
+        assertTrue(found[0].blocking)
+        assertTrue("the message names the finishing asked for", found[0].message.contains("تدبيس"))
+        assertTrue("the fix names the finishing asked for", found[0].fix.contains("تدبيس"))
     }
 
     /**
-     * 32.5: the guard has to be able to ALLOW, not only refuse. Before the capability payload carried
-     * finishings there was no build in which this could pass, because nothing ever set staple = true.
+     * 32.5 / 34.11: the guard has to be able to ALLOW, not only refuse, and it has to stay silent
+     * about a printer that never reported its finishings. The second half is the rule the decision
+     * engine follows too: unknown refuses nothing.
      */
     @Test
-    fun `a printer that reported a stapler allows staple`() {
-        assertEquals(emptyList<String>(), codes(PrinterCaps(staple = true)))
+    fun `a printer that reported the finishing allows it`() {
+        assertEquals(emptyList<String>(), codes(PrinterCaps(finishings = setOf("staple", "punch"))))
+    }
+
+    @Test
+    fun `a printer that reported no finishings is unknown and allows the job`() {
+        assertEquals(emptyList<String>(), codes(PrinterCaps(finishings = null)))
+    }
+
+    @Test
+    fun `a finishing nobody asked for is not checked`() {
+        val noFinishing = settings.copy(finishing = null)
+        assertEquals(emptyList<String>(), codes(PrinterCaps(finishings = emptySet()), s = noFinishing))
     }
 
     @Test
