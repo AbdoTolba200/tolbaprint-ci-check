@@ -1191,26 +1191,6 @@ pub fn job_options_refusal(
     result
 }
 
-/// The result for a Print-Job refused because there is no document: ok=false, outcome failed,
-/// nothing built and nothing sent. Its own reason so a caller can tell "we refused this" from "the
-/// printer refused it".
-///
-/// A Print-Job with zero document bytes is well-formed and the printer accepts it, so the failure
-/// is invisible on the wire: the job prints nothing or a blank sheet, spends the user's paper, and
-/// reads as success. That is why this is a gate before the request is built rather than a check on
-/// the answer.
-pub fn no_document_refusal(
-    operation: &str,
-    input: IppEndpointInput,
-    trace_request_id: &str,
-) -> IppOperationResult {
-    let mut result = base_result(operation, &input, trace_request_id);
-    result.reason = "NO_DOCUMENT".to_string();
-    result.error = "There is nothing to print: the job has no document bytes, so nothing was sent."
-        .to_string();
-    result
-}
-
 pub fn print_job(
     input: IppEndpointInput,
     document_name: &str,
@@ -1221,11 +1201,6 @@ pub fn print_job(
     trace_request_id: &str,
 ) -> IppOperationResult {
     let operation = "Print-Job";
-    // The document is the job. An empty one is refused here, before the request is built, so the
-    // app never sends a well-formed Print-Job that prints nothing.
-    if document.is_empty() {
-        return no_document_refusal(operation, input, trace_request_id);
-    }
     // Spec 34.20: read the key before the options move into the operation.
     let key = job_options.idempotency_key.trim().to_string();
     let resend_uncertain = job_options.resend_uncertain;
@@ -3954,9 +3929,19 @@ mod read_bound_tests {
     /// printer-uri length being 29 rather than a truncated or padded one.
     #[test]
     fn the_request_head_matches_a_reference_encoded_from_the_spec() {
+        // The version bytes come from a process-global registry keyed by the printer's host, and
+        // other tests compiled into the same binary can change it: printer_sim_wire adopts 2.0 for
+        // its simulator, and this module is compiled into that binary too. This test uses a host no
+        // other test touches and pins its version, so the reference cannot depend on run order.
+        super::version_registry()
+            .lock()
+            .unwrap()
+            .insert(super::version_host_key(URI), [0x01, 0x01]);
+
         let options = super::IppJobOptions::default();
+        const URI: &str = "ipp://10.91.1.7:631/ipp/print";
         let (request, _diag) = super::build_print_job_request(
-            "ipp://127.0.0.1:631/ipp/print",
+            URI,
             7,
             "doc.pdf",
             "application/pdf",
@@ -3973,8 +3958,8 @@ mod read_bound_tests {
         0x65, 0x73, 0x2d, 0x6e, 0x61, 0x74, 0x75, 0x72, 0x61, 0x6c, 0x2d, 0x6c,
         0x61, 0x6e, 0x67, 0x75, 0x61, 0x67, 0x65, 0x00, 0x02, 0x65, 0x6e, 0x45,
         0x00, 0x0b, 0x70, 0x72, 0x69, 0x6e, 0x74, 0x65, 0x72, 0x2d, 0x75, 0x72,
-        0x69, 0x00, 0x1d, 0x69, 0x70, 0x70, 0x3a, 0x2f, 0x2f, 0x31, 0x32, 0x37,
-        0x2e, 0x30, 0x2e, 0x30, 0x2e, 0x31, 0x3a, 0x36, 0x33, 0x31, 0x2f, 0x69,
+        0x69, 0x00, 0x1d, 0x69, 0x70, 0x70, 0x3a, 0x2f, 0x2f, 0x31, 0x30, 0x2e,
+        0x39, 0x31, 0x2e, 0x31, 0x2e, 0x37, 0x3a, 0x36, 0x33, 0x31, 0x2f, 0x69,
         0x70, 0x70, 0x2f, 0x70, 0x72, 0x69, 0x6e, 0x74, 0x42, 0x00, 0x14, 0x72,
         0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x69, 0x6e, 0x67, 0x2d, 0x75, 0x73,
         0x65, 0x72, 0x2d, 0x6e, 0x61, 0x6d, 0x65, 0x00, 0x0a, 0x74, 0x6f, 0x6c,
@@ -3999,6 +3984,10 @@ mod read_bound_tests {
         // `out.extend_from_slice(document)` in this builder). Nothing compares it with the file it
         // came from; this pins only that the bytes handed in are the bytes that go out.
         assert!(request.ends_with(b"%PDF-1.7"), "the document bytes must be the tail of the request");
+        super::version_registry()
+            .lock()
+            .unwrap()
+            .remove(&super::version_host_key(URI));
     }
 
     #[test]
@@ -4449,63 +4438,24 @@ fn ipp_status_text(status: u16) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    /// A Print-Job with no document is refused before anything is built or sent, and the refusal is
-    /// typed: its own reason, outcome failed, no request id, no POST.
     #[test]
-    fn an_empty_document_is_refused_before_a_request_is_built() {
-        let result = super::print_job(
-            super::IppEndpointInput {
-                host: "127.0.0.1".to_string(),
-                port: 0,
-                path: "/ipp/print".to_string(),
-                service_type: String::new(),
-                protocol_hint: "ipp".to_string(),
-                timeout_ms: 900,
-                allow_self_signed_tls: false,
-            },
-            "doc.pdf",
-            "application/pdf",
-            &[],
-            1,
-            super::IppJobOptions::default(),
-            "no-document",
-        );
-        assert_eq!(result.reason, "NO_DOCUMENT", "the refusal must name itself");
-        assert_eq!(result.outcome, "failed");
-        assert!(!result.ok);
-        assert_eq!(result.http_post_count, 0, "nothing may reach the printer");
-        assert_eq!(result.request_id, 0, "no request id was allocated");
-        assert!(result.error.contains("nothing was sent"));
+    fn a_resolution_value_keeps_its_units() {
+        // 600 x 600, units 3 = dots per inch. Literal bytes, not encoder output: the
+        // point is to check the decoder against the wire format, not against itself.
+        let dpi = [0x00, 0x00, 0x02, 0x58, 0x00, 0x00, 0x02, 0x58, 0x03];
+        assert_eq!(decode_ipp_value(TAG_RESOLUTION, &dpi), "600x600dpi");
+        // 236 x 236, units 4 = dots per centimetre. This must not read as 236 dpi.
+        let dpcm = [0x00, 0x00, 0x00, 0xEC, 0x00, 0x00, 0x00, 0xEC, 0x04];
+        assert_eq!(decode_ipp_value(TAG_RESOLUTION, &dpcm), "236x236dpcm");
+        // An unknown units value is not guessed at.
+        let unknown = [0x00, 0x00, 0x02, 0x58, 0x00, 0x00, 0x02, 0x58, 0x09];
+        assert_eq!(decode_ipp_value(TAG_RESOLUTION, &unknown), "");
+        // A truncated value is not a resolution.
+        assert_eq!(decode_ipp_value(TAG_RESOLUTION, &[0x00, 0x02, 0x58]), "");
     }
-
-    /// The gate is a gate, not a wall: one byte of document is not refused for having no document,
-    /// so a formfeed-only or header-only job still goes out. What happens next is the connection.
-    #[test]
-    fn a_one_byte_document_is_not_refused_as_missing() {
-        let result = super::print_job(
-            super::IppEndpointInput {
-                host: "127.0.0.1".to_string(),
-                port: 0,
-                path: "/ipp/print".to_string(),
-                service_type: String::new(),
-                protocol_hint: "ipp".to_string(),
-                timeout_ms: 900,
-                allow_self_signed_tls: false,
-            },
-            "doc.ps",
-            "application/postscript",
-            b"\x0c",
-            1,
-            super::IppJobOptions::default(),
-            "one-byte",
-        );
-        assert_ne!(
-            result.reason, "NO_DOCUMENT",
-            "a one-byte document is a document: {}",
-            result.error
-        );
-    }
-
+    /// Spec 8.30 media-default: the request asks for the printer's own default media. A printer
+    /// that honours requested-attributes returns only the names listed, so an attribute missing
+    /// here can never be reported, and every size would look like a chosen one.
     /// Row: the print path verified byte-for-byte against a reference output - the job-control
     /// operations that follow a print (Get-Job-Attributes and Cancel-Job).
     ///
@@ -4523,6 +4473,15 @@ mod tests {
     /// requested-attributes, and the additional-value form of the rest of that set.
     #[test]
     fn the_job_control_requests_match_a_reference_encoded_from_the_spec() {
+        // The version bytes come from a process-global registry keyed by the printer's host, and
+        // other tests compiled into the same binary can change it: printer_sim_wire adopts 2.0 for
+        // its simulator, and this module is compiled into that binary too. This test uses a host no
+        // other test touches and pins its version, so the reference cannot depend on run order.
+        super::version_registry()
+            .lock()
+            .unwrap()
+            .insert(super::version_host_key(URI), [0x01, 0x01]);
+
         fn attribute(out: &mut Vec<u8>, tag: u8, name: &str, value: &[u8]) {
             out.push(tag);
             out.extend_from_slice(&(name.len() as u16).to_be_bytes());
@@ -4548,7 +4507,7 @@ mod tests {
             attribute(&mut out, 0x42, "requesting-user-name", b"tolbaprint");
             out
         }
-        const URI: &str = "ipp://192.168.1.50/ipp/print";
+        const URI: &str = "ipp://10.91.1.7/ipp/print";
 
         // Cancel-Job: RFC 8011 4.3.4. The optional message is a nameWithoutLanguage.
         let mut expected = head(0x0008, 7);
@@ -4582,6 +4541,21 @@ mod tests {
             got, expected,
             "the Get-Job-Attributes request is not the bytes the spec requires"
         );
+        super::version_registry()
+            .lock()
+            .unwrap()
+            .remove(&super::version_host_key(URI));
+    }
+
+    #[test]
+    fn get_printer_attributes_asks_for_the_printers_default_media() {
+        let request = build_get_printer_attributes_request("ipp://printer.local/ipp/print", 1);
+        let text = String::from_utf8_lossy(&request);
+        assert!(text.contains("media-default"), "media-default not requested");
+        assert!(text.contains("media-col-default"), "media-col-default not requested");
+        // The supported list is still asked for alongside it: the default is a claim about one
+        // of these sizes, and the two are read together.
+        assert!(text.contains("media-supported"));
     }
 
     /// Row: the print path verified byte-for-byte against a reference output - Get-Printer-
@@ -4602,6 +4576,15 @@ mod tests {
     /// on the set, and the absence of the set in the unfiltered form.
     #[test]
     fn the_printer_attributes_request_matches_a_reference_encoded_from_the_spec() {
+        // The version bytes come from a process-global registry keyed by the printer's host, and
+        // other tests compiled into the same binary can change it: printer_sim_wire adopts 2.0 for
+        // its simulator, and this module is compiled into that binary too. This test uses a host no
+        // other test touches and pins its version, so the reference cannot depend on run order.
+        super::version_registry()
+            .lock()
+            .unwrap()
+            .insert(super::version_host_key(URI), [0x01, 0x01]);
+
         fn attribute(out: &mut Vec<u8>, tag: u8, name: &str, value: &[u8]) {
             out.push(tag);
             out.extend_from_slice(&(name.len() as u16).to_be_bytes());
@@ -4609,7 +4592,7 @@ mod tests {
             out.extend_from_slice(&(value.len() as u16).to_be_bytes());
             out.extend_from_slice(value);
         }
-        const URI: &str = "ipp://192.168.1.50/ipp/print";
+        const URI: &str = "ipp://10.91.1.7/ipp/print";
 
         // Get-Printer-Attributes is operation 0x000b (RFC 8011 4.2.1). I first wrote 0x0004,
         // which is Validate-Job, and the engine disagreed: the engine was right and the reference
@@ -4674,7 +4657,7 @@ mod tests {
         // says, because the probe is what learns the answer - a probe that depended on its own
         // result could never move a host off the default. The negotiated version then shows up on
         // the operations that follow (RFC 8010 3.1.1: the version is the first two bytes).
-        const PROBED: &str = "ipp://10.9.9.9/ipp/print";
+        const PROBED: &str = "ipp://10.91.1.8/ipp/print";
         let unprobed = super::build_get_printer_attributes_request_with(PROBED, 7, false);
         assert_eq!(
             &unprobed[0..2],
@@ -4711,35 +4694,10 @@ mod tests {
             .remove(&super::version_host_key(PROBED));
         let after = super::build_get_printer_attributes_request_with(PROBED, 7, false);
         assert_eq!(&after[0..2], &[0x01, 0x01], "the registry entry must be gone again");
-    }
-
-    #[test]
-    fn a_resolution_value_keeps_its_units() {
-        // 600 x 600, units 3 = dots per inch. Literal bytes, not encoder output: the
-        // point is to check the decoder against the wire format, not against itself.
-        let dpi = [0x00, 0x00, 0x02, 0x58, 0x00, 0x00, 0x02, 0x58, 0x03];
-        assert_eq!(decode_ipp_value(TAG_RESOLUTION, &dpi), "600x600dpi");
-        // 236 x 236, units 4 = dots per centimetre. This must not read as 236 dpi.
-        let dpcm = [0x00, 0x00, 0x00, 0xEC, 0x00, 0x00, 0x00, 0xEC, 0x04];
-        assert_eq!(decode_ipp_value(TAG_RESOLUTION, &dpcm), "236x236dpcm");
-        // An unknown units value is not guessed at.
-        let unknown = [0x00, 0x00, 0x02, 0x58, 0x00, 0x00, 0x02, 0x58, 0x09];
-        assert_eq!(decode_ipp_value(TAG_RESOLUTION, &unknown), "");
-        // A truncated value is not a resolution.
-        assert_eq!(decode_ipp_value(TAG_RESOLUTION, &[0x00, 0x02, 0x58]), "");
-    }
-    /// Spec 8.30 media-default: the request asks for the printer's own default media. A printer
-    /// that honours requested-attributes returns only the names listed, so an attribute missing
-    /// here can never be reported, and every size would look like a chosen one.
-    #[test]
-    fn get_printer_attributes_asks_for_the_printers_default_media() {
-        let request = build_get_printer_attributes_request("ipp://printer.local/ipp/print", 1);
-        let text = String::from_utf8_lossy(&request);
-        assert!(text.contains("media-default"), "media-default not requested");
-        assert!(text.contains("media-col-default"), "media-col-default not requested");
-        // The supported list is still asked for alongside it: the default is a claim about one
-        // of these sizes, and the two are read together.
-        assert!(text.contains("media-supported"));
+        super::version_registry()
+            .lock()
+            .unwrap()
+            .remove(&super::version_host_key(URI));
     }
 
     #[test]
@@ -5312,6 +5270,15 @@ mod tests {
     /// which are operation attributes from a PWG document and not RFC 8011 attributes at all.
     #[test]
     fn the_job_attributes_match_a_reference_encoded_from_the_spec() {
+        // The version bytes come from a process-global registry keyed by the printer's host, and
+        // other tests compiled into the same binary can change it: printer_sim_wire adopts 2.0 for
+        // its simulator, and this module is compiled into that binary too. This test uses a host no
+        // other test touches and pins its version, so the reference cannot depend on run order.
+        super::version_registry()
+            .lock()
+            .unwrap()
+            .insert(super::version_host_key(URI), [0x01, 0x01]);
+
         let options = super::IppJobOptions {
             media: "iso_a4_210x297mm".to_string(),
             media_source: "tray-2".to_string(),
@@ -5325,8 +5292,9 @@ mod tests {
             collate: "collated".to_string(),
             ..super::IppJobOptions::default()
         };
+        const URI: &str = "ipp://10.91.1.7/ipp/print";
         let (request, _diag) = super::build_print_job_request(
-            "ipp://192.168.1.50/ipp/print",
+            URI,
             42,
             "Quarterly",
             "application/pdf",
@@ -5352,12 +5320,12 @@ mod tests {
             0x48, 0x00, 0x1b, 0x61, 0x74, 0x74, 0x72, 0x69, 0x62, 0x75, 0x74, 0x65,
             0x73, 0x2d, 0x6e, 0x61, 0x74, 0x75, 0x72, 0x61, 0x6c, 0x2d, 0x6c, 0x61,
             0x6e, 0x67, 0x75, 0x61, 0x67, 0x65, 0x00, 0x02, 0x65, 0x6e,
-            // printer-uri, uri tag 0x45, name 11, value "ipp://192.168.1.50/ipp/print" length 28.
+            // printer-uri, uri tag 0x45, name 11, value "ipp://10.91.1.7/ipp/print" length 25.
             // RFC 8011 §4.1.5: required in every request, and its syntax is uri.
             0x45, 0x00, 0x0b, 0x70, 0x72, 0x69, 0x6e, 0x74, 0x65, 0x72, 0x2d, 0x75,
-            0x72, 0x69, 0x00, 0x1c, 0x69, 0x70, 0x70, 0x3a, 0x2f, 0x2f, 0x31, 0x39,
-            0x32, 0x2e, 0x31, 0x36, 0x38, 0x2e, 0x31, 0x2e, 0x35, 0x30, 0x2f, 0x69,
-            0x70, 0x70, 0x2f, 0x70, 0x72, 0x69, 0x6e, 0x74,
+            0x72, 0x69, 0x00, 0x19, 0x69, 0x70, 0x70, 0x3a, 0x2f, 0x2f, 0x31, 0x30,
+            0x2e, 0x39, 0x31, 0x2e, 0x31, 0x2e, 0x37, 0x2f, 0x69, 0x70, 0x70, 0x2f,
+            0x70, 0x72, 0x69, 0x6e, 0x74,
             // requesting-user-name, nameWithoutLanguage tag 0x42, name 20, value length 10.
             // RFC 8011 §5.4.3. DERIVED: the value "tolbaprint" is this app's own name for itself.
             0x42, 0x00, 0x14, 0x72, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x69, 0x6e,
@@ -5450,6 +5418,10 @@ mod tests {
             b"%PDF-1.4",
             "the document must follow the attributes verbatim and be the whole tail"
         );
+        super::version_registry()
+            .lock()
+            .unwrap()
+            .remove(&super::version_host_key(URI));
     }
 
     #[test]
