@@ -475,6 +475,31 @@ impl IppCapabilityExtractor {
                 CapabilitySource::Ipp,
                 0.85,
             );
+            // §38.24: the two flags follow a dated claim rather than the union of whatever any
+            // source ever said, and the claim is written only here - inside the branch that runs
+            // when the device actually reported a finishing list. A printer that said nothing
+            // records no claim, so a stale true cannot be revived by merging, and a printer that
+            // listed its finishings and did not list staple has said no rather than nothing.
+            let staples = capabilities
+                .finishing_options
+                .contains(&FinishingOption::Staple);
+            let punches = capabilities
+                .finishing_options
+                .contains(&FinishingOption::Punch);
+            capabilities.stapling_supported = staples;
+            capabilities.punching_supported = punches;
+            capabilities.record_attribute(
+                attribute::STAPLING,
+                serde_json::json!(staples),
+                CapabilitySource::Ipp,
+                0.85,
+            );
+            capabilities.record_attribute(
+                attribute::PUNCHING,
+                serde_json::json!(punches),
+                CapabilitySource::Ipp,
+                0.85,
+            );
         }
 
         // Parse input trays
@@ -2945,5 +2970,42 @@ mod marker_supplies_tests {
         assert!(stored_marker_supplies("{}").is_none());
         assert!(stored_marker_supplies("not json").is_none());
         assert!(stored_marker_supplies(r#"{"ippMarkerSupplies":[{"level":50}]}"#).is_none());
+    }
+    /// §38.24: the stapling and punching flags must be backed by a claim that says where the value
+    /// came from, and the claim must exist only when the printer actually reported a finishing list.
+    /// Before this, the two fields were the OR of whatever any source had ever said: a device that
+    /// stopped reporting its finishings kept its old true, and nothing recorded when it was learned.
+    #[test]
+    fn ipp_finishing_claims_back_the_stapling_and_punching_flags() {
+        let staple = extract(vec![("finishings-supported", 0x23, "4")]).capabilities;
+        assert!(staple.stapling_supported, "the printer listed staple");
+        assert_eq!(
+            staple.attribute_claim(attribute::STAPLING).map(|c| c.value.clone()),
+            Some(serde_json::Value::Bool(true)),
+            "staple was reported, so the claim says so"
+        );
+        assert!(!staple.punching_supported);
+        assert_eq!(
+            staple.attribute_claim(attribute::PUNCHING).map(|c| c.value.clone()),
+            Some(serde_json::Value::Bool(false)),
+            "a printer that listed its finishings and not punch has said no, not nothing"
+        );
+
+        let punch = extract(vec![("finishings-supported", 0x23, "5")]).capabilities;
+        assert!(punch.punching_supported);
+        assert!(!punch.stapling_supported);
+        assert_eq!(
+            punch.attribute_claim(attribute::STAPLING).map(|c| c.value.clone()),
+            Some(serde_json::Value::Bool(false))
+        );
+
+        let silent = extract(vec![("printer-name", 0x42, "Quiet")]).capabilities;
+        assert!(!silent.stapling_supported);
+        assert!(!silent.punching_supported);
+        assert!(
+            silent.attribute_claim(attribute::STAPLING).is_none(),
+            "a printer that reported no finishings has said neither, so there is no claim"
+        );
+        assert!(silent.attribute_claim(attribute::PUNCHING).is_none());
     }
 }
