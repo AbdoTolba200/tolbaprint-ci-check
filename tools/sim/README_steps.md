@@ -62,3 +62,13 @@ report will say the app did nothing when it said exactly why.
 **A swipe never crosses the keyboard.** A gesture over the on-screen keyboard types into the focused
 field: run 70's page swipes wrote ten words into the Protocol box. Call `hide_keyboard` first;
 `_page_swipe` and `_scroll_content` already do.
+
+**A search that moves one way cannot say "absent".** The app scrolls the page itself: the moment a
+probe answers, `manual_add_printer_screen.dart` calls `Scrollable.ensureVisible` on the verdict card,
+which is drawn below the form's buttons, so Save printer leaves the screen at the TOP. printer-sim
+run 104 asked for Save printer, dragged toward the end of the list eight times - walking further
+from a control that was above the fold - and reported a button the app draws as missing. A tool that
+cannot express "above the viewport" will always call the control absent. Every scroll search looks
+both ways now (`tap_scrolling` runs a second pass with `_scroll_content_back`), and a not-found
+message names both directions and the dump file. Keep it that way: the next person to read "control
+not found" will believe it.

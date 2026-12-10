@@ -167,7 +167,14 @@ data class LanSweep(
     /** The engine's own detail for a refusal (for NO_USABLE_INTERFACE: why there was no range). */
     val refusalDetail: String = "",
     /** What the sweep covered. Null only when no sweep ran. */
-    val coverage: SweepCoverage? = null
+    val coverage: SweepCoverage? = null,
+    /**
+     * Every range this sweep covered, one per network the phone is on plus a range the user saved.
+     * [coverage] is the first of these, kept so a reader that shows one range keeps working. A screen
+     * that says what was searched must read this list: two networks searched and one named is a lie
+     * about where the app looked.
+     */
+    val coverages: List<SweepCoverage> = emptyList()
 )
 
 /**
@@ -551,51 +558,74 @@ object PrinterNetworkTools {
                 refusalDetail = choice.noRangeReason
             )
         }
-        android.util.Log.d(
-            "PrinterNetworkTools",
-            "Starting LAN sweep: ${range.prefix}.${range.startHost}-${range.endHost} source=${range.source}" +
-                " interface=${range.interfaceName} notA24=${range.interfacePrefixIsNotA24}" +
-                " kind=$networkKind confirmed=$networkConfirmed noticeAcknowledged=$noticeAcknowledged"
-        )
-        val coverage = SweepCoverage(
-            prefix = range.prefix,
-            startHost = range.startHost,
-            endHost = range.endHost,
-            source = range.source,
-            interfaceName = range.interfaceName,
-            interfaceAddress = range.interfaceAddress,
-            interfacePrefixLength = range.interfacePrefixLength,
-            interfaceNetwork = range.interfaceNetwork,
-            narrowed = range.interfacePrefixIsNotA24
-        )
-        val sweep = RustNetBridge.startDiscovery(
-            subnet = range.prefix,
-            startHost = range.startHost,
-            endHost = range.endHost,
-            timeoutMs = settings.timeoutMs,
-            profile = "balanced",
-            networkKind = networkKind,
-            networkConfirmed = networkConfirmed,
-            noticeAcknowledged = noticeAcknowledged
-        )
-
-        if (!sweep.ok) {
-            val code = sweep.refusalCode.ifBlank { "NO_SESSION" }
-            android.util.Log.w("PrinterNetworkTools", "LAN sweep refused by the engine: $code")
-            return@coroutineScope LanSweep(devices = emptyList(), refused = true, refusalCode = code)
-        }
-        if (sweep.truncated) {
-            // Spec 42.4/H9: the sweep stopped at its deadline. The caller must be able to say so
-            // instead of reporting an empty network.
-            android.util.Log.w(
-                "PrinterNetworkTools",
-                "LAN sweep truncated: ${sweep.hostsNotReached} of ${sweep.hostsInRange} host(s) not reached"
+        // Every range the engine listed is one network the phone is on, and they are swept together:
+        // a phone with a VPN up is on two networks and a printer may be on either. They are independent
+        // engine calls, so they run side by side rather than one after another - N ranges cost the
+        // slowest range, not the sum of them, and the engine's own per-profile pacing is unchanged.
+        val ranges = choice.ranges.ifEmpty { listOfNotNull(range) }
+        val coverages = ranges.map { r ->
+            SweepCoverage(
+                prefix = r.prefix,
+                startHost = r.startHost,
+                endHost = r.endHost,
+                source = r.source,
+                interfaceName = r.interfaceName,
+                interfaceAddress = r.interfaceAddress,
+                interfacePrefixLength = r.interfacePrefixLength,
+                interfaceNetwork = r.interfaceNetwork,
+                narrowed = r.interfacePrefixIsNotA24
             )
         }
-        val reachable = sweep.hosts.filter { it.reachable }
         android.util.Log.d(
             "PrinterNetworkTools",
-            "LAN sweep: ${reachable.size} reachable host(s) of ${sweep.hostsDiscovered} answered"
+            "Starting LAN sweep over ${ranges.size} range(s): " +
+                ranges.joinToString(" ") { "${it.prefix}.${it.startHost}-${it.endHost}/${it.source}" } +
+                " kind=$networkKind confirmed=$networkConfirmed noticeAcknowledged=$noticeAcknowledged"
+        )
+        val sweeps = ranges.map { r ->
+            async(Dispatchers.IO) {
+                RustNetBridge.startDiscovery(
+                    subnet = r.prefix,
+                    startHost = r.startHost,
+                    endHost = r.endHost,
+                    timeoutMs = settings.timeoutMs,
+                    profile = "balanced",
+                    networkKind = networkKind,
+                    networkConfirmed = networkConfirmed,
+                    noticeAcknowledged = noticeAcknowledged
+                )
+            }
+        }.awaitAll()
+
+        val ran = sweeps.filter { it.ok }
+        if (ran.isEmpty()) {
+            // Nothing ran: one refusal for the whole sweep, with the first code the engine gave.
+            val code = sweeps.firstOrNull()?.refusalCode?.ifBlank { "NO_SESSION" } ?: "NO_SESSION"
+            android.util.Log.w("PrinterNetworkTools", "LAN sweep refused by the engine: $code")
+            return@coroutineScope LanSweep(
+                devices = emptyList(),
+                refused = true,
+                refusalCode = code,
+                coverages = coverages
+            )
+        }
+        val hosts = ran.flatMap { it.hosts }
+        val truncated = ran.any { it.truncated }
+        val hostsInRange = ran.sumOf { it.hostsInRange }
+        val hostsNotReached = ran.sumOf { it.hostsNotReached }
+        val hostsDiscovered = ran.sumOf { it.hostsDiscovered }
+        if (truncated) {
+            // Spec 42.4/H9: a sweep stopped at its deadline. The caller must be able to say so
+            // instead of reporting an empty network. The counts are the whole sweep's, not one range's.
+            android.util.Log.w(
+                "PrinterNetworkTools",
+                "LAN sweep truncated: $hostsNotReached of $hostsInRange host(s) not reached"
+            )
+        }
+        val reachable = hosts.filter { it.reachable }
+        android.util.Log.d(
+            "PrinterNetworkTools",
+            "LAN sweep: ${reachable.size} reachable host(s) of $hostsDiscovered answered"
         )
         // Bounds Kotlin's own probing work; the sweep's pacing is the engine's (ScanLimits per profile).
         // Spec 42.4 / D6: ONE SSDP search for this scan, not one per host. The engine owns the
@@ -656,10 +686,11 @@ object PrinterNetworkTools {
             devices = byIp.values
                 .map { it.copy(deviceKind = classifyDeviceKind(it), serviceSummary = classifyServiceSummary(it)) }
                 .sortedBy { it.ip } + listOfNotNull(ssdpNotice),
-            truncated = sweep.truncated,
-            hostsInRange = sweep.hostsInRange,
-            hostsNotReached = sweep.hostsNotReached,
-            coverage = coverage
+            truncated = truncated,
+            hostsInRange = hostsInRange,
+            hostsNotReached = hostsNotReached,
+            coverage = coverages.firstOrNull(),
+            coverages = coverages
         )
     }
 

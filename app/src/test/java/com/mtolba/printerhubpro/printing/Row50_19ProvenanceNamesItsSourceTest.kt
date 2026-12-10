@@ -11,9 +11,10 @@ import org.junit.Test
  * known and its verification time".
  *
  * The host used to answer that with two words chosen by whether a sync time was recorded: a live query, or
- * saved. That was enough while the only live read was an IPP attribute query. A PPD fetched from the device
- * is a live read of a different source, and under the old rule both came out as the same word, so the label
- * stopped saying where a value came from. The capability JSON records which sources contributed
+ * saved. That says when a value arrived, not where it came from, and it never separated the two live
+ * sources: an IPP attribute query and a PPD fetched from the device have both been in the production path
+ * for as long as the rule has existed, and under it both came out as the same word, so the label never said
+ * which of them a value came from. The capability JSON records which sources contributed
  * (sourceProtocols, from the Rust provenance model, where PPD and IPP are separate sources with separate
  * authority), so the label names them.
  *

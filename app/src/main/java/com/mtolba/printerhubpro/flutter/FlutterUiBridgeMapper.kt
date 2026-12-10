@@ -262,11 +262,25 @@ object FlutterUiBridgeMapper {
             "reason" to "unknown",
             "reasonFamily" to coverageReasonFamily("unknown")
         )
+        // Every range this sweep covered. One is the ordinary case; more than one is a phone on more
+        // than one network, and a screen that names only the first would be wrong about where the app
+        // looked. The joined string is what an older reader shows, and it is true: those are the
+        // ranges that were searched, in the order the engine listed them.
+        val coverages = sweep.coverages.ifEmpty { listOfNotNull(sweep.coverage) }
+        val sweptText = if (coverages.size > 1) {
+            coverages.joinToString(" · ") { "${it.prefix}.${it.startHost}-${it.endHost}" }
+        } else {
+            "${coverage.prefix}.${coverage.startHost}-${coverage.endHost}"
+        }
         val payload = linkedMapOf<String, Any?>(
-            "kind" to if (coverage.narrowed) "partial" else "full",
+            // Partial means the sweep did not cover the network it set out to cover: a narrowed
+            // interface, or (through the separate `truncated` key) a deadline that cut it short.
+            // Two networks swept completely are two full sweeps, not one partial one - the count is
+            // carried by `ranges`, not by this word.
+            "kind" to if (coverages.any { it.narrowed }) "partial" else "full",
             // The range actually swept: .0 and .255 are never probed, so a /24 CIDR string would claim
-            // two addresses that were not attempted.
-            "sweptPrefix" to "${coverage.prefix}.${coverage.startHost}-${coverage.endHost}",
+            // two addresses that were not attempted. With several ranges, all of them, joined.
+            "sweptPrefix" to sweptText,
             // Addresses actually probed. A sweep the deadline cut short probed fewer than its range.
             "sweptHosts" to if (sweep.truncated && sweep.hostsInRange > 0) {
                 (sweep.hostsInRange - sweep.hostsNotReached).coerceAtLeast(0)
@@ -275,7 +289,18 @@ object FlutterUiBridgeMapper {
             },
             // Orthogonal to kind: a truncated sweep is a partial result by another route.
             "truncated" to sweep.truncated,
-            "source" to coverage.source
+            "source" to coverage.source,
+            // One entry per range, so a screen can name each network separately instead of reading a
+            // joined string. Empty never happens here: `coverage` is one of them.
+            "ranges" to coverages.map { c ->
+                linkedMapOf<String, Any?>(
+                    "sweptPrefix" to "${c.prefix}.${c.startHost}-${c.endHost}",
+                    "source" to c.source,
+                    "narrowed" to c.narrowed,
+                    "interfaceName" to c.interfaceName,
+                    "interfaceNetwork" to c.interfaceNetwork
+                )
+            }
         )
         if (coverage.narrowed) {
             // The engine's own words: the interface's network, address and mask together. Kotlin

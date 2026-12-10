@@ -2575,6 +2575,12 @@ object RustNetBridge {
      */
     data class SubnetChoice(
         val range: SubnetRange?,
+        /**
+         * Every range this sweep should cover, the first one included in [range] as well so a caller
+         * that reads one range keeps working. One entry per network the phone is on, plus a range the
+         * user saved. Empty only when [range] is null.
+         */
+        val ranges: List<SubnetRange> = emptyList(),
         val noRangeReason: String = "",
         val noRangeInterface: String = "",
         val engineUnavailable: Boolean = false,
@@ -2662,33 +2668,52 @@ object RustNetBridge {
             // The request itself could not be read (BAD_INTERFACE_JSON, HOST_OUT_OF_RANGE).
             return SubnetChoice(range = null, failure = json.optString("code", "ENGINE_REFUSED"))
         }
+        // Every range the engine listed, in the order it listed them. An engine that predates
+        // `ranges` answers with `range` alone, and that one range is the whole list.
+        val listed = json.optJSONArray("ranges")
+        val ranges = if (listed != null) {
+            (0 until listed.length()).mapNotNull { index ->
+                listed.optJSONObject(index)?.let(::parseSubnetRange)
+            }
+        } else {
+            emptyList()
+        }
         val rangeJson = json.optJSONObject("range")
-            ?: return SubnetChoice(
+        if (rangeJson == null && ranges.isEmpty()) {
+            return SubnetChoice(
                 range = null,
                 noRangeReason = json.optString("reason", "noActiveInterfaceNamed"),
                 noRangeInterface = if (json.isNull("interface")) "" else json.optString("interface", "")
             )
-        val prefix = rangeJson.optString("prefix", "")
-        if (prefix.isBlank()) {
+        }
+        val single = rangeJson?.let(::parseSubnetRange)
+        val all = if (ranges.isNotEmpty()) ranges else listOfNotNull(single)
+        val first = all.firstOrNull() ?: single
+        if (first == null || first.prefix.isBlank()) {
             return SubnetChoice(range = null, failure = "EMPTY_PREFIX")
         }
+        return SubnetChoice(range = first, ranges = all)
+    }
+
+    /** One range as the engine sent it, or null when it names no prefix. */
+    private fun parseSubnetRange(rangeJson: org.json.JSONObject): SubnetRange? {
+        val prefix = rangeJson.optString("prefix", "")
+        if (prefix.isBlank()) return null
         val iface = rangeJson.optJSONObject("interface")
-        return SubnetChoice(
-            range = SubnetRange(
-                prefix = prefix,
-                startHost = rangeJson.optInt("startHost", 0),
-                endHost = rangeJson.optInt("endHost", 0),
-                source = rangeJson.optString("source", ""),
-                interfacePrefixIsNotA24 = rangeJson.optBoolean("interfacePrefixIsNotA24", false),
-                interfaceName = iface?.optString("name", "").orEmpty(),
-                interfaceAddress = iface?.optString("address", "").orEmpty(),
-                interfacePrefixLength = iface?.optInt("prefixLen", 0) ?: 0,
-                interfaceNetwork = if (rangeJson.isNull("interfaceNetwork")) {
-                    ""
-                } else {
-                    rangeJson.optString("interfaceNetwork", "")
-                }
-            )
+        return SubnetRange(
+            prefix = prefix,
+            startHost = rangeJson.optInt("startHost", 0),
+            endHost = rangeJson.optInt("endHost", 0),
+            source = rangeJson.optString("source", ""),
+            interfacePrefixIsNotA24 = rangeJson.optBoolean("interfacePrefixIsNotA24", false),
+            interfaceName = iface?.optString("name", "").orEmpty(),
+            interfaceAddress = iface?.optString("address", "").orEmpty(),
+            interfacePrefixLength = iface?.optInt("prefixLen", 0) ?: 0,
+            interfaceNetwork = if (rangeJson.isNull("interfaceNetwork")) {
+                ""
+            } else {
+                rangeJson.optString("interfaceNetwork", "")
+            }
         )
     }
 

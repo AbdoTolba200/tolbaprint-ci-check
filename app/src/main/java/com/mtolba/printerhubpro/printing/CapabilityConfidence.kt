@@ -133,11 +133,13 @@ object CapabilityConfidence {
     const val SOURCE_SAVED = "محفوظ"
 
     /**
-     * 50.19: the source rule above answered "live query" or "saved". That was enough while the only live
-     * read was an IPP attribute query. A PPD fetched from the device is a live read of a different source,
-     * and under the old rule both came out as the same word - two genuinely different sources rendered
-     * identically, which is exactly what "every phrase is traceable to an attribute whose source is known"
-     * forbids. The snapshot records which sources contributed, so the label names them: "live query (PPD)".
+     * 50.19: the source rule above answered "live query" or "saved", which says when a value arrived, not
+     * where it came from. It never separated the two live sources: an IPP attribute query and a PPD fetched
+     * from the device have both been in the production path for as long as the rule has existed, and under
+     * it both came out as the same word. Two genuinely different sources rendered identically is exactly
+     * what "every phrase is traceable to an attribute whose source is known" forbids, and that collapse is
+     * a gap the rule always had rather than one a later change opened. The snapshot records which sources
+     * contributed, so the label names them: "live query (PPD)".
      *
      * A row with nothing recorded keeps the old word, which is still true as far as it goes.
      */
