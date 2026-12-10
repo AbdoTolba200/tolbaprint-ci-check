@@ -26,76 +26,12 @@ pub mod snmp;
 pub mod duplicate_suppression;
 
 use support::{
-    http_ipp_ok, ipp_endpoint, print_job, print_job_success_body, spawn_fake_http_server,
-    HttpBehavior, IppJobOptions,
+    http_ipp_ok, ipp_endpoint, job_attributes, print_job, print_job_success_body,
+    spawn_fake_http_server, Attr, HttpBehavior, IppJobOptions, TAG_ENUM, TAG_KEYWORD,
 };
 
 const TRACE: &str = "finishings-wire";
 const DOC: &[u8] = b"%PDF-1.7 finishings-wire";
-
-const TAG_END_OF_ATTRIBUTES: u8 = 0x03;
-const TAG_JOB_ATTRIBUTES: u8 = 0x02;
-const TAG_ENUM: u8 = 0x23;
-const TAG_KEYWORD: u8 = 0x44; // RFC 8011 4.1.4 keyword
-
-#[derive(Debug)]
-struct Attr {
-    tag: u8,
-    name: String,
-    value: Vec<u8>,
-}
-
-impl Attr {
-    fn enum_value(&self) -> i32 {
-        i32::from_be_bytes([self.value[0], self.value[1], self.value[2], self.value[3]])
-    }
-    fn text(&self) -> String {
-        String::from_utf8_lossy(&self.value).to_string()
-    }
-}
-
-/// Walks a real engine-built Print-Job body and returns its JOB attributes, in wire order.
-/// A 1setOf value whose name is empty belongs to the attribute before it, which is why the name
-/// is kept verbatim instead of being invented here.
-fn job_attributes(body: &[u8]) -> Vec<Attr> {
-    assert_eq!(
-        &body[0..2],
-        &[0x01, 0x01],
-        "the engine writes IPP 1.1 (IPP_VERSION_MAJOR/MINOR)"
-    );
-    assert_eq!(
-        u16::from_be_bytes([body[2], body[3]]),
-        0x0002,
-        "Print-Job is operation 0x0002"
-    );
-    let mut index = 8usize; // version(2) + operation(2) + request-id(4)
-    let mut out = Vec::new();
-    let mut in_job_attributes = false;
-    loop {
-        let tag = body[index];
-        if tag == TAG_END_OF_ATTRIBUTES {
-            break;
-        }
-        if tag == 0x01 || tag == TAG_JOB_ATTRIBUTES {
-            in_job_attributes = tag == TAG_JOB_ATTRIBUTES;
-            index += 1;
-            continue;
-        }
-        let name_len = u16::from_be_bytes([body[index + 1], body[index + 2]]) as usize;
-        let name_start = index + 3;
-        let name = String::from_utf8_lossy(&body[name_start..name_start + name_len]).to_string();
-        let value_len_pos = name_start + name_len;
-        let value_len =
-            u16::from_be_bytes([body[value_len_pos], body[value_len_pos + 1]]) as usize;
-        let value_start = value_len_pos + 2;
-        let value = body[value_start..value_start + value_len].to_vec();
-        if in_job_attributes {
-            out.push(Attr { tag, name, value });
-        }
-        index = value_start + value_len;
-    }
-    out
-}
 
 fn print_with(options: IppJobOptions, copies: i32) -> (support::engine_ipp::IppOperationResult, Vec<Attr>) {
     let body = print_job_success_body(7, 42, 9);

@@ -638,6 +638,75 @@ fn header_size(line: &[u8]) -> usize {
 }
 
 // ---------------------------------------------------------------------------
+// Print-Job request body walker
+// ---------------------------------------------------------------------------
+
+/// A named attribute exactly as the engine wrote it into a request body.
+#[derive(Debug)]
+pub struct Attr {
+    pub tag: u8,
+    pub name: String,
+    pub value: Vec<u8>,
+}
+
+impl Attr {
+    pub fn enum_value(&self) -> i32 {
+        i32::from_be_bytes([self.value[0], self.value[1], self.value[2], self.value[3]])
+    }
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.value).to_string()
+    }
+}
+
+/// Walks a real engine-built Print-Job body and returns its JOB attributes, in wire order.
+/// A 1setOf value whose name is empty belongs to the attribute before it, which is why the name
+/// is kept verbatim instead of being invented here.
+///
+/// Shared by every test that has to prove what went out on the wire rather than what the engine
+/// meant to send: the finishing tests and the job-options seam test read the same bytes the same
+/// way, so neither can drift into a byte scan that would pass on bytes which are not the attribute
+/// it claims to find.
+pub fn job_attributes(body: &[u8]) -> Vec<Attr> {
+    assert_eq!(
+        &body[0..2],
+        &[0x01, 0x01],
+        "the engine writes IPP 1.1 (IPP_VERSION_MAJOR/MINOR)"
+    );
+    assert_eq!(
+        u16::from_be_bytes([body[2], body[3]]),
+        0x0002,
+        "Print-Job is operation 0x0002"
+    );
+    let mut index = 8usize; // version(2) + operation(2) + request-id(4)
+    let mut out = Vec::new();
+    let mut in_job_attributes = false;
+    loop {
+        let tag = body[index];
+        if tag == TAG_END_OF_ATTRIBUTES {
+            break;
+        }
+        if tag == GROUP_OPERATION_ATTRIBUTES || tag == GROUP_JOB_ATTRIBUTES {
+            in_job_attributes = tag == GROUP_JOB_ATTRIBUTES;
+            index += 1;
+            continue;
+        }
+        let name_len = u16::from_be_bytes([body[index + 1], body[index + 2]]) as usize;
+        let name_start = index + 3;
+        let name = String::from_utf8_lossy(&body[name_start..name_start + name_len]).to_string();
+        let value_len_pos = name_start + name_len;
+        let value_len =
+            u16::from_be_bytes([body[value_len_pos], body[value_len_pos + 1]]) as usize;
+        let value_start = value_len_pos + 2;
+        let value = body[value_start..value_start + value_len].to_vec();
+        if in_job_attributes {
+            out.push(Attr { tag, name, value });
+        }
+        index = value_start + value_len;
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
 // Misc helpers
 // ---------------------------------------------------------------------------
 
