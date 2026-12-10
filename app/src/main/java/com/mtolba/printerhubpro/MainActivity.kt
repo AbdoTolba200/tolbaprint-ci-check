@@ -286,6 +286,25 @@ fun String.toArabicPageRange(): String {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+/**
+ * 11.8: what the person is told about a submission. A job the app refused itself is said as a refusal,
+ * because "فشل: ..." tells them the printer went wrong when nothing was ever sent.
+ *
+ * The refusal sentence carries no reason, and that is deliberate. The message on a refusal is a bare key
+ * (SCALING_UNSUPPORTED, DOCUMENT_UNREADABLE, ...), worded by the screen that owns the word table, and this
+ * toast is the one surface with no table behind it. Joining a prefix to that message would put the key in
+ * front of the person, which is the defect these rows are about. A real failure keeps its own sentence and
+ * its own message, because a failure's message is still a sentence.
+ */
+internal fun submissionToastText(result: Result<*>, sent: String, refused: String): String {
+    val error = result.exceptionOrNull()
+    return when {
+        result.isSuccess -> sent
+        error.isAppRefusal() -> refused
+        else -> "فشل: ${error?.message}"
+    }
+}
+
 class MainActivity : ComponentActivity() {
     private lateinit var repo: PrinterRepository
     private val incomingUrisFlow = MutableStateFlow<List<Uri>>(emptyList())

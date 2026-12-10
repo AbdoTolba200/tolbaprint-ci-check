@@ -7,6 +7,7 @@ import 'package:tolbaprint_flutter_ui/src/models/app_models.dart';
 import 'package:tolbaprint_flutter_ui/src/models/setup_validation.dart';
 import 'package:tolbaprint_flutter_ui/src/navigation/app_destinations.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/print_setup_screen.dart';
+import 'package:tolbaprint_flutter_ui/src/models/refusal_vocabulary.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/premium_widgets.dart';
 
 /// Row 7.3, the breadth half: the host validator answers for copies, pages per
@@ -204,7 +205,15 @@ void main() {
     expect(tester.takeException(), isNull);
     // Said before the tap, not only after a refusal.
     expect(find.byKey(const ValueKey('setup-validation-local-blocked')), findsOneWidget);
-    expect(find.textContaining('paperSize: A5'), findsWidgets);
+    // The screen words the local block from the same table the host's refusals use: the setting is
+    // named in words, not by its machine name, and the value travels as a value. Asserting the
+    // joined `paperSize: A5` proved the old concatenation, which is gone.
+    expect(
+        find.textContaining(refusalText('en', kSetupValueNotOfferedKey,
+            params: const {'field': 'paperSize', 'value': 'A5'})),
+        findsWidgets);
+    expect(find.textContaining('paper size'), findsWidgets);
+    expect(find.textContaining('paperSize: A5'), findsNothing);
     await tapConfirm(tester);
     expect(sections, isEmpty);
     await finish(tester);

@@ -5,6 +5,7 @@ import 'package:tolbaprint_flutter_ui/l10n/app_localizations.dart';
 import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
 import 'package:tolbaprint_flutter_ui/src/navigation/app_destinations.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/print_setup_screen.dart';
+import 'package:tolbaprint_flutter_ui/src/models/refusal_vocabulary.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/premium_widgets.dart';
 
 /// Print-flow cluster acceptance tests (S4): the memoized setup future (no
@@ -240,13 +241,26 @@ void main() {
   });
 
   testWidgets('Row7_3AViolationBlocksTheSendAndNamesTheField', (tester) async {
+    // The host sends a key and the values its sentence needs, never a sentence of its own
+    // (refusal_vocabulary.dart). This test used to assert the joined form `copies: max is 99`,
+    // which is the defect the wording change removed: it proved the concatenation rather than the
+    // row's claim. What the row claims is that a refusal names the setting and that the words are
+    // the app's, so that is what is asserted here.
     await pumpSetup(tester, () => verdict(ok: false, violations: [
-          {'field': 'copies', 'reason': 'max is 99'}
+          {'field': 'copies', 'reason': 'COPIES_ABOVE_MAX', 'params': {'max': '99'}}
         ]));
     await tapConfirm(tester);
     expect(tester.takeException(), isNull);
     expect(sections, isEmpty);
-    expect(find.textContaining('copies: max is 99'), findsOneWidget);
+    // The sentence is the table's, in the language on screen (this harness pumps ar), and it names
+    // the setting in words rather than by its machine name.
+    expect(
+        find.textContaining(refusalText('ar', 'COPIES_ABOVE_MAX', params: const {'max': '99'})),
+        findsOneWidget);
+    expect(find.textContaining('عدد النسخ'), findsOneWidget);
+    // Neither the key nor the host's own text reaches a person.
+    expect(find.textContaining('COPIES_ABOVE_MAX'), findsNothing);
+    expect(find.textContaining('max is 99'), findsNothing);
     await finish(tester);
   });
 

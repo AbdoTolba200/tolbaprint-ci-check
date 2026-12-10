@@ -106,7 +106,22 @@ object MdnsDiscovery {
                         "reason" to heard.reason
                     )
                 )
-                return heard.services.map { MdnsParsing.toPrinterDevice(it) }
+                // §51.29: what the listener heard is an advertisement, not a verdict. A record
+                // carries one service type and its TXT pairs and none of the protocol answers the
+                // merged type carries, so the record is handed over as what it is - the type and the
+                // pairs become the merged type's own fields, and the protocol flags stay false
+                // because nothing observed them.
+                return heard.services.map { record ->
+                    MdnsParsing.toPrinterDevice(
+                        RustNetBridge.MdnsService(
+                            serviceName = record.serviceName,
+                            hostAddress = record.hostAddress,
+                            port = record.port,
+                            serviceTypes = listOf(record.serviceType),
+                            txtRecords = record.txt.joinToString("\n") { (key, value) -> "$key=$value" }
+                        )
+                    )
+                }
             }
             DiagnosticsEngine.log(
                 traceId,
