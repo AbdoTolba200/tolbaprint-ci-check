@@ -81,7 +81,16 @@ class FrontendChannelHarness private constructor(
     val activity: FlutterFrontendActivity,
     /** The repository the activity is using: a spy over a real one, so calls can be verified. */
     val repo: PrinterRepository,
-    private val handlers: MutableMap<String, BinaryMessenger.BinaryMessageHandler>
+    private val handlers: MutableMap<String, BinaryMessenger.BinaryMessageHandler>,
+    /**
+     * The handler this harness's own messenger recorded when it booted the activity.
+     *
+     * [invoke] refuses to call any other one. A reply from a handler this harness did not install is a
+     * reply from a repository it never stubbed, and that does not read as a wiring fault - it reads as
+     * the code under test answering wrongly, which is how one run of this suite passed and the next
+     * answered flutter_bridge_error on the same code.
+     */
+    private val installedHandler: BinaryMessenger.BinaryMessageHandler
 ) {
 
     sealed class Reply {
@@ -103,6 +112,12 @@ class FrontendChannelHarness private constructor(
     fun invoke(method: String, arguments: Any? = null, timeoutMs: Long = 15_000): Reply {
         val handler = handlers[FlutterUiBridgeContract.CHANNEL]
             ?: error("the activity registered no handler on ${FlutterUiBridgeContract.CHANNEL}")
+        check(handler === installedHandler) {
+            "a different handler answers on ${FlutterUiBridgeContract.CHANNEL}: this harness installed " +
+                "$installedHandler when it booted the activity and the channel holds $handler now. " +
+                "That handler closes over another repository, so this call would run against one this " +
+                "test never stubbed and its reply would be a real answer to a question nobody asked."
+        }
         val message = codec.encodeMethodCall(MethodCall(method, arguments)).also { it.rewind() }
         val latch = CountDownLatch(1)
         var raw: ByteBuffer? = null
@@ -138,6 +153,11 @@ class FrontendChannelHarness private constructor(
          * @param context the Robolectric target context (InstrumentationRegistry.getInstrumentation().targetContext)
          */
         fun start(context: Context): FrontendChannelHarness {
+            // The engine cache is process-wide and outlives the test that filled it. An entry left
+            // behind by an earlier harness would be handed to this activity, and its messenger would
+            // answer with the handler that earlier harness installed - a handler closed over a
+            // repository this test never stubbed.
+            FlutterEngineCache.getInstance().remove(CACHED_ENGINE_ID)
             val handlers = LinkedHashMap<String, BinaryMessenger.BinaryMessageHandler>()
             val messenger = RecordingMessenger(handlers)
             // Deep stubs so the engine's control surfaces are mocks too, without naming their nested types here.
@@ -167,10 +187,18 @@ class FrontendChannelHarness private constructor(
                     )
                 }
             }
-            check(handlers.containsKey(FlutterUiBridgeContract.CHANNEL)) {
-                "the activity ran but registered no handler on ${FlutterUiBridgeContract.CHANNEL}"
+            val handler = handlers[FlutterUiBridgeContract.CHANNEL]
+                ?: error("the activity ran but registered no handler on ${FlutterUiBridgeContract.CHANNEL}")
+            // The activity must be using the repository installed above. Without this, a lazy that was
+            // read before installRepo, or a second activity, would answer every call with a real
+            // repository and the only symptom would be wrong replies inside individual tests.
+            val installedRepo = repositoryOf(activity)
+            check(installedRepo === spy) {
+                "the activity's repository is not the one this harness installed: installed $spy, the " +
+                    "activity holds $installedRepo. Every stubbed call would have run against " +
+                    "$installedRepo instead, so the reply this test asserts is not the one it set up."
             }
-            return FrontendChannelHarness(activity, spy, handlers)
+            return FrontendChannelHarness(activity, spy, handlers, handler)
         }
 
         fun stop() {
@@ -228,6 +256,19 @@ class FrontendChannelHarness private constructor(
             val field = FlutterFrontendActivity::class.java.getDeclaredField("repo\$delegate")
             field.isAccessible = true
             field.set(activity, lazyOf(repo))
+        }
+
+        /**
+         * The repository the activity is actually using, read the same way [installRepo] writes it.
+         *
+         * Reading the delegate resolves the lazy, which is safe here and only here: the activity has been
+         * created and every handler is installed, so nothing can change which repository it uses after
+         * this point.
+         */
+        private fun repositoryOf(activity: FlutterFrontendActivity): PrinterRepository {
+            val field = FlutterFrontendActivity::class.java.getDeclaredField("repo\$delegate")
+            field.isAccessible = true
+            return (field.get(activity) as Lazy<*>).value as PrinterRepository
         }
     }
 
