@@ -477,18 +477,45 @@ dismiss_onboarding() {
   for i in 1 2 3 4 5 6 7 8; do
     if has_text "تخطي" > /dev/null 2>&1; then tap_any "تخطي"; sleep 1; continue; fi
     if has_text "Skip" > /dev/null 2>&1; then tap_any "Skip"; sleep 1; continue; fi
+    # The last page's only control is the finish button (onbFinish), and it is neither Skip nor
+    # Next. Without this the loop reached the last page, found none of its four markers, and
+    # returned 0 as if onboarding were gone.
+    if has_text "لنبدأ الآن" > /dev/null 2>&1; then tap_any "لنبدأ الآن"; sleep 1; continue; fi
+    if has_text "Let's start" > /dev/null 2>&1; then tap_any "Let's start"; sleep 1; continue; fi
     if has_text "التالي" > /dev/null 2>&1; then tap_any "التالي"; sleep 1; continue; fi
     if has_text "Next" > /dev/null 2>&1; then tap_any "Next"; sleep 1; continue; fi
-    return 0
+    break
   done
-  # Still here after eight taps: the first screen the app shows is not the one the steps below
-  # start from, so nothing after this point would be measuring the app. Say that, with the
-  # screen, rather than letting the next step fail for a reason that is not the real one.
+  # "No onboarding control left" is not the same as "the app is where the steps start". The old
+  # code returned 0 on the first screen that had none of its markers, so a run that stopped on an
+  # unfamiliar screen carried on and every step after it measured the wrong screen - which is how
+  # a step reported "could not tap Test connection" when the app was still on its welcome pages.
+  # So the only accepted state is a screen that proves it is the home surface.
+  if _on_home_surface; then return 0; fi
   if has_text "تخطي" > /dev/null 2>&1 || has_text "Skip" > /dev/null 2>&1 ||
-     has_text "التالي" > /dev/null 2>&1 || has_text "Next" > /dev/null 2>&1; then
+     has_text "التالي" > /dev/null 2>&1 || has_text "Next" > /dev/null 2>&1 ||
+     has_text "لنبدأ الآن" > /dev/null 2>&1 || has_text "Let's start" > /dev/null 2>&1; then
     fail preflight "onboarding is still on screen after eight taps; the steps below start from a \
 screen the app has not reached, so nothing after this would be measuring the app"
   fi
+  dump_screen "preflight-unreached" > /dev/null 2>&1 || true
+  fail preflight "the app is neither on its onboarding nor on its home surface: no onboarding \
+control and none of Home/Printers/Jobs/Files/Settings is on screen. The selector dump is \
+ui-preflight-unreached.selectors.txt. Nothing below this point would be measuring the app"
+}
+
+_on_home_surface() {
+  # The app's own words for the surfaces behind onboarding, from the arb: navHome, navPrinters,
+  # navJobs, navFiles, navSettings, and the empty-state titles the first run shows. Any one of
+  # them is proof that onboarding is behind us; their absence is not proof that it is not.
+  local marker
+  for marker in "الرئيسية" "Home" "الطابعات" "Printers" "الوظائف" "Jobs" \
+                "الملفات" "Files" "الإعدادات" "Settings" \
+                "لا توجد طابعات محفوظة بعد" "No printers yet" \
+                "إدارة الطابعات المحفوظة" "Manage saved printers"; do
+    if has_text_exact "$marker" > /dev/null 2>&1; then return 0; fi
+  done
+  return 1
 }
 
 require_text() {
