@@ -10,7 +10,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 : "${LIB:=$HERE/../lib.sh}"; : "${UI:=$HERE/../ui.py}"; : "${ARTIFACTS:=$PWD}"
 : "${ADB:=adb}"; : "${SIM_HOST:=127.0.0.1}"; : "${SIM_LPD_PORT:=515}"
 : "${SIM_CONTROL_PORT:=18631}"
-: "${SERIAL:=$("$ADB" get-serialno 2>/dev/null | tr -d '\r\n')}"
+: "${SERIAL:=$(timeout 10 "$ADB" get-serialno 2>/dev/null | tr -d '\r\n')}"
 export ARTIFACTS UI ADB SERIAL SIM_CONTROL_PORT
 mkdir -p "$ARTIFACTS"
 . "$LIB"; . "$HERE/_common.sh"; . "$HERE/_evidence.sh"

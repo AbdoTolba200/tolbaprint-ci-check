@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-: "${{LIB:=$HERE/../lib.sh}}"
-: "${{UI:=$HERE/../ui.py}}"
-: "${{ARTIFACTS:=$PWD}}"
-: "${{ADB:=adb}}"
-: "${{SIM_HOST:=127.0.0.1}}"
-: "${{SIM_PORT:=631}}"
-: "${{SERIAL:=$("$ADB" get-serialno 2>/dev/null | tr -d '\r\n')}}"
+: "${LIB:=$HERE/../lib.sh}}"
+: "${UI:=$HERE/../ui.py}}"
+: "${ARTIFACTS:=$PWD}}"
+: "${ADB:=adb}}"
+: "${SIM_HOST:=127.0.0.1}}"
+: "${SIM_PORT:=631}}"
+: "${SERIAL:=$("$ADB" get-serialno 2>/dev/null | tr -d '\r\n')}}"
 export ARTIFACTS UI ADB SERIAL
 mkdir -p "$ARTIFACTS"
 . "$LIB"

@@ -38,9 +38,9 @@ device_state() {
   # "the stream stopped because the device vanished" from "the stream stopped because the
   # job finished".
   if [ -n "$SERIAL" ]; then
-    "$ADB" devices 2>/dev/null | tr -d '\r' | awk -v s="$SERIAL" 'NR>1 && $1==s {print $1" "$2; found=1} END{if(!found) print "serial "s" not listed"}'
+    timeout 10 "$ADB" devices 2>/dev/null | tr -d '\r' | awk -v s="$SERIAL" 'NR>1 && $1==s {print $1" "$2; found=1} END{if(!found) print "serial "s" not listed"}'
   else
-    "$ADB" devices 2>/dev/null | tr -d '\r' | awk 'NR>1 && NF {print $1" "$2; found=1} END{if(!found) print "no device listed"}'
+    timeout 10 "$ADB" devices 2>/dev/null | tr -d '\r' | awk 'NR>1 && NF {print $1" "$2; found=1} END{if(!found) print "no device listed"}'
   fi
 }
 

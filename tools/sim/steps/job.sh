@@ -11,7 +11,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # is what the app was told (10.0.2.2 from inside the emulator) and it times out from here: gate run
 # 48218091749 read "device: no answer (timed out)" on all 150 polls for that reason alone.
 : "${SIM_DEVICE_HOST:=127.0.0.1}"
-: "${SERIAL:=$("$ADB" get-serialno 2>/dev/null | tr -d '\r\n')}"
+: "${SERIAL:=$(timeout 10 "$ADB" get-serialno 2>/dev/null | tr -d '\r\n')}"
 # The document the share hands the app. Every other scenario that shares sets this; this one did not,
 # and with `set -u` the shell died on the unbound name the moment it reached share_pdf - no row, no
 # message, just a steps file that stopped after the seed (gate run 48165348125, _common.sh line 1039).

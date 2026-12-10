@@ -304,6 +304,32 @@ _scroll_content() {
   _drag_until_moved "$((w / 2))" "$y_from" "$y_to"
 }
 
+_scroll_content_back() {
+  # _scroll_content_back [start-percent]: one swipe the other way, toward the start of the list.
+  #
+  # The app moves the page itself. manual_add_printer_screen.dart calls Scrollable.ensureVisible on
+  # the probe verdict card (alignment 0.1) the moment the probe answers, and the card is drawn below
+  # the form's buttons - so the app scrolls the Save printer button off the TOP edge. printer-sim 104
+  # then asked for Save printer and scrolled to the end of the list eight times, which walks further
+  # away from a control that is above the fold, and reported it as absent. A search that only moves
+  # one way can never reach a control the app scrolled past, and that is the rig's fault, not the
+  # app's: a person would scroll up.
+  #
+  # Same rules as _scroll_content otherwise: the start comes from a gap in the dump rather than a
+  # fixed fraction, the drag is slow, and a drag that changes nothing is followed by a raw motionevent.
+  local pct="${1:-45}" w h dump y_from y_to
+  read -r w h <<< "$(screen_size)"
+  [ -n "${w:-}" ] && [ -n "${h:-}" ] || return 1
+  dump="${ARTIFACTS:-$PWD}/ui-scrolltap.selectors.txt"
+  _selectors_snapshot "$dump" || true
+  y_from=$(_drag_start_y "$dump" "$((h * pct / 100))")
+  case "$y_from" in ''|*[!0-9]*) y_from=$((h * pct / 100)) ;; esac
+  y_to=$((y_from + h * 30 / 100))
+  [ "$y_to" -le "$((h - 1))" ] || y_to=$((h - 1))
+  DRAG_HOW="drag ${y_from}->${y_to} on ${w}x${h} (toward the start)"
+  _drag_until_moved "$((w / 2))" "$y_from" "$y_to"
+}
+
 tap_scrolling() {
   # tap_scrolling <label>...: tap a control that may be below the fold.
   #
@@ -313,7 +339,13 @@ tap_scrolling() {
   # and a step that only looks finds nothing. Look, and if the label is not on the screen, swipe the
   # page and look again: one dump per look, and the list clamps at its end, so swiping past the
   # control cannot lose it.
-  local dump="${ARTIFACTS:-$PWD}/ui-scrolltap.selectors.txt" i
+  #
+  # Both directions, because the app scrolls too. Run 104 is the case: the probe answered, the app
+  # called Scrollable.ensureVisible on the verdict card below the buttons, and Save printer left the
+  # top of the screen. Eight drags toward the end could not reach it, and the step reported a button
+  # the app draws perfectly well as missing. So the search goes to the end first, and then back past
+  # where it started, looking after every drag.
+  local dump="${ARTIFACTS:-$PWD}/ui-scrolltap.selectors.txt" i back
   for i in $(seq 1 "${SCROLL_LOOKS:-8}"); do
     if _selectors_snapshot "$dump"; then
       tap_in_dump "$dump" "$@" && return 0
@@ -324,6 +356,14 @@ tap_scrolling() {
   if _selectors_snapshot "$dump"; then
     tap_in_dump "$dump" "$@" && return 0
   fi
+  back=$(( ${SCROLL_LOOKS:-8} * 2 + 2 ))
+  for i in $(seq 1 "$back"); do
+    _scroll_content_back
+    sleep 1
+    if _selectors_snapshot "$dump"; then
+      tap_in_dump "$dump" "$@" && return 0
+    fi
+  done
   return 1
 }
 
@@ -603,8 +643,9 @@ tap_label() {
   fi
   fail "$step" "could not bring $what into view: neither \"$ar\" nor \"$en\" was on screen as \
 text or as a content description within ${TAP_WAIT_SECONDS:-10}s, and the page was then scrolled \
-to its end ${SCROLL_LOOKS:-8} times looking for it. This is not the same as the control being \
-absent: it is either below the fold where this scroll cannot reach, or the app does not draw it. \
+to its end ${SCROLL_LOOKS:-8} times and back toward its start as many again, looking after every \
+drag. This is not the same as the control being absent: it is either inside a list this scroll \
+cannot move, or the app does not draw it. \
 The screen's own nodes are in ${ARTIFACTS:-$PWD}/ui-scrolltap.selectors.txt"
 }
 

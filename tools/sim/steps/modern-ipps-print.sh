@@ -20,7 +20,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # has to be opened and laid out before the screen settles, and the 07:4x run's dump had the
 # preview on screen at the end of a 20s wait that had already concluded it was absent.
 : "${PREVIEW_WAIT:=60}"
-: "${SERIAL:=$("$ADB" get-serialno 2>/dev/null | tr -d '\r\n')}"
+: "${SERIAL:=$(timeout 10 "$ADB" get-serialno 2>/dev/null | tr -d '\r\n')}"
 : "${STEP_RESULTS:=$ARTIFACTS/steps.jsonl}"
 export ARTIFACTS UI ADB SERIAL STEP_RESULTS
 mkdir -p "$ARTIFACTS"

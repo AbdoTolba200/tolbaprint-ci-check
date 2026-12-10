@@ -403,8 +403,18 @@ jobs:
             # and the add form opened twice). The ceiling is a guard against a wedged adb, not a
             # statement about how long the app may take; the previous step from 900 to 1800 was
             # made for the same reason (run 38).
-            timeout 2700 bash tools/sim/drive-app.sh ${{ matrix.scenario }} artifacts 2>&1
-            drive_rc=$?
+            # The drive's own output goes to a file as well as the step log, and the last of it is
+            # echoed here. Run 104: the drive failed at Save printer and the only trace left was a
+            # truncated step log, because the step that was going to report it hung instead. A
+            # failure should carry its own last line before any reporting step runs.
+            # One line on purpose (android-emulator-runner runs each line through sh -c): the group
+            # writes the exit code to a file so the pipe through tee cannot swallow it.
+            { timeout 2700 bash tools/sim/drive-app.sh ${{ matrix.scenario }} artifacts 2>&1; echo "drive-rc=$?" > artifacts/drive-rc.txt; } | tee artifacts/drive.log
+            drive_rc=$(sed -n 's/^drive-rc=//p' artifacts/drive-rc.txt 2>/dev/null | tail -1)
+            [ -n "${drive_rc:-}" ] || drive_rc=1
+            echo "--- last 15 lines of the drive's own output ---"
+            tail -15 artifacts/drive.log > artifacts/drive-tail.txt
+            tail -15 artifacts/drive.log
             echo "$drive_rc" > artifacts/drive-exit.txt
             # Each of these is ONE line on purpose. android-emulator-runner runs this script line by
             # line through `sh -c`, so a multi-line `if ... fi` reaches the shell with no `fi` and the
@@ -413,10 +423,11 @@ jobs:
             # fi)". The ceiling in the message is the real one, 2700s, not the 1800s it used to name.
             if [ "$drive_rc" -eq 124 ]; then last=$(sed -n 's/.*"name": *"\([^"]*\)".*/\1/p' artifacts/steps.jsonl 2>/dev/null | tail -1); echo "drive-app.sh exceeded 2700s and was killed inside step '${last:-unknown}'; adb may not have been answering" >> artifacts/drive-exit.txt; printf '{"name": "drive-timeout", "status": "FAIL", "detail": "the drive exceeded its 2700s budget and was killed inside step %s; every step before it is in this file"}\n' "${last:-unknown}" >> artifacts/steps.jsonl; fi
             # Restore the display even when the drive fails: the steps widen it for Manual add.
-            if [ "$drive_rc" -ne 0 ]; then adb shell wm size reset; adb shell wm density reset; fi
-            # Evidence first, failure after.
-            adb exec-out screencap -p > artifacts/02-after-drive.png
-            adb shell pidof com.mtolba.printerhubpro > artifacts/pid.txt || true
+            if [ "$drive_rc" -ne 0 ]; then timeout 20 adb shell wm size reset; timeout 20 adb shell wm density reset; fi
+            # Evidence first, failure after. Every adb call bounded: a wedged device must fail this
+            # step in seconds, not hold the matrix open (run 104).
+            timeout 30 adb exec-out screencap -p > artifacts/02-after-drive.png
+            timeout 20 adb shell pidof com.mtolba.printerhubpro > artifacts/pid.txt || true
             timeout 90 adb logcat -d -v threadtime > artifacts/logcat.txt || true
             [ -f artifacts/logcat-stream.pid ] && kill "$(cat artifacts/logcat-stream.pid)" 2>/dev/null || true
             sleep 1

@@ -132,13 +132,13 @@ fi
 
 . "$LIB"
 . "$HERE/steps/_common.sh"
-: "${SERIAL:=$("$ADB" get-serialno 2>/dev/null | tr -d '\r\n')}"
+: "${SERIAL:=$(timeout 10 "$ADB" get-serialno 2>/dev/null | tr -d '\r\n')}"
 export SERIAL
 mkdir -p "$A"
 
 # The app has to be up before anything can be read. The launch is the only thing this
 # script does by coordinates; everything after it is by the app's own labels.
-if ! "$ADB" shell am start -n "$FRONTEND" > "$A/launch.log" 2>&1; then
+if ! timeout 30 "$ADB" shell am start -n "$FRONTEND" > "$A/launch.log" 2>&1; then
   echo "[shots] the app did not start: am start refused $FRONTEND" >&2
   exit 1
 fi

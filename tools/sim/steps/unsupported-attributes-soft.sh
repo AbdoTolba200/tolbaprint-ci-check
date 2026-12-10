@@ -26,7 +26,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 : "${SIM_HOST:=127.0.0.1}"
 : "${SIM_PORT:=631}"
 : "${IPPS_PORT:=6631}"
-: "${SERIAL:=$("$ADB" get-serialno 2>/dev/null | tr -d '\r\n')}"
+: "${SERIAL:=$(timeout 10 "$ADB" get-serialno 2>/dev/null | tr -d '\r\n')}"
 export ARTIFACTS UI ADB SERIAL
 mkdir -p "$ARTIFACTS"
 . "$LIB"
