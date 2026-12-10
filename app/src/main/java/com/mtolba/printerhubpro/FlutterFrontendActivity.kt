@@ -261,7 +261,7 @@ class FlutterFrontendActivity : FlutterActivity() {
      * like the shared URIs: it is cleared the moment it is delivered, so a recreate cannot reopen a screen the user
      * has left.
      */
-    @Volatile private var pendingLaunch: com.mtolba.printerhubpro.core.LaunchRequest? = null
+    private val launchDoor = com.mtolba.printerhubpro.core.OneShotLaunch()
 
     /**
      * True while a tag's printer is being saved. The launch is held until the row exists, because the request carries
@@ -311,13 +311,15 @@ class FlutterFrontendActivity : FlutterActivity() {
             extractSharedLink(intent)
         }
         // 50.51: same one-shot rule as the share above - only a fresh launch reads what the door asked for.
-        pendingLaunch = com.mtolba.printerhubpro.core.LaunchRequest.onColdStart(
-            savedStatePresent = savedInstanceState != null,
-            action = intent?.action,
-            dataUri = intent?.data?.toString(),
-            openSection = intent?.getStringExtra(com.mtolba.printerhubpro.core.OpenSection.EXTRA),
+        launchDoor.hold(
+            com.mtolba.printerhubpro.core.LaunchRequest.onColdStart(
+                savedStatePresent = savedInstanceState != null,
+                action = intent?.action,
+                dataUri = intent?.data?.toString(),
+                openSection = intent?.getStringExtra(com.mtolba.printerhubpro.core.OpenSection.EXTRA),
+            )
         )
-        pendingLaunch?.taggedPrinter?.let { tag -> saveTaggedPrinter(tag) }
+        launchDoor.peek()?.taggedPrinter?.let { tag -> saveTaggedPrinter(tag) }
         // Not at launch. A permission prompt on a cold start has no context: the user has not asked
         // for anything yet, so "don't allow" is the reasonable answer and notifications are then off
         // for good for a reason nobody understood. It is asked when a job is first submitted, where
@@ -354,12 +356,14 @@ class FlutterFrontendActivity : FlutterActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         // 50.51: a door pressed while the app is open. Delivered now if Dart is listening, kept for onListen if not.
-        pendingLaunch = com.mtolba.printerhubpro.core.LaunchRequest.onNewIntent(
-            action = intent.action,
-            dataUri = intent.data?.toString(),
-            openSection = intent.getStringExtra(com.mtolba.printerhubpro.core.OpenSection.EXTRA),
+        launchDoor.hold(
+            com.mtolba.printerhubpro.core.LaunchRequest.onNewIntent(
+                action = intent.action,
+                dataUri = intent.data?.toString(),
+                openSection = intent.getStringExtra(com.mtolba.printerhubpro.core.OpenSection.EXTRA),
+            )
         )
-        pendingLaunch?.taggedPrinter?.let { tag -> saveTaggedPrinter(tag) }
+        launchDoor.peek()?.taggedPrinter?.let { tag -> saveTaggedPrinter(tag) }
         flushPendingLaunch()
         pendingExternalUris = extractExternalUris(intent)
         Log.i(SHARE_TAG, "new intent action=" + intent.action + " type=" + (intent.type ?: "none") +
@@ -396,9 +400,11 @@ class FlutterFrontendActivity : FlutterActivity() {
      */
     private fun flushPendingLaunch() {
         if (tagSaveInFlight) return
-        val request = pendingLaunch ?: return
+        // Take only after the sink is in hand. Reading the request first and then finding no sink drops it, which is
+        // what this function's own comment has always claimed does not happen: a shortcut pressed before Dart
+        // subscribes would deliver nothing and never be retried.
         val sink = eventSink ?: return
-        pendingLaunch = null
+        val request = launchDoor.take() ?: return
         val data = HashMap<String, Any?>()
         request.section?.let { data["section"] = it }
         if (request.printLastDocument) data["printLastDocument"] = true
@@ -438,7 +444,7 @@ class FlutterFrontendActivity : FlutterActivity() {
             }.getOrNull()
             tagSaveInFlight = false
             if (saved != null) {
-                pendingLaunch = pendingLaunch?.copy(printerId = saved.id)
+                launchDoor.update { it.copy(printerId = saved.id) }
                 flushPendingLaunch()
                 activityScope.launch {
                     runCatching {

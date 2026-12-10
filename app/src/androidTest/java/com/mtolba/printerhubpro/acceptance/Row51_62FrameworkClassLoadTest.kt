@@ -2,7 +2,9 @@ package com.mtolba.printerhubpro.acceptance
 
 import android.accessibilityservice.AccessibilityService
 import android.app.Activity
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.Debug
@@ -49,7 +51,7 @@ class Row51_62FrameworkClassLoadTest {
         ActivityScenario.launch<Activity>(intent).use { scenario ->
             val beforePrint = snapshot()
             emit("after-launch", beforePrint)
-            assertTrue("BLOCKED 51.62: launcher control missing from ART class table", launcher in beforePrint)
+            assertTrue("BLOCKED 51.62 at launcher: control missing from ART class table. A checkpoint not reached is not evidence of absence.", launcher in beforePrint)
             withServiceEnabled {
                 scenario.onActivity { activity ->
                     val manager = activity.getSystemService(Context.PRINT_SERVICE) as PrintManager
@@ -71,12 +73,13 @@ class Row51_62FrameworkClassLoadTest {
                     }, null)
                 }
                 try {
-                    val reached = waitForDiscovery()
-                    val afterDiscovery = snapshot()
+                    val (sawChooser, afterDiscovery) = observeSystemChooser()
                     emit("after-system-chooser", afterDiscovery)
-                    assertTrue("BLOCKED 51.62: Android did not confirm this service bound and discovering", reached)
-                    assertTrue("BLOCKED 51.62: service/discovery controls missing from ART class table",
-                        service in afterDiscovery && discovery in afterDiscovery)
+                    assertTrue("BLOCKED 51.62 at system chooser: no chooser observed. A checkpoint not reached is not evidence of absence.",
+                        sawChooser)
+                    assertTrue("BLOCKED 51.62 at service discovery: service/session transition not observed. A checkpoint not reached is not evidence of absence.",
+                        service !in beforePrint && discovery !in beforePrint &&
+                            service in afterDiscovery && discovery in afterDiscovery)
                     val result = candidates.sorted().joinToString("; ") { name ->
                         val state = when {
                             name in baseline -> "already resolved before launch (cannot attribute)"
@@ -114,41 +117,77 @@ class Row51_62FrameworkClassLoadTest {
         else shell("settings put secure disabled_print_services $value")
     }
 
-    private fun waitForDiscovery(): Boolean {
-        val deadline = SystemClock.elapsedRealtime() + 40_000
+    private fun observeSystemChooser(): Pair<Boolean, Set<String>> {
+        val deadline = SystemClock.elapsedRealtime() + 25_000
+        var sawChooser = false
         var openedAllPrinters = false
-        var last = "no Android active-service block for $service"
         while (SystemClock.elapsedRealtime() < deadline) {
-            val dump = shell("dumpsys -t 5 print")
-            // Android 14's UserState.dump spells this block 'actives_services'. Keep the
-            // bound/discovering flags tied to OUR component, not the default print plugin.
-            val blocks = Regex("(?m)^[ \\t]*actives_services=\\{").split(dump).drop(1)
-            for (block in blocks) {
-                val active = block.substringBefore("discovery_service={").substringBefore("print_jobs={")
-                if (!active.contains(service)) continue
-                val bound = active.contains("is_bound=true")
-                val discovering = active.contains("is_discovering_printers=true") &&
-                    active.contains("has_discovery_session=true")
-                last = "Android PrintManager: service=$service bound=$bound discovering=$discovering"
-                if (bound && discovering) { report(last); return true }
-            }
-            if (!openedAllPrinters) {
-                val root = instrument.uiAutomation.rootInActiveWindow
-                if (root?.packageName?.toString() == "com.android.printspooler") {
+            val root = instrument.uiAutomation.rootInActiveWindow
+            if (root?.packageName?.toString() == "com.android.printspooler") {
+                sawChooser = true
+                if (!openedAllPrinters) {
                     openedAllPrinters = clickLabel(root, "All printers…") ||
                         clickLabel(root, "All printers...") || clickLabel(root, "All printers")
                     if (!openedAllPrinters) {
-                        val spinner = root.findAccessibilityNodeInfosByViewId(
-                            "com.android.printspooler:id/destination_spinner"
-                        ).firstOrNull { it.isVisibleToUser }
-                        spinner?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                        root.findAccessibilityNodeInfosByViewId("com.android.printspooler:id/destination_spinner")
+                            .firstOrNull { it.isVisibleToUser }?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
                     }
+                }
+            }
+            SystemClock.sleep(1000)
+            if (sawChooser) {
+                val names = snapshot()
+                if (service in names && discovery in names) return true to names
+            }
+        }
+        return sawChooser to snapshot()
+    }
+
+    @Test
+    fun observeAppPrintEntryClassLoads() {
+        assumeTrue("Run the app observer alone in a fresh emulator app process",
+            InstrumentationRegistry.getArguments().getString("row5162Isolated") == "true")
+        val baseline = snapshot()
+        emit("before-app-print-entry", baseline)
+        // The app's own Quick Print shortcut resolves to PRINT_SOURCE, its normal first
+        // step. Do not tap Print on the share card: that can submit a real job.
+        val intent = Intent("$pkg.action.QUICK_PRINT").apply {
+            component = ComponentName(pkg, launcher)
+        }
+        ActivityScenario.launch<Activity>(intent).use {
+            val reached = awaitPrintSource()
+            val names = snapshot()
+            emit("after-app-print-entry", names)
+            assertTrue("BLOCKED 51.62 at app print entry: Print Source heading or launcher class missing. A checkpoint not reached is not evidence of absence.",
+                reached != null && launcher in names)
+            val result = candidates.sorted().joinToString("; ") { name ->
+                val state = when {
+                    name in baseline -> "already resolved before entry (cannot attribute)"
+                    name in names -> "resolved by Print Source checkpoint"
+                    else -> "not observed through Print Source"
+                }
+                "${name.substringAfterLast('.')}=$state"
+            }
+            report("RESULT (app Quick Print → Print Source; heading=$reached; no document, setup or submission): $result")
+        }
+    }
+
+    private fun awaitPrintSource(): String? {
+        val deadline = SystemClock.elapsedRealtime() + 35_000
+        val headings = listOf("Step 1: choose a file", "الخطوة 1: اختيار الملف")
+        while (SystemClock.elapsedRealtime() < deadline) {
+            val root = instrument.uiAutomation.rootInActiveWindow
+            if (root?.packageName?.toString() == pkg) {
+                for (heading in headings) {
+                    if (root.findAccessibilityNodeInfosByText(heading).any {
+                        it.isVisibleToUser && (it.text?.toString()?.contains(heading) == true ||
+                            it.contentDescription?.toString()?.contains(heading) == true)
+                    }) return heading
                 }
             }
             SystemClock.sleep(500)
         }
-        report(last)
-        return false
+        return null
     }
 
     private fun clickLabel(root: AccessibilityNodeInfo, label: String): Boolean {

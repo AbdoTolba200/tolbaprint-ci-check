@@ -227,8 +227,8 @@ class EntryPointsReachTest {
         // no-read witness for both share doors lives in LaunchDoorOneShotTest.
         val create = activity.substringAfter("override fun onCreate(", "").substringBefore("private fun requestNotificationPermissionOnce(")
         val newIntent = activity.substringAfter("override fun onNewIntent(", "").substringBefore("private fun flushPendingLaunch(")
-        assertEquals(1, Regex("pendingLaunch\\s*=").findAll(create).count())
-        assertEquals(1, Regex("pendingLaunch\\s*=").findAll(newIntent).count())
+        assertEquals(1, Regex("launchDoor\\.hold\\(").findAll(create).count())
+        assertEquals(1, Regex("launchDoor\\.hold\\(").findAll(newIntent).count())
         assertTrue("the cold request uses the actual saved-state flag", create.contains("savedStatePresent = savedInstanceState != null"))
         for (read in listOf("extractExternalUris", "extractSharedLink")) {
             assertTrue(
@@ -241,7 +241,7 @@ class EntryPointsReachTest {
         assertTrue("a late listener receives the pending request", listen.contains("flushPendingLaunch()"))
         val delivery = activity.substringAfter("private fun flushPendingLaunch(", "").substringBefore("private fun saveTaggedPrinter(")
         val ready = delivery.indexOf("eventSink ?: return")
-        val consumed = delivery.indexOf("pendingLaunch = null")
+        val consumed = delivery.indexOf("launchDoor.take()")
         val emitted = delivery.indexOf("EVENT_TYPE_LAUNCH_REQUEST")
         assertTrue("wait for the listener, consume once, then emit launch_request", ready >= 0 && consumed > ready && emitted > consumed)
         // This assertion, the one below it, and the AppScreen.CHOOSE_FILE check in the case above are
