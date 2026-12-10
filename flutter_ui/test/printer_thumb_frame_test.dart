@@ -26,6 +26,8 @@ Map<String, dynamic> _printer() => {
       'isFavorite': false,
       'isDefault': false,
       'imageUrl': 'https://images.example/card.png',
+      // When this catalogue source was checked. A literal, so a reader can see the claim.
+      'catalogResolvedAt': 1738368000000,
     };
 
 Map<String, dynamic> _profile(bool hasImage) => {

@@ -193,7 +193,6 @@ void main() {
       profile: profileWith({
         'localPath': path,
         'source': 'official',
-        'checkedAt': '2025-02-01',
         'showImage': true,
         'sourceTitle': 'Icecat open catalogue',
         'tiedBy': 'DCP-L2530DW',
@@ -227,7 +226,6 @@ void main() {
       profile: profileWith({
         'localPath': path,
         'source': 'official',
-        'checkedAt': '2025-02-01',
         'showImage': true,
         'checkedAt': '2026-12-09',
       }),
@@ -279,7 +277,6 @@ void main() {
       profile: profileWith({
         'localPath': path,
         'source': 'official',
-        'checkedAt': '2025-02-01',
         'showImage': true,
         'checkedAt': '2026-01-04',
         'recordOld': true,
@@ -334,7 +331,6 @@ void main() {
       profile: profileWith({
         'remoteUrl': 'https://images.icecat.biz/img/gallery/x.jpg',
         'source': 'official',
-        'checkedAt': '2025-02-01',
         'showImage': true,
         'sourceTitle': 'Icecat open catalogue',
         'checkedAt': '2026-12-09',

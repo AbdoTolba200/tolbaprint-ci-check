@@ -16,6 +16,8 @@ PrinterSummaryVm _printer({String imageUrl = ''}) => PrinterSummaryVm.fromMap({
       'vendor': 'HP',
       'model': 'LaserJet Pro M404dn',
       'imageUrl': imageUrl,
+      // When this catalogue source was checked. A literal, so a reader can see the claim.
+      'catalogResolvedAt': 1738368000000,
       'imageAssetKey': 'laser-office',
       'onlineState': 'ONLINE',
       'readinessState': 'READY',
