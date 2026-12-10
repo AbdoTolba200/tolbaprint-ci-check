@@ -166,18 +166,33 @@ object SlideRenderer {
         return out
     }
 
+    /**
+     * A shape the renderer cannot draw: the box it occupies, plus a tab on the box's border naming what it is. The tab
+     * sits outside the box - above its top edge when there is room, under its bottom edge when there is not - so the
+     * name never lands in the space the shape's own text occupies.
+     */
     private fun drawMissingBox(canvas: Canvas, rect: RectF, scale: Float, why: String) {
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 1.5f * scale
             color = Color.argb(120, 176, 96, 0)
         }
-        canvas.drawRect(rect, paint)
+        canvas.drawRect(rect, border)
+
         val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = 11f * scale
-            color = MARK_COLOR
+            color = Color.WHITE
         }
-        canvas.drawText(why, rect.left + 4f * scale, rect.top + 12f * scale, label)
+        val padX = 4f * scale
+        val tabHeight = 14f * scale
+        val tabWidth = label.measureText(why) + 2 * padX
+        val tab = if (rect.top >= tabHeight) {
+            RectF(rect.left, rect.top - tabHeight, rect.left + tabWidth, rect.top)
+        } else {
+            RectF(rect.left, rect.bottom, rect.left + tabWidth, rect.bottom + tabHeight)
+        }
+        canvas.drawRect(tab, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = MARK_COLOR })
+        canvas.drawText(why, tab.left + padX, tab.bottom - tabHeight / 4f, label)
     }
 
     /** The mark: a band that says the page is not exact. Drawn whenever the page lost anything. */

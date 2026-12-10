@@ -111,6 +111,14 @@ class Row8_55SlideRenderTest {
         // The mark is on the page, not only in the result: the bottom band is not white any more.
         val bitmap = BitmapFactory.decodeFile(lossy.file.absolutePath)
         assertTrue(bitmap.getPixel(4, bitmap.height - 4) != Color.WHITE)
+        // The name of what is missing is a tab on the box's border, never inside the space the shape's own text
+        // occupies. The group box starts at 288 pt, which is 576 px at 2x, and its tab is the 28 px band above that
+        // edge, filled with the mark colour. Before this the name was drawn inside the box, over the text.
+        assertEquals(
+            "the group box's name is not on a tab above it",
+            Color.rgb(176, 96, 0),
+            bitmap.getPixel(150, 570),
+        )
     }
 
     @Test
