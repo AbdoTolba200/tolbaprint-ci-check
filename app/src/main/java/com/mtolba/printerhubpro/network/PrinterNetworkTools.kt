@@ -151,7 +151,12 @@ data class SweepCoverage(
     /** The interface's network, address and mask together, e.g. "10.0.0.0/16". Blank for a user range. */
     val interfaceNetwork: String = "",
     /** True when the interface is not a /24: this sweep covers part of its network, or more than it. */
-    val narrowed: Boolean
+    val narrowed: Boolean,
+    /**
+     * "wifi", "ethernet", "cellular", "vpn", "tethered" or "unknown": what kind of network this
+     * range came from, as the engine labelled it. Blank for a range the user typed.
+     */
+    val transport: String = ""
 )
 
 data class LanSweep(
@@ -573,7 +578,8 @@ object PrinterNetworkTools {
                 interfaceAddress = r.interfaceAddress,
                 interfacePrefixLength = r.interfacePrefixLength,
                 interfaceNetwork = r.interfaceNetwork,
-                narrowed = r.interfacePrefixIsNotA24
+                narrowed = r.interfacePrefixIsNotA24,
+                transport = r.transport
             )
         }
         android.util.Log.d(

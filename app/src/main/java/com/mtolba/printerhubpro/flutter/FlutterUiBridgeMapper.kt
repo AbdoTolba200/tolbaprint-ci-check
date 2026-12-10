@@ -298,7 +298,10 @@ object FlutterUiBridgeMapper {
                     "source" to c.source,
                     "narrowed" to c.narrowed,
                     "interfaceName" to c.interfaceName,
-                    "interfaceNetwork" to c.interfaceNetwork
+                    "interfaceNetwork" to c.interfaceNetwork,
+                    // What kind of network this range came from. The screen says "the VPN" or "the
+                    // hotspot" from this, never from an interface name.
+                    "transport" to c.transport
                 )
             }
         )
@@ -320,7 +323,7 @@ object FlutterUiBridgeMapper {
      */
     fun coverageReasonFamily(reason: String): String = when (reason) {
         "prefixNotPrivate", "rangeInverted", "rangeTooLarge", "hostOutOfRange", "unknownNetworkKind",
-        "networkNeedsConfirmation", "noticeNotAcknowledged", "noSession" -> "refused"
+        "networkNeedsConfirmation", "noticeNotAcknowledged", "noSession", "mobileData" -> "refused"
         else -> "unavailable"
     }
 
@@ -329,6 +332,9 @@ object FlutterUiBridgeMapper {
         return when (code) {
             "noActiveInterfaceNamed" -> "noActiveInterfaceNamed"
             "activeInterfaceHasNoSweepableAddress" -> "activeInterfaceHasNoSweepableAddress"
+            // Mobile data: the phone is on the carrier's network, so there is no LAN to sweep. Its
+            // own code, because "no interface" reads as a device problem.
+            "MOBILE_DATA", "mobileData" -> "mobileData"
             "engineUnavailable", "ENGINE_UNAVAILABLE" -> "engineUnavailable"
             "subnetChoiceFailed", "SUBNET_CHOICE_FAILED" -> "subnetChoiceFailed"
             "NETWORK_NEEDS_CONFIRMATION" -> "networkNeedsConfirmation"

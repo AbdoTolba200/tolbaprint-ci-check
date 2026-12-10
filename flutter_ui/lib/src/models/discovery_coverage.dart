@@ -4,6 +4,55 @@ import '../../l10n/app_localizations.dart';
 import '../widgets/banner.dart';
 import '../widgets/bidi_text.dart';
 
+/// One range a sweep covered, as the host listed it.
+///
+/// A phone on more than one network sweeps one range per network, and the host
+/// sends them all. Dart words them; it does not build, merge or reformat them.
+class DiscoveryCoverageRange {
+  const DiscoveryCoverageRange({
+    required this.sweptPrefix,
+    this.source,
+    this.narrowed = false,
+    this.interfaceName,
+    this.interfaceNetwork,
+    this.transport,
+  });
+
+  /// The range actually probed, as the host wrote it. Never reformatted.
+  final String sweptPrefix;
+
+  /// `override`, `stored` or `derived`.
+  final String? source;
+
+  /// The range covers part of its interface's network.
+  final bool narrowed;
+
+  final String? interfaceName;
+  final String? interfaceNetwork;
+
+  /// `wifi`, `ethernet`, `cellular`, `vpn`, `tethered` or `unknown`: what kind of network this
+  /// range came from, as the engine labelled it. Null when the range is the user's own.
+  final String? transport;
+
+  /// Every range the host listed. Empty when it sent none, which is not the
+  /// same as a sweep of nothing: the single-range fields still describe it.
+  static List<DiscoveryCoverageRange> list(Object? raw) {
+    if (raw is! List) return const <DiscoveryCoverageRange>[];
+    return <DiscoveryCoverageRange>[
+      for (final e in raw)
+        if (e is Map && DiscoveryCoverageVm._text(e['sweptPrefix']) != null)
+          DiscoveryCoverageRange(
+            sweptPrefix: DiscoveryCoverageVm._text(e['sweptPrefix'])!,
+            source: DiscoveryCoverageVm._text(e['source'])?.toLowerCase(),
+            narrowed: e['narrowed'] == true,
+            interfaceName: DiscoveryCoverageVm._text(e['interfaceName']),
+            interfaceNetwork: DiscoveryCoverageVm._text(e['interfaceNetwork']),
+            transport: DiscoveryCoverageVm._text(e['transport'])?.toLowerCase(),
+          ),
+    ];
+  }
+}
+
 /// What the last sweep actually covered, as the host reported it (spec 50.x,
 /// discovery empty states).
 ///
@@ -21,6 +70,7 @@ class DiscoveryCoverageVm {
     this.truncated = false,
     this.reason,
     this.reasonFamily,
+    this.ranges = const <DiscoveryCoverageRange>[],
   });
 
   /// `full`, `partial` or `none`.
@@ -49,6 +99,10 @@ class DiscoveryCoverageVm {
   /// `unavailable` or `refused`, present whenever [kind] is `none`.
   final String? reasonFamily;
 
+  /// Every range the sweep covered, in the order the host listed them. Empty
+  /// for a host that predates the list; [sweptPrefix] then describes the sweep.
+  final List<DiscoveryCoverageRange> ranges;
+
   static String? _text(Object? v) {
     final t = v?.toString().trim() ?? '';
     return t.isEmpty ? null : t;
@@ -70,6 +124,7 @@ class DiscoveryCoverageVm {
       truncated: raw['truncated'] == true,
       reason: _text(raw['reason']),
       reasonFamily: _text(raw['reasonFamily'])?.toLowerCase(),
+      ranges: DiscoveryCoverageRange.list(raw['ranges']),
     );
   }
 
@@ -101,21 +156,57 @@ class DiscoveryCoverageText {
   static DiscoveryCoverageText of(AppLocalizations l, DiscoveryCoverageVm c) {
     final range = c.sweptPrefix;
     final hosts = c.sweptHosts;
+    // Several ranges are several networks the phone is on. Naming only the first would be wrong
+    // about where the app looked, so every range the host listed is named. One range reads exactly
+    // as it did before.
+    final several = c.ranges.length > 1
+        ? c.ranges.map((r) => isolateValue(r.sweptPrefix)).join(' · ')
+        : null;
     final swept = [
       if (hosts != null) l.discoveryCovHosts('$hosts'),
-      if (range != null) l.discoveryCovRange(isolateValue(range)),
+      if (several != null)
+        l.discoveryCovRange(several)
+      else if (range != null)
+        l.discoveryCovRange(isolateValue(range)),
     ].join(l.discoveryCovJoin);
-    final sourceLine = switch (c.source) {
+    // Whose range it was is only sayable when the ranges agree: three networks, one of them the
+    // user's saved prefix, is not "derived from the network". Disagreement claims nothing.
+    final sources = c.ranges.map((r) => r.source).whereType<String>().toSet();
+    final sourceKey = sources.length == 1
+        ? sources.first
+        : (c.ranges.length > 1 ? null : c.source);
+    final sourceLine = switch (sourceKey) {
       'override' => l.discoveryCovSrcOverride,
       'stored' => l.discoveryCovSrcStored,
       'derived' => l.discoveryCovSrcDerived,
       _ => null,
     };
+    // Mobile data is not a refused range and not a device fault: there is no local network to
+    // search. It gets its own sentence rather than the "range was refused" one, which would tell
+    // the person to correct a range they never typed.
+    if (c.kind == 'none' && c.reason == 'mobileData') {
+      return DiscoveryCoverageText(
+        title: l.discoveryCovMobileDataTitle,
+        message: l.discoveryCovMobileDataBody,
+      );
+    }
+    // What the swept networks were, said only when the ranges themselves say it. The VPN sentence
+    // exists because a normal result for a tunnel reads as a result for the LAN; the hotspot one
+    // because the person is standing next to the printer they just shared. When the platform did
+    // not say what an interface is, its transport is unknown and neither sentence is claimed.
+    final extra = <String>[
+      if (c.ranges.isNotEmpty && c.ranges.every((r) => r.transport == 'vpn'))
+        l.discoveryCovVpnOnlySuffix,
+      if (c.ranges.any((r) => r.transport == 'tethered')) l.discoveryCovHotspotSuffix,
+    ];
     switch (c.treatment) {
       case DiscoveryEmptyTreatment.swept:
         return DiscoveryCoverageText(
           title: l.discoveryCovSweptTitle,
-          message: swept.isEmpty ? l.discoveryCovSweptBodyBare : l.discoveryCovSweptBody(swept),
+          message: [
+            swept.isEmpty ? l.discoveryCovSweptBodyBare : l.discoveryCovSweptBody(swept),
+            ...extra,
+          ].join(' '),
           source: sourceLine,
         );
       case DiscoveryEmptyTreatment.partial:
@@ -126,7 +217,12 @@ class DiscoveryCoverageText {
                 : l.discoveryCovPartialOnlyOf(swept, '${c.networkPrefixLength}'));
         return DiscoveryCoverageText(
           title: l.discoveryCovPartialTitle,
-          message: [lead, if (c.truncated) l.discoveryCovPartialTimeout, l.discoveryCovPartialRest].join(' '),
+          message: [
+            lead,
+            if (c.truncated) l.discoveryCovPartialTimeout,
+            l.discoveryCovPartialRest,
+            ...extra,
+          ].join(' '),
           source: sourceLine,
         );
       case DiscoveryEmptyTreatment.unavailable:

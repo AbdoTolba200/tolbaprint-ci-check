@@ -886,6 +886,10 @@
     }
   },
   "discoveryCovRefusedBodyBare": "No address was searched because the range supplied was not accepted. Correct the range, then try again.",
+  "discoveryCovMobileDataTitle": "No local network to search",
+  "discoveryCovMobileDataBody": "The phone is on mobile data, so there is no local network to search. Connect to Wi-Fi, then try again.",
+  "discoveryCovVpnOnlySuffix": "This is the VPN's network, not the local one.",
+  "discoveryCovHotspotSuffix": "This network is the hotspot this phone is providing.",
   "discoveryCovSrcOverride": "This range is one you set.",
   "discoveryCovSrcStored": "This range was saved earlier.",
   "discoveryCovSrcDerived": "This range was taken from the current Wi-Fi network.",

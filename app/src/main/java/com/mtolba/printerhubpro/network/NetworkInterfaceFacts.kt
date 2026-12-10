@@ -2,25 +2,35 @@ package com.mtolba.printerhubpro.network
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import org.json.JSONArray
 import org.json.JSONObject
 
 /** One address as Android reported it, with the netmask's prefix length (a /24 arrives as 24). */
 data class InterfaceAddressFact(val address: String, val prefixLength: Int)
 
-/** One interface as Android reported it. [isDefault] marks the one carrying the active network. */
+/**
+ * One interface as Android reported it. [isDefault] marks the one carrying the active network.
+ * [transport] is what kind of network it carries - "wifi", "ethernet", "cellular", "vpn",
+ * "tethered" or "unknown" - and it is only ever set from a platform fact, never from a name.
+ */
 data class InterfaceFact(
     val name: String,
     val isUp: Boolean,
     val isDefault: Boolean,
-    val addresses: List<InterfaceAddressFact>
+    val addresses: List<InterfaceAddressFact>,
+    val transport: String = TRANSPORT_UNKNOWN
 )
+
+/** The platform did not say, or said something this build does not know. */
+const val TRANSPORT_UNKNOWN: String = "unknown"
 
 /** An interface as the platform enumeration returned it, before the active-network fact is applied. */
 data class RawInterface(
     val name: String,
     val isUp: Boolean,
-    val addresses: List<InterfaceAddressFact>
+    val addresses: List<InterfaceAddressFact>,
+    val transport: String = TRANSPORT_UNKNOWN
 )
 
 /**
@@ -33,7 +43,35 @@ data class RawInterface(
  */
 object NetworkInterfaceFacts {
 
-    fun read(context: Context): List<InterfaceFact> = build(enumerate(), activeInterfaceName(context))
+    fun read(context: Context): List<InterfaceFact> =
+        build(enumerate(), activeInterfaceName(context), transportsByName(context))
+
+    /**
+     * What kind of network each interface carries, from the platform's own network list.
+     *
+     * Only networks Android lists are typed. An interface it does not list - the hotspot this
+     * phone is providing, an adapter with no network yet - stays unknown, which the engine sweeps
+     * like a physical one. That is deliberate: a label read off a name like `ap0` would be a guess,
+     * and a guess that may be wrong is worse than no label.
+     */
+    fun transportsByName(context: Context): Map<String, String> = runCatching {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return emptyMap()
+        val out = mutableMapOf<String, String>()
+        cm.allNetworks.forEach { network ->
+            val name = cm.getLinkProperties(network)?.interfaceName?.takeIf { it.isNotBlank() }
+                ?: return@forEach
+            val capabilities = cm.getNetworkCapabilities(network) ?: return@forEach
+            out[name] = when {
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "vpn"
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
+                else -> TRANSPORT_UNKNOWN
+            }
+        }
+        out
+    }.getOrDefault(emptyMap())
 
     fun enumerate(): List<RawInterface> = runCatching {
         java.net.NetworkInterface.getNetworkInterfaces()?.toList().orEmpty().map { nif ->
@@ -69,14 +107,20 @@ object NetworkInterfaceFacts {
      * "no active interface" rather than falling through to enumeration order, because the interface that
      * sorts first is not the one the phone is using: a VPN's tun0 sorts before wlan0.
      */
-    fun build(raw: List<RawInterface>, activeName: String?): List<InterfaceFact> {
+    fun build(
+        raw: List<RawInterface>,
+        activeName: String?,
+        transports: Map<String, String> = emptyMap()
+    ): List<InterfaceFact> {
         val active = activeName?.takeIf { it.isNotBlank() }
         return raw.map { nic ->
             InterfaceFact(
                 name = nic.name,
                 isUp = nic.isUp,
                 isDefault = active != null && nic.name == active,
-                addresses = nic.addresses
+                addresses = nic.addresses,
+                // The platform's word for the interface wins; the enumeration's own is the fallback.
+                transport = transports[nic.name] ?: nic.transport
             )
         }
     }
@@ -129,6 +173,9 @@ object NetworkInterfaceFacts {
                     .put("name", fact.name)
                     .put("isUp", fact.isUp)
                     .put("isDefault", fact.isDefault)
+                    // Beside isDefault, and always written: the engine defaults it to unknown, but
+                    // writing it makes the fact visible in a log instead of implied by absence.
+                    .put("transport", fact.transport)
                     .put("addresses", addresses)
             )
         }

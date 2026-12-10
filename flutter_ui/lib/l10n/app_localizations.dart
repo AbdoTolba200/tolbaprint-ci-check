@@ -4334,6 +4334,30 @@ abstract class AppLocalizations {
   /// **'لم يُفحص أي عنوان لأن النطاق المُعطى غير مقبول. صحّح النطاق ثم أعد المحاولة.'**
   String get discoveryCovRefusedBodyBare;
 
+  /// No description provided for @discoveryCovMobileDataTitle.
+  ///
+  /// In en, this message translates to:
+  /// **"No local network to search"**
+  String get discoveryCovMobileDataTitle;
+
+  /// No description provided for @discoveryCovMobileDataBody.
+  ///
+  /// In en, this message translates to:
+  /// **"The phone is on mobile data, so there is no local network to search. Connect to Wi-Fi, then try again."**
+  String get discoveryCovMobileDataBody;
+
+  /// No description provided for @discoveryCovVpnOnlySuffix.
+  ///
+  /// In en, this message translates to:
+  /// **"This is the VPN's network, not the local one."**
+  String get discoveryCovVpnOnlySuffix;
+
+  /// No description provided for @discoveryCovHotspotSuffix.
+  ///
+  /// In en, this message translates to:
+  /// **"This network is the hotspot this phone is providing."**
+  String get discoveryCovHotspotSuffix;
+
   /// No description provided for @discoveryCovSrcOverride.
   ///
   /// In ar, this message translates to:

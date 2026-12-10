@@ -2564,7 +2564,13 @@ object RustNetBridge {
         val interfaceAddress: String,
         val interfacePrefixLength: Int,
         /** The interface's network, address and mask together, e.g. "10.0.0.0/16". Blank for a user range. */
-        val interfaceNetwork: String
+        val interfaceNetwork: String,
+        /**
+         * What kind of network the range came from: "wifi", "ethernet", "cellular", "vpn",
+         * "tethered" or "unknown", as the engine labelled it. Blank for a range the user typed.
+         * The screen reads this instead of guessing a kind from an interface name.
+         */
+        val transport: String = ""
     )
 
     /**
@@ -2713,7 +2719,8 @@ object RustNetBridge {
                 ""
             } else {
                 rangeJson.optString("interfaceNetwork", "")
-            }
+            },
+            transport = iface?.optString("transport", "").orEmpty()
         )
     }
 

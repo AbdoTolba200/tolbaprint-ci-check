@@ -2328,6 +2328,22 @@ class AppLocalizationsAr extends AppLocalizations {
       'لم يُفحص أي عنوان لأن النطاق المُعطى غير مقبول. صحّح النطاق ثم أعد المحاولة.';
 
   @override
+  String get discoveryCovMobileDataTitle =>
+      'لا توجد شبكة محلية للبحث فيها';
+
+  @override
+  String get discoveryCovMobileDataBody =>
+      'الهاتف على بيانات الجوال، فلا توجد شبكة محلية تُفحص. اتصل بشبكة واي فاي ثم أعد المحاولة.';
+
+  @override
+  String get discoveryCovVpnOnlySuffix =>
+      'هذه شبكة الـ VPN، وليست الشبكة المحلية.';
+
+  @override
+  String get discoveryCovHotspotSuffix =>
+      'هذه الشبكة هي نقطة الاتصال التي يوفّرها هذا الهاتف.';
+
+  @override
   String get discoveryCovSrcOverride => 'هذا النطاق من إعداد وضعته أنت.';
 
   @override

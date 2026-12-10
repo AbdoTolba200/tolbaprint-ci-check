@@ -1094,6 +1094,10 @@
     }
   },
   "discoveryCovRefusedBodyBare": "لم يُفحص أي عنوان لأن النطاق المُعطى غير مقبول. صحّح النطاق ثم أعد المحاولة.",
+  "discoveryCovMobileDataTitle": "لا توجد شبكة محلية للبحث فيها",
+  "discoveryCovMobileDataBody": "الهاتف على بيانات الجوال، فلا توجد شبكة محلية تُفحص. اتصل بشبكة واي فاي ثم أعد المحاولة.",
+  "discoveryCovVpnOnlySuffix": "هذه شبكة الـ VPN، وليست الشبكة المحلية.",
+  "discoveryCovHotspotSuffix": "هذه الشبكة هي نقطة الاتصال التي يوفّرها هذا الهاتف.",
   "discoveryCovSrcOverride": "هذا النطاق من إعداد وضعته أنت.",
   "discoveryCovSrcStored": "هذا النطاق محفوظ من قبل.",
   "discoveryCovSrcDerived": "هذا النطاق مأخوذ من شبكة الواي فاي الحالية.",

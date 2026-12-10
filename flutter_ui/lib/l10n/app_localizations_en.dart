@@ -2369,6 +2369,22 @@ class AppLocalizationsEn extends AppLocalizations {
       'No address was searched because the range supplied was not accepted. Correct the range, then try again.';
 
   @override
+  String get discoveryCovMobileDataTitle =>
+      'No local network to search';
+
+  @override
+  String get discoveryCovMobileDataBody =>
+      'The phone is on mobile data, so there is no local network to search. Connect to Wi-Fi, then try again.';
+
+  @override
+  String get discoveryCovVpnOnlySuffix =>
+      'This is the VPN\'s network, not the local one.';
+
+  @override
+  String get discoveryCovHotspotSuffix =>
+      'This network is the hotspot this phone is providing.';
+
+  @override
   String get discoveryCovSrcOverride => 'This range is one you set.';
 
   @override
