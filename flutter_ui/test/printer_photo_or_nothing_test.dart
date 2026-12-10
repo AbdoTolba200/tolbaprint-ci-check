@@ -304,7 +304,6 @@ void main() {
       profile: profileWith({
         'localPath': path,
         'source': 'official',
-        'checkedAt': '2025-02-01',
         'showImage': true,
         'sourceTitle': 'Icecat open catalogue',
       }),
