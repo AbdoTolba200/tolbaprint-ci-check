@@ -53,6 +53,11 @@ class _TolbaOnboardingScreenState extends State<TolbaOnboardingScreen> {
     final rtl = Directionality.of(context) == TextDirection.rtl;
     final forwardIcon = rtl ? Icons.arrow_back_rounded : Icons.arrow_forward_rounded;
     final backIcon = rtl ? Icons.arrow_forward_rounded : Icons.arrow_back_rounded;
+    // A phone on its side has less height than the chrome was built for: 640x320 is the window, and a
+    // real device gives it about 248 once the system bars are taken out. The chrome yields first - the
+    // header's air, the gap above the button, the button's own height - because the page's words are the
+    // content and the chrome is the frame around it.
+    final shortFrame = MediaQuery.sizeOf(context).height < 380;
 
     return PopScope(
       // System back walks the tour backwards (RTL-aware via PageView); on the
@@ -86,9 +91,13 @@ class _TolbaOnboardingScreenState extends State<TolbaOnboardingScreen> {
 
           SafeArea(
             child: Column(
+              // Stretch, not centre: the header is a Wrap that spreads the brand and Skip to the two
+              // edges, and a centred Column gave it its content width instead of the screen's, so the
+              // pair sat bunched in the middle of the first line anyone ever sees.
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                  padding: EdgeInsets.symmetric(horizontal: 24, vertical: shortFrame ? 4 : 12),
                   // A Wrap, not a Row: on a narrow screen or at a large text
                   // scale the skip button moves to its own line instead of
                   // overflowing. Nothing here is shrunk or cut off.
@@ -152,7 +161,7 @@ class _TolbaOnboardingScreenState extends State<TolbaOnboardingScreen> {
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(32, 12, 32, 24),
+                  padding: EdgeInsets.fromLTRB(32, shortFrame ? 6 : 12, 32, shortFrame ? 8 : 24),
                   child: Column(
                     children: [
                       Row(
@@ -175,13 +184,13 @@ class _TolbaOnboardingScreenState extends State<TolbaOnboardingScreen> {
                           );
                         }),
                       ),
-                      const SizedBox(height: 20),
+                      SizedBox(height: shortFrame ? 8 : 20),
                       Row(
                         children: [
                           if (_index > 0) ...[
                             SizedBox(
-                              width: 56,
-                              height: 56,
+                              width: shortFrame ? 44 : 56,
+                              height: shortFrame ? 44 : 56,
                               child: OutlinedButton(
                                 key: const Key('onb-prev'),
                                 onPressed: _previous,
@@ -198,7 +207,7 @@ class _TolbaOnboardingScreenState extends State<TolbaOnboardingScreen> {
                           ],
                           Expanded(
                             child: SizedBox(
-                              height: 56,
+                              height: shortFrame ? 44 : 56,
                               child: FilledButton(
                                 key: const Key('onb-next'),
                                 onPressed: lastPage ? widget.onDone : _next,
@@ -346,8 +355,11 @@ class _OnboardingPageContent extends StatelessWidget {
               ),
             );
 
+        // A PageView page, not a row in a scrolling list: nothing is laid out beneath it, so the slide
+        // cannot paint over another block and the entrance keeps the feel it was designed with.
         Widget titleBox() => StaggeredEntrance(
               index: 0,
+              offset: const Offset(0, 0.18),
               child: Text(
                 title,
                 key: const Key('onb-title'),
@@ -358,6 +370,7 @@ class _OnboardingPageContent extends StatelessWidget {
 
         Widget bodyBox() => StaggeredEntrance(
               index: 1,
+              offset: const Offset(0, 0.18),
               child: Text(
                 body,
                 key: const Key('onb-body'),
@@ -365,6 +378,20 @@ class _OnboardingPageContent extends StatelessWidget {
                 style: bodyStyle,
               ),
             );
+
+        // The words are the page; the illustration is decoration. When the frame is too short to hold
+        // the title and the description together with any art at all, the art stands down entirely
+        // rather than pushing the description out of the frame. That is the 640x248 case: the frame a
+        // real phone has in landscape, where the body line used to disappear and leave the illustration
+        // as the only thing on the page.
+        final wordsFit = texts <= maxHeight - 8;
+        if (!wordsFit) {
+          return [
+            titleBox(),
+            const SizedBox(height: 8),
+            bodyBox(),
+          ];
+        }
 
         // Wide and short - a tablet in landscape, or a phone on its side. Art beside the words,
         // not above them: stacked, the illustration took the little height there was and pushed
@@ -402,11 +429,13 @@ class _OnboardingPageContent extends StatelessWidget {
           // Short screen: tighter gaps, and the art takes what is left.
           gapAfterArt = 12.0;
           gapAfterTitle = 8.0;
-          art = (maxHeight - gapAfterArt - gapAfterTitle - texts).clamp(minArt, fullArt).toDouble();
+          art = (maxHeight - gapAfterArt - gapAfterTitle - texts).clamp(0.0, fullArt).toDouble();
         }
         return [
-          artBox(art),
-          SizedBox(height: gapAfterArt),
+          if (art > 0) ...[
+            artBox(art),
+            SizedBox(height: gapAfterArt),
+          ],
           titleBox(),
           SizedBox(height: gapAfterTitle),
           bodyBox(),

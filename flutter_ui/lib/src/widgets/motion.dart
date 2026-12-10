@@ -15,10 +15,13 @@ import '../theme/app_theme.dart';
 /// ])
 /// ```
 
-/// Fades + slides its child in with a delay based on [index].
+/// Fades its child in with a delay based on [index].
 ///
-/// Direction-aware: slides vertically with a small start-side horizontal
-/// component so lists breathe naturally in both LTR and RTL.
+/// The slide is off by default. A slide is a fraction of the child's own height, and on a scrolling
+/// list the block underneath is already laid out and painted, so a card that slides in is drawn over
+/// it for the length of the entrance - measured on this tree at up to 39px on the dashboard, 29px on
+/// help, 24px on print source and 9px on about. Cards inside a scroll list fade; anything that still
+/// wants the slide passes [offset], and is not inside a list that scrolls.
 class StaggeredEntrance extends StatefulWidget {
   const StaggeredEntrance({
     super.key,
@@ -26,7 +29,7 @@ class StaggeredEntrance extends StatefulWidget {
     this.index = 0,
     this.stagger = const Duration(milliseconds: 60),
     this.duration = TolbaMotion.fast,
-    this.offset = const Offset(0, 0.18),
+    this.offset = Offset.zero,
     this.curve = TolbaMotion.decelerate,
     this.enabled = true,
   });
