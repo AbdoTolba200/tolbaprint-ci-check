@@ -208,10 +208,6 @@ const Map<String, Map<String, String>> kRefusalWording = {
     'ar': 'الطابعة لا تطبع بالألوان.',
     'en': 'The printer cannot print in colour.',
   },
-  'STAPLE_UNSUPPORTED': {
-    'ar': 'الطابعة لا تدعم التدبيس.',
-    'en': 'The printer does not support stapling.',
-  },
   'COPIES_ABOVE_LIMIT': {
     'ar': 'عدد النسخ أكبر من الحد الذي تقبله الطابعة[[ ({requested})]][[؛ الحد {max}]].',
     'en': 'That is more copies than the printer allows[[ ({requested})]][[; the limit is {max}]].',
