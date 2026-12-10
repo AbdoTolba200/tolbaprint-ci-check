@@ -2494,12 +2494,34 @@ mod subnet_bridge_tests {
         // bad JSON before the range logic is reached.
         let without = r#"[{"name":"wlan0","isUp":true,"isDefault":true,"addresses":[{"address":"10.0.2.15","prefixLen":24}]}]"#;
         let with = r#"[{"name":"wlan0","isUp":true,"isDefault":true,"transport":"wifi","addresses":[{"address":"10.0.2.15","prefixLen":24}]}]"#;
+        // Compared field by field, not as whole objects. The range payload gained the interface's
+        // transport, so whole-object equality would fail for the right reason and say the wrong
+        // thing - that the two replies differ, rather than that the rule's answer is the same. The
+        // named fields are the rule's own output; the transport assertions below state the one
+        // difference the two replies are allowed to have, instead of looking away from it.
         let a = choose_subnet_json("", "", 1, 254, without);
         let b = choose_subnet_json("", "", 1, 254, with);
         assert_eq!(a["ok"], true, "a facts JSON with no transport must still parse: {a}");
         assert_eq!(b["ok"], true, "transport must not fail the parse: {b}");
-        assert_eq!(a["range"], b["range"], "{a} {b}");
         assert_eq!(b["range"]["prefix"], "10.0.2", "{b}");
+        for key in ["prefix", "startHost", "endHost", "source", "interfaceNetwork"] {
+            assert_eq!(a["range"][key], b["range"][key], "transport changed the range's {key}: {a} {b}");
+        }
+        for key in ["name", "address", "prefixLen", "isDefault"] {
+            assert_eq!(
+                a["range"]["interface"][key],
+                b["range"]["interface"][key],
+                "transport changed the chosen interface's {key}: {a} {b}"
+            );
+        }
+        assert_eq!(
+            a["range"]["interface"]["transport"], "",
+            "an interface that named no transport carries none, rather than inheriting one: {a}"
+        );
+        assert_eq!(
+            b["range"]["interface"]["transport"], "wifi",
+            "the transport the platform named travels with the chosen interface: {b}"
+        );
     }
 
     #[test]
