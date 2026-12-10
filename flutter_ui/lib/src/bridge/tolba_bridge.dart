@@ -4163,14 +4163,24 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  /// `savePrinterPreset` — saves (or overwrites by name) a preset; returns the updated list.
-  Future<List<Map<String, dynamic>>?> savePrinterPreset(
+  /// `savePrinterPreset` — saves (or overwrites by name) a preset.
+  ///
+  /// `presets` is the updated list, and null whenever the host did not answer or refused, so a caller
+  /// still cannot read a refusal as an empty list. `refusal` is the host's own reason: a key such as
+  /// PRESET_NAME_EMPTY, or the sentence a host that predates keys sends. The screen words it in the
+  /// language on screen; this method never decides what a person reads.
+  Future<({List<Map<String, dynamic>>? presets, String? refusal})> savePrinterPreset(
       String printerId, Map<String, dynamic> preset) async {
     try {
-      return _presetList(await _channel.invokeMethod<Map<dynamic, dynamic>>(
-          'savePrinterPreset', {'printerId': printerId, 'preset': preset}));
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+          'savePrinterPreset', {'printerId': printerId, 'preset': preset});
+      final list = _presetList(raw);
+      if (list != null) return (presets: list, refusal: null);
+      final error = raw?['error'];
+      final reason = error is String ? error.trim() : '';
+      return (presets: null, refusal: reason.isEmpty ? null : reason);
     } catch (_) {
-      return null;
+      return (presets: null, refusal: null);
     }
   }
 

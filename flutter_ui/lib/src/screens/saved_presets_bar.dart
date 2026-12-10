@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../bridge/tolba_bridge.dart';
+import '../models/refusal_vocabulary.dart';
 
 /// Spec 7: the user's own presets, saved per printer. The host stores them;
 /// this bar lists, applies, saves (from the current settings) and deletes them.
@@ -91,17 +92,24 @@ class _SavedPresetsBarState extends State<SavedPresetsBar> {
     }
     setState(() => _busy = true);
     final values = widget.currentValues();
-    final list = await widget.bridge
+    final saved = await widget.bridge
         .savePrinterPreset(widget.printerId, {...values, 'name': name});
     if (!mounted) return;
     setState(() {
       _busy = false;
+      final list = saved.presets;
       if (list != null) _presets = list;
     });
-    if (list == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(_ar ? 'تعذّر حفظ الإعداد' : 'Could not save the preset')),
-      );
+    if (saved.presets == null) {
+      // A refused save says the host's own reason, in the language on screen. One generic line for
+      // every refusal told the person nothing they could act on: an empty name, a name already taken
+      // and a storage failure all read the same. A host that sent no reason, or that predates keys and
+      // sent its own sentence, still gets an answer, so a failed save is never silent.
+      final refusal = saved.refusal;
+      final line = (refusal != null && refusal.isNotEmpty)
+          ? refusalText(_ar ? 'ar' : 'en', refusal)
+          : (_ar ? 'تعذّر حفظ الإعداد' : 'Could not save the preset');
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(line)));
     }
   }
 
