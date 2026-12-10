@@ -409,7 +409,17 @@ data class JobSettingLimits(
  * journalled. It carries the field and the key the validator produced, so the screen can word the
  * specific reason ("the printer takes up to 5 copies") instead of showing a bare failure.
  */
-class JobSettingsRefused(val field: String, val reason: String) : IllegalStateException(reason)
+class JobSettingsRefused(
+    val field: String,
+    val reason: String,
+    /**
+     * The facts the refusal names, for the screen to word the specific reason with. Empty when the
+     * refusal names none. Every key is a literal in this file: a lint reads them out of the source and
+     * compares them to the Dart word table, and a key built by concatenation would be invisible to it.
+     * The message stays the bare key; this is where the value that key needs travels.
+     */
+    val params: Map<String, String> = emptyMap()
+) : IllegalStateException(reason)
 
 data class JobSettingsRequest(
     val copies: Int,

@@ -2,6 +2,8 @@
 /// Shapes follow the host contract (getPrintPresets, validatePrintSettings, getPresetAdjustmentsForJob).
 /// A field the host does not send is "not reported": it is never read as false, empty or "nothing adjusted".
 
+import 'refusal_vocabulary.dart';
+
 bool? _boolOrNull(Object? v) => v is bool ? v : null;
 
 String? _strOrNull(Object? v) => v == null ? null : '$v';
@@ -11,12 +13,33 @@ List<String> _strings(Object? v) => v is List ? [for (final e in v) '$e'] : cons
 Map<String, Object?> _settings(Object? v) => v is Map ? {for (final e in v.entries) '${e.key}': e.value} : const <String, Object?>{};
 
 class PresetViolationVm {
-  const PresetViolationVm({required this.field, required this.reason});
+  const PresetViolationVm({
+    required this.field,
+    required this.reason,
+    this.params = const <String, String>{},
+  });
   final String field;
+
+  /// The host's key, never a sentence: COPIES_ABOVE_MAX, QUALITY_UNSUPPORTED. The screen words it.
   final String reason;
 
+  /// The values that key's sentence needs, as the host sent them. Kept, not dropped: the sentence is
+  /// not true without them ("at most 9" needs the 9).
+  final Map<String, String> params;
+
+  /// This refusal as the screen's vocabulary takes it.
+  RefusalItem get item => RefusalItem(field: field, key: reason, params: params);
+
   static List<PresetViolationVm> list(Object? v) => v is List
-      ? [for (final e in v) if (e is Map) PresetViolationVm(field: '${e['field'] ?? ''}', reason: '${e['reason'] ?? ''}')]
+      ? [
+          for (final e in v)
+            if (e is Map)
+              PresetViolationVm(
+                field: '${e['field'] ?? ''}',
+                reason: '${e['reason'] ?? ''}',
+                params: refusalParamsOf(e['params']),
+              ),
+        ]
       : const <PresetViolationVm>[];
 }
 
@@ -25,7 +48,12 @@ class PresetAdjustmentVm {
   final String field;
   final String from;
   final String to;
+
+  /// The host's key for why it adjusted this field, never a sentence.
   final String reason;
+
+  /// This adjustment as the screen's vocabulary takes it. The host sends no params for an adjustment.
+  RefusalItem get item => RefusalItem(field: field, key: reason);
 
   /// Null when the host did not send a list at all (not reported), as opposed to an empty list (nothing adjusted).
   static List<PresetAdjustmentVm>? listOrNull(Object? v) => v is List
@@ -93,8 +121,12 @@ class StoredPresetVm {
 
   /// null = the host did not report adjustments, which is different from an empty list (nothing adjusted).
   final List<PresetAdjustmentVm>? adjustments;
+  /// The host's keys for why it refused this saved preset, never sentences.
   final List<String> reasons;
   final String? error;
+
+  /// Those keys as the screen's vocabulary takes them.
+  List<RefusalItem> get reasonItems => [for (final r in reasons) RefusalItem(field: '', key: r)];
 
   /// True only when the host reported the adjustments and they are empty.
   bool get nothingAdjusted => adjustments != null && adjustments!.isEmpty;

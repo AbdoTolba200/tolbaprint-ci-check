@@ -50,4 +50,24 @@ interface PrinterDao {
 
     @Query("DELETE FROM printers")
     suspend fun clearAll()
+
+    /**
+     * 50.84: the capability cleanup as one statement. The condition travels in the WHERE clause, so there is
+     * no gap between a read and a write for another writer's change to fall into, and only the seven lists
+     * and the sync stamp are written - every other column on the row is left exactly as it stands.
+     *
+     * 50.83: [truth] is the value a device uses to say it cannot do this at all. A row whose answer was
+     * unknown or never reported is not matched, because its lists are the best data the app has, not stale
+     * data to be thrown away.
+     */
+    @Query(
+        "UPDATE printers SET supportedPaperSources = '', supportedPaperSizes = '', supportedQualities = '', " +
+            "supportedColorModes = '', supportedDuplexModes = '', supportedResolutions = '', " +
+            "supportedMediaTypes = '', lastCapabilitiesSync = 0 " +
+            "WHERE capabilityTruth = :truth AND (" +
+            "supportedPaperSources <> '' OR supportedPaperSizes <> '' OR supportedQualities <> '' OR " +
+            "supportedColorModes <> '' OR supportedDuplexModes <> '' OR supportedResolutions <> '' OR " +
+            "supportedMediaTypes <> '')"
+    )
+    suspend fun clearOptionSnapshotForTruth(truth: String): Int
 }

@@ -56,4 +56,16 @@ object BridgeErrors {
         if (msg.startsWith("No source selected")) return NO_SOURCE_SELECTED
         return GENERIC
     }
+
+    /**
+     * The structured facts a refusal carries, shaped for MethodChannel's `details` argument.
+     *
+     * Nested under "params" so a later refusal can add keys beside it without a second shape on the
+     * wire. Null, never an empty map: a reply that carries no details must decode as null in Dart, and
+     * an empty map is a map the screen would have to know to ignore.
+     */
+    fun detailsOf(error: Throwable): Map<String, Any?>? {
+        val params = (error as? JobSettingsRefused)?.params
+        return if (params.isNullOrEmpty()) null else mapOf("params" to params)
+    }
 }

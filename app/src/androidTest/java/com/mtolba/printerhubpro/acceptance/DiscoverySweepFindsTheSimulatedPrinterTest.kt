@@ -174,19 +174,24 @@ class DiscoverySweepFindsTheSimulatedPrinterTest {
     fun anUnconfirmedNetworkIsRefusedBeforeAnyScan(): Unit = runBlocking {
         TrustedNetworks.attach(context)
         ScanNoticeStore.attach(context)
-        // Clear first, then evaluate. Evaluating before the clear reads the network the OTHER test
-        // confirmed, which makes its kind come back private and skips this case silently - a guard that
-        // skips itself is not a guard.
-        TrustedNetworks.confirmed().forEach { TrustedNetworks.forget(it) }
+        // The notice is recorded here, by this test, the way the UI records it. Without this line the
+        // refusal below could be NOTICE_NOT_ACKNOWLEDGED instead of the consent one, and the case would
+        // only pass when another test had acknowledged the notice first - which is exactly the order
+        // dependence this test used to have.
+        check(ScanNoticeStore.acknowledge()) { "could not record the pre-scan notice" }
         val facts = ActiveNetworkInfo.read(context)
+        // The verdict is still the engine's; only its input is explicit. It used to read
+        // TrustedNetworks.confirmed(), so its answer depended on what another test had confirmed, and
+        // clearing the store to fix that made it depend on this test running last. An empty set asks the
+        // engine the question this case is about: what does it say about a network nobody confirmed?
         val trust = RustNetBridge.evaluateNetworkTrust(
             hasIpv4Lan = facts.hasIpv4Lan,
             localAddress = facts.localAddress,
             prefixLength = facts.prefixLength,
             gateway = facts.gateway,
-            confirmedNetworkIds = TrustedNetworks.confirmed()
+            confirmedNetworkIds = emptySet()
         )
-        Log.i(TAG, "SWEEP guard: kind=${trust.sweepNetworkKind} evaluated=${trust.evaluated} confirmed=cleared")
+        Log.i(TAG, "SWEEP guard: kind=${trust.sweepNetworkKind} evaluated=${trust.evaluated} confirmedInput=explicitEmpty")
         // No assume-skip here on purpose: a guard that skips itself reads green and guards nothing. If the
         // engine cannot read this network, or calls it private so that confirmation is not required, this
         // test says so as a failure with the reason, and the case has to be widened deliberately.
@@ -197,7 +202,13 @@ class DiscoverySweepFindsTheSimulatedPrinterTest {
             trust.evaluated && trust.sweepNetworkKind != "private"
         )
 
-        val result = AndroidDiscoveryTools.discoverAll(context = context, settings = AppSettings())
+        // The decision is handed in, so the sweep below answers the question above instead of reading the
+        // store again and getting whatever another test left there.
+        val result = AndroidDiscoveryTools.discoverAll(
+            context = context,
+            settings = AppSettings(),
+            trustDecision = trust
+        )
         val sweep = result.lanSweep
         Log.i(TAG, "SWEEP guard: refused=${sweep?.refused} code='${sweep?.refusalCode}'")
         assertNotNull("no sweep ran at all, so the guard could not be read", sweep)

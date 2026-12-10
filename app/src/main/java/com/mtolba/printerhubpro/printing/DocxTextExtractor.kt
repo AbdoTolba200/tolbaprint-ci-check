@@ -27,7 +27,9 @@ object DocxTextExtractor {
         val success: Boolean,
         val text: String,
         val paragraphs: Int,
-        val reason: String
+        val reason: String,
+        /** Row 8.53: the stable code for this failure, from [ExtractFailureCodes]; empty on success. */
+        val reasonCode: String = ""
     )
 
     fun isDocx(fileName: String, mimeType: String?): Boolean {
@@ -38,27 +40,36 @@ object DocxTextExtractor {
 
     fun extractText(bytes: ByteArray): DocxResult {
         if (bytes.isEmpty()) {
-            return DocxResult(success = false, text = "", paragraphs = 0, reason = "الملف فارغ.")
+            return DocxResult(
+                success = false,
+                text = "",
+                paragraphs = 0,
+                reason = "الملف فارغ.",
+                reasonCode = ExtractFailureCodes.EMPTY_FILE
+            )
         }
         val documentXml = runCatching { readDocumentXml(bytes) }.getOrElse { error ->
             return DocxResult(
                 success = false,
                 text = "",
                 paragraphs = 0,
-                reason = "فشل قراءة حاوية DOCX: ${error.message ?: error.javaClass.simpleName}"
+                reason = "فشل قراءة حاوية DOCX: ${error.message ?: error.javaClass.simpleName}",
+                reasonCode = ExtractFailureCodes.DOCX_CONTAINER_UNREADABLE
             )
         } ?: return DocxResult(
             success = false,
             text = "",
             paragraphs = 0,
-            reason = "لا يحتوي الملف على word/document.xml؛ قد لا يكون ملف DOCX صالحًا."
+            reason = "لا يحتوي الملف على word/document.xml؛ قد لا يكون ملف DOCX صالحًا.",
+            reasonCode = ExtractFailureCodes.DOCX_NO_DOCUMENT_XML
         )
         val extraction = runCatching { extractFromDocumentXml(documentXml) }.getOrElse { error ->
             return DocxResult(
                 success = false,
                 text = "",
                 paragraphs = 0,
-                reason = "فشل تحليل محتوى المستند: ${error.message ?: error.javaClass.simpleName}"
+                reason = "فشل تحليل محتوى المستند: ${error.message ?: error.javaClass.simpleName}",
+                reasonCode = ExtractFailureCodes.DOCX_BODY_UNREADABLE
             )
         }
         val text = extraction.first.trimEnd('\n')
@@ -67,7 +78,8 @@ object DocxTextExtractor {
                 success = false,
                 text = "",
                 paragraphs = extraction.second,
-                reason = "لا يوجد نص قابل للطباعة داخل المستند (قد يحتوي على صور فقط)."
+                reason = "لا يوجد نص قابل للطباعة داخل المستند (قد يحتوي على صور فقط).",
+                reasonCode = ExtractFailureCodes.DOCX_NO_PRINTABLE_TEXT
             )
         }
         return DocxResult(success = true, text = text, paragraphs = extraction.second, reason = "")
@@ -264,7 +276,14 @@ object DocumentTextExtractor {
         /** Why nothing could be extracted; empty when [ok]. */
         val reason: String = "",
         /** What the reader lost on the way, in the user's words. Empty when nothing was lost. */
-        val note: String = ""
+        val note: String = "",
+        /**
+         * Row 8.53: the stable code for this failure, from [ExtractFailureCodes]; empty on success.
+         *
+         * [reason] stays for a log and for a host-side refusal that has no screen to word anything; the
+         * code is what a screen is given, so the sentence a person reads is built in their language.
+         */
+        val reasonCode: String = ""
     )
 
     private val NOTE_TEXT_ONLY =
@@ -277,7 +296,7 @@ object DocumentTextExtractor {
         "الملف مضغوط: تُطبع قائمة أسماء الملفات داخله، لا محتواها."
 
     fun extract(kind: DocumentTypeRouter.Kind, bytes: ByteArray): TextResult {
-        if (bytes.isEmpty()) return TextResult(false, "", 0, "الملف فارغ.")
+        if (bytes.isEmpty()) return TextResult(false, "", 0, "الملف فارغ.", reasonCode = ExtractFailureCodes.EMPTY_FILE)
         return when (kind) {
             DocumentTypeRouter.Kind.WORD -> extractWord(bytes)
             DocumentTypeRouter.Kind.SHEET -> extractSheet(bytes)
@@ -322,7 +341,8 @@ object DocumentTextExtractor {
             false,
             "",
             0,
-            "مستند Word قديم (DOC): لا يمكن قراءة نصه داخل التطبيق — احفظه بصيغة DOCX أو أرسله PDF، أو استخدم طابعة تقبل ملفات DOC مباشرة."
+            "مستند Word قديم (DOC): لا يمكن قراءة نصه داخل التطبيق — احفظه بصيغة DOCX أو أرسله PDF، أو استخدم طابعة تقبل ملفات DOC مباشرة.",
+            reasonCode = ExtractFailureCodes.WORD_TEXT_UNREADABLE
         )
     }
 
@@ -350,7 +370,7 @@ object DocumentTextExtractor {
                 rows++
             }
         }
-        if (out.isBlank()) return TextResult(false, "", 0, "لا يوجد نص داخل الجدول.")
+        if (out.isBlank()) return TextResult(false, "", 0, "لا يوجد نص داخل الجدول.", reasonCode = ExtractFailureCodes.SHEET_NO_TEXT)
         return TextResult(true, out.toString().trimEnd('\n'), rows, "", NOTE_SHEET)
     }
 
@@ -413,7 +433,7 @@ object DocumentTextExtractor {
             out.append(body)
             used++
         }
-        if (out.isBlank()) return TextResult(false, "", 0, "لا يوجد نص داخل العرض.")
+        if (out.isBlank()) return TextResult(false, "", 0, "لا يوجد نص داخل العرض.", reasonCode = ExtractFailureCodes.SLIDES_NO_TEXT)
         return TextResult(true, out.toString(), used, "", NOTE_SLIDES)
     }
 
@@ -427,7 +447,7 @@ object DocumentTextExtractor {
             // OpenDocument puts the words straight inside the paragraph, not in a text run element.
             .map { match -> decodeEntities(match.groupValues[1].replace(Regex("<[^>]*>"), "")) }
             .toList()
-        if (paragraphs.isEmpty()) return TextResult(false, "", 0, "لا يوجد نص داخل المستند.")
+        if (paragraphs.isEmpty()) return TextResult(false, "", 0, "لا يوجد نص داخل المستند.", reasonCode = ExtractFailureCodes.OPENDOCUMENT_NO_TEXT)
         return TextResult(true, paragraphs.joinToString("\n"), paragraphs.size, "", NOTE_TEXT_ONLY)
     }
 
@@ -447,7 +467,7 @@ object DocumentTextExtractor {
                 if (body.isNotEmpty()) parts.add(body)
             }
         }
-        if (parts.isEmpty()) return TextResult(false, "", 0, "لا يوجد نص داخل الكتاب.")
+        if (parts.isEmpty()) return TextResult(false, "", 0, "لا يوجد نص داخل الكتاب.", reasonCode = ExtractFailureCodes.EPUB_NO_TEXT)
         return TextResult(true, parts.joinToString("\n\n"), parts.size, "", NOTE_TEXT_ONLY)
     }
 
@@ -485,7 +505,7 @@ object DocumentTextExtractor {
             }
         }
         val text = out.toString().trim()
-        if (text.isBlank()) return TextResult(false, "", 0, "لا يوجد نص داخل ملف RTF.")
+        if (text.isBlank()) return TextResult(false, "", 0, "لا يوجد نص داخل ملف RTF.", reasonCode = ExtractFailureCodes.RTF_NO_TEXT)
         return TextResult(true, text, text.count { it == '\n' } + 1, "", NOTE_TEXT_ONLY)
     }
 
@@ -543,7 +563,7 @@ object DocumentTextExtractor {
 
     private fun extractHtml(bytes: ByteArray): TextResult {
         val text = stripMarkup(decodeText(bytes)).trim()
-        if (text.isBlank()) return TextResult(false, "", 0, "لا يوجد نص داخل الصفحة.")
+        if (text.isBlank()) return TextResult(false, "", 0, "لا يوجد نص داخل الصفحة.", reasonCode = ExtractFailureCodes.PAGE_NO_TEXT)
         return TextResult(true, text, text.count { it == '\n' } + 1, "", NOTE_TEXT_ONLY)
     }
 
@@ -554,7 +574,7 @@ object DocumentTextExtractor {
             .map { decodeEntities(it.groupValues[1].replace(Regex("<[^>]*>"), "")).trim() }
             .filter { it.isNotEmpty() }
             .toList()
-        if (labels.isEmpty()) return TextResult(false, "", 0, "لا يوجد نص داخل صورة SVG.")
+        if (labels.isEmpty()) return TextResult(false, "", 0, "لا يوجد نص داخل صورة SVG.", reasonCode = ExtractFailureCodes.SVG_NO_TEXT)
         return TextResult(true, labels.joinToString("\n"), labels.size, "", "صورة SVG: يُطبع النص فقط، والرسم نفسه لا يُطبع.")
     }
 
@@ -563,13 +583,13 @@ object DocumentTextExtractor {
     private fun listArchive(bytes: ByteArray): TextResult {
         val entries = unzip(bytes) ?: return fromPlainText(readableRuns(bytes), 0, NOTE_ARCHIVE)
         val names = entries.keys.sorted()
-        if (names.isEmpty()) return TextResult(false, "", 0, "الملف المضغوط فارغ.")
+        if (names.isEmpty()) return TextResult(false, "", 0, "الملف المضغوط فارغ.", reasonCode = ExtractFailureCodes.ARCHIVE_EMPTY)
         return TextResult(true, names.joinToString("\n"), names.size, "", NOTE_ARCHIVE)
     }
 
     private fun fromPlainText(text: String, blocks: Int, note: String): TextResult {
         val trimmed = text.trim()
-        if (trimmed.isBlank()) return TextResult(false, "", 0, "لا يوجد نص قابل للطباعة في هذا الملف.")
+        if (trimmed.isBlank()) return TextResult(false, "", 0, "لا يوجد نص قابل للطباعة في هذا الملف.", reasonCode = ExtractFailureCodes.NO_PRINTABLE_TEXT)
         val capped = if (trimmed.length > MAX_TEXT_CHARS) {
             trimmed.substring(0, MAX_TEXT_CHARS)
         } else {

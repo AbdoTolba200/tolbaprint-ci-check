@@ -3,6 +3,7 @@ package com.mtolba.printerhubpro.repo
 import com.mtolba.printerhubpro.printing.withStoredVerdictIfMissing
 import com.mtolba.printerhubpro.printing.JobSettingLimits
 import com.mtolba.printerhubpro.printing.JobSettingsRefused
+import com.mtolba.printerhubpro.printing.DocumentUnreadable
 import com.mtolba.printerhubpro.printing.OfficeRefused
 import com.mtolba.printerhubpro.printing.PrintRefused
 import com.mtolba.printerhubpro.printing.IppLayoutCapabilities
@@ -1313,7 +1314,7 @@ class PrinterRepository(
     private val coldStartPass: Job = initScope.launch {
         runCatching {
             val initialSettings = settingsStore.settings.first()
-            purgeUnconfirmedCapabilitySnapshots()
+            purgeUnsupportedCapabilitySnapshots()
             pruneHistoryOlderThan30Days()
             pruneJobsByRetention()
             if (initialSettings.localWebServiceEnabled) {
@@ -1512,8 +1513,21 @@ class PrinterRepository(
         )
     }
 
-    private fun PrinterDevice.clearCapabilityOptionSnapshotIfUnconfirmed(): PrinterDevice {
-        if (hasTrustedCapabilitySnapshot(this)) return this
+    /**
+     * 50.83: only a device that positively said it cannot do this justifies emptying a list.
+     *
+     * CapabilityAvailability has five values and this used to read only one of them. AVAILABLE and LIMITED
+     * are a confirmed answer and were kept. UNSUPPORTED is a confirmed answer too - the device said no - and
+     * a list for it is contradicted data, so it goes. UNKNOWN and NOT_REPORTED are the absence of an answer:
+     * one means nobody asked, the other means we asked and got nothing back. Emptying a list because a check
+     * could not run destroys the best data the app has, and every reader after that sees a printer that can
+     * do nothing and says so honestly, about a row the app itself destroyed.
+     *
+     * The save path shares this function (see savePrinter), which is why the rule belongs here and not only
+     * in the cold-start purge.
+     */
+    private fun PrinterDevice.clearCapabilityOptionSnapshotIfUnsupported(): PrinterDevice {
+        if (parseCapabilityAvailability(capabilityTruth) != CapabilityAvailability.UNSUPPORTED) return this
         if (
             supportedPaperSources.isBlank() &&
             supportedPaperSizes.isBlank() &&
@@ -1542,9 +1556,20 @@ class PrinterRepository(
      * moment after construction, so a test can otherwise only observe it by waiting and hoping - a test that
      * reports which coroutine won instead of what the code does. This runs the purge once and returns when it
      * has finished. Production code never calls it; the init coroutine calls
-     * [purgeUnconfirmedCapabilitySnapshots] directly.
+     * [purgeUnsupportedCapabilitySnapshots] directly.
      */
-    internal suspend fun runUnconfirmedCapabilityPurgeForTest() = purgeUnconfirmedCapabilitySnapshots()
+    internal suspend fun runCapabilityCleanupForTest() = purgeUnsupportedCapabilitySnapshots()
+
+    /**
+     * Test seam for 50.84. Production never sets it, and no production path reads it.
+     *
+     * It simulates exactly one thing: another writer landing on a printer row at the moment the cleanup
+     * writes. That is the moment the old whole-row rewrite swallowed the other write, and it cannot be
+     * reproduced by racing two coroutines without the test reporting which one won that run instead of what
+     * the code does. A test sets this, does its own write inside it, and the cleanup's single UPDATE runs
+     * after it. Delete it only together with the test that uses it.
+     */
+    internal var purgeBetweenReadAndWriteForTest: (suspend () -> Unit)? = null
 
     /**
      * Waits for the cold-start pass this repository started when it was built. A test that seeds rows
@@ -1556,19 +1581,39 @@ class PrinterRepository(
         coldStartPass.join()
     }
 
-    private suspend fun purgeUnconfirmedCapabilitySnapshots() {
-        val allPrinters = printerDao.getAllOnce()
-        val updated = allPrinters.mapNotNull { printer ->
-            val sanitized = printer.clearCapabilityOptionSnapshotIfUnconfirmed()
-            if (sanitized != printer) sanitized else null
-        }
-        if (updated.isNotEmpty()) {
-            printerDao.upsertMany(updated)
+    /**
+     * 50.83 and 50.84 both live here, and the two fixes answer different halves of the same function.
+     *
+     * 50.83 changed what it may clear: only a row whose device said its capabilities are unsupported. The
+     * rule itself is in [clearCapabilityOptionSnapshotIfUnsupported], shared with the save path; this
+     * function only decides when the sweep runs.
+     *
+     * 50.84 changed how it clears. This used to read every printer with getAllOnce, build cleaned copies and
+     * write whole rows back with upsertMany - an @Insert(REPLACE) - so any write that landed between the read
+     * and the write was reverted without a word. The condition now travels in the UPDATE's WHERE clause and
+     * only the seven lists and the sync stamp are written, so there is no gap to interleave in.
+     */
+    private suspend fun purgeUnsupportedCapabilitySnapshots() {
+        // Test seam, and the only reason it exists: a whole-row rewrite reverted a concurrent write, and
+        // that can only be shown by making the other write land at a known point. Null in production, and
+        // nothing outside a test sets it.
+        purgeBetweenReadAndWriteForTest?.invoke()
+        val affected = runCatching {
+            printerDao.clearOptionSnapshotForTruth(CapabilityAvailability.UNSUPPORTED.name)
+        }.getOrElse { error ->
             DiagnosticsEngine.log(
                 "CAPABILITY_SANITIZER",
                 "repo",
-                "purged unconfirmed capability snapshots",
-                mapOf("affected" to updated.size.toString())
+                "capability cleanup failed: " + error.javaClass.simpleName
+            )
+            return
+        }
+        if (affected > 0) {
+            DiagnosticsEngine.log(
+                "CAPABILITY_SANITIZER",
+                "repo",
+                "cleared capability snapshots the printer reported as unsupported",
+                mapOf("affected" to affected.toString())
             )
         }
     }
@@ -1684,8 +1729,8 @@ class PrinterRepository(
      * first has to pass it on, since copy() does not carry that mark.
      */
     suspend fun savePrinter(printer: PrinterDevice, claimsCleared: Boolean = printer.catalogClaimsCleared) {
-        val incoming = normalizeCapabilitiesFromJson(printer).clearCapabilityOptionSnapshotIfUnconfirmed()
-        val currentByIp = printerDao.getByIp(printer.ip)?.clearCapabilityOptionSnapshotIfUnconfirmed()
+        val incoming = normalizeCapabilitiesFromJson(printer).clearCapabilityOptionSnapshotIfUnsupported()
+        val currentByIp = printerDao.getByIp(printer.ip)?.clearCapabilityOptionSnapshotIfUnsupported()
         val canReuseCurrentCapabilities = hasTrustedCapabilitySnapshot(currentByIp)
         val mergedEndpointHost = printer.endpointHost.ifBlank { currentByIp?.endpointHost.orEmpty() }
             .ifBlank { printer.hostName.ifBlank { currentByIp?.hostName.orEmpty() } }
@@ -1908,7 +1953,7 @@ class PrinterRepository(
                 if (hasConfirmedCapabilityTruth(incoming) && hasAnyCapabilityData(incoming)) System.currentTimeMillis() else 0L
             )
         )
-        val profiled = PrinterProfileEngine.apply(normalized).clearCapabilityOptionSnapshotIfUnconfirmed()
+        val profiled = PrinterProfileEngine.apply(normalized).clearCapabilityOptionSnapshotIfUnsupported()
         if (profiled.isDefault) {
             printerDao.clearDefault()
             settingsStore.update { it.copy(lastPrinterId = profiled.id) }
@@ -2266,7 +2311,7 @@ class PrinterRepository(
         val printer = printerDao.getAllOnce().firstOrNull { it.id == printerId }
             ?: return mapOf("ok" to false, "error" to "PRINTER_NOT_FOUND")
         if (printer.ip.isBlank()) return mapOf("ok" to false, "error" to "NO_ADDRESS")
-        if (!com.mtolba.printerhubpro.network.PrivateNetworkGuard.isPrivateLanHost(printer.ip)) {
+        if (!RustNetBridge.isPrivateLanHost(printer.ip)) {
             return mapOf("ok" to false, "error" to "NOT_ON_PRIVATE_LAN")
         }
         val trust = getNetworkTrust()
@@ -2280,25 +2325,12 @@ class PrinterRepository(
         // Doc 08 / doc 12 step 4: a capability is proven by an answer that identifies the
         // device, not by the port being printer-related.
         val proven = probe != null && probe.ok && probe.identifiesAsPrinter
-        val payload = com.mtolba.printerhubpro.flutter.FingerprintBridgeShapes.verifyPayload(
-            printerId = printerId,
-            ip = printer.ip,
-            port = port,
-            requestedTimeoutMs = requestedTimeoutMs,
-            startedAtMs = started,
-            finishedAtMs = finished,
-            answered = probe?.ok == true,
-            protocol = probe?.takeIf { it.ok }?.protocol.orEmpty(),
-            proven = proven,
-            confidence = probe?.confidence ?: 0,
-            evidence = probe?.evidence.orEmpty(),
-            reason = probe?.reason ?: "probe failed"
-        )
         // 51.15/51.23: a proven answer is stored as evidence on the row, so the band, the evidence list and the card
         // change. All the deciding is DiscoveryFingerprint's (applyVerification returns the stored text unchanged
         // when the probe did not prove a printer protocol); this code only stores what it returns. A row the user
         // corrected keeps the correction as its card text and kind (51.24), the evidence is still recorded.
         var stored = false
+        var evidenceJson = printer.diagnosticsJson
         if (proven && probe != null) {
             val updatedJson = DiscoveryFingerprint.applyVerification(
                 storedJson = printer.diagnosticsJson,
@@ -2322,9 +2354,35 @@ class PrinterRepository(
                         else verdict.band.arabicLabel
                     )
                 )
+                evidenceJson = updatedJson
                 stored = true
             }
         }
+        // 51.15/51.23: the band on the echo is the one the core decided for this row - the same
+        // bandForRow the classification list reads, so a stored correction still wins (51.24) and
+        // a device the engine refused to confirm keeps that refusal. The band used to be derived
+        // here from the confidence number alone, which cannot know why: one signal family, an
+        // unverified certificate or a contradiction all lower it while the number stays high.
+        val verifiedBand = if (proven) {
+            DiscoveryFingerprint.bandForRow(printer.kindOverride, printer.kindOverrideAt, evidenceJson)
+        } else {
+            null
+        }
+        val payload = com.mtolba.printerhubpro.flutter.FingerprintBridgeShapes.verifyPayload(
+            printerId = printerId,
+            ip = printer.ip,
+            port = port,
+            requestedTimeoutMs = requestedTimeoutMs,
+            startedAtMs = started,
+            finishedAtMs = finished,
+            answered = probe?.ok == true,
+            protocol = probe?.takeIf { it.ok }?.protocol.orEmpty(),
+            proven = proven,
+            confidence = probe?.confidence ?: 0,
+            evidence = probe?.evidence.orEmpty(),
+            reason = probe?.reason ?: "probe failed",
+            band = verifiedBand
+        )
         return payload + ("ok" to true) + ("evidenceStored" to stored)
     }
 
@@ -2398,7 +2456,7 @@ class PrinterRepository(
                 "bluetooth"
             } else {
                 if (printer.ip.isBlank()) error("Printer has no network address.")
-                if (com.mtolba.printerhubpro.network.PrivateNetworkGuard.isPrivateLanHost(printer.ip)) {
+                if (RustNetBridge.isPrivateLanHost(printer.ip)) {
                     val trust = getNetworkTrust()
                     if (trust["evaluated"] == true && trust["decision"] != "ALLOW") error("NETWORK_NOT_CONFIRMED")
                 }
@@ -2581,7 +2639,7 @@ class PrinterRepository(
         if (printer.ip.isBlank() || printer.ip == "0.0.0.0") {
             return mapOf("ok" to false, "printerId" to printerId, "error" to "NO_ADDRESS", "reported" to false, "firmwareVersion" to savedFirmwareVersion(printerId))
         }
-        if (!com.mtolba.printerhubpro.network.PrivateNetworkGuard.isPrivateLanHost(printer.ip)) {
+        if (!RustNetBridge.isPrivateLanHost(printer.ip)) {
             return mapOf("ok" to false, "printerId" to printerId, "error" to "NOT_ON_PRIVATE_LAN", "reported" to false, "firmwareVersion" to savedFirmwareVersion(printerId))
         }
         val trust = getNetworkTrust()
@@ -4594,6 +4652,15 @@ class PrinterRepository(
                         JobTrackingEngine.clearSnapshot(submissionId)
                         logRefusal(submissionKey, submissionId, "submission refused before send: reason=${cause.code}")
                     }
+                    // 11.9: the app could not read the document. No printer was asked anything and nothing was
+                    // transmitted, so this is neither a refusal nor a send failure - it is the app's own work
+                    // failing - and it must not become a FAILED row or an IPP code read out of the app's own
+                    // sentence. The live tracking entry is cleared for the same reason a refusal clears it: a
+                    // queue reader must not be left offering a job that does not exist.
+                    is DocumentUnreadable -> {
+                        JobTrackingEngine.clearSnapshot(submissionId)
+                        logRefusal(submissionKey, submissionId, "document unreadable, nothing sent: reason=${DocumentUnreadable.KEY}")
+                    }
                     else -> {
                         logPipeline(submissionId, "submission finished status=FAILED error=${cause.message ?: cause.javaClass.simpleName}")
                         registerFailure(
@@ -4880,7 +4947,7 @@ class PrinterRepository(
                         file.tempFile != null -> file.tempFile.readBytes()
                         file.sourceUri != null -> context.contentResolver.openInputStream(file.sourceUri)?.use { it.readFully() }
                         else -> null
-                    } ?: error("Cannot read prepared file")
+                    } ?: throw DocumentUnreadable()
                     // 8.11 / 8.20: rotation for the protocols that ship the user's own bytes. A PDF
                     // carries its own /Rotate, so the page attribute is rewritten and the text layer
                     // survives. A format that cannot express rotation is refused here rather than
@@ -5016,6 +5083,15 @@ class PrinterRepository(
                         JobTrackingEngine.clearSnapshot(submissionId)
                         logRefusal(submissionKey, submissionId, "submission refused before send: reason=${cause.code}")
                     }
+                    // 11.9: the app could not read the document. No printer was asked anything and nothing was
+                    // transmitted, so this is neither a refusal nor a send failure - it is the app's own work
+                    // failing - and it must not become a FAILED row or an IPP code read out of the app's own
+                    // sentence. The live tracking entry is cleared for the same reason a refusal clears it: a
+                    // queue reader must not be left offering a job that does not exist.
+                    is DocumentUnreadable -> {
+                        JobTrackingEngine.clearSnapshot(submissionId)
+                        logRefusal(submissionKey, submissionId, "document unreadable, nothing sent: reason=${DocumentUnreadable.KEY}")
+                    }
                     else -> {
                         logPipeline(
                             submissionId,
@@ -5123,7 +5199,7 @@ class PrinterRepository(
                     throw PrintRefused(PrintRefused.SECURE_PRINT, it)
                 }
                 uris.forEachIndexed { index, uri ->
-                    val bytes = resolver.openInputStream(uri)?.use { it.readFully() } ?: error("Cannot read file")
+                    val bytes = resolver.openInputStream(uri)?.use { it.readFully() } ?: throw DocumentUnreadable()
                     val name = guessFileName(uri, index)
                     val fileType = resolver.getType(uri).orEmpty()
                     var used: PrinterProtocol? = null
@@ -5212,6 +5288,15 @@ class PrinterRepository(
                         // offer a job that does not exist.
                         JobTrackingEngine.clearSnapshot(submissionId)
                         logRefusal(submissionKey, submissionId, "submission refused before send: reason=${cause.code}")
+                    }
+                    // 11.9: the app could not read the document. No printer was asked anything and nothing was
+                    // transmitted, so this is neither a refusal nor a send failure - it is the app's own work
+                    // failing - and it must not become a FAILED row or an IPP code read out of the app's own
+                    // sentence. The live tracking entry is cleared for the same reason a refusal clears it: a
+                    // queue reader must not be left offering a job that does not exist.
+                    is DocumentUnreadable -> {
+                        JobTrackingEngine.clearSnapshot(submissionId)
+                        logRefusal(submissionKey, submissionId, "document unreadable, nothing sent: reason=${DocumentUnreadable.KEY}")
                     }
                     else -> {
                         logPipeline(submissionId, "submission finished status=FAILED error=${cause.message ?: cause.javaClass.simpleName}")
@@ -6933,7 +7018,7 @@ class PrinterRepository(
             if (violations.isNotEmpty()) {
                 val first = violations.first()
                 logRefusal(key, accountingTraceId, "send refused: job settings not supported field=${first.field}")
-                return Result.failure<T>(JobSettingsRefused(first.field, first.reason))
+                return Result.failure<T>(settingsRefused(first))
             }
         }
         // 32.3: a scaling mode the printer did not report is refused here, not shipped blind. The same rule
@@ -6950,9 +7035,7 @@ class PrinterRepository(
                 ?.let { IppLayoutCapabilities.storedScalings(it.capabilitiesJson) }
             if (reportedScalings != null && reportedScalings.none { it.equals(wantedScaling, ignoreCase = true) }) {
                 logRefusal(key, accountingTraceId, "send refused: scaling not supported wanted=$wantedScaling")
-                return Result.failure<T>(
-                    JobSettingsRefused("scaling", "SCALING_UNSUPPORTED: the printer did not report the $wantedScaling scaling mode.")
-                )
+                return Result.failure<T>(scalingUnsupportedRefusal(wantedScaling))
             }
         }
         // 34.13: a stopped printer's queue refuses new sends HERE, before the guard, the queue and the lane. A job
@@ -7971,8 +8054,8 @@ class PrinterRepository(
         // the same decision as the scan gate. Nothing is sent.
         val printNetworkTrust = getNetworkTrust()
         if (printNetworkTrust["evaluated"] == true && printNetworkTrust["decision"] != "ALLOW" &&
-            (com.mtolba.printerhubpro.network.PrivateNetworkGuard.isPrivateLanHost(endpoint.host) ||
-                com.mtolba.printerhubpro.network.PrivateNetworkGuard.isPrivateLanHost(endpoint.resolvedIp))
+            (RustNetBridge.isPrivateLanHost(endpoint.host) ||
+                RustNetBridge.isPrivateLanHost(endpoint.resolvedIp))
         ) {
             logPipeline(submissionId, "print blocked reason=network_not_confirmed decision=${printNetworkTrust["decision"]}")
             return createIppBridgeFailureResult(
@@ -9838,3 +9921,20 @@ internal object PrintJobQueueHolder {
      */
     var lastHealthSnapshot: List<QueuedJob> = emptyList()
 }
+
+/**
+ * A local refusal: the printer answered and did not report the scaling mode the request needs. The
+ * message is the bare key and the mode travels in [JobSettingsRefused.params], because the sentence a
+ * person reads is worded by the screen from its own table. Composed here, the key would be a sentence
+ * the lint cannot read and the table cannot word.
+ */
+internal fun scalingUnsupportedRefusal(mode: String): JobSettingsRefused =
+    JobSettingsRefused("scaling", "SCALING_UNSUPPORTED", mapOf("mode" to mode))
+
+/**
+ * The validator's violation carried across as the refusal the bridge sends: the field, the key and the
+ * values its sentence needs. Built here rather than at the call site, because at the call site the
+ * params were simply not passed and eighteen keys reached the screen with nothing to word them with.
+ */
+internal fun settingsRefused(violation: JobSettingViolation): JobSettingsRefused =
+    JobSettingsRefused(violation.field, violation.reason, violation.params)

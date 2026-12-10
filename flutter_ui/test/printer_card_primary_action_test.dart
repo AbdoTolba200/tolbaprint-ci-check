@@ -22,9 +22,9 @@ import 'package:tolbaprint_flutter_ui/src/widgets/printer_card.dart';
 /// "no button inside the card" expectations fail. Removing the overflow menu
 /// fails the per-card menu count.
 ///
-/// What it does NOT prove: that the card's primary action starts a print. The
-/// screens wire the tap and pass no CTA to the card, so this covers the
-/// "everything else lives in a secondary menu" half of the row only.
+/// What it does NOT prove: that a print started from this card reaches the printer. The card starts
+/// the journey - the first test taps it and the screen moves to printSource - and the menu carries the
+/// other actions; what happens after that section change belongs to the print flow's own rows.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -198,7 +198,49 @@ void main() {
         .widgetList<PopupMenuItem<String>>(find.byType(PopupMenuItem<String>))
         .map((entry) => entry.value)
         .toList();
-    expect(values, containsAll(<String>['details', 'rescan', 'testPage', 'delete']));
+    // All six of the card's other actions, not four of them: the row says the rest live in the
+    // secondary menu, so a menu that quietly lost favourite or set-default would still have passed.
+    // The fixture printers are not the default, so set-default belongs here.
+    expect(
+      values,
+      containsAll(<String>['details', 'favorite', 'default', 'rescan', 'testPage', 'delete']),
+    );
+
+    bridge.dispose();
+  });
+
+  testWidgets('a printer that is already the default is offered no set-default entry',
+      (tester) async {
+    useTallViewport(tester);
+    final bridge = await bootstrappedBridge({
+      'printers': [
+        {
+          ...printerMap(id: 'p1', name: 'Office LaserJet'),
+          'isDefault': true,
+        },
+      ],
+      'jobs': const [],
+      'settings': const {},
+    });
+
+    await tester.pumpWidget(harness(
+      bridge,
+      (context) => DiscoveryResultsScreen(bridge: bridge, setSection: (_) {}),
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.more_vert_rounded).first);
+    await tester.pumpAndSettle();
+
+    final values = tester
+        .widgetList<PopupMenuItem<String>>(find.byType(PopupMenuItem<String>))
+        .map((entry) => entry.value)
+        .toList();
+    // The core only SETS the default flag, so an entry here could do nothing and would still be
+    // shown as if it could. The other five stay: this is one entry absent, not a short menu.
+    expect(values, isNot(contains('default')),
+        reason: 'a printer that is already the default must not be offered "set default"');
+    expect(values, containsAll(<String>['details', 'favorite', 'rescan', 'testPage', 'delete']));
 
     bridge.dispose();
   });

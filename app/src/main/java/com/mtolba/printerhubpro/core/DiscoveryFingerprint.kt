@@ -184,31 +184,12 @@ data class UserCorrection(
 
 object DiscoveryFingerprint {
 
-    /** §51.14 */
-    const val CONFIRMED_THRESHOLD = 85
-
-    /** §51.15 / §51.16 boundary. */
-    const val CANDIDATE_THRESHOLD = 50
-
-    /**
-     * §51.2: a verdict built from a single signal family can never be "confirmed",
-     * so the score is capped just under the confirmed threshold.
-     */
-    const val MAX_SCORE_WITHOUT_CROSS_LAYER = CONFIRMED_THRESHOLD - 1
-
-    /** §51.17: contradiction discount applied to the summed weight. */
-    const val CONTRADICTION_PENALTY = 40
-
-    /**
-     * 51.12: the default hostname each vendor ships its printers with. A device that has not
-     * answered anything can still name its maker in its own hostname, which is a real signal
-     * and not a guess - every pattern below is one the vendor itself assigns.
-     */
-
-    /** 51.12: the vendor a hostname names, or "" when it names none. */
-    fun vendorFromHostname(hostname: String): String {
-        return com.mtolba.printerhubpro.nativecore.RustNetBridge.fingerprintVendorFromHostname(hostname)
-    }
+    // §51.14-§51.17: the score, its two bands, the single-layer cap and the contradiction
+    // discount are the engine's (native/printer_core/src/discovery/fingerprint.rs). This object
+    // used to carry four copies of those numbers - CONFIRMED_THRESHOLD, CANDIDATE_THRESHOLD,
+    // MAX_SCORE_WITHOUT_CROSS_LAYER and CONTRADICTION_PENALTY - and nothing read them: a second
+    // copy of a rule is a rule that can drift, and the one shipped band was already the wrong
+    // copy. The band a row shows comes from the engine, through bandForRow.
 
     /**
      * §51.2/§51.13: evaluate every signal the caller observed and return the score,
@@ -330,34 +311,6 @@ object DiscoveryFingerprint {
     /** Doc 12 step 3: the §51 signal set for one probe request, as the engine returns it. */
     internal fun signalsFromProbeBridge(requestJson: String): String =
         com.mtolba.printerhubpro.nativecore.RustNetBridge.fingerprintSignalsFromProbe(requestJson)
-
-    /**
-     * §51.29/§51.10: the signal set for a candidate that exists only because a print service
-     * was announced for it. The announcement is what makes it a sign of life - a host answered
-     * the network - and everything else is what this scan actually observed at its address:
-     * whether the port it advertised accepted a connection. The service type names the port it
-     * advertised and nothing more, so an announced protocol is not a proven one.
-     */
-    fun signalsFromAnnouncement(
-        ip: String,
-        observedAtMs: Long,
-        serviceType: String,
-        txtRecords: List<String>,
-        advertisedPort: Int,
-        advertisedPortOpen: Boolean
-    ): FingerprintSignals =
-        signalsFromJson(
-            com.mtolba.printerhubpro.nativecore.RustNetBridge.fingerprintSignalsFromAnnouncement(
-                JSONObject().apply {
-                    put("ip", ip)
-                    put("observedAtMs", observedAtMs)
-                    put("serviceType", serviceType)
-                    put("txtRecords", JSONArray(txtRecords))
-                    put("advertisedPort", advertisedPort)
-                    put("advertisedPortOpen", advertisedPortOpen)
-                }.toString()
-            )
-        )
 
     /** §51.14-§51.16 band recorded in a printer profile, or null when none was stored. */
     fun bandOf(diagnosticsJson: String): DeviceBand? =
@@ -652,7 +605,7 @@ object DiscoveryFingerprint {
      * - The fresh "connection only" port line is dropped when a verification line is kept, as in
      *   [applyVerification]: the answer is what that port prior was waiting for.
      * - The fresh scan's contradictions and probe records are used; each contradiction still costs
-     *   [CONTRADICTION_PENALTY]. The single-layer cap applies.
+     *   the engine's contradiction penalty. The single-layer cap applies.
      *
      * Stopgap: this classification rule moves to Rust with the rest of this file.
      */

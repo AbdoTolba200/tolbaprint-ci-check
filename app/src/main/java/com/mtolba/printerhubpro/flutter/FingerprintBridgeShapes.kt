@@ -75,9 +75,16 @@ object FingerprintBridgeShapes {
      *
      * The bound is [ProbeBudget]'s, not the caller's: the timeout is clamped to the probe
      * budget, there is one attempt per stage and no retry, and a protocol an open port only
-     * implies is labelled "(port only)" (§3.3). A verification that answered nothing leaves
-     * the band empty, so the row keeps whatever the evidence already supported - it never
-     * becomes a printer because something was listening.
+     * implies is labelled "(port only)" (§3.3).
+     *
+     * [band] is the band the core decided for this row after the answer was stored - the same
+     * [DiscoveryFingerprint.bandForRow] the classification list reads, so a stored correction
+     * still outranks the machine verdict. This builder does not derive a band from [confidence]:
+     * a number cannot say why the engine withheld confirmation (one signal family, an unverified
+     * certificate, a contradiction), and the Kotlin copy of that rule shipped the guess while the
+     * engine's own verdict was in hand. A verification that answered nothing carries no band, so
+     * the row keeps whatever the evidence already supported - it never becomes a printer because
+     * something was listening.
      */
     fun verifyPayload(
         printerId: String,
@@ -91,14 +98,10 @@ object FingerprintBridgeShapes {
         proven: Boolean = false,
         confidence: Int = 0,
         evidence: List<String> = emptyList(),
-        reason: String = ""
+        reason: String = "",
+        band: DeviceBand? = null
     ): Map<String, Any?> {
         val timeoutMs = ProbeBudget.clampTimeout(requestedTimeoutMs)
-        val band = when {
-            !proven -> null
-            confidence >= DiscoveryFingerprint.CONFIRMED_THRESHOLD -> DeviceBand.CONFIRMED_PRINTER
-            else -> DeviceBand.PRINTER_CANDIDATE
-        }
         val action = when (band) {
             DeviceBand.CONFIRMED_PRINTER -> DeviceAction.PRINT
             DeviceBand.PRINTER_CANDIDATE -> DeviceAction.VERIFY

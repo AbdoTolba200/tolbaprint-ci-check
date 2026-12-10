@@ -3,6 +3,9 @@ import 'package:flutter/services.dart';
 
 import '../bridge/tolba_bridge.dart';
 import '../models/network_trust.dart';
+// Prefixed: this file has its own refusalText for its own dialog table, and the job-settings wording
+// is a different table for a different job.
+import '../models/refusal_vocabulary.dart' as vocab;
 import 'network_trust_gate.dart';
 
 /// Refusals the host makes before anything reaches the printer. Both mean NOTHING WAS SENT, and the
@@ -226,12 +229,35 @@ const Map<String, Map<String, String>> _notSent = {
 
 /// A visible line for a refusal that provably sent nothing. The host message is added when there is one,
 /// because it carries the specific reason (for example the limit the printer reported).
-String notSentText(String lang, String code, {String hostMessage = ''}) {
+///
+/// [JOB_SETTINGS_REFUSED] is the exception: the host sends that one as a key, or as a key and a sentence
+/// written in the host's own language ("SCALING_UNSUPPORTED: the printer did not report the X scaling
+/// mode."). Showing that sentence under an Arabic prefix is how a screen that says it speaks two
+/// languages ends up speaking one, so the key is read out of it and worded from the app's own table,
+/// with [params] filling it in.
+String notSentText(
+  String lang,
+  String code,
+  {String hostMessage = '', Map<String, String> params = const <String, String>{}}) {
   final l = lang == 'en' ? 'en' : 'ar';
   final base = _notSent[code]?[l] ?? '';
   final msg = hostMessage.trim();
-  final detail = msg.isNotEmpty && !msg.startsWith(code) ? msg : base;
+  final key = code == 'JOB_SETTINGS_REFUSED' ? vocab.refusalKeyIn(msg) : null;
+  final detail = key != null
+      ? vocab.refusalText(l, key, params: params)
+      : (msg.isNotEmpty && !msg.startsWith(code) ? msg : base);
   return '${_notSent['prefix']![l]}${detail.isEmpty ? base : detail}'.trim();
+}
+
+/// The params that came with a refusal on a [PlatformException] or a result map, or no params. The host
+/// puts them in `details['params']` on the exception and under `params` in the result map.
+Map<String, String> notSentParamsOf(Object? errorOrResult) {
+  if (errorOrResult is PlatformException) {
+    final d = errorOrResult.details;
+    return vocab.refusalParamsOf(d is Map ? d['params'] : null);
+  }
+  if (errorOrResult is Map) return vocab.refusalParamsOf(errorOrResult['params']);
+  return const <String, String>{};
 }
 
 /// The not-sent code in a PlatformException or result map, or null.

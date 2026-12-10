@@ -4,6 +4,7 @@ import 'bidi_text.dart';
 import '../../l10n/app_localizations.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/print_presets.dart';
+import '../models/refusal_vocabulary.dart';
 
 /// Row 7.4: what the host changed in this job's settings to fit the printer. Always shown on the job view, with one
 /// of four honest states: could not read, not recorded, nothing adjusted, or the list of changes.
@@ -69,7 +70,8 @@ class _JobAdjustmentsBlockState extends State<JobAdjustmentsBlock> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     BidiText('${r.field}: ${r.from} \u2192 ${r.to}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                    if (r.reason.isNotEmpty) BidiText(r.reason),
+                    // The reason is the host's key; the words are the app's, in the language on screen.
+                    if (r.reason.isNotEmpty) BidiText(refusalText(l10n.localeName, r.reason)),
                   ],
                 ),
               ),

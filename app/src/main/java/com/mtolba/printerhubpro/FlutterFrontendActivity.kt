@@ -5662,6 +5662,7 @@ class FlutterFrontendActivity : FlutterActivity() {
                         // USB refusals carry the printer name as structured data, so the UI words it itself.
                         (error as? com.mtolba.printerhubpro.flutter.UsbPermissionRefused)
                             ?.let { mapOf("printerName" to it.printerName, "code" to it.code) }
+                            ?: com.mtolba.printerhubpro.flutter.BridgeErrors.detailsOf(error)
                     )
                 }
         }

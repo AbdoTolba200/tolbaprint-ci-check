@@ -7,6 +7,7 @@ import '../../l10n/app_localizations.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
 import '../models/margin_policy.dart';
+import '../models/refusal_vocabulary.dart';
 import '../models/setup_validation.dart';
 import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
@@ -267,9 +268,12 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
       widget.setSection(AppSection.printConfirm);
       return;
     }
-    final reasons = refusal.reasons.join('; ');
-    // The reasons are the host's own words, some of them with a field name in front of them: the value goes
-    // in as one placeholder, and the finished line reads in its own direction.
+    // The host sends a key and its values; the sentence is this screen's, in the language on screen. A
+    // key with no wording yet reads as a plain sentence, never as the key itself.
+    final reasons = refusal.items.isEmpty
+        ? refusal.reasons.join('; ')
+        : refusalSentences(l10n.localeName, refusal.items);
+    // The whole list goes in as one placeholder, and the finished line reads in its own direction.
     final text = reasons.isEmpty
         ? l10n.setupValidationNotChecked
         : '${l10n.setupValidationBlocked} ${isolateValue(reasons)}';

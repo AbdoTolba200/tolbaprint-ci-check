@@ -1,5 +1,6 @@
 import 'app_models.dart';
 import 'print_presets.dart';
+import 'refusal_vocabulary.dart';
 
 /// Row 7.3: the settings a send actually had checked, and the ones it did not.
 ///
@@ -11,12 +12,18 @@ import 'print_presets.dart';
 class SetupValidationReport {
   const SetupValidationReport({
     this.blocked = const <String>[],
+    this.blockedItems = const <RefusalItem>[],
     this.checkedFields = const <String>[],
     this.notCheckedFields = const <String>[],
   });
 
-  /// `field: value` for each draft value the printer's own list does not offer.
+  /// `field: value` for each draft value the printer's own list does not offer. Kept for the tests and
+  /// the callers that read the machine form; the screen reads [blockedItems].
   final List<String> blocked;
+
+  /// The same refusals as [blocked], as a key and its values, so the screen can word them in the
+  /// language on screen instead of showing `paperSize: A5`.
+  final List<RefusalItem> blockedItems;
 
   /// Fields a reported list agreed with.
   final List<String> checkedFields;
@@ -63,6 +70,7 @@ SetupValidationReport validateSetupDraft({
   required Map<String, dynamic> draft,
 }) {
   final blocked = <String>[];
+  final blockedItems = <RefusalItem>[];
   final checked = <String>[];
   final notChecked = <String>[];
 
@@ -90,6 +98,13 @@ SetupValidationReport validateSetupDraft({
       return;
     }
     blocked.add('$field: $raw');
+    blockedItems.add(RefusalItem(
+      field: field,
+      key: kSetupValueNotOfferedKey,
+      // `field` travels in params too: the sentence names the setting, and the item's field is the
+      // machine name the screen would otherwise have to look up a second time.
+      params: {'field': field, 'value': raw},
+    ));
   }
 
   check('paperSize', setup?.paperSizes);
@@ -104,6 +119,7 @@ SetupValidationReport validateSetupDraft({
 
   return SetupValidationReport(
     blocked: blocked,
+    blockedItems: blockedItems,
     checkedFields: checked,
     notCheckedFields: notChecked,
   );
@@ -112,10 +128,17 @@ SetupValidationReport validateSetupDraft({
 /// What a confirm tap was refused for, split into the two things a person needs told apart: the
 /// field reasons the host and the local check named, and whether anything could be checked at all.
 class ConfirmRefusal {
-  const ConfirmRefusal({this.reasons = const <String>[], this.couldNotCheck = false});
+  const ConfirmRefusal({
+    this.reasons = const <String>[],
+    this.items = const <RefusalItem>[],
+    this.couldNotCheck = false,
+  });
 
-  /// `field: reason`, in the host's own words. Empty when nothing was named.
+  /// `field: reason` in machine form, for logs and tests. Empty when nothing was named.
   final List<String> reasons;
+
+  /// The same refusals as a key and its values, which is what the screen words. One entry per reason.
+  final List<RefusalItem> items;
 
   /// True when the host could not check: it did not answer, it does not know this printer, or it
   /// answered "not ok" without naming a field.
@@ -144,13 +167,15 @@ ConfirmRefusal confirmRefusal({
   required SettingsValidationVm? host,
 }) {
   final reasons = <String>[...local.blocked];
+  final items = <RefusalItem>[...local.blockedItems];
   if (host == null) {
-    return ConfirmRefusal(reasons: reasons, couldNotCheck: true);
+    return ConfirmRefusal(reasons: reasons, items: items, couldNotCheck: true);
   }
   for (final v in host.violations) {
     reasons.add(v.reason.isEmpty ? v.field : '${v.field}: ${v.reason}');
+    items.add(v.item);
   }
   final couldNotCheck =
       !host.printerKnown || (host.ok == false && host.violations.isEmpty && local.blocked.isEmpty);
-  return ConfirmRefusal(reasons: reasons, couldNotCheck: couldNotCheck);
+  return ConfirmRefusal(reasons: reasons, items: items, couldNotCheck: couldNotCheck);
 }

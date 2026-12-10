@@ -133,8 +133,16 @@ class BrainUiAdapterOverwriteAskTest {
      * a setting the reading names: it keeps the value the screen already shows and the screen says so. A real
      * printer reaches this state before it is probed; it is the state the refusal is for.
      */
-    private fun printerWithoutConfirmedCapabilities() = printer().copy(
+    private fun printerThatReportedNothing() = printer().copy(
         capabilityTruth = CapabilityAvailability.NOT_REPORTED.name
+    )
+
+    /**
+     * The other absence of an answer, and the one the cleanup still acts on: the device was asked and said
+     * its capabilities are not supported. That is a confirmed no, so a list beside it is contradicted data.
+     */
+    private fun printerThatSaidItCannotDoThis() = printer().copy(
+        capabilityTruth = CapabilityAvailability.UNSUPPORTED.name
     )
 
     private suspend fun newAdapter(
@@ -256,7 +264,7 @@ class BrainUiAdapterOverwriteAskTest {
         // The purge a cold start runs, run here once and awaited, so everything below is asserted after it has
         // definitely happened. Before this seam existed the same Kotlin was green on one run and red on the
         // next: init's purge and the fixture's own write raced, and whichever lost decided the result.
-        lastRepo!!.runUnconfirmedCapabilityPurgeForTest()
+        lastRepo!!.runCapabilityCleanupForTest()
 
         val row = lastRepo!!.printers.first().first { it.id == printerId }
         assertEquals(
@@ -316,7 +324,7 @@ class BrainUiAdapterOverwriteAskTest {
      */
     @Test
     fun aReadingThePrinterCannotCarryReachesTheScreenAsARefusalNamingTheSetting() = runBlocking {
-        val (adapter, model) = newAdapter(device = printerWithoutConfirmedCapabilities()) { request ->
+        val (adapter, model) = newAdapter(device = printerThatReportedNothing()) { request ->
             BrainResult.Settings(
                 request.current.copy(colorMode = ColorMode.COLOR),
                 BrainMeta(0.9f, BrainSource.LOCAL_MODEL, ReasonKey.FROM_REQUEST)
@@ -348,7 +356,7 @@ class BrainUiAdapterOverwriteAskTest {
      * seam that did nothing at all would leave the other test green - a check only ever seen passing.
      */
     @Test
-    fun theColdStartPurgeClearsTheRowWhoseCapabilitiesWereNeverConfirmed() = runBlocking {
+    fun theColdStartPurgeClearsOnlyTheRowThePrinterSaidItCannotDo() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val repo = PrinterRepository(context)
         // The repository's cold-start pass (which includes the purge this test is about) runs on a
@@ -357,14 +365,15 @@ class BrainUiAdapterOverwriteAskTest {
         // race, not the purge. Wait for the pass the repository started, then seed.
         repo.awaitColdStartPassForTest()
         repo.upsertPrinterRaw(printer())
-        repo.upsertPrinterRaw(printerWithoutConfirmedCapabilities().copy(id = "p-ask-unconfirmed"))
+        repo.upsertPrinterRaw(printerThatReportedNothing().copy(id = "p-ask-nothing-reported"))
+        repo.upsertPrinterRaw(printerThatSaidItCannotDoThis().copy(id = "p-ask-unsupported"))
         assertEquals(
-            "test precondition: the unconfirmed row carries its lists before the purge",
+            "test precondition: the row that reported nothing carries its lists before the purge",
             "MONO,COLOR",
-            repo.printers.first().first { it.id == "p-ask-unconfirmed" }.supportedColorModes
+            repo.printers.first().first { it.id == "p-ask-nothing-reported" }.supportedColorModes
         )
 
-        repo.runUnconfirmedCapabilityPurgeForTest()
+        repo.runCapabilityCleanupForTest()
 
         val rows = repo.printers.first()
         assertEquals(
@@ -373,9 +382,14 @@ class BrainUiAdapterOverwriteAskTest {
             rows.first { it.id == printerId }.supportedColorModes
         )
         assertEquals(
-            "a row whose capabilities were never confirmed keeps nothing",
+            "a row the printer said it cannot do this for keeps nothing: the list contradicts a confirmed no",
             "",
-            rows.first { it.id == "p-ask-unconfirmed" }.supportedColorModes
+            rows.first { it.id == "p-ask-unsupported" }.supportedColorModes
+        )
+        assertEquals(
+            "a row that was asked and reported nothing keeps its list: no answer is not a no",
+            "MONO,COLOR",
+            rows.first { it.id == "p-ask-nothing-reported" }.supportedColorModes
         )
     }
 }

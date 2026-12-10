@@ -36,3 +36,30 @@ open class PrintRefused(val code: String, message: String) : IllegalStateExcepti
         const val ROTATION = "ROTATION"
     }
 }
+
+/**
+ * 11.9: the app could not read the document it was asked to send.
+ *
+ * This is the third sentence, and it is why it is not [PrintRefused]. A refusal is a decision the app made
+ * about the job; a send failure is something that happened after bytes left. This is neither: the document
+ * never became bytes, no printer was asked anything, and nothing was transmitted. Written as a plain
+ * `error("Cannot read file")` it fell through the submit path's catch-all into registerFailure, which wrote
+ * a FAILED row for a job that was never sent and read an IPP error code out of the app's own sentence.
+ *
+ * [KEY] is the stable name; the sentence a person reads is worded by the screen, as with every refusal key.
+ * Deliberately not added to BridgeErrors.codeOf, for the reason on [PrintRefused]: a code arriving at a
+ * screen that has never seen it is worse than the sentence it would replace.
+ */
+class DocumentUnreadable : IllegalStateException(KEY) {
+    companion object {
+        /** The document could not be read at all: no bytes, so nothing to plan, send or record. */
+        const val KEY = "DOCUMENT_UNREADABLE"
+    }
+}
+
+/**
+ * 11.8: true when the app itself stopped this job and no printer was asked anything - a refusal, or a
+ * document it could not read. Callers use it to choose the sentence the person reads, never to decide
+ * whether a FAILED row is written: that is decided by type at the submit path's catches, at the site.
+ */
+fun Throwable?.isAppRefusal(): Boolean = this is PrintRefused || this is DocumentUnreadable

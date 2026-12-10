@@ -389,6 +389,23 @@ impl PpdCapabilityExtractor {
                 CapabilitySource::Ppd,
                 0.95,
             );
+            // §38.24: the two finishing booleans are claims like any other, so each carries the
+            // source and the time it was read. Without that the field says "this printer staples"
+            // with no date behind it and nothing can say whether the reading is current. Recorded
+            // beside the group claim, so a file that declares a finisher gets a dated answer for
+            // both flags and a file that declares none claims nothing rather than claiming "no".
+            capabilities.record_attribute(
+                attribute::STAPLING,
+                serde_json::json!(capabilities.stapling_supported),
+                CapabilitySource::Ppd,
+                0.95,
+            );
+            capabilities.record_attribute(
+                attribute::PUNCHING,
+                serde_json::json!(capabilities.punching_supported),
+                CapabilitySource::Ppd,
+                0.95,
+            );
         }
         // The claim and the value travel together: a provenance entry with no value in
         // the snapshot is a claim nothing can act on.
@@ -897,6 +914,33 @@ mod tests {
         );
         // A PPD-only source still knows what protocol it came from.
         assert!(caps.source_protocols.contains(&"PPD".to_string()));
+    }
+
+    /// §38.24: the finishing booleans carry a dated claim, so `attribute_claim` can answer whether
+    /// the reading is current instead of the field being a value with no history.
+    #[test]
+    fn row_38_24_the_finishing_booleans_carry_a_dated_claim() {
+        let extractor = PpdCapabilityExtractor::new();
+        let result = extractor.parse(FINISHER_PPD, None).expect("parsed");
+        for attribute in [attribute::STAPLING, attribute::PUNCHING] {
+            let claim = result
+                .capabilities
+                .attribute_claim(attribute)
+                .unwrap_or_else(|| panic!("{attribute} carries no claim"));
+            assert_eq!(claim.source, CapabilitySource::Ppd, "{attribute} source");
+            assert_eq!(claim.value, serde_json::json!(true), "{attribute} value");
+            assert!(
+                claim.age(chrono::Utc::now()).num_seconds() < 300,
+                "{attribute} claim carries no usable observation time"
+            );
+        }
+
+        // A PPD that declares no finisher claims nothing either: no claim is not "cannot staple".
+        let plain = extractor
+            .parse("*PPD-Adobe: \"4.3\"\n*OpenUI *InputSlot: PickOne\n*CloseUI: *InputSlot\n", None)
+            .expect("parsed");
+        assert!(plain.capabilities.attribute_claim(attribute::STAPLING).is_none());
+        assert!(plain.capabilities.attribute_claim(attribute::PUNCHING).is_none());
     }
 
     #[test]

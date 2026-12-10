@@ -13,7 +13,6 @@ mod duplicate_suppression;
 mod device_identity;
 #[allow(dead_code)]
 mod field_budget;
-#[allow(dead_code)]
 mod field_log;
 mod identity;
 mod protocol_readers;
@@ -60,6 +59,7 @@ pub fn poll_job_state(
 }
 mod merge;
 mod net;
+mod probe;
 mod pjl;
 mod snmp;
 mod snmp_keys;
@@ -1200,29 +1200,12 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     })
 }
 
-/// §51.6: the identity read, one UEL and one `@PJL INFO ID`, nothing else written on the channel.
-/// Returns "" when the device says nothing or names no model; "" is "no identity", never a name.
-#[no_mangle]
-pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativePjlIdentityId(
-    mut env: JNIEnv,
-    _class: JClass,
-    host: JString,
-    port: jint,
-    timeout_ms: jint,
-) -> jstring {
-    jni_guard(&mut env, "", |env| {
-        let host_value = to_rust_string(env, host);
-        let model = pjl::probe_identity_id(&host_value, port, timeout_ms);
-        env.new_string(model).unwrap().into_raw()
-    })
-}
-
-/// §51.40: the same identity read, with its state, as JSON.
+/// §51.40: the identity read, with its state, as JSON. The one identity export on this bridge.
 ///
-/// TEMPORARY EXPORT. `nativePjlIdentityId` above returns a bare model and stays, unchanged, for the
-/// app's current call site (PjlIdentityReader.kt:61). This symbol's adoption and that function's
-/// removal happen in the SAME patch that switches that call site to this one; a seam that outlives
-/// its purpose is how this repo ended up with two exports nothing calls.
+/// The bare-model export this replaced is gone, and so is the Kotlin wrapper that called it: the app
+/// reads this symbol from `RustNetBridge.pjlIdentityRead` and parses the states in
+/// `PjlIdentityReader.parse`. Nothing in the tree names the old symbol any more, which is the
+/// condition the removal was waiting for.
 #[no_mangle]
 pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativePjlIdentityIdJson(
     mut env: JNIEnv,
@@ -1328,6 +1311,285 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
             }))
         });
         env.new_string(json).unwrap().into_raw()
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeConnectOutcome(
+    mut env: JNIEnv,
+    _class: JClass,
+    host: JString,
+    port: jint,
+    timeout_ms: jint,
+) -> jstring {
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let host_value = to_rust_string(env, host);
+        let result = probe::connect_outcome(&host_value, port, timeout_ms);
+        let json = serde_json::to_string(&result).unwrap_or_else(|_| {
+            safe_json_string(json!({
+                "host": host_value,
+                "port": port,
+                "timeoutMs": timeout_ms,
+                "outcome": "error",
+                "reachable": false,
+                "portOpen": false,
+                "latencyMs": 0,
+                "reason": "Rust JSON serialization failed for the connect outcome.",
+                "error": "serialization_failed"
+            }))
+        });
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeResolveHost(
+    mut env: JNIEnv,
+    _class: JClass,
+    host: JString,
+) -> jstring {
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let host_value = to_rust_string(env, host);
+        let result = probe::resolve_host(&host_value);
+        let json = serde_json::to_string(&result).unwrap_or_else(|_| {
+            safe_json_string(json!({
+                "host": host_value,
+                "resolved": serde_json::Value::Null,
+                "addresses": Vec::<String>::new(),
+                "reason": "Rust JSON serialization failed for the host resolution."
+            }))
+        });
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeReverseDns(
+    mut env: JNIEnv,
+    _class: JClass,
+    host: JString,
+) -> jstring {
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let host_value = to_rust_string(env, host);
+        let result = probe::reverse_dns(&host_value);
+        let json = serde_json::to_string(&result).unwrap_or_else(|_| {
+            safe_json_string(json!({
+                "host": host_value,
+                "name": "",
+                "ok": false,
+                "reason": "Rust JSON serialization failed for the reverse lookup."
+            }))
+        });
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeReachability(
+    mut env: JNIEnv,
+    _class: JClass,
+    host: JString,
+    timeout_ms: jint,
+) -> jstring {
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let host_value = to_rust_string(env, host);
+        let result = probe::reachable(&host_value, timeout_ms);
+        let json = serde_json::to_string(&result).unwrap_or_else(|_| {
+            safe_json_string(json!({
+                "host": host_value,
+                "timeoutMs": timeout_ms,
+                "reachable": serde_json::Value::Null,
+                "method": "none",
+                "icmp": "not attempted",
+                "latencyMs": 0,
+                "reason": "Rust JSON serialization failed for the reachability answer."
+            }))
+        });
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
+/// The marker set a Get-Printer-Attributes answer reported, decoded by the engine.
+///
+/// The attributes arrive as the JSON array the caller already holds: objects with `name`, `value`
+/// and, when it knows it, `tag`. A tag the caller cannot supply defaults to 0x41 (text), which is
+/// never an out-of-band value, so nothing is dropped that the caller meant to send.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeMarkerSupplies(
+    mut env: JNIEnv,
+    _class: JClass,
+    attributes_json: JString,
+) -> jstring {
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let raw = to_rust_string(env, attributes_json);
+        let attributes = parse_reported_attributes(&raw);
+        let supplies = capabilities::ipp_extractor::marker_supplies(&attributes);
+        let json = serde_json::to_string(&json!({ "supplies": supplies }))
+            .unwrap_or_else(|_| safe_json_string(json!({ "supplies": serde_json::Value::Null })));
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeStoredMarkerSupplies(
+    mut env: JNIEnv,
+    _class: JClass,
+    capabilities_json: JString,
+) -> jstring {
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let raw = to_rust_string(env, capabilities_json);
+        let supplies = capabilities::ipp_extractor::stored_marker_supplies(&raw);
+        let json = serde_json::to_string(&json!({ "supplies": supplies }))
+            .unwrap_or_else(|_| safe_json_string(json!({ "supplies": serde_json::Value::Null })));
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeMarkerSuppliesInto(
+    mut env: JNIEnv,
+    _class: JClass,
+    capabilities_json: JString,
+    attributes_json: JString,
+    verified_at_ms: jlong,
+) -> jstring {
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let existing = to_rust_string(env, capabilities_json);
+        let raw = to_rust_string(env, attributes_json);
+        let attributes = parse_reported_attributes(&raw);
+        let supplies = capabilities::ipp_extractor::marker_supplies(&attributes);
+        let stored = capabilities::ipp_extractor::with_marker_supplies(
+            &existing,
+            supplies.as_deref(),
+            verified_at_ms,
+        );
+        let json = serde_json::to_string(&json!({ "capabilitiesJson": stored }))
+            .unwrap_or_else(|_| safe_json_string(json!({ "capabilitiesJson": serde_json::Value::Null })));
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
+fn parse_reported_attributes(raw: &str) -> Vec<capabilities::ipp_extractor::ReportedAttribute> {
+    let value: serde_json::Value = match serde_json::from_str(raw) {
+        Ok(value) => value,
+        Err(_) => return Vec::new(),
+    };
+    let rows = match value.as_array() {
+        Some(rows) => rows,
+        None => return Vec::new(),
+    };
+    let mut out = Vec::new();
+    for row in rows {
+        let name = row.get("name").and_then(|value| value.as_str()).unwrap_or("");
+        if name.is_empty() {
+            continue;
+        }
+        let value_text = match row.get("value") {
+            Some(serde_json::Value::String(text)) => text.clone(),
+            Some(serde_json::Value::Number(number)) => number.to_string(),
+            Some(serde_json::Value::Bool(flag)) => flag.to_string(),
+            _ => continue,
+        };
+        out.push(capabilities::ipp_extractor::ReportedAttribute {
+            name: name.to_string(),
+            tag: row
+                .get("tag")
+                .and_then(|value| value.as_u64())
+                .map(|value| value as u8)
+                .unwrap_or(0x41),
+            value: value_text,
+            group: row
+                .get("group")
+                .and_then(|value| value.as_str())
+                .unwrap_or("printer-description")
+                .to_string(),
+        });
+    }
+    out
+}
+
+/// An mDNS discovery run: the engine listens, asks and reads, and says whether it listened.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeMdnsDiscover(
+    mut env: JNIEnv,
+    _class: JClass,
+    service_types_json: JString,
+    timeout_ms: jint,
+    interface_address: JString,
+) -> jstring {
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let raw_types = to_rust_string(env, service_types_json);
+        let interface = to_rust_string(env, interface_address);
+        let service_types: Vec<String> = serde_json::from_str(&raw_types).unwrap_or_default();
+        let outcome = discovery::mdns_wire::discover(&service_types, timeout_ms, &interface);
+        let services: Vec<serde_json::Value> = outcome
+            .services
+            .iter()
+            .map(|service| {
+                let txt: Vec<serde_json::Value> = service
+                    .txt
+                    .iter()
+                    .map(|(key, value)| json!({ "key": key, "value": value }))
+                    .collect();
+                json!({
+                    "serviceName": service.service_name,
+                    "serviceType": service.service_type,
+                    "hostAddress": service.host_address,
+                    "port": service.port,
+                    "txt": txt,
+                })
+            })
+            .collect();
+        let json = serde_json::to_string(&json!({
+            "listened": outcome.listened,
+            "ok": outcome.ok,
+            "reason": outcome.reason,
+            "services": services,
+        }))
+        .unwrap_or_else(|_| {
+            safe_json_string(json!({
+                "listened": false,
+                "ok": false,
+                "reason": "Rust JSON serialization failed for the mDNS run.",
+                "services": Vec::<serde_json::Value>::new()
+            }))
+        });
+        env.new_string(json).unwrap().into_raw()
+    })
+}
+
+/// Spec 47.4: one stage result in, the whole opt-in field log out as JSON. Empty when the engine
+/// refused the request, so the caller keeps what it had rather than logging something the rule
+/// forbids.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFieldLogRecord(
+    mut env: JNIEnv,
+    _class: JClass,
+    request: JString,
+) -> jstring {
+    jni_guard(&mut env, "", |env| {
+        let request = to_rust_string(env, request);
+        env.new_string(field_log::record_json(&request))
+            .unwrap()
+            .into_raw()
+    })
+}
+
+/// Whether a host is on a private LAN. The rule is the engine's; Kotlin asks it here.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeIsPrivateLanHost(
+    mut env: JNIEnv,
+    _class: JClass,
+    host: JString,
+) -> jstring {
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let host_value = to_rust_string(env, host);
+        let answer = if discovery::network_trust::is_private_lan_host(&host_value) {
+            "true"
+        } else {
+            "false"
+        };
+        env.new_string(answer).unwrap().into_raw()
     })
 }
 
@@ -2411,21 +2673,6 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     })
 }
 
-/// §51.29/§51.10: the signal set for an announced print service.
-#[no_mangle]
-pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintSignalsFromAnnouncement(
-    mut env: JNIEnv,
-    _class: JClass,
-    request: JString,
-) -> jstring {
-    jni_guard(&mut env, "", |env| {
-        let request = to_rust_string(env, request);
-        env.new_string(discovery::fingerprint_bridge::signals_from_announcement(&request))
-            .unwrap()
-            .into_raw()
-    })
-}
-
 /// §51.2/§51.13: the verdict for a signal set.
 #[no_mangle]
 pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintEvaluate(
@@ -2436,21 +2683,6 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     jni_guard(&mut env, "", |env| {
         let request = to_rust_string(env, request);
         env.new_string(discovery::fingerprint_bridge::evaluate(&request))
-            .unwrap()
-            .into_raw()
-    })
-}
-
-/// 51.12: the vendor a hostname names, or "".
-#[no_mangle]
-pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintVendorFromHostname(
-    mut env: JNIEnv,
-    _class: JClass,
-    hostname: JString,
-) -> jstring {
-    jni_guard(&mut env, "", |env| {
-        let hostname = to_rust_string(env, hostname);
-        env.new_string(discovery::fingerprint_bridge::vendor_from_hostname(&hostname))
             .unwrap()
             .into_raw()
     })

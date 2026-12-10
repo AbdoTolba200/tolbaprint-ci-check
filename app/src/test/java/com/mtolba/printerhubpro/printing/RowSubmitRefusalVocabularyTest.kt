@@ -67,9 +67,9 @@ class RowSubmitRefusalVocabularyTest {
         val sizeIndex = SubmitRefusalVocabulary.codesIn(params).indexOf("MEDIA_SIZE_UNSUPPORTED")
         assertTrue("the size refusal is named", sizeIndex >= 0)
         val values = SubmitRefusalVocabulary.valuesIn(params, sizeIndex)
-        assertEquals(setOf("MediaSize", "SupportedMediaSizes"), values.keys)
-        assertEquals("A4", values["MediaSize"])
-        assertEquals("A5,Letter", values["SupportedMediaSizes"])
+        assertEquals(setOf("mediaSize", "supportedMediaSizes"), values.keys)
+        assertEquals("A4", values["mediaSize"])
+        assertEquals("A5,Letter", values["supportedMediaSizes"])
     }
 
     /** A printer that listed no sizes carries no list - absence, never an empty placeholder. */
@@ -80,8 +80,8 @@ class RowSubmitRefusalVocabularyTest {
         val params = SubmitRefusalVocabulary.params(findings, settings, noList, facts)
         val index = SubmitRefusalVocabulary.codesIn(params).indexOf("MEDIA_SIZE_UNSUPPORTED")
         val values = SubmitRefusalVocabulary.valuesIn(params, index)
-        assertEquals(setOf("MediaSize"), values.keys)
-        assertFalse(values.containsKey("SupportedMediaSizes"))
+        assertEquals(setOf("mediaSize"), values.keys)
+        assertFalse(values.containsKey("supportedMediaSizes"))
     }
 
     /** A copies refusal carries both numbers as machine values, so the message layer never parses prose. */
@@ -91,8 +91,8 @@ class RowSubmitRefusalVocabularyTest {
         val params = SubmitRefusalVocabulary.params(findings, settings, caps, facts)
         val index = SubmitRefusalVocabulary.codesIn(params).indexOf("COPIES_ABOVE_LIMIT")
         val values = SubmitRefusalVocabulary.valuesIn(params, index)
-        assertEquals("2", values["MaxCopies"])
-        assertEquals("5", values["RequestedCopies"])
+        assertEquals("2", values["max"])
+        assertEquals("5", values["requested"])
     }
 
     /** Every blocking finding is named, not just the first, and each keeps its own values. */
@@ -104,8 +104,8 @@ class RowSubmitRefusalVocabularyTest {
         assertEquals(findings.count { it.blocking }.toString(), params["findingCount"])
         assertTrue("more than one blocking finding", codes.size > 1)
         assertEquals(findings.filter { it.blocking }.map { it.code }, codes)
-        assertEquals("A4", SubmitRefusalVocabulary.valuesIn(params, codes.indexOf("MEDIA_SIZE_UNSUPPORTED"))["MediaSize"])
-        assertEquals("Tray 9", SubmitRefusalVocabulary.valuesIn(params, codes.indexOf("TRAY_UNKNOWN"))["Tray"])
+        assertEquals("A4", SubmitRefusalVocabulary.valuesIn(params, codes.indexOf("MEDIA_SIZE_UNSUPPORTED"))["mediaSize"])
+        assertEquals("Tray 9", SubmitRefusalVocabulary.valuesIn(params, codes.indexOf("TRAY_UNKNOWN"))["tray"])
     }
 
     /** A capability refusal carries nothing, because the code is the whole finding. */

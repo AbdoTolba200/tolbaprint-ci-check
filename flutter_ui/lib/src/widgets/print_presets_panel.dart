@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/print_presets.dart';
+import '../models/refusal_vocabulary.dart';
 import 'bidi_text.dart';
 
 /// Rows 7.3/7.4: the printer's presets, exactly as the host reports them for this printer.
@@ -47,13 +48,19 @@ class _PrintPresetsPanelState extends State<PrintPresetsPanel> {
     }
   }
 
-  String _reasons(List<PresetViolationVm> violations) => violations
-      .map((v) => v.reason.isEmpty ? v.field : (v.field.isEmpty ? v.reason : '${v.field}: ${v.reason}'))
+  /// Why the host refused a fixed preset, in the language on screen. The host sends keys; this words
+  /// them, and a key with no wording yet still reads as a sentence rather than as the key.
+  String _reasons(String lang, List<PresetViolationVm> violations) => violations
+      .map((v) => refusalText(lang, v.reason, params: v.params))
       .where((s) => s.isNotEmpty)
       .join('; ');
 
-  String _changes(List<PresetAdjustmentVm>? adjustments) => (adjustments ?? const <PresetAdjustmentVm>[])
-      .map((a) => a.reason.isEmpty ? '${a.field}: ${a.from} \u2192 ${a.to}' : '${a.field}: ${a.from} \u2192 ${a.to} (${a.reason})')
+  /// What the host changed to make a saved preset fit, and why. The reason is a key, so it is worded;
+  /// the field and the two values are the host's own names for its own settings and stay as sent.
+  String _changes(String lang, List<PresetAdjustmentVm>? adjustments) => (adjustments ?? const <PresetAdjustmentVm>[])
+      .map((a) => a.reason.isEmpty
+          ? '${a.field}: ${a.from} \u2192 ${a.to}'
+          : '${a.field}: ${a.from} \u2192 ${a.to} (${refusalText(lang, a.reason)})')
       .join('; ');
 
   @override
@@ -97,7 +104,7 @@ class _PrintPresetsPanelState extends State<PrintPresetsPanel> {
 
   Widget _fixedRow(BuildContext context, AppLocalizations l10n, PrintPresetVm p) {
     final label = p.label.isNotEmpty ? p.label : p.kind;
-    final reasons = _reasons(p.violations);
+    final reasons = _reasons(l10n.localeName, p.violations);
     final String status;
     final bool canApply;
     if (p.applicable == true) {
@@ -144,11 +151,11 @@ class _PrintPresetsPanelState extends State<PrintPresetsPanel> {
       status = s.error!;
       canApply = false;
     } else if (s.ok == false) {
-      final reasons = s.reasons.join('; ');
+      final reasons = [for (final r in s.reasons) refusalText(l10n.localeName, r)].join('; ');
       status = reasons.isEmpty ? l10n.presetsRefused : '${l10n.presetsRefused} $reasons';
       canApply = false;
     } else if (s.adjusted == true) {
-      final changes = _changes(s.adjustments);
+      final changes = _changes(l10n.localeName, s.adjustments);
       status = changes.isEmpty ? l10n.presetsAdjustmentsNotReported : '${l10n.presetsAdjusted} $changes';
       canApply = changes.isNotEmpty;
     } else if (s.nothingAdjusted) {

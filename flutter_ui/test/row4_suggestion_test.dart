@@ -4,7 +4,8 @@
 //   50.4  the last successful settings for this kind on this printer are what gets preselected
 //   50.5  no history means no line at all, never a fabricated default
 //   50.38 the neutral default is replaced by the suggestion, not left beside it
-//   50.39 the document kind comes from the host
+//   50.39 the host's document kind reaches the line unchanged (what it was derived FROM is not
+//         witnessed here, and the row stays open on that: DocFacts carries no content fact)
 //   50.40 the suggestion is built from kind, printer options and history (each reaches the line)
 //   50.41 one plain line with an Undo, never a dialog, and never a silent change
 //   50.43 a value the printer does not offer never reaches the draft
@@ -312,7 +313,14 @@ void main() {
     bridge.dispose();
   });
 
-  testWidgets('row 39: the document kind comes from the host, not the file name',
+  // WHAT THIS PROVES, and what it does not. The body asserts one thing: the string the host sent as
+  // `docKind` reaches onDocKind unchanged, and the line asked with the printer that is selected. It does
+  // NOT prove the kind was read from the file's content rather than from its name - the payload is a
+  // fixture and `report.pdf` is only a name. Row 50.39's sentence is about the classification, and the
+  // tree does not satisfy it: DocFacts carries format, pages, files and a kind hint, every builder fills
+  // those from the extension or the MIME type, and no caller passes content. So the row stays open, and
+  // this title says what the test does so nobody closes it on the strength of the old one.
+  testWidgets('row 39: the host\'s document kind reaches the setup line as it was sent',
       (t) async {
     final payload = setupPayload();
     final setup = PrintSetupVm.fromMap(payload);

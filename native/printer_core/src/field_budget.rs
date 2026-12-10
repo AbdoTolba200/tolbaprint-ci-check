@@ -45,17 +45,44 @@ pub struct BudgetLine {
     pub verdict: Verdict,
 }
 
-fn line(name: &'static str, target: String, limit: u64, unit: &'static str, actual: Option<u64>) -> BudgetLine {
-    let verdict = match actual {
-        None => Verdict::NotMeasured,
-        Some(value) if value <= limit => Verdict::Within,
-        Some(_) => Verdict::Over,
+/// Spec 47.2/47.3: the comparison each limit's own sentence asks for. The word is the
+/// requirement, so it is written next to the number it governs:
+///
+/// | the sentence | the comparison |
+/// | --- | --- |
+/// | "discovery within 5 s on a /24" | inclusive: 5000 ms is within |
+/// | "app open within 2 s" | inclusive: 2000 ms is within |
+/// | "first preview page within 1 s for a 50-page file" | inclusive: 1000 ms is within; the 50 is the file the number is taken on, not a limit |
+/// | "memory less than 300 MB" | strict: 300 MB is over |
+/// | "package less than 40 MB per ABI" | strict: 40 MB is over |
+/// | "discovery success 95% or more" | inclusive: exactly 95% is within |
+/// | "model identification accuracy 90% or more" | inclusive: exactly 90% is within |
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Comparison {
+    /// "within N" and "N or more": a value equal to the limit passes.
+    Inclusive,
+    /// "less than N": a value equal to the limit fails.
+    Strict,
+}
+
+fn line(
+    name: &'static str,
+    target: String,
+    limit: u64,
+    unit: &'static str,
+    actual: Option<u64>,
+    comparison: Comparison,
+) -> BudgetLine {
+    let verdict = match (actual, comparison) {
+        (None, _) => Verdict::NotMeasured,
+        (Some(value), Comparison::Inclusive) if value <= limit => Verdict::Within,
+        (Some(value), Comparison::Strict) if value < limit => Verdict::Within,
+        (Some(_), _) => Verdict::Over,
     };
     BudgetLine { name, target, actual, unit, verdict }
 }
 
-/// Spec 47.2 limits are inclusive ("within", "under"): a value equal to the limit is
-/// within; one above is over.
+/// Spec 47.2, each limit judged by the word of its own sentence (see [Comparison]).
 pub fn evaluate(m: &FieldMeasurements) -> Vec<BudgetLine> {
     vec![
         line(
@@ -64,6 +91,7 @@ pub fn evaluate(m: &FieldMeasurements) -> Vec<BudgetLine> {
             DISCOVERY_MAX_MS,
             "ms",
             m.discovery_ms,
+            Comparison::Inclusive,
         ),
         line(
             "app open",
@@ -71,6 +99,7 @@ pub fn evaluate(m: &FieldMeasurements) -> Vec<BudgetLine> {
             APP_OPEN_MAX_MS,
             "ms",
             m.app_open_ms,
+            Comparison::Inclusive,
         ),
         line(
             "first preview page",
@@ -78,6 +107,7 @@ pub fn evaluate(m: &FieldMeasurements) -> Vec<BudgetLine> {
             FIRST_PREVIEW_PAGE_MAX_MS,
             "ms",
             m.first_preview_page_ms,
+            Comparison::Inclusive,
         ),
         line(
             "memory",
@@ -85,6 +115,7 @@ pub fn evaluate(m: &FieldMeasurements) -> Vec<BudgetLine> {
             MEMORY_MAX_MB,
             "MB",
             m.peak_memory_mb,
+            Comparison::Strict,
         ),
         line(
             "bundle per ABI",
@@ -92,6 +123,7 @@ pub fn evaluate(m: &FieldMeasurements) -> Vec<BudgetLine> {
             BUNDLE_MAX_MB_PER_ABI,
             "MB",
             m.bundle_mb_per_abi,
+            Comparison::Strict,
         ),
     ]
 }
@@ -141,6 +173,8 @@ pub struct ReliabilityRun {
     pub model_correct: u64,
 }
 
+/// Spec 47.3: both ratio sentences say "or more", so the limit itself passes. The counts are
+/// compared, not a rounded percentage.
 fn ratio_line(name: &'static str, min: u64, ok: u64, total: u64, named: bool) -> BudgetLine {
     let verdict = if !named || total == 0 || ok > total {
         Verdict::NotMeasured
@@ -178,6 +212,27 @@ mod reliability_tests {
     use super::*;
 
     /// Row 47.3: 95% and 90% thresholds, on a named set only.
+    /// Rows 47.2 and 47.3: "95% or more" and "90% or more" pass at the limit and fail one point
+    /// below it. Counts are compared, so 19 of 20 is 95% and passes, 18 of 20 is 90% and fails.
+    #[test]
+    fn row_47_3_each_ratio_is_inclusive_at_its_own_limit_and_over_one_point_below() {
+        let run = |successes: u64, correct: u64| ReliabilityRun {
+            device_set: vec!["lab-1".into()],
+            discovery_attempts: 20,
+            discovery_successes: successes,
+            model_checks: 10,
+            model_correct: correct,
+        };
+        let at = evaluate_reliability(&run(19, 9));
+        assert_eq!(at[0].verdict, Verdict::Within);
+        assert_eq!(at[0].actual, Some(95));
+        assert_eq!(at[1].verdict, Verdict::Within);
+        assert_eq!(at[1].actual, Some(90));
+        let below = evaluate_reliability(&run(18, 8));
+        assert_eq!(below[0].verdict, Verdict::Over);
+        assert_eq!(below[1].verdict, Verdict::Over);
+    }
+
     #[test]
     fn row_47_3_thresholds_are_inclusive_and_need_a_named_device_set() {
         let run = ReliabilityRun {
@@ -230,21 +285,44 @@ mod tests {
         assert!(!all_within(&[]));
     }
 
+    /// Rows 47.1 and 47.2: every limit is judged by the word of its own sentence, on both sides of
+    /// the boundary. The three "within" limits pass at the limit and fail one above it; the two
+    /// "less than" limits fail at the limit and pass one below it.
     #[test]
-    fn row_47_2_the_limit_is_inclusive_and_one_above_is_over() {
-        let at = FieldMeasurements {
-            discovery_ms: Some(5_000),
-            app_open_ms: Some(2_000),
-            first_preview_page_ms: Some(1_000),
-            peak_memory_mb: Some(300),
-            bundle_mb_per_abi: Some(40),
+    fn row_47_2_each_limit_is_judged_by_its_own_word_on_both_sides() {
+        let one = |m: FieldMeasurements| evaluate(&m);
+
+        // "discovery within 5 s on a /24"
+        assert_eq!(one(FieldMeasurements { discovery_ms: Some(DISCOVERY_MAX_MS), ..Default::default() })[0].verdict, Verdict::Within);
+        assert_eq!(one(FieldMeasurements { discovery_ms: Some(DISCOVERY_MAX_MS + 1), ..Default::default() })[0].verdict, Verdict::Over);
+
+        // "app open within 2 s"
+        assert_eq!(one(FieldMeasurements { app_open_ms: Some(APP_OPEN_MAX_MS), ..Default::default() })[1].verdict, Verdict::Within);
+        assert_eq!(one(FieldMeasurements { app_open_ms: Some(APP_OPEN_MAX_MS + 1), ..Default::default() })[1].verdict, Verdict::Over);
+
+        // "first preview page within 1 s for a 50-page file"
+        assert_eq!(one(FieldMeasurements { first_preview_page_ms: Some(FIRST_PREVIEW_PAGE_MAX_MS), ..Default::default() })[2].verdict, Verdict::Within);
+        assert_eq!(one(FieldMeasurements { first_preview_page_ms: Some(FIRST_PREVIEW_PAGE_MAX_MS + 1), ..Default::default() })[2].verdict, Verdict::Over);
+
+        // "memory less than 300 MB": 299 passes, 300 does not.
+        assert_eq!(one(FieldMeasurements { peak_memory_mb: Some(MEMORY_MAX_MB - 1), ..Default::default() })[3].verdict, Verdict::Within);
+        assert_eq!(one(FieldMeasurements { peak_memory_mb: Some(MEMORY_MAX_MB), ..Default::default() })[3].verdict, Verdict::Over);
+
+        // "package less than 40 MB per ABI": 39 passes, 40 does not.
+        assert_eq!(one(FieldMeasurements { bundle_mb_per_abi: Some(BUNDLE_MAX_MB_PER_ABI - 1), ..Default::default() })[4].verdict, Verdict::Within);
+        assert_eq!(one(FieldMeasurements { bundle_mb_per_abi: Some(BUNDLE_MAX_MB_PER_ABI), ..Default::default() })[4].verdict, Verdict::Over);
+
+        // All five at the last passing value is the only all-within case.
+        let just_inside = FieldMeasurements {
+            discovery_ms: Some(DISCOVERY_MAX_MS),
+            app_open_ms: Some(APP_OPEN_MAX_MS),
+            first_preview_page_ms: Some(FIRST_PREVIEW_PAGE_MAX_MS),
+            peak_memory_mb: Some(MEMORY_MAX_MB - 1),
+            bundle_mb_per_abi: Some(BUNDLE_MAX_MB_PER_ABI - 1),
         };
-        assert!(all_within(&evaluate(&at)));
-        let over = FieldMeasurements { discovery_ms: Some(5_001), ..at.clone() };
-        let lines = evaluate(&over);
-        assert_eq!(lines[0].verdict, Verdict::Over);
-        assert!(lines[1..].iter().all(|l| l.verdict == Verdict::Within));
-        assert!(!all_within(&lines));
+        assert!(all_within(&evaluate(&just_inside)));
+        let memory_at_the_limit = FieldMeasurements { peak_memory_mb: Some(MEMORY_MAX_MB), ..just_inside.clone() };
+        assert!(!all_within(&evaluate(&memory_at_the_limit)));
     }
 
     #[test]

@@ -7,7 +7,9 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-use super::provenance::{AttributeClaim, CapabilityEvidence, CapabilitySource, ClaimState};
+use super::provenance::{
+    attribute, AttributeClaim, CapabilityEvidence, CapabilitySource, ClaimState,
+};
 
 /// Represents a discovered printer device
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -714,8 +716,19 @@ impl PrinterCapabilities {
         }
 
         // Update boolean flags
-        self.stapling_supported |= other.stapling_supported;
-        self.punching_supported |= other.punching_supported;
+        // §38.24: each flag follows the dated claim behind it, so the field and the evidence that
+        // explains it cannot disagree. A source that states nothing contributes no claim, so it
+        // cannot revive a stale true by OR-ing into it; with no claim anywhere the old union stands.
+        let stapling_claim = self
+            .attribute_claim(attribute::STAPLING)
+            .map(|claim| claim.value == serde_json::Value::Bool(true));
+        self.stapling_supported =
+            stapling_claim.unwrap_or(self.stapling_supported | other.stapling_supported);
+        let punching_claim = self
+            .attribute_claim(attribute::PUNCHING)
+            .map(|claim| claim.value == serde_json::Value::Bool(true));
+        self.punching_supported =
+            punching_claim.unwrap_or(self.punching_supported | other.punching_supported);
 
         // Merge toner levels (prefer more recent/higher values)
         for (color, level) in other.toner_levels {
@@ -874,6 +887,67 @@ impl PrinterCapabilities {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// §38.24: the finishing flags follow the claim behind them through a merge. A newer reading
+    /// that says "no staple" wins the claim, and the flag has to say the same thing.
+    #[test]
+    fn row_38_24_a_finishing_flag_follows_its_claim_through_a_merge() {
+        use crate::capabilities::provenance::{attribute, CapabilitySource};
+
+        let mut stale = PrinterCapabilities::new();
+        stale.stapling_supported = true;
+        stale.punching_supported = true;
+        stale.record_attribute(
+            attribute::STAPLING,
+            serde_json::json!(true),
+            CapabilitySource::Ppd,
+            0.5,
+        );
+        stale.record_attribute(
+            attribute::PUNCHING,
+            serde_json::json!(true),
+            CapabilitySource::Ppd,
+            0.5,
+        );
+
+        // A later reading of the same file, more confident, that reports no stapler and no punch.
+        let mut current = PrinterCapabilities::new();
+        current.stapling_supported = false;
+        current.punching_supported = false;
+        current.record_attribute(
+            attribute::STAPLING,
+            serde_json::json!(false),
+            CapabilitySource::Ppd,
+            0.99,
+        );
+        current.record_attribute(
+            attribute::PUNCHING,
+            serde_json::json!(false),
+            CapabilitySource::Ppd,
+            0.99,
+        );
+
+        stale.merge(current);
+
+        assert!(
+            !stale.stapling_supported,
+            "the flag follows its claim: the claim says no staple, the flag says {}",
+            stale.stapling_supported
+        );
+        assert!(!stale.punching_supported, "the flag follows its punch claim");
+        assert_eq!(
+            stale
+                .attribute_claim(attribute::STAPLING)
+                .map(|claim| claim.value.clone()),
+            Some(serde_json::json!(false))
+        );
+
+        // A source that states nothing leaves both the flag and its claim alone.
+        let before = stale.attribute_claim(attribute::STAPLING).cloned();
+        stale.merge(PrinterCapabilities::new());
+        assert_eq!(stale.attribute_claim(attribute::STAPLING), before.as_ref());
+        assert!(!stale.stapling_supported);
+    }
 
     /// §38.1 (contradictory data): two sources state opposite values for a tri-state boolean, and
     /// the refusal wins. Silence still changes nothing, and agreement stays as it was.

@@ -1,9 +1,12 @@
 package com.mtolba.printerhubpro.network
 
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Test
+import com.mtolba.printerhubpro.nativecore.RustNetBridge
 import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
@@ -17,20 +20,53 @@ import java.net.NetworkInterface
  * status the judge reads is the status the server sent, and that CleartextPolicy is still in front of it.
  *
  * The server is bound to a private LAN address, not to loopback, because CleartextPolicy refuses 127/8 on
- * purpose (PrivateNetworkGuard: "loopback is NOT a printer"). On a host with no private address the two
+ * purpose (the engine's rule: "loopback is NOT a printer"). On a host with no private address the two
  * fetching tests skip rather than pass, and say so.
+ *
+ * The private-LAN answer is the engine's ([RustNetBridge.isPrivateLanHost]), and a JVM test cannot load the
+ * native library, so this class supplies that answer through the existing test seam rather than keeping a
+ * copy of the ranges: the parity corpus (tools/fixtures/private_lan_hosts.json) answers every host it has a
+ * row for, and the address this test binds its own server to answers private. The assertions below are about
+ * the transport, never about the predicate.
  */
 class RowGuardedPageTransportTest {
 
-    private fun privateLanAddress(): String? =
+    /** The address this class binds its page server to. */
+    private val lanAddress: String? by lazy { pickPrivateLanAddress() }
+
+    @Before
+    fun thePrivateLanAnswerComesFromTheEngineSeam() {
+        RustNetBridge.privateLanHostOverrideForTest = ::engineAnswer
+    }
+
+    @After
+    fun clearThePrivateLanAnswer() {
+        RustNetBridge.privateLanHostOverrideForTest = null
+    }
+
+    /**
+     * The engine's answer, as the corpus gives it. The corpus holds fixed hosts and cannot hold the address
+     * of the machine this test runs on, so that one address - the one the server is bound to - answers
+     * private. Everything the corpus does not know is refused, which is the engine's answer for an unknown
+     * public name too.
+     */
+    private fun engineAnswer(host: String): Boolean =
+        if (PrivateLanHostCorpus.knows(host)) PrivateLanHostCorpus.answer(host) else host == lanAddress
+
+    /**
+     * Where to listen. This is not the guard's rule: `isSiteLocalAddress` is the JDK's own classification of
+     * a local interface (10/8, 172.16/12, 192.168/16), used here only to pick a bindable address. Whether
+     * the transport may talk to it is still the guard's decision, supplied above.
+     */
+    private fun pickPrivateLanAddress(): String? =
         NetworkInterface.getNetworkInterfaces().toList()
             .flatMap { it.inetAddresses.toList() }
             .filterIsInstance<Inet4Address>()
-            .mapNotNull { it.hostAddress }
-            .firstOrNull { !it.startsWith("127.") && PrivateNetworkGuard.isPrivateLanHost(it) }
+            .firstOrNull { !it.isLoopbackAddress && it.isSiteLocalAddress }
+            ?.hostAddress
 
     private fun withLanPageServer(block: (base: String) -> Unit) {
-        val lan = privateLanAddress()
+        val lan = lanAddress
         assumeTrue("no private LAN address on this host to bind a page server to", lan != null)
         val server = TestPageServer.create(InetSocketAddress(lan, 0))
         fun page(path: String, status: Int, body: String) = server.createContext(path) { exchange ->

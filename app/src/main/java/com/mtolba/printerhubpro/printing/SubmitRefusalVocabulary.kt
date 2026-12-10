@@ -14,8 +14,12 @@ package com.mtolba.printerhubpro.printing
  *   params = findingCount, finding0Code, finding0<Name>…, finding1Code, finding1<Name>…
  *
  * `findingCount` says how many blocking findings there are; for each index `finding<i>Code` is the key of the
- * finding and every other `finding<i><Name>` is a value that key carries. A value the printer did not report is
+ * finding and every other `finding<i><name>` is a value that key carries. A value the printer did not report is
  * absent rather than empty, so "listed no sizes" and "listed A4" are different maps.
+ *
+ * Every `<name>` starts lowercase - mediaSize, supportedMediaSizes, tray, supportedTrays, max, requested,
+ * colourPages, filePageSizes, paperSize - because the screen-side table keys them that way and a name that does
+ * not match drops its value out of the sentence. The two halves met and did not match once already.
  *
  * Only blocking findings are here. A warning is not a refusal: it rides in the review's own findings list.
  */
@@ -30,15 +34,15 @@ object SubmitRefusalVocabulary {
      */
     val PARAMS: Map<String, List<String>> = linkedMapOf(
         // Blocking.
-        "MEDIA_SIZE_UNSUPPORTED" to listOf("MediaSize", "SupportedMediaSizes"),
-        "TRAY_UNKNOWN" to listOf("Tray", "SupportedTrays"),
+        "MEDIA_SIZE_UNSUPPORTED" to listOf("mediaSize", "supportedMediaSizes"),
+        "TRAY_UNKNOWN" to listOf("tray", "supportedTrays"),
         "COLOUR_UNSUPPORTED" to emptyList(),
         "DUPLEX_UNSUPPORTED" to emptyList(),
         "STAPLE_UNSUPPORTED" to emptyList(),
-        "COPIES_ABOVE_LIMIT" to listOf("MaxCopies", "RequestedCopies"),
+        "COPIES_ABOVE_LIMIT" to listOf("max", "requested"),
         // Not blocking: listed so a reader can tell a missing entry from a code that carries nothing.
-        "COLOUR_CONTENT_TO_MONO" to listOf("ColourPages"),
-        "FILE_SIZE_DIFFERS_FROM_PAPER" to listOf("FilePageSizes", "PaperSize")
+        "COLOUR_CONTENT_TO_MONO" to listOf("colourPages"),
+        "FILE_SIZE_DIFFERS_FROM_PAPER" to listOf("filePageSizes", "paperSize")
     )
 
     /** The blocking codes this table must cover. */
@@ -75,29 +79,29 @@ object SubmitRefusalVocabulary {
             out["${prefix}Code"] = finding.code
             when (finding.code) {
                 "MEDIA_SIZE_UNSUPPORTED" -> {
-                    out["${prefix}MediaSize"] = settings.mediaSize?.trim().orEmpty()
+                    out["${prefix}mediaSize"] = settings.mediaSize?.trim().orEmpty()
                     val sizes = caps.mediaSizes.orEmpty().map { it.trim() }.filter { it.isNotEmpty() }
-                    if (sizes.isNotEmpty()) out["${prefix}SupportedMediaSizes"] = sizes.joinToString(LIST_SEPARATOR)
+                    if (sizes.isNotEmpty()) out["${prefix}supportedMediaSizes"] = sizes.joinToString(LIST_SEPARATOR)
                 }
                 "TRAY_UNKNOWN" -> {
-                    out["${prefix}Tray"] = settings.trayName?.trim().orEmpty()
+                    out["${prefix}tray"] = settings.trayName?.trim().orEmpty()
                     val trays = caps.trays.orEmpty().map { it.trim() }.filter { it.isNotEmpty() }
-                    if (trays.isNotEmpty()) out["${prefix}SupportedTrays"] = trays.joinToString(LIST_SEPARATOR)
+                    if (trays.isNotEmpty()) out["${prefix}supportedTrays"] = trays.joinToString(LIST_SEPARATOR)
                 }
                 "COPIES_ABOVE_LIMIT" -> {
-                    caps.maxCopies?.let { out["${prefix}MaxCopies"] = it.toString() }
-                    out["${prefix}RequestedCopies"] = settings.copies.toString()
+                    caps.maxCopies?.let { out["${prefix}max"] = it.toString() }
+                    out["${prefix}requested"] = settings.copies.toString()
                 }
                 "COLOUR_CONTENT_TO_MONO" -> {
-                    facts.colourPages?.let { out["${prefix}ColourPages"] = it.toString() }
+                    facts.colourPages?.let { out["${prefix}colourPages"] = it.toString() }
                 }
                 "FILE_SIZE_DIFFERS_FROM_PAPER" -> {
                     val known = facts.pageSizes
                         .map { it.trim() }
                         .filter { it.isNotEmpty() && !it.equals(UNKNOWN_PAGE_SIZE, ignoreCase = true) }
                         .distinct()
-                    if (known.isNotEmpty()) out["${prefix}FilePageSizes"] = known.joinToString(LIST_SEPARATOR)
-                    out["${prefix}PaperSize"] = settings.mediaSize?.trim().orEmpty()
+                    if (known.isNotEmpty()) out["${prefix}filePageSizes"] = known.joinToString(LIST_SEPARATOR)
+                    out["${prefix}paperSize"] = settings.mediaSize?.trim().orEmpty()
                 }
                 // The three capability refusals carry nothing: the code is the whole finding.
                 else -> Unit

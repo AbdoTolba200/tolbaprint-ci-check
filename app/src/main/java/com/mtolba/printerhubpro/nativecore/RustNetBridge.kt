@@ -282,6 +282,106 @@ object RustNetBridge {
         val error: String
     )
 
+    /**
+     * The five-way answer to a connect attempt. The engine decides which of the five it is: a caller
+     * that had to read [reason] to tell "refused" from "timed out" was still making the decision in
+     * Kotlin, which is the thing item 4 of the migration moved out.
+     */
+    data class ConnectOutcomeResult(
+        val host: String,
+        val port: Int,
+        val timeoutMs: Int,
+        val outcome: String,
+        val reachable: Boolean,
+        val portOpen: Boolean,
+        val latencyMs: Int,
+        val reason: String,
+        val error: String
+    ) {
+        companion object {
+            const val OPEN = "open"
+            const val REFUSED = "refused"
+            const val TIMEOUT = "timeout"
+            const val UNREACHABLE = "unreachable"
+            const val ERROR = "error"
+        }
+    }
+
+    /**
+     * Three answers, not two: true the name resolves, false it does not, null the lookup itself could
+     * not be made. The connection test shows those differently, so a Boolean would lose a case.
+     */
+    data class HostResolutionResult(
+        val host: String,
+        val resolved: Boolean?,
+        val addresses: List<String>,
+        val reason: String
+    )
+
+    /**
+     * One printer mDNS found, in the engine's own terms. [txt] keeps the printer's strings in the
+     * order it wrote them, because two records with the same key are not a map.
+     *
+     * This is the record the listener heard, before the plan merges anything. The merged view the
+     * mDNS plan builds is a different type, [MdnsService], and the two are kept apart on purpose:
+     * one is what arrived on 5353, the other is what the engine concluded from all of it.
+     */
+    data class MdnsServiceRecord(
+        val serviceName: String,
+        val serviceType: String,
+        val hostAddress: String,
+        val port: Int,
+        val txt: List<Pair<String, String>>
+    )
+
+    /**
+     * What a discovery run came back with. [listened] is the field that matters: false means the
+     * engine never had a socket on 5353, so an empty [services] is not "no printers found" and must
+     * never be shown as one. [reason] says why it could not listen.
+     */
+    data class MdnsDiscoveryResult(
+        val listened: Boolean,
+        val ok: Boolean,
+        val reason: String,
+        val services: List<MdnsServiceRecord>
+    )
+
+    /**
+     * One consumable the printer reported about itself over IPP. [kind] is the printer's own word,
+     * mapped to INK / TONER / DRUM / FUSER / WASTE_TONER / MAINTENANCE_KIT / OTHER by the engine, and
+     * [levelPercent] is null when the device reported no usable level - never 0.
+     */
+    data class MarkerSupply(
+        val channel: String,
+        val kind: String,
+        val levelPercent: Int?,
+        val source: String,
+        val name: String?
+    )
+
+    /** The canonical name of a host, or [name] blank when there is none to report. */
+    data class ReverseDnsResult(
+        val host: String,
+        val name: String,
+        val ok: Boolean,
+        val reason: String
+    )
+
+    /**
+     * Whether a host answered, and how it was asked: [method] is "icmp", "tcp-echo" or "none", and
+     * [icmp] says what the ICMP attempt did. An app may not open a raw socket, so the usual answer is
+     * the TCP echo fallback - and the result says so instead of implying a ping was answered.
+     */
+    data class ReachabilityResult(
+        val host: String,
+        val timeoutMs: Int,
+        val reachable: Boolean?,
+        val method: String,
+        val icmp: String,
+        val latencyMs: Int,
+        val reason: String
+    )
+
     data class TcpSendResult(
         val ok: Boolean,
         val host: String,
@@ -631,7 +731,7 @@ object RustNetBridge {
         evidencePorts: String,
         band: String
     ): String
-    private external fun nativePjlIdentityId(
+    private external fun nativePjlIdentityIdJson(
         host: String,
         port: Int,
         timeoutMs: Int
@@ -658,6 +758,28 @@ object RustNetBridge {
         port: Int,
         timeoutMs: Int,
         payload: ByteArray
+    ): String
+    private external fun nativeConnectOutcome(
+        host: String,
+        port: Int,
+        timeoutMs: Int
+    ): String
+    private external fun nativeResolveHost(host: String): String
+    private external fun nativeReverseDns(host: String): String
+    private external fun nativeReachability(host: String, timeoutMs: Int): String
+    private external fun nativeIsPrivateLanHost(host: String): String
+    private external fun nativeFieldLogRecord(requestJson: String): String
+    private external fun nativeMarkerSupplies(attributesJson: String): String
+    private external fun nativeMdnsDiscover(
+        serviceTypesJson: String,
+        timeoutMs: Int,
+        interfaceAddress: String
+    ): String
+    private external fun nativeStoredMarkerSupplies(capabilitiesJson: String): String
+    private external fun nativeMarkerSuppliesInto(
+        capabilitiesJson: String,
+        attributesJson: String,
+        verifiedAtMs: Long
     ): String
     private external fun nativeLpdSend(
         host: String,
@@ -1002,12 +1124,22 @@ object RustNetBridge {
     }
 
     /**
-     * §51.6: the identity read through the engine - one UEL, one `@PJL INFO ID`, one UEL. Returns ""
-     * when the device says nothing or names no model, and "" is "no identity", never a name.
+     * §51.6/§51.40: the identity read through the engine - one UEL, one `@PJL INFO ID`, one UEL - as
+     * the engine's own answer, not as a model string.
+     *
+     * The engine reports what happened as JSON, internally tagged on `state`: `read` with the model it
+     * was given, `namedNothing` when the device answered and named no model, and `notRead` with a
+     * `kind` of `noAnswer`, `unreachable`, `noHost` or `undecodable` plus a `reason` in prose. The app
+     * parses it in `PjlIdentityReader.parse` and switches on the kind, never on the reason.
+     *
+     * The engine exposes this as its own symbol, `nativePjlIdentityIdJson`, and this app reads only that
+     * one: the old `nativePjlIdentityId` and its wrapper are deleted here rather than left as a second
+     * way to ask the same question. Empty is no longer a possible answer - "nothing was read" is a
+     * state now, not an empty string.
      */
-    fun pjlIdentityId(host: String, port: Int, timeoutMs: Int): String {
+    fun pjlIdentityRead(host: String, port: Int, timeoutMs: Int): String {
         requireRuntimeActive()
-        return nativePjlIdentityId(host = host, port = port, timeoutMs = timeoutMs)
+        return nativePjlIdentityIdJson(host = host, port = port, timeoutMs = timeoutMs)
     }
 
     fun pjlProbe(
@@ -1105,6 +1237,288 @@ object RustNetBridge {
             latencyMs = obj.optInt("latencyMs", 0),
             reason = obj.optString("reason"),
             error = obj.optString("error")
+        )
+    }
+
+    /**
+     * Whether a host is on a private LAN: the ranges, the local suffixes and the loopback refusal are
+     * the engine's rule (network_trust.rs), held to tools/fixtures/private_lan_hosts.json by a test on
+     * each side. Kotlin no longer keeps a copy of it.
+     */
+    /**
+     * Test-only override of [isPrivateLanHost]'s answer. Null in production, so every production read is the
+     * engine's. A JVM unit test cannot load the native library, so a test that needs the answer points this at
+     * `PrivateLanHostCorpus::answer`, which reads the same fixture the engine's own test is held to.
+     */
+    internal var privateLanHostOverrideForTest: ((String) -> Boolean)? = null
+
+    fun isPrivateLanHost(host: String): Boolean {
+        privateLanHostOverrideForTest?.let { return it(host) }
+        requireRuntimeActive()
+        return nativeIsPrivateLanHost(host = host).trim().equals("true", ignoreCase = true)
+    }
+
+    /**
+     * Spec 47.4: one stage result in, the whole opt-in field log out as JSON. What a line may hold,
+     * and that nothing is kept while the user has logging off, is the engine's rule (field_log.rs);
+     * this is the bridge to it. Empty when the engine refused the request, so the caller keeps what
+     * it had instead of writing something the rule forbids.
+     */
+    fun fieldLogRecord(requestJson: String): String {
+        requireRuntimeActive()
+        return nativeFieldLogRecord(requestJson)
+    }
+
+    fun connectOutcome(
+        host: String,
+        port: Int,
+        timeoutMs: Int
+    ): ConnectOutcomeResult {
+        requireRuntimeActive()
+        val rawJson = nativeConnectOutcome(
+            host = host,
+            port = port,
+            timeoutMs = timeoutMs
+        )
+        val obj = runCatching { JSONObject(rawJson) }.getOrNull()
+        if (obj == null) {
+            return ConnectOutcomeResult(
+                host = host,
+                port = port,
+                timeoutMs = timeoutMs,
+                outcome = ConnectOutcomeResult.ERROR,
+                reachable = false,
+                portOpen = false,
+                latencyMs = 0,
+                reason = "Rust connect outcome returned malformed JSON.",
+                error = "Malformed JSON"
+            )
+        }
+        return ConnectOutcomeResult(
+            host = obj.optString("host", host),
+            port = obj.optInt("port", port),
+            timeoutMs = obj.optInt("timeoutMs", timeoutMs),
+            outcome = obj.optString("outcome", ConnectOutcomeResult.ERROR),
+            reachable = obj.optBoolean("reachable", false),
+            portOpen = obj.optBoolean("portOpen", false),
+            latencyMs = obj.optInt("latencyMs", 0),
+            reason = obj.optString("reason"),
+            error = obj.optString("error")
+        )
+    }
+
+    fun resolveHost(host: String): HostResolutionResult {
+        requireRuntimeActive()
+        val rawJson = nativeResolveHost(host = host)
+        val obj = runCatching { JSONObject(rawJson) }.getOrNull()
+        if (obj == null) {
+            return HostResolutionResult(
+                host = host,
+                resolved = null,
+                addresses = emptyList(),
+                reason = "Rust host resolution returned malformed JSON."
+            )
+        }
+        val addresses = mutableListOf<String>()
+        val array = obj.optJSONArray("addresses")
+        if (array != null) {
+            for (index in 0 until array.length()) {
+                addresses.add(array.optString(index))
+            }
+        }
+        return HostResolutionResult(
+            host = obj.optString("host", host),
+            resolved = if (obj.has("resolved") && !obj.isNull("resolved")) {
+                obj.optBoolean("resolved")
+            } else {
+                null
+            },
+            addresses = addresses,
+            reason = obj.optString("reason")
+        )
+    }
+
+    fun reverseDns(host: String): ReverseDnsResult {
+        requireRuntimeActive()
+        val rawJson = nativeReverseDns(host = host)
+        val obj = runCatching { JSONObject(rawJson) }.getOrNull()
+        if (obj == null) {
+            return ReverseDnsResult(
+                host = host,
+                name = "",
+                ok = false,
+                reason = "Rust reverse lookup returned malformed JSON."
+            )
+        }
+        return ReverseDnsResult(
+            host = obj.optString("host", host),
+            name = obj.optString("name"),
+            ok = obj.optBoolean("ok", false),
+            reason = obj.optString("reason")
+        )
+    }
+
+    /**
+     * Listens for mDNS answers for [timeoutMs] and returns what answered. The caller supplies the
+     * interface address - on Android, the network its multicast lock is held for - and the engine
+     * does the listening. Read [MdnsDiscoveryResult.listened] before reading [MdnsDiscoveryResult.services].
+     */
+    fun mdnsDiscover(
+        serviceTypes: List<String>,
+        timeoutMs: Int,
+        interfaceAddress: String
+    ): MdnsDiscoveryResult {
+        requireRuntimeActive()
+        val typesJson = JSONArray()
+        serviceTypes.forEach { typesJson.put(it) }
+        val rawJson = nativeMdnsDiscover(
+            serviceTypesJson = typesJson.toString(),
+            timeoutMs = timeoutMs,
+            interfaceAddress = interfaceAddress
+        )
+        val obj = runCatching { JSONObject(rawJson) }.getOrNull()
+            ?: return MdnsDiscoveryResult(
+                listened = false,
+                ok = false,
+                reason = "Rust mDNS run returned malformed JSON.",
+                services = emptyList()
+            )
+        val services = mutableListOf<MdnsServiceRecord>()
+        val array = obj.optJSONArray("services")
+        if (array != null) {
+            for (index in 0 until array.length()) {
+                val entry = array.optJSONObject(index) ?: continue
+                val name = entry.optString("serviceName").trim()
+                if (name.isEmpty()) continue
+                val txt = mutableListOf<Pair<String, String>>()
+                val txtArray = entry.optJSONArray("txt")
+                if (txtArray != null) {
+                    for (txtIndex in 0 until txtArray.length()) {
+                        val pair = txtArray.optJSONObject(txtIndex) ?: continue
+                        txt.add(pair.optString("key") to pair.optString("value"))
+                    }
+                }
+                services.add(
+                    MdnsServiceRecord(
+                        serviceName = name,
+                        serviceType = entry.optString("serviceType").trim(),
+                        hostAddress = entry.optString("hostAddress").trim(),
+                        port = entry.optInt("port", 0),
+                        txt = txt
+                    )
+                )
+            }
+        }
+        return MdnsDiscoveryResult(
+            listened = obj.optBoolean("listened", false),
+            ok = obj.optBoolean("ok", false),
+            reason = obj.optString("reason"),
+            services = services
+        )
+    }
+
+    /**
+     * The markers a Get-Printer-Attributes answer reported, or null when it reported no usable
+     * marker-levels at all - which is not the same as reporting none.
+     */
+    fun markerSupplies(attributes: List<Pair<String, String>>): List<MarkerSupply>? {
+        requireRuntimeActive()
+        val rawJson = nativeMarkerSupplies(attributesJson = markerAttributesJson(attributes))
+        val obj = runCatching { JSONObject(rawJson) }.getOrNull() ?: return null
+        return parseMarkerSupplies(obj)
+    }
+
+    /** The stored marker answer, or null when none was ever stored. */
+    fun storedMarkerSupplies(capabilitiesJson: String): List<MarkerSupply>? {
+        requireRuntimeActive()
+        val rawJson = nativeStoredMarkerSupplies(capabilitiesJson = capabilitiesJson)
+        val obj = runCatching { JSONObject(rawJson) }.getOrNull() ?: return null
+        return parseMarkerSupplies(obj)
+    }
+
+    /**
+     * Stores the markers these attributes report into the capabilities JSON, or null when there is
+     * nothing to store. The rest of the JSON is kept as it was.
+     */
+    fun markerSuppliesInto(
+        capabilitiesJson: String,
+        attributes: List<Pair<String, String>>,
+        verifiedAtMs: Long
+    ): String? {
+        requireRuntimeActive()
+        val rawJson = nativeMarkerSuppliesInto(
+            capabilitiesJson = capabilitiesJson,
+            attributesJson = markerAttributesJson(attributes),
+            verifiedAtMs = verifiedAtMs
+        )
+        val obj = runCatching { JSONObject(rawJson) }.getOrNull() ?: return null
+        if (!obj.has("capabilitiesJson") || obj.isNull("capabilitiesJson")) return null
+        return obj.optString("capabilitiesJson").takeIf { it.isNotBlank() }
+    }
+
+    private fun markerAttributesJson(attributes: List<Pair<String, String>>): String {
+        val array = JSONArray()
+        attributes.forEach { (name, value) ->
+            val entry = JSONObject()
+            entry.put("name", name)
+            entry.put("value", value)
+            array.put(entry)
+        }
+        return array.toString()
+    }
+
+    private fun parseMarkerSupplies(obj: JSONObject): List<MarkerSupply>? {
+        if (!obj.has("supplies") || obj.isNull("supplies")) return null
+        val array = obj.optJSONArray("supplies") ?: return null
+        val out = mutableListOf<MarkerSupply>()
+        for (index in 0 until array.length()) {
+            val entry = array.optJSONObject(index) ?: continue
+            val channel = entry.optString("channel").trim()
+            if (channel.isEmpty()) continue
+            out.add(
+                MarkerSupply(
+                    channel = channel,
+                    kind = entry.optString("kind", "OTHER"),
+                    levelPercent = if (entry.has("levelPercent") && !entry.isNull("levelPercent")) {
+                        entry.optInt("levelPercent")
+                    } else {
+                        null
+                    },
+                    source = entry.optString("source"),
+                    name = entry.optString("name").trim().takeIf { it.isNotEmpty() }
+                )
+            )
+        }
+        return out.takeIf { it.isNotEmpty() }
+    }
+
+    fun reachability(host: String, timeoutMs: Int): ReachabilityResult {
+        requireRuntimeActive()
+        val rawJson = nativeReachability(host = host, timeoutMs = timeoutMs)
+        val obj = runCatching { JSONObject(rawJson) }.getOrNull()
+        if (obj == null) {
+            return ReachabilityResult(
+                host = host,
+                timeoutMs = timeoutMs,
+                reachable = null,
+                method = "none",
+                icmp = "not attempted",
+                latencyMs = 0,
+                reason = "Rust reachability returned malformed JSON."
+            )
+        }
+        return ReachabilityResult(
+            host = obj.optString("host", host),
+            timeoutMs = obj.optInt("timeoutMs", timeoutMs),
+            reachable = if (obj.has("reachable") && !obj.isNull("reachable")) {
+                obj.optBoolean("reachable")
+            } else {
+                null
+            },
+            method = obj.optString("method", "none"),
+            icmp = obj.optString("icmp"),
+            latencyMs = obj.optInt("latencyMs", 0),
+            reason = obj.optString("reason")
         )
     }
 
@@ -3015,23 +3429,12 @@ object RustNetBridge {
             "signalsFromProbe"
         )
 
-    /** §51.29/§51.10: the signal set for an announced print service. */
-    fun fingerprintSignalsFromAnnouncement(requestJson: String): String =
-        fingerprintAnswer(
-            fingerprintCall { nativeFingerprintSignalsFromAnnouncement(requestJson) },
-            "signalsFromAnnouncement"
-        )
-
     /** §51.2/§51.13: the verdict for a signal set. */
     fun fingerprintEvaluate(signalsJson: String): String =
         fingerprintAnswer(
             fingerprintCall { nativeFingerprintEvaluate(signalsJson) },
             "evaluate"
         )
-
-    /** 51.12: the vendor a hostname names, or "". */
-    fun fingerprintVendorFromHostname(hostname: String): String =
-        fingerprintCall { nativeFingerprintVendorFromHostname(hostname) }
 
     /** §51.22: the verdict a stored row carries, or "null" when it carries none. */
     fun fingerprintStoredVerdict(stored: String): String =
@@ -3144,11 +3547,7 @@ object RustNetBridge {
 
     private external fun nativeFingerprintSignalsFromProbe(requestJson: String): String
 
-    private external fun nativeFingerprintSignalsFromAnnouncement(requestJson: String): String
-
     private external fun nativeFingerprintEvaluate(signalsJson: String): String
-
-    private external fun nativeFingerprintVendorFromHostname(hostname: String): String
 
     private external fun nativeFingerprintStoredVerdict(stored: String): String
 

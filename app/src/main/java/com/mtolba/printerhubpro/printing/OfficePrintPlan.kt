@@ -285,16 +285,25 @@ object OfficePrintPlan {
         val result = if (extOf(name) == "docx") {
             val d = DocxTextExtractor.extractText(bytes)
             if (d.success) DocumentTextExtractor.TextResult(true, d.text, d.paragraphs) else
-                DocumentTextExtractor.TextResult(false, "", 0, d.reason)
+                DocumentTextExtractor.TextResult(false, "", 0, d.reason, reasonCode = d.reasonCode)
         } else {
             DocumentTextExtractor.extract(fmt.kind, bytes)
         }
         if (!result.ok || result.text.isBlank()) {
+            // 8.53: the reason is a code, not a sentence. The extractor says which failure it was
+            // (ExtractFailureCodes), the file type is its own parameter, and the sentence is the screen's:
+            // it words both in the reader's language. The host's own Arabic sentence stays on `message`
+            // for the path that refuses before a screen asks (OfficeRefused), and is never what a screen
+            // reads when it has the key. Nothing from the extractor's exception text travels: a code is
+            // all that crosses, because a spliced message is a sentence again, in a place no table reaches.
             return Plan.Refused(
                 "NO_TEXT_IN_" + extOf(name).uppercase(Locale.US),
                 "تعذّر استخراج نص من ${fmt.label} للطباعة: ${result.reason.ifBlank { "لا يوجد نص." }}",
                 noteKey = "OFFICE_NOTE_NO_TEXT",
-                noteParams = mapOf("ext" to extOf(name).uppercase(Locale.US))
+                noteParams = mapOf(
+                    "ext" to extOf(name).uppercase(Locale.US),
+                    "why" to result.reasonCode.ifBlank { ExtractFailureCodes.NO_PRINTABLE_TEXT }
+                )
             )
         }
         // 38.21: the extractor's own note knows what this kind gave up - a sheet's cells separated by a

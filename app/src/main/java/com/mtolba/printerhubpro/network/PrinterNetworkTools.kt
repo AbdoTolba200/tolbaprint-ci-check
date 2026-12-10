@@ -15,6 +15,7 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import com.mtolba.printerhubpro.core.DeviceBand
 import com.mtolba.printerhubpro.core.DeviceListing
+import com.mtolba.printerhubpro.core.DeviceOffer
 import com.mtolba.printerhubpro.core.DiscoveryFingerprint
 import com.mtolba.printerhubpro.core.MacOuiTable
 import com.mtolba.printerhubpro.core.PortAnswerBook
@@ -372,12 +373,6 @@ object PrinterNetworkTools {
                 .takeUnless { it.equals(target, ignoreCase = true) }
                 .orEmpty()
         }.getOrDefault("")
-    }
-
-    private fun resolveHostAddress(hostName: String): String? {
-        val target = hostName.trim().trimEnd('.')
-        if (target.isBlank()) return null
-        return runCatching { InetAddress.getByName(target).hostAddress }.getOrNull()
     }
 
     /**
@@ -861,6 +856,9 @@ object PrinterNetworkTools {
         // 51.29: the listing rule, named instead of inline - a host that showed no sign of
         // life at all is not listed; anything that answered is, in the state its evidence
         // supports, and an unknown device is listed as unknown rather than hidden.
+        // §51.16: a port that answered is not a printer. The verdict decides whether this device may be
+        // offered as one at all, and this is the only place the row's protocol flags are decided.
+        val offer = DeviceOffer.protocolFlags(verdict, raw, ipp, lpd)
         val listing = DiscoveryFingerprint.listingFor(
             verdict,
             // A sweep that could not ask is not a host with no sign of life: it is listed as an
@@ -1023,9 +1021,9 @@ object PrinterNetworkTools {
             brandHint = brandObserved,
             modelHint = identityModel,
             modelHintInferred = modelInferred,
-            rawSupported = raw,
-            ippSupported = ipp,
-            lpdSupported = lpd,
+            rawSupported = offer.raw,
+            ippSupported = offer.ipp,
+            lpdSupported = offer.lpd,
             webSupported = web,
             snmpSupported = snmp != null,
             rawPort = 9100,
@@ -1113,13 +1111,6 @@ object PrinterNetworkTools {
         return "Unsupported" to "No print endpoint hints were discovered."
     }
 
-    private fun mergeTxtRecords(existing: String, incoming: List<String>): String {
-        val merged = buildList {
-            addAll(existing.split('\n').map { it.trim() }.filter { it.isNotBlank() })
-            addAll(incoming.map { it.trim() }.filter { it.isNotBlank() })
-        }.distinct()
-        return merged.joinToString("\n")
-    }
     /**
      * §51.5/§51.18: read-only protocol evidence for the print-range ports. The adaptive
      * probe sends no document bytes and no PJL. Returns every report the probe produced, so the
@@ -1895,11 +1886,6 @@ object PrinterNetworkTools {
         }
     }
 
-    private fun extractTitle(html: String): String {
-        val regex = Regex("<title>(.*?)</title>", RegexOption.IGNORE_CASE)
-        return regex.find(html)?.groupValues?.getOrNull(1)?.replace("\\s+".toRegex(), " ")?.trim().orEmpty()
-    }
-
     private fun querySnmpMetadata(
         host: String,
         community: String,
@@ -2024,12 +2010,6 @@ object PrinterNetworkTools {
         },
         authPassphrase = settings.snmpV3AuthPass
     )
-
-    private fun normalizeMac(value: String): String {
-        val clean = value.filter { it.isLetterOrDigit() }
-        if (clean.length != 12) return value.trim()
-        return clean.chunked(2).joinToString(":") { it.uppercase(Locale.US) }
-    }
 }
 
 data class WebIdentity(
@@ -2052,102 +2032,6 @@ data class SnmpMetadata(
     val mac: String = "",
     val capabilities: String = ""
 )
-
-private class BerReader(private val data: ByteArray) {
-    var position: Int = 0
-
-    private fun hasMore(count: Int = 1): Boolean = position + count <= data.size
-
-    fun readTag(expected: Int) {
-        val tag = readAnyTag()
-        if (tag != expected) throw IllegalStateException("Unexpected BER tag: $tag (expected $expected)")
-    }
-
-    fun readAnyTag(): Int = if (hasMore()) readU8() else -1
-
-    fun readLength(): Int {
-        if (!hasMore()) return 0
-        val first = readU8()
-        if (first and 0x80 == 0) return first
-        val count = first and 0x7F
-        if (count > 4 || !hasMore(count)) return 0
-        var value = 0
-        repeat(count) { value = (value shl 8) or readU8() }
-        return value
-    }
-
-    fun skipCurrentValue() {
-        val len = readLength()
-        if (hasMore(len)) {
-            position += len
-        } else {
-            position = data.size
-        }
-    }
-
-    fun readBytes(length: Int): ByteArray {
-        val actualLen = length.coerceAtMost(data.size - position).coerceAtLeast(0)
-        val result = data.copyOfRange(position, position + actualLen)
-        position += actualLen
-        return result
-    }
-
-    private fun readU8(): Int = if (hasMore()) data[position++].toInt() and 0xFF else 0
-}
-
-private class DnsReader(private val data: ByteArray) {
-    var position: Int = 0
-
-    private fun hasMore(count: Int = 1): Boolean = position + count <= data.size
-
-    fun skip(count: Int) {
-        position = (position + count).coerceAtMost(data.size)
-    }
-
-    fun readU8(): Int = if (hasMore()) data[position++].toInt() and 0xFF else 0
-
-    fun readU16(): Int = (readU8() shl 8) or readU8()
-
-    fun readBytes(length: Int): ByteArray {
-        val actualLen = length.coerceAtMost(data.size - position).coerceAtLeast(0)
-        val out = data.copyOfRange(position, position + actualLen)
-        position += actualLen
-        return out
-    }
-
-    fun readName(offset: Int = position): String {
-        var cursor = offset
-        var jumped = false
-        val labels = mutableListOf<String>()
-        var visited = 0 // Prevent infinite loops on malformed pointers
-        val maxVisited = 128
-
-        while (cursor < data.size && visited < maxVisited) {
-            visited++
-            val len = data[cursor].toInt() and 0xFF
-            if (len == 0) {
-                cursor++
-                if (!jumped) position = cursor
-                break
-            }
-            if ((len and 0xC0) == 0xC0) {
-                if (cursor + 1 >= data.size) break
-                val pointer = ((len and 0x3F) shl 8) or (data[cursor + 1].toInt() and 0xFF)
-                if (!jumped) position = cursor + 2
-                cursor = pointer
-                jumped = true
-                continue
-            }
-            cursor++
-            if (cursor + len > data.size) break
-            val label = String(data.copyOfRange(cursor, cursor + len), Charsets.UTF_8)
-            labels += label
-            cursor += len
-            if (!jumped) position = cursor
-        }
-        return labels.joinToString(".")
-    }
-}
 
 fun InputStream.readFully(): ByteArray {
     val buffer = ByteArrayOutputStream()

@@ -246,16 +246,32 @@ class FingerprintBridgeShapesTest {
     }
 
     @Test
-    fun aProvenAnswerDecidesTheBandAndAnOpenPortNeverDoes() {
-        val proven = FingerprintBridgeShapes.verifyPayload(
+    fun theEchoCarriesTheBandTheCoreDecidedAndNeverDerivesOneFromTheScore() {
+        // A score past the confirmed threshold while the engine still says candidate: the engine
+        // withheld confirmation for a reason a number cannot carry, and the echo must not promote
+        // it. Before this rule was deleted the payload said CONFIRMED_PRINTER and PRINT here.
+        val withheld = FingerprintBridgeShapes.verifyPayload(
             printerId = "p1", ip = "192.168.1.50", port = 631,
             requestedTimeoutMs = 2000, startedAtMs = at, finishedAtMs = at + 800,
-            answered = true, protocol = "IPP", proven = true, confidence = 90
+            answered = true, protocol = "IPP", proven = true, confidence = 90,
+            band = DeviceBand.PRINTER_CANDIDATE
         )
-        assertEquals(DeviceBand.CONFIRMED_PRINTER.name, proven["band"])
-        assertEquals(DeviceBand.CONFIRMED_PRINTER.arabicLabel, proven["bandLabel"])
-        assertEquals(DeviceAction.PRINT.name, proven["action"])
-        assertEquals("IPP", proven["capabilityLabel"])
+        assertEquals(DeviceBand.PRINTER_CANDIDATE.name, withheld["band"])
+        assertEquals(DeviceBand.PRINTER_CANDIDATE.arabicLabel, withheld["bandLabel"])
+        assertEquals(DeviceAction.VERIFY.name, withheld["action"])
+        assertEquals(90, withheld["confidence"] as Int)
+
+        // And the other way round: a low score on a row the core confirmed is still confirmed.
+        // Together the two cases fail for any mapping from the number to the band.
+        val confirmed = FingerprintBridgeShapes.verifyPayload(
+            printerId = "p1", ip = "192.168.1.50", port = 631,
+            requestedTimeoutMs = 2000, startedAtMs = at, finishedAtMs = at + 800,
+            answered = true, protocol = "IPP", proven = true, confidence = 20,
+            band = DeviceBand.CONFIRMED_PRINTER
+        )
+        assertEquals(DeviceBand.CONFIRMED_PRINTER.name, confirmed["band"])
+        assertEquals(DeviceAction.PRINT.name, confirmed["action"])
+        assertEquals("IPP", confirmed["capabilityLabel"])
 
         // The port accepted a connection and said nothing: the protocol is only a port prior.
         val portOnly = FingerprintBridgeShapes.verifyPayload(

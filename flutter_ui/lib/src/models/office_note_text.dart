@@ -75,10 +75,71 @@ class OfficeNoteText {
       'The user did not agree to print the file text instead of the file itself, so nothing will print. '
       'Open the confirm screen and choose to print the text, or save the file as PDF.';
 
+  // 8.53: the refusal names the format and the reason, both as parameters. The host sends the reason as
+  // a code (ExtractFailureCodes) and this table words it, so the clause a person reads is theirs - the
+  // host's own sentence for the same failure was Arabic and sat in the middle of an English card.
   static const String noTextAr =
-      'تعذّر استخراج نص من ملف {ext} للطباعة، فلن يُطبع شيء.';
+      'تعذّر استخراج نص من ملف {ext} للطباعة: {why}؛ فلن يُطبع شيء.';
   static const String noTextEn =
-      'No text could be extracted from the {ext} file, so nothing will print.';
+      'No text could be extracted from the {ext} file: {why}, so nothing will print.';
+
+  /// The reason clause for each code the host can send with OFFICE_NOTE_NO_TEXT (ExtractFailureCodes.kt).
+  ///
+  /// The codes are identifiers, so they are never printed: a code this table does not know - a newer host,
+  /// a failure added without a sentence here - falls back to [whyUnknown], which says the true thing (the
+  /// reader did not say why) instead of showing a token to someone who cannot act on it.
+  static const Map<String, Map<String, String>> whyClauses = {
+    'EMPTY_FILE': {'ar': 'الملف فارغ', 'en': 'the file is empty'},
+    'DOCX_CONTAINER_UNREADABLE': {
+      'ar': 'تعذّرت قراءة حاوية الملف',
+      'en': 'the file container could not be read',
+    },
+    'DOCX_NO_DOCUMENT_XML': {
+      'ar': 'الملف لا يحتوي على متن مستند Word',
+      'en': 'the file holds no Word document body',
+    },
+    'DOCX_BODY_UNREADABLE': {
+      'ar': 'تعذّرت قراءة متن المستند',
+      'en': 'the document body could not be read',
+    },
+    'DOCX_NO_PRINTABLE_TEXT': {
+      'ar': 'المستند لا يحتوي على نص قابل للطباعة',
+      'en': 'the document holds no printable text',
+    },
+    'WORD_TEXT_UNREADABLE': {
+      'ar': 'مستند Word القديم لا يمكن قراءة نصه داخل التطبيق',
+      'en': 'a legacy Word file cannot be read as text inside the app',
+    },
+    'SHEET_NO_TEXT': {'ar': 'الجدول لا يحتوي على نص', 'en': 'the sheet holds no text'},
+    'SLIDES_NO_TEXT': {'ar': 'العرض لا يحتوي على نص', 'en': 'the deck holds no text'},
+    'OPENDOCUMENT_NO_TEXT': {
+      'ar': 'المستند لا يحتوي على نص',
+      'en': 'the document holds no text',
+    },
+    'EPUB_NO_TEXT': {'ar': 'الكتاب لا يحتوي على نص', 'en': 'the book holds no text'},
+    'RTF_NO_TEXT': {'ar': 'ملف RTF لا يحتوي على نص', 'en': 'the RTF file holds no text'},
+    'PAGE_NO_TEXT': {'ar': 'الصفحة لا تحتوي على نص', 'en': 'the page holds no text'},
+    'SVG_NO_TEXT': {'ar': 'صورة SVG لا تحتوي على نص', 'en': 'the SVG holds no text'},
+    'ARCHIVE_EMPTY': {'ar': 'الملف المضغوط فارغ', 'en': 'the archive is empty'},
+    'NO_PRINTABLE_TEXT': {
+      'ar': 'لا يوجد نص قابل للطباعة في هذا الملف',
+      'en': 'there is no printable text in this file',
+    },
+  };
+
+  /// Every reason code this table words. A code outside this set is not printed; [whyClause] answers
+  /// [whyUnknown] for it.
+  static Set<String> get whyCodes => whyClauses.keys.toSet();
+
+  static const String whyUnknownAr = 'ولم يقل القارئ السبب';
+  static const String whyUnknownEn = 'the reader did not say why';
+
+  /// The clause for [code] in the reader's language, never the code itself.
+  static String whyClause(String localeName, String code) {
+    final clause = whyClauses[code];
+    if (clause == null) return localeName == 'ar' ? whyUnknownAr : whyUnknownEn;
+    return clause[localeName] ?? clause['ar'] ?? (localeName == 'ar' ? whyUnknownAr : whyUnknownEn);
+  }
 
   /// Every key this table words. A key outside this set is the host naming a case this build has not
   /// been taught, and [forNote] answers null for it rather than printing the token.
@@ -120,7 +181,12 @@ class OfficeNoteText {
         return null;
     }
     var out = template;
-    params.forEach((name, value) => out = out.replaceAll('{$name}', value));
+    params.forEach((name, value) {
+      // 8.53: {why} is a code, not a value to print. It is worded below, in the reader's language.
+      if (name == 'why') return;
+      out = out.replaceAll('{$name}', value);
+    });
+    out = out.replaceAll('{why}', whyClause(localeName, params['why'] ?? ''));
     return out;
   }
 

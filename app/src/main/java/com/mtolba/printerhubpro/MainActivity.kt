@@ -1,5 +1,6 @@
 package com.mtolba.printerhubpro
 
+import com.mtolba.printerhubpro.printing.isAppRefusal
 import com.mtolba.printerhubpro.printing.NfcTagRow
 import android.app.PendingIntent
 import android.content.ClipData
@@ -1217,7 +1218,7 @@ class MainActivity : ComponentActivity() {
                                     ensurePrinterReady(printer) {
                                         launchGuardedPrint {
                                             val result = withContext(Dispatchers.IO) { repo.printTestPage(printer, settings) }
-                                            toast(if (result.isSuccess) "تم إرسال صفحة الاختبار." else "فشل: ${result.exceptionOrNull()?.message}")
+                                            toast(submissionToastText(result, "تم إرسال صفحة الاختبار.", "رفض إرسال صفحة الاختبار."))
                                         }
                                     }
                                 },
@@ -1343,7 +1344,7 @@ class MainActivity : ComponentActivity() {
                                     ensurePrinterReady(printer) {
                                         launchGuardedPrint {
                                             val result = withContext(Dispatchers.IO) { repo.printTestPage(printer, settings) }
-                                            toast(if (result.isSuccess) "تم إرسال صفحة الاختبار." else "فشل: ${result.exceptionOrNull()?.message}")
+                                            toast(submissionToastText(result, "تم إرسال صفحة الاختبار.", "رفض إرسال صفحة الاختبار."))
                                         }
                                     }
                                 },
@@ -1352,7 +1353,7 @@ class MainActivity : ComponentActivity() {
                                         ensurePrinterReady(quickPrinter) {
                                             launchGuardedPrint {
                                                 val result = withContext(Dispatchers.IO) { repo.reprintLastJob(printers, settings) }
-                                                toast(if (result.isSuccess) "تم إرسال إعادة الطباعة." else "فشل: ${result.exceptionOrNull()?.message}")
+                                                toast(submissionToastText(result, "تم إرسال إعادة الطباعة.", "رفضت إعادة الطباعة."))
                                             }
                                         }
                                     } ?: toast("لا توجد طابعة لديها مهمة مكتملة حديثًا لإعادة الطباعة.")

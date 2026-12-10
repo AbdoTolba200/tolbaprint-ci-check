@@ -1,0 +1,329 @@
+import '../widgets/bidi_text.dart';
+
+/// Rows 50.85, 50.94, 50.95: the words for a refusal the host reports as a key plus params.
+///
+/// The host never sends a sentence. It sends a key (COPIES_ABOVE_MAX) and the values that sentence
+/// needs (max: 9), and this table turns the pair into a sentence in the language on screen. One table
+/// serves every screen that shows a refusal, so one key has one wording.
+///
+/// To add a key: add one entry to [kRefusalWording] with an `ar` and an `en` sentence. A `{name}`
+/// takes the param of that name. Text inside `[[ ... ]]` is dropped when a param named inside it is
+/// absent, so a host that sends the key without its params still gets a true sentence, not a hole.
+/// tools/check-refusal-wording.py fails the build by key name when a key the host can emit has no
+/// entry here, or an entry has no `ar` or no `en`.
+///
+/// The Arabic follows the convention of brain_strings.dart: Egyptian-friendly Modern Standard Arabic,
+/// MARKED FOR NATIVE REVIEW. It is not final copy.
+const bool kRefusalWordingNeedsNativeReview = true;
+
+const Map<String, Map<String, String>> kRefusalWording = {
+  // Copies.
+  'COPIES_AT_LEAST_ONE': {
+    'ar': 'يجب أن يكون عدد النسخ نسخة واحدة على الأقل.',
+    'en': 'Copies must be at least 1.',
+  },
+  'COPIES_BELOW_MIN': {
+    'ar': 'عدد النسخ أقل مما تقبله الطابعة[[، وأقل عدد هو {min}]].',
+    'en': 'That is fewer copies than the printer accepts[[; the least it takes is {min}]].',
+  },
+  'COPIES_ABOVE_MAX': {
+    'ar': 'عدد النسخ أكبر مما تقبله الطابعة[[، وأقصى عدد هو {max}]].',
+    'en': 'That is more copies than the printer accepts[[; the most it takes is {max}]].',
+  },
+  // Paper.
+  'PAPER_SIZE_UNSUPPORTED': {
+    'ar': 'الطابعة لا تقبل مقاس الورق المختار[[ ({paperSize})]].',
+    'en': 'The printer does not accept the chosen paper size[[ ({paperSize})]].',
+  },
+  'PAPER_SOURCE_UNSUPPORTED': {
+    'ar': 'لا يوجد في الطابعة درج الورق المختار[[ ({paperSource})]].',
+    'en': 'The printer does not have the chosen paper tray[[ ({paperSource})]].',
+  },
+  'OUTPUT_BIN_UNSUPPORTED': {
+    'ar': 'لا يوجد في الطابعة درج الإخراج المختار[[ ({outputBin})]].',
+    'en': 'The printer does not have the chosen output tray[[ ({outputBin})]].',
+  },
+  'MEDIA_TYPE_UNSUPPORTED': {
+    'ar': 'الطابعة لا تقبل نوع الورق المختار[[ ({mediaType})]].',
+    'en': 'The printer does not accept the chosen paper type[[ ({mediaType})]].',
+  },
+  'ORIENTATION_UNKNOWN': {
+    'ar': 'اتجاه الصفحة المختار[[ ({orientation})]] غير معروف للتطبيق.',
+    'en': 'The app does not know the chosen page orientation[[ ({orientation})]].',
+  },
+  'BORDERLESS_UNSUPPORTED': {
+    'ar': 'الطابعة لا تدعم الطباعة بلا حواف.',
+    'en': 'The printer does not support borderless printing.',
+  },
+  'MARGIN_OUT_OF_RANGE': {
+    'ar': 'الهامش المطلوب خارج المسموح[[ (من 0 إلى {maxMarginMm} مم)]].',
+    'en': 'The requested margin is outside the allowed range[[ (0 to {maxMarginMm} mm)]].',
+  },
+  // Colour, sides, quality.
+  'COLOR_MODE_UNKNOWN': {
+    'ar': 'وضع الألوان المختار[[ ({colorMode})]] غير معروف للتطبيق.',
+    'en': 'The app does not know the chosen colour mode[[ ({colorMode})]].',
+  },
+  'COLOR_MODE_UNSUPPORTED': {
+    'ar': 'الطابعة لا تطبع بوضع الألوان المختار[[ ({colorMode})]].',
+    'en': 'The printer cannot print in the chosen colour mode[[ ({colorMode})]].',
+  },
+  'DUPLEX_UNKNOWN': {
+    'ar': 'خيار الطباعة على الوجهين المختار[[ ({duplex})]] غير معروف للتطبيق.',
+    'en': 'The app does not know the chosen two-sided option[[ ({duplex})]].',
+  },
+  // One entry for both lanes that name it: the settings check sends `duplex`, the submit refusal
+  // sends no params at all, and without params the sentence is still true for both.
+  'DUPLEX_UNSUPPORTED': {
+    'ar': 'الطابعة لا تدعم الطباعة على الوجهين[[ بالخيار المختار ({duplex})]].',
+    'en': 'The printer does not support two-sided printing[[ with the chosen option ({duplex})]].',
+  },
+  'DUPLEX_EDGE_UNKNOWN': {
+    'ar': 'حافة القلب المختارة[[ ({duplexEdge})]] غير معروفة للتطبيق.',
+    'en': 'The app does not know the chosen binding edge[[ ({duplexEdge})]].',
+  },
+  'DUPLEX_EDGE_WITHOUT_DUPLEX': {
+    'ar': 'اخترت حافة للقلب دون اختيار الطباعة على الوجهين.',
+    'en': 'A binding edge is set but two-sided printing is not.',
+  },
+  'QUALITY_UNSUPPORTED': {
+    'ar': 'الطابعة لا تدعم جودة الطباعة المختارة[[ ({quality})]].',
+    'en': 'The printer does not support the chosen print quality[[ ({quality})]].',
+  },
+  'RESOLUTION_MALFORMED': {
+    'ar': 'صيغة الدقة المطلوبة[[ ({resolution})]] غير مفهومة.',
+    'en': 'The requested resolution[[ ({resolution})]] is not in a form the app can read.',
+  },
+  'RESOLUTION_UNSUPPORTED': {
+    'ar': 'الطابعة لا تدعم الدقة المختارة[[ ({resolution})]].',
+    'en': 'The printer does not support the chosen resolution[[ ({resolution})]].',
+  },
+  'FINISHING_UNSUPPORTED': {
+    'ar': 'الطابعة لا تدعم خيار التشطيب المختار[[ ({finishing})]].',
+    'en': 'The printer does not support the chosen finishing option[[ ({finishing})]].',
+  },
+  // Scale and layout.
+  'CUSTOM_SCALE_PERCENT_REFUSED': {
+    'ar': 'الطابعة لا تدعم نسبة تكبير مخصصة[[ ({percent}%)]]. استخدم الحجم الأصلي (100%).',
+    'en': 'The printer does not support a custom scale[[ ({percent}%)]]. Use actual size (100%).',
+  },
+  'SCALING_MODE_UNSUPPORTED': {
+    'ar': 'الطابعة لم تعلن أنها تدعم وضع التحجيم المختار[[ ({scaling})]].',
+    'en': 'The printer did not report support for the chosen scaling mode[[ ({scaling})]].',
+  },
+  // The same refusal as above, as the print path states it. One wording, two keys: the print path
+  // names the mode `mode`, the settings check names it `scaling`.
+  'SCALING_UNSUPPORTED': {
+    'ar': 'الطابعة لم تعلن أنها تدعم وضع التحجيم المختار[[ ({mode})]].',
+    'en': 'The printer did not report support for the chosen scaling mode[[ ({mode})]].',
+  },
+  'PAGES_PER_SHEET_UNSUPPORTED': {
+    'ar': 'الطابعة لا تدعم هذا العدد من الصفحات في الورقة الواحدة[[ ({pagesPerSheet})]].',
+    'en': 'The printer does not support that many pages per sheet[[ ({pagesPerSheet})]].',
+  },
+  // Page range.
+  'PAGE_RANGE_EMPTY_PART': {
+    'ar': 'في نطاق الصفحات جزء فارغ[[: {range}]].',
+    'en': 'The page range has an empty part[[: {range}]].',
+  },
+  'PAGE_RANGE_NOT_A_NUMBER': {
+    'ar': 'في نطاق الصفحات جزء ليس رقم صفحة[[: {part}]].',
+    'en': 'The page range has a part that is not a number[[: {part}]].',
+  },
+  'PAGE_RANGE_BELOW_ONE': {
+    'ar': 'أرقام الصفحات تبدأ من 1[[، و{part} أقل من ذلك]].',
+    'en': 'Page numbers start at 1[[, and {part} is lower]].',
+  },
+  'PAGE_RANGE_MALFORMED': {
+    'ar': 'صيغة نطاق الصفحات غير صحيحة[[ عند {part}]].',
+    'en': 'The page range is not written correctly[[ at {part}]].',
+  },
+  'PAGE_RANGE_ENDS_BEFORE_START': {
+    'ar': 'نهاية نطاق الصفحات قبل بدايته[[ في {part}]].',
+    'en': 'A page range ends before it starts[[ at {part}]].',
+  },
+  'PAGE_RANGE_NOT_ASCENDING': {
+    'ar': 'يجب أن تأتي نطاقات الصفحات مرتبة تصاعديا[[ ({part} يرجع إلى الوراء)]].',
+    'en': 'Page ranges must go in increasing order[[ ({part} goes back)]].',
+  },
+  'PAGE_RANGE_BEYOND_DOCUMENT': {
+    'ar': 'رقم الصفحة[[ {page}]] أكبر من عدد صفحات المستند[[ ({pageCount})]].',
+    'en': 'Page[[ {page}]] is past the end of the document[[ ({pageCount} pages)]].',
+  },
+  // Presets.
+  'PRESET_NOT_SAVED': {
+    'ar': 'لا يوجد إعداد مخصص محفوظ لهذه الطابعة.',
+    'en': 'There is no saved custom preset for this printer.',
+  },
+  'PRESET_CAPABILITIES_CHANGED': {
+    'ar': 'تغيرت إمكانيات الطابعة منذ حفظ هذا الإعداد.',
+    'en': 'The printer\'s capabilities changed since this preset was saved.',
+  },
+  'PRESET_MISSING_PAPER_SOURCE': {
+    'ar': 'الإعداد المحفوظ ناقص: لا يحمل درج الورق.',
+    'en': 'The saved preset is incomplete: it has no paper tray.',
+  },
+  'PRESET_MISSING_PAPER_SIZE': {
+    'ar': 'الإعداد المحفوظ ناقص: لا يحمل مقاس الورق.',
+    'en': 'The saved preset is incomplete: it has no paper size.',
+  },
+  'PRESET_MISSING_COLOR_MODE': {
+    'ar': 'الإعداد المحفوظ ناقص: لا يحمل وضع الألوان.',
+    'en': 'The saved preset is incomplete: it has no colour mode.',
+  },
+  'PRESET_MISSING_DUPLEX_MODE': {
+    'ar': 'الإعداد المحفوظ ناقص: لا يحمل خيار الوجهين.',
+    'en': 'The saved preset is incomplete: it has no two-sided option.',
+  },
+  // Why a saved preset was changed to fit the printer (shown after "from to").
+  'PRESET_ADJUSTED_PAPER_SIZE': {
+    'ar': 'الطابعة لا تقبل المقاس المحفوظ',
+    'en': 'the printer does not accept the saved paper size',
+  },
+  'PRESET_ADJUSTED_PAPER_SOURCE': {
+    'ar': 'لا يوجد في الطابعة درج الورق المحفوظ',
+    'en': 'the printer does not have the saved paper tray',
+  },
+  'PRESET_ADJUSTED_TO_MONO': {
+    'ar': 'الطابعة لا تطبع بالألوان',
+    'en': 'the printer does not print in colour',
+  },
+  'PRESET_ADJUSTED_TO_SIMPLEX': {
+    'ar': 'الطابعة لا تطبع على الوجهين',
+    'en': 'the printer does not print two-sided',
+  },
+  // The submit refusal (SubmitRefusalVocabulary): the codes a refused send carries. The host sends
+  // these params in camel with a capital first letter (MediaSize, MaxCopies). This table keys them in
+  // lowercase, so until the host is renamed a value goes missing and the sentence reads short and true
+  // rather than with a hole in it.
+  'MEDIA_SIZE_UNSUPPORTED': {
+    'ar': 'الطابعة لا تطبع على المقاس المطلوب[[ ({mediaSize})]][[؛ تقبل: {supportedMediaSizes}]].',
+    'en': 'The printer cannot print on the requested paper size[[ ({mediaSize})]][[; it takes: {supportedMediaSizes}]].',
+  },
+  'TRAY_UNKNOWN': {
+    'ar': 'الطابعة لا تعرف الدرج المطلوب[[ ({tray})]][[؛ الدرجات التي ذكرتها: {supportedTrays}]].',
+    'en': 'The printer does not know the requested tray[[ ({tray})]][[; the trays it reported: {supportedTrays}]].',
+  },
+  'COLOUR_UNSUPPORTED': {
+    'ar': 'الطابعة لا تطبع بالألوان.',
+    'en': 'The printer cannot print in colour.',
+  },
+  'STAPLE_UNSUPPORTED': {
+    'ar': 'الطابعة لا تدعم التدبيس.',
+    'en': 'The printer does not support stapling.',
+  },
+  'COPIES_ABOVE_LIMIT': {
+    'ar': 'عدد النسخ أكبر من الحد الذي تقبله الطابعة[[ ({requested})]][[؛ الحد {max}]].',
+    'en': 'That is more copies than the printer allows[[ ({requested})]][[; the limit is {max}]].',
+  },
+  'COLOUR_CONTENT_TO_MONO': {
+    'ar': 'المستند فيه صفحات ملونة[[ ({colourPages})]] وستطبع بالأبيض والأسود.',
+    'en': 'The document has colour pages[[ ({colourPages})]] and will print in black and white.',
+  },
+  'FILE_SIZE_DIFFERS_FROM_PAPER': {
+    'ar': 'مقاس المستند يختلف عن مقاس الورق المختار[[ ({filePageSizes})]][[ مقابل {paperSize}]].',
+    'en': 'The document is a different size from the chosen paper[[ ({filePageSizes})]][[ against {paperSize}]].',
+  },
+  // The screen's own refusal, composed in Dart: a draft value the printer's own list does not offer.
+  // tools/check-refusal-wording.py counts it as a Dart-only key, so it is listed there on purpose.
+  'SETUP_VALUE_NOT_OFFERED': {
+    'ar': 'القيمة المختارة لـ{field} غير متاحة في هذه الطابعة[[ ({value})]].',
+    'en': 'The chosen {field} is not one this printer offers[[ ({value})]].',
+  },
+};
+
+/// The screen's own refusal key: a draft value the printer's own option list does not offer.
+/// Composed in Dart, never sent by the host.
+const String kSetupValueNotOfferedKey = 'SETUP_VALUE_NOT_OFFERED';
+
+/// The words for a setting's machine name, for the sentences that name the setting itself. A field
+/// the host names and this map does not know is left as the host wrote it.
+const Map<String, Map<String, String>> kRefusalFieldNames = {
+  'paperSize': {'ar': 'مقاس الورق', 'en': 'paper size'},
+  'paperSource': {'ar': 'درج الورق', 'en': 'paper tray'},
+  'inputTray': {'ar': 'درج الورق', 'en': 'paper tray'},
+  'outputBin': {'ar': 'درج الإخراج', 'en': 'output tray'},
+  'mediaType': {'ar': 'نوع الورق', 'en': 'paper type'},
+  'quality': {'ar': 'جودة الطباعة', 'en': 'print quality'},
+  'colorMode': {'ar': 'وضع الألوان', 'en': 'colour mode'},
+  'duplex': {'ar': 'الطباعة على الوجهين', 'en': 'two-sided option'},
+  'duplexMode': {'ar': 'الطباعة على الوجهين', 'en': 'two-sided option'},
+  'duplexEdge': {'ar': 'حافة القلب', 'en': 'binding edge'},
+  'orientation': {'ar': 'اتجاه الصفحة', 'en': 'page orientation'},
+  'copies': {'ar': 'عدد النسخ', 'en': 'number of copies'},
+  'scaling': {'ar': 'التحجيم', 'en': 'scaling'},
+  'pagesPerSheet': {'ar': 'الصفحات في الورقة', 'en': 'pages per sheet'},
+  'resolution': {'ar': 'الدقة', 'en': 'resolution'},
+  'margins': {'ar': 'الهوامش', 'en': 'margins'},
+  'borderless': {'ar': 'الطباعة بلا حواف', 'en': 'borderless printing'},
+  'finishing': {'ar': 'التشطيب', 'en': 'finishing'},
+  'preset': {'ar': 'الإعداد المحفوظ', 'en': 'saved preset'},
+};
+
+/// The words for one setting's machine name, or the name itself when this build has no words for it.
+String refusalFieldName(String lang, String field) =>
+    kRefusalFieldNames[field]?[lang == 'en' ? 'en' : 'ar'] ?? field;
+
+/// One refusal as the host sent it: the setting it is about, the key, and the values for its sentence.
+class RefusalItem {
+  const RefusalItem({required this.field, required this.key, this.params = const <String, String>{}});
+  final String field;
+  final String key;
+  final Map<String, String> params;
+
+  /// The machine form, for logs and tests. It is never shown to a person.
+  @override
+  String toString() => field.isEmpty ? key : '$field: $key';
+}
+
+/// Params as the host sends them, read into strings. Anything that is not a map is "no params".
+Map<String, String> refusalParamsOf(Object? raw) => raw is Map
+    ? {for (final e in raw.entries) if (e.value != null) '${e.key}': '${e.value}'}
+    : const <String, String>{};
+
+final RegExp _keyShape = RegExp(r'^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$');
+final RegExp _leadingKey = RegExp(r'^([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*)(?=$|[\s:.,;])');
+
+/// True when [key] has wording in the table.
+bool hasRefusalWording(String key) => kRefusalWording.containsKey(key);
+
+/// The leading key of a host message that is a key, or a key followed by a legacy sentence
+/// ("SCALING_UNSUPPORTED: the printer did not ..."). Null for any other text.
+String? refusalKeyIn(String message) => _leadingKey.firstMatch(message.trim())?.group(1);
+
+/// What is said when the host names a refusal this build has no words for. It says that a setting was
+/// not accepted, in the app's language. It never prints the key or the host's text.
+String refusalFallback(String lang) =>
+    lang == 'en' ? 'The printer did not accept one of the job settings.' : 'الطابعة لم تقبل أحد إعدادات المهمة.';
+
+/// The sentence for one refusal, in [lang] ('ar' or 'en'; anything else reads as 'ar', like the rest of
+/// the app).
+///
+/// A key in the table becomes its sentence. A key this build has no words for becomes
+/// [refusalFallback], so a raw token such as COPIES_ABOVE_MAX never reaches a person. Text that is not
+/// a key at all - a host that predates keys sending its own sentence - is shown as it was sent, because
+/// dropping it would lose the reason and inventing wording would change what the host said.
+String refusalText(String lang, String key, {Map<String, String> params = const <String, String>{}}) {
+  final l = lang == 'en' ? 'en' : 'ar';
+  if (!_keyShape.hasMatch(key)) return key.trim();
+  final template = kRefusalWording[key]?[l] ?? '';
+  if (template.isEmpty) return refusalFallback(l);
+  final optional = RegExp(r'\[\[(.*?)\]\]', dotAll: true);
+  final withOptionals = template.replaceAllMapped(optional, (m) {
+    final inner = m.group(1)!;
+    final needs = RegExp(r'\{(\w+)\}').allMatches(inner).map((x) => x.group(1)!);
+    return needs.every((n) => (params[n] ?? '').isNotEmpty) ? inner : '';
+  });
+  return withOptionals.replaceAllMapped(RegExp(r'\{(\w+)\}'), (m) {
+    final name = m.group(1)!;
+    final v = params[name] ?? '';
+    if (v.isEmpty) return '';
+    // `{field}` is a setting's machine name, so it is worded; every other placeholder is a value the
+    // host reported and goes in as one isolated run.
+    return name == 'field' ? refusalFieldName(l, v) : isolateValue(v);
+  });
+}
+
+/// The sentences for [items], one after another, as a person reads them.
+String refusalSentences(String lang, Iterable<RefusalItem> items) =>
+    items.map((i) => refusalText(lang, i.key, params: i.params)).join(' ');

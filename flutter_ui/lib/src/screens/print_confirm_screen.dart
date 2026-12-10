@@ -1478,7 +1478,8 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
         final unsent = notSentCodeOf(response);
         if (unsent != null) {
           setState(() {
-            _submitError = notSentText(l10n.localeName, unsent, hostMessage: '${response['message'] ?? ''}');
+            _submitError = notSentText(l10n.localeName, unsent,
+                hostMessage: '${response['message'] ?? ''}', params: notSentParamsOf(response));
             _submitting = false;
           });
           return;
@@ -1565,7 +1566,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
       if (thrownUnsent != null) {
         setState(() {
           _submitError = notSentText(l10n.localeName, thrownUnsent,
-              hostMessage: e is PlatformException ? (e.message ?? '') : '');
+              hostMessage: e is PlatformException ? (e.message ?? '') : '', params: notSentParamsOf(e));
           _submitting = false;
         });
         return;
