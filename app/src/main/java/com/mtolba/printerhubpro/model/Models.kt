@@ -771,7 +771,20 @@ data class PrintPayload(
      * printer reported that it can do it (see PrinterRepository.collateWordFor). A single copy has
      * nothing to collate and sends nothing either way.
      */
-    val collate: Boolean = true
+    val collate: Boolean = true,
+    /**
+     * 34.11 / 813: the finishing this job asks for, in the printer's own vocabulary ("staple",
+     * "punch", "bind"), or null when the job asks for none.
+     *
+     * It is carried and recorded, not sent: the IPP writer that turns it into a finishing attribute is
+     * its own change, so nothing here can ask a printer for something this app does not write. What it
+     * buys today is that a checkpoint written at submit says what the person chose, and that the
+     * selection check can hold that choice against what the printer reported.
+     *
+     * Null is "no finishing asked for", and every caller with nothing to send passes it, so a job that
+     * never asked cannot be recorded as one that did.
+     */
+    val finishing: String? = null
 )
 
 data class PrinterPreset(

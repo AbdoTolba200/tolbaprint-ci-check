@@ -132,6 +132,46 @@ class PrintJobNeedsBuilderTest {
         assertNull("an unknown word is not a constraint", PrintJobNeedsBuilder.finishingToken("emboss"))
     }
 
+    @Test fun `a chosen finishing is recorded from the setup, from the payload and from the needs`() {
+        val setup = PrintSetupState(finishing = "staple", copies = 2)
+
+        assertEquals("the setup's finishing", "staple", PrintJobNeedsBuilder.record(setup).finishing)
+
+        val payload = setup.payload("trace-1")
+        assertEquals("the setup's finishing travels with the payload", "staple", payload.finishing)
+        assertEquals(
+            "the payload's finishing is recorded with the job",
+            "staple",
+            PrintJobNeedsBuilder.record(payload, 4, 4).finishing
+        )
+        assertEquals(
+            "and the needs the send path decides with carry it",
+            "staple",
+            PrintJobNeedsBuilder.needsOf(payload).finishing
+        )
+    }
+
+    @Test fun `a job with no finishing records none, from the setup or the payload`() {
+        val setup = PrintSetupState()
+
+        assertNull("blank is nobody asked", PrintJobNeedsBuilder.record(setup).finishing)
+
+        val payload = setup.payload("trace-2")
+        assertNull("nothing travels", payload.finishing)
+        assertNull("nothing is recorded", PrintJobNeedsBuilder.record(payload, 4, 4).finishing)
+        assertNull("and the needs ask for nothing", PrintJobNeedsBuilder.needsOf(payload).finishing)
+    }
+
+    @Test fun `the payload's finishing survives the record a checkpoint stores`() {
+        val payload = PrintSetupState(finishing = "punch").payload("trace-3")
+
+        // A checkpoint stores the record, so the record is what has to carry it: a job that resumed
+        // without its finishing prints a different document from the one that was approved.
+        val recorded = RecordedJobNeeds.from(PrintJobNeedsBuilder.record(payload, 3, 3))
+        assertEquals("punch", recorded.finishing)
+        assertEquals("punch", recorded.toJobNeeds()!!.finishing)
+    }
+
     @Test fun `a record that never determined copies or sides cannot become needs`() {
         assertNull("no copies: never one by default", RecordedJobNeeds(pages = 5, wantsDuplex = false).toJobNeeds())
         assertNull("no sides: never simplex by default", RecordedJobNeeds(pages = 5, copies = 2).toJobNeeds())

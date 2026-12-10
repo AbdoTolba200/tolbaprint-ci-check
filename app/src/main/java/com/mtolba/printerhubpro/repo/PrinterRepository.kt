@@ -5450,6 +5450,9 @@ class PrinterRepository(
         // Recorded because the record describes the send it came from. A reprint does not replay it:
         // RetryGatePolicy.reprintPayload clears it so the retry gets its own trace id.
         .put("requestTraceId", payload.requestTraceId)
+        // 813: the finishing the job asked for. Without it a reprint of a stapled job comes back
+        // unstapled, and the record cannot say the job asked for finishing at all.
+        .put("finishing", payload.finishing ?: JSONObject.NULL)
 
     private fun payloadFromJson(o: JSONObject) = PrintPayload(
         protocol = PrinterProtocol.valueOf(o.getString("protocol")),
@@ -5479,7 +5482,10 @@ class PrinterRepository(
         rotationDegrees = o.optInt("rotationDegrees", 0),
         // No key (a record written before the field was carried) or blank text means no adjustments,
         // which is exactly what such a record's send did.
-        presetAdjustments = PresetAdjustmentsCodec.fromJson(o.optString("presetAdjustments", "")).orEmpty()
+        presetAdjustments = PresetAdjustmentsCodec.fromJson(o.optString("presetAdjustments", "")).orEmpty(),
+        // 813: no key means a record written before the finishing was carried, and that record asked
+        // for none, which is what null falls back to. Absent is never "no finishing allowed".
+        finishing = o.optString("finishing").ifBlank { null }
     )
 
     private fun writeAtomically(target: File, text: String) {

@@ -331,6 +331,9 @@ data class PrintSetupState(
     // app choosing a mode nobody chose (fit versus actual is scaling down versus cropping).
     val scalingMode: String = "",
     val mediaType: String = "Auto",
+    // 34.11 / 813: the finishing the user chose, in the printer's vocabulary. Blank until they choose:
+    // no finishing is asked for, and a job that never asked is not recorded as one that did.
+    val finishing: String = "",
     val useFrameworkPath: Boolean = false,
     val submission: SubmissionState = SubmissionState()
 ) {
@@ -350,6 +353,9 @@ data class PrintSetupState(
             pageRange = pageSelection.pageRangeText.ifBlank { "All" },
             scalingMode = scalingMode,
             mediaType = mediaType,
+            // 813: the setup's own choice travels with the payload, so a checkpoint written from the
+            // payload keeps the finishing the person picked.
+            finishing = finishing.ifBlank { null },
             requestTraceId = traceId
         )
     }

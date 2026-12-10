@@ -68,7 +68,10 @@ object PrintJobNeedsBuilder {
         scalingPercent = completeScaling(documentFacts)?.let { mode ->
             if (mode == "custom") documentFacts?.scalingPercent else null
         },
-        fileType = fileType?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        fileType = fileType?.trim()?.lowercase()?.takeIf { it.isNotEmpty() },
+        // 813: the setup's finishing, in the one vocabulary the engine compares against a printer's
+        // reported finishings. Blank is nobody asked, and records as null.
+        finishing = finishingToken(setup.finishing)
     )
 
     /**
@@ -87,7 +90,8 @@ object PrintJobNeedsBuilder {
         wantsDuplex = wantsDuplex(payload.duplexMode),
         mediaSize = mediaSizeOf(payload.paperSize),
         mediaType = mediaTypeOf(payload.mediaType),
-        quality = qualityOf(payload.quality)
+        quality = qualityOf(payload.quality),
+        finishing = finishingToken(payload.finishing)
     )
 
     /**
@@ -112,7 +116,10 @@ object PrintJobNeedsBuilder {
         selectedPages = selectedPages?.takeIf { it > 0 && (totalPages ?: 0) > 0 },
         orientation = payload.orientation.name.lowercase(),
         pageSizes = knownPageSizes(pageSizes),
-        pageSizesIncludeUnknown = pageSizes?.any { isUnnamedSize(it) }
+        pageSizesIncludeUnknown = pageSizes?.any { isUnnamedSize(it) },
+        // 813: the finishing the payload carries is recorded with the job, so a checkpoint written at
+        // submit still says what the person chose. Null stays null: nothing asked, nothing recorded.
+        finishing = finishingToken(payload.finishing)
     )
 
     /**

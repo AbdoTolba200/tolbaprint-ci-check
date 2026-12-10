@@ -4964,6 +4964,11 @@ class FlutterFrontendActivity : FlutterActivity() {
             pageRange = normalizedRange,
             scalingMode = call.argument<String>("scalingMode").orEmpty(),
             mediaType = call.argument<String>("mediaType").orEmpty().ifBlank { "Auto" },
+            // 34.11 / 813: the finishing the sheet asked for, through the same normaliser the rest of
+            // the app uses. Absent is nobody asked; it is never "no finishing allowed".
+            finishing = com.mtolba.printerhubpro.printing.PrintJobNeedsBuilder.finishingToken(
+                call.argument<String>(FlutterUiBridgeContract.ARG_FINISHING)
+            ),
             // Secure print: the UI registers a PIN under a requestTraceId and must send the SAME
             // id here, or the PIN never attaches to this job. Every other print keeps a fresh id.
             // 37.2: the id the handler parsed is the id the plan carries, so the journey logged at the
