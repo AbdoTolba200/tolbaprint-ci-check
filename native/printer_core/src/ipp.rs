@@ -3895,9 +3895,19 @@ fn send_http_ipp(
 /// stops a misbehaving peer from filling memory.
 const MAX_IPP_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 
-/// Reads until EOF like `read_to_end`, but fails once `deadline` has passed or
-/// the response would exceed `max_bytes`. Errors from the reader (including its
-/// own read timeout) are returned unchanged.
+/// Reads one HTTP/IPP response: framed by `Content-Length` when the header carries one, chunked
+/// responses read to the end of the connection, and anything else read to EOF. Fails once
+/// `deadline` has passed or the response would exceed `max_bytes`.
+///
+/// Three things here are load-bearing and each has a case in `read_bound_tests`:
+///   - A complete body ends the read. A device that answers and then holds the connection open is
+///     not waited on, which is also what keeps a keep-alive peer from costing the whole timeout.
+///   - A peer that closes without a TLS `close_notify` reports `UnexpectedEof`. The bytes that
+///     arrived are the answer; treating a clean shutdown as a failure is what made every request
+///     to such a device fail although the answer had arrived.
+///   - A body short of its `Content-Length` is still a failure, and it is caught where the body is
+///     measured rather than here: the missing bytes are indistinguishable from a slow peer until
+///     the connection ends.
 fn read_response_bounded<R: Read>(
     reader: &mut R,
     raw: &mut Vec<u8>,
@@ -3922,11 +3932,41 @@ fn read_response_bounded<R: Read>(
                     ));
                 }
                 raw.extend_from_slice(&chunk[..n]);
+                if response_is_complete(raw) {
+                    return Ok(());
+                }
             }
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            // The peer closed without a TLS close_notify, or the connection dropped after the
+            // answer. What arrived is what the device said; the length check decides whether it is
+            // whole. Every other reader error, including the socket's own timeout, is unchanged.
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(()),
             Err(e) => return Err(e),
         }
     }
+}
+
+/// True once the header terminator and the whole body named by `Content-Length` are in `raw`.
+///
+/// A chunked or length-less response cannot be framed from the header alone, so it returns false
+/// and the caller keeps reading to the end of the connection, which is what those responses need.
+fn response_is_complete(raw: &[u8]) -> bool {
+    let Some(split) = raw.windows(4).position(|window| window == b"\r\n\r\n") else {
+        return false;
+    };
+    let header = String::from_utf8_lossy(&raw[..split]).to_ascii_lowercase();
+    if header.contains("transfer-encoding:") && header.contains("chunked") {
+        return false;
+    }
+    for line in header.split("\r\n") {
+        if let Some(value) = line.strip_prefix("content-length:") {
+            return match value.trim().parse::<usize>() {
+                Ok(len) => raw.len() >= split + 4 + len,
+                Err(_) => false,
+            };
+        }
+    }
+    false
 }
 
 #[cfg(test)]
@@ -4054,6 +4094,105 @@ mod read_bound_tests {
         assert!(raw.len() < 1000);
     }
 
+    /// A peer that closes the TLS connection without close_notify reports UnexpectedEof. The bytes
+    /// that arrived are the response, and a complete body is not a failure.
+    #[test]
+    fn a_complete_body_survives_a_missing_close_notify() {
+        struct Closes {
+            sent: bool,
+        }
+        impl Read for Closes {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                if self.sent {
+                    return Err(io::Error::new(
+                        io::ErrorKind::UnexpectedEof,
+                        "peer closed connection without sending TLS close_notify",
+                    ));
+                }
+                self.sent = true;
+                let response = b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nabcd";
+                buf[..response.len()].copy_from_slice(response);
+                Ok(response.len())
+            }
+        }
+        let mut raw = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        read_response_bounded(&mut Closes { sent: false }, &mut raw, deadline, 1 << 20)
+            .expect("a complete response followed by a missing close_notify is a success, not a failure");
+        let parsed = parse_http_ipp_response(&raw).expect("the complete response must parse");
+        assert_eq!(parsed.body, b"abcd");
+    }
+
+    /// The negative half of the same event: a missing close_notify with fewer bytes than the header
+    /// promised is a truncated answer, and a truncated answer must fail.
+    #[test]
+    fn a_truncated_body_is_a_failure() {
+        struct Truncates {
+            sent: bool,
+        }
+        impl Read for Truncates {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                if self.sent {
+                    return Err(io::Error::new(
+                        io::ErrorKind::UnexpectedEof,
+                        "peer closed connection without sending TLS close_notify",
+                    ));
+                }
+                self.sent = true;
+                let response = b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nabcd";
+                buf[..response.len()].copy_from_slice(response);
+                Ok(response.len())
+            }
+        }
+        let mut raw = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let _ = read_response_bounded(&mut Truncates { sent: false }, &mut raw, deadline, 1 << 20);
+        let err = parse_http_ipp_response(&raw)
+            .expect_err("a body short of its Content-Length is a truncated answer");
+        assert!(err.contains("Truncated"), "the error does not say the body was short: {err}");
+    }
+
+    /// A device that answers and then holds the connection open must not be waited on: the body it
+    /// promised has arrived, and the read ends there.
+    #[test]
+    fn a_complete_body_ends_the_read_without_waiting_for_eof() {
+        struct HoldsOpen {
+            sent: bool,
+        }
+        impl Read for HoldsOpen {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                if self.sent {
+                    std::thread::sleep(Duration::from_secs(30));
+                    return Err(io::Error::new(io::ErrorKind::WouldBlock, "still open"));
+                }
+                self.sent = true;
+                let response = b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nabcd";
+                buf[..response.len()].copy_from_slice(response);
+                Ok(response.len())
+            }
+        }
+        let mut raw = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let started = Instant::now();
+        read_response_bounded(&mut HoldsOpen { sent: false }, &mut raw, deadline, 1 << 20)
+            .expect("a complete body must end the read");
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "the read waited for a peer that had already answered"
+        );
+    }
+
+    /// No Content-Length and no chunking is still read to the end of the connection, as before.
+    #[test]
+    fn a_response_with_no_length_still_reads_to_eof() {
+        let mut reader = io::Cursor::new(b"HTTP/1.1 200 OK\r\n\r\nbody-until-eof".to_vec());
+        let mut raw = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        read_response_bounded(&mut reader, &mut raw, deadline, 1 << 20).unwrap();
+        let parsed = parse_http_ipp_response(&raw).expect("a response with no length must still parse");
+        assert_eq!(parsed.body, b"body-until-eof");
+    }
+
     #[test]
     fn bounded_read_rejects_a_response_over_the_size_limit() {
         let mut reader = io::Cursor::new(vec![1u8; 10000]);
@@ -4098,9 +4237,13 @@ fn parse_http_ipp_response(raw: &[u8]) -> Result<HttpIppResponse, String> {
     if chunked {
         body = decode_chunked(&body)?;
     } else if let Some(len) = content_length {
-        if body.len() >= len {
-            body.truncate(len);
+        if body.len() < len {
+            return Err(format!(
+                "Truncated HTTP response: the header promised {len} bytes and {} arrived before the connection closed.",
+                body.len()
+            ));
         }
+        body.truncate(len);
     }
 
     Ok(HttpIppResponse {
