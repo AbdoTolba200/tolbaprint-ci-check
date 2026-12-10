@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 50.51: every shortcut targets the Flutter activity, because that activity is the app and its
+         print flow is the only print flow. The activity reads the intent once (core/LaunchRequest.kt)
+         and the shell opens the flow from there; a shortcut that pointed at the Compose activity would
+         open a second app's print path. -->
     <shortcut
         android:shortcutId="quick_print"
         android:enabled="true"
@@ -9,11 +13,11 @@
         <intent
             android:action="com.mtolba.printerhubpro.action.QUICK_PRINT"
             android:targetPackage="com.mtolba.printerhubpro"
-            android:targetClass="com.mtolba.printerhubpro.MainActivity" />
+            android:targetClass="com.mtolba.printerhubpro.FlutterFrontendActivity" />
         <categories android:name="android.shortcut.conversation" />
     </shortcut>
     <!-- 50.51: print the last document. Same journey the Quick Print shortcut opens, named for what the user is
-         doing rather than for the feature, and it lands on the print screen, never on a splash. -->
+         doing rather than for the feature, and it lands on the print flow's document step, never on a splash. -->
     <shortcut
         android:shortcutId="print_last_document"
         android:enabled="true"
@@ -23,11 +27,11 @@
         <intent
             android:action="com.mtolba.printerhubpro.action.PRINT_LAST_DOCUMENT"
             android:targetPackage="com.mtolba.printerhubpro"
-            android:targetClass="com.mtolba.printerhubpro.MainActivity" />
+            android:targetClass="com.mtolba.printerhubpro.FlutterFrontendActivity" />
         <categories android:name="android.shortcut.conversation" />
     </shortcut>
-    <!-- 50.51: start a scan. It targets the Flutter host, not MainActivity, and names the section it wants: in the
-         Compose activity "SCAN" means discovering devices on the network, which is not a document scan. -->
+    <!-- 50.51: start a scan, named by the section it wants: in the Compose activity "SCAN" meant discovering devices
+         on the network, which is not a document scan. -->
     <shortcut
         android:shortcutId="start_scan"
         android:enabled="true"

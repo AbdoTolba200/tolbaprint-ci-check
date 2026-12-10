@@ -16,7 +16,7 @@ import org.junit.Test
  * two chained gates that are verified here:
  *  1. PageSelectionState.canSubmit is false for an empty selection, and
  *     PrintFlowController.buildCanonicalPlan() returns null unless canSubmit()
- *     holds, which disables the submit button on ConfirmPrintScreen.
+ *     holds, which is what the old Compose submit button was gated on (that screen is gone; the rule is
  *  2. The range parser that drives selection (parsePageRange) must accept
  *     exact page sets and reject out-of-range/invalid input without silently
  *     selecting pages.

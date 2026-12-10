@@ -256,10 +256,17 @@ class FlutterFrontendActivity : FlutterActivity() {
     @Volatile private var pendingExternalUris: List<Uri> = emptyList()
 
     /**
-     * 50.51: a launch shortcut may ask the shell to open a section - the scan shortcut does. One-shot, like the shared
-     * URIs: it is cleared the moment it is delivered, so a recreate cannot reopen a screen the user has left.
+     * 50.51: the launch a door asked for - a section, the last document, or a printer a tag or link named. One-shot,
+     * like the shared URIs: it is cleared the moment it is delivered, so a recreate cannot reopen a screen the user
+     * has left.
      */
-    @Volatile private var pendingOpenSection: String? = null
+    @Volatile private var pendingLaunch: com.mtolba.printerhubpro.core.LaunchRequest? = null
+
+    /**
+     * True while a tag's printer is being saved. The launch is held until the row exists, because the request carries
+     * the saved printer's id and a launch delivered before the save would open the flow on no printer at all.
+     */
+    @Volatile private var tagSaveInFlight: Boolean = false
     /**
      * Set by Flutter at startup (setQuickPrintCardAvailable) when the share card is mounted. Off = the
      * old behaviour exactly: a shared file becomes the print source at bootstrap. On = the file waits
@@ -298,14 +305,13 @@ class FlutterFrontendActivity : FlutterActivity() {
         // Only a fresh launch reads the link; a recreate (rotation, theme) must not
         // re-announce a link the user already saw. The pending value is one-shot anyway.
         if (savedInstanceState == null) pendingSharedLink = extractSharedLink(intent)
-        // 50.51: same one-shot rule as the share above - only a fresh launch reads the requested section.
-        pendingOpenSection = if (savedInstanceState == null) {
-            com.mtolba.printerhubpro.core.OpenSection.normalize(
-                intent?.getStringExtra(com.mtolba.printerhubpro.core.OpenSection.EXTRA)
-            )
+        // 50.51: same one-shot rule as the share above - only a fresh launch reads what the door asked for.
+        pendingLaunch = if (savedInstanceState == null) {
+            com.mtolba.printerhubpro.core.LaunchRequest.from(intent)
         } else {
             null
         }
+        pendingLaunch?.taggedPrinter?.let { tag -> saveTaggedPrinter(tag) }
         // Not at launch. A permission prompt on a cold start has no context: the user has not asked
         // for anything yet, so "don't allow" is the reasonable answer and notifications are then off
         // for good for a reason nobody understood. It is asked when a job is first submitted, where
@@ -341,11 +347,10 @@ class FlutterFrontendActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        // 50.51: a shortcut pressed while the app is open. Delivered now if Dart is listening, kept for onListen if not.
-        pendingOpenSection = com.mtolba.printerhubpro.core.OpenSection.normalize(
-            intent.getStringExtra(com.mtolba.printerhubpro.core.OpenSection.EXTRA)
-        )
-        flushPendingOpenSection()
+        // 50.51: a door pressed while the app is open. Delivered now if Dart is listening, kept for onListen if not.
+        pendingLaunch = com.mtolba.printerhubpro.core.LaunchRequest.from(intent)
+        pendingLaunch?.taggedPrinter?.let { tag -> saveTaggedPrinter(tag) }
+        flushPendingLaunch()
         pendingExternalUris = extractExternalUris(intent)
         Log.i(SHARE_TAG, "new intent action=" + intent.action + " type=" + (intent.type ?: "none") +
             " uris=" + pendingExternalUris.size)
@@ -374,16 +379,66 @@ class FlutterFrontendActivity : FlutterActivity() {
      * Emitting before Dart subscribes would drop the event and the shortcut would silently do nothing, which is the
      * defect this row exists to prevent. No sink means no delivery: the request stays pending for the next onListen.
      */
-    private fun flushPendingOpenSection() {
-        val section = pendingOpenSection ?: return
+    private fun flushPendingLaunch() {
+        if (tagSaveInFlight) return
+        val request = pendingLaunch ?: return
         val sink = eventSink ?: return
-        pendingOpenSection = null
+        pendingLaunch = null
+        val data = HashMap<String, Any?>()
+        request.section?.let { data["section"] = it }
+        if (request.printLastDocument) data["printLastDocument"] = true
+        if (request.printerId.isNotBlank()) data["printerId"] = request.printerId
         sink.success(
             mapOf(
-                "type" to FlutterUiBridgeContract.EVENT_TYPE_OPEN_SECTION,
-                "data" to mapOf("section" to section),
+                "type" to FlutterUiBridgeContract.EVENT_TYPE_LAUNCH_REQUEST,
+                "data" to data,
             )
         )
+    }
+
+    /**
+     * An NFC tag or a `tolbaprint://printer` link names a printer; it does not describe one. The row is saved with what
+     * the tag said and nothing more ([com.mtolba.printerhubpro.printing.NfcTagRow] keeps the tag's own facts and
+     * invents no capability), the request then carries the saved printer's id, and the probe that follows fills in
+     * what the tag could not. The probe never holds the launch.
+     */
+    private fun saveTaggedPrinter(tag: com.mtolba.printerhubpro.core.TaggedPrinter) {
+        tagSaveInFlight = true
+        activityScope.launch {
+            val saved = runCatching {
+                withContext(Dispatchers.IO) {
+                    val row = com.mtolba.printerhubpro.printing.NfcTagRow.from(
+                        ip = tag.host,
+                        name = tag.name,
+                        channel = tag.channel,
+                        endpoint = tag.endpoint,
+                        source = tag.source,
+                        // The tag reported no state: an empty line here is "nothing was read", which is the truth.
+                        healthSummary = "",
+                        statusDetails = "",
+                    )
+                    repo.savePrinter(row)
+                    repo.printers.first().firstOrNull { it.ip == row.ip }
+                }
+            }.getOrNull()
+            tagSaveInFlight = false
+            if (saved != null) {
+                pendingLaunch = pendingLaunch?.copy(printerId = saved.id)
+                flushPendingLaunch()
+                activityScope.launch {
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            val settings = repo.settings.first()
+                            repo.testPrinter(saved, settings)
+                        }
+                    }
+                }
+            } else {
+                // The printer could not be stored; the launch still opens the flow, on no printer, rather than
+                // dropping the tap without a word.
+                flushPendingLaunch()
+            }
+        }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -402,9 +457,9 @@ class FlutterFrontendActivity : FlutterActivity() {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
                 eventSink = events
                 com.mtolba.printerhubpro.core.ArrivalHolds.get(applicationContext).emitter = arrivalHoldEmitter
-                // 50.51: this is the first moment the sink can carry anything. A pending shortcut section is delivered
-                // here, never from configureFlutterEngine, where the sink is still null and the event would be dropped.
-                flushPendingOpenSection()
+                // 50.51: this is the first moment the sink can carry anything. A pending launch is delivered here,
+                // never from configureFlutterEngine, where the sink is still null and the event would be dropped.
+                flushPendingLaunch()
             }
 
             override fun onCancel(arguments: Any?) {
@@ -1360,29 +1415,6 @@ class FlutterFrontendActivity : FlutterActivity() {
             FlutterUiBridgeContract.METHOD_REBUILD_SCAN_PDF_FROM_PAGES -> rebuildScanPdfFromPages(call, result)
 
             FlutterUiBridgeContract.METHOD_DISCARD_SCAN_PAGES -> discardScanPages(call, result)
-
-            FlutterUiBridgeContract.METHOD_OPEN_NATIVE_PRINT -> {
-                startActivity(
-                    Intent(this, MainActivity::class.java).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                        putExtra("open_screen", "print")
-                    }
-                )
-                result.success(true)
-            }
-
-            FlutterUiBridgeContract.METHOD_OPEN_PRINTER -> {
-                startActivity(
-                    Intent(this, MainActivity::class.java).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                        putExtra(
-                            FlutterUiBridgeContract.ARG_PRINTER_ID,
-                            call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID)
-                        )
-                    }
-                )
-                result.success(true)
-            }
 
             // Backward-compatible bridge call used by older Flutter screens.
             FlutterUiBridgeContract.METHOD_SUBMIT_PRINT -> respondAsync(result) {

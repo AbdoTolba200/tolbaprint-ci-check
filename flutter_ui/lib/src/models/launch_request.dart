@@ -1,0 +1,66 @@
+import '../navigation/app_destinations.dart';
+
+/// One launch, as the host read it: what the door the user came through asked for.
+///
+/// The app has eight ways in - the icon, a shared file, an opened document, the scan shortcut, the
+/// Quick Settings tile, the home-screen widget, the launcher shortcuts, the `tolbaprint://printer`
+/// link and an NFC tag - and every one of them ends in the same print flow. The host reads the
+/// intent, and this is the only shape the shell is asked to act on.
+///
+/// [printerId] is the id of a printer the host has already saved from a tag or a link. The host
+/// saves it because a tag names a printer and does not describe one, and that save is the host's
+/// (`NfcTagRow` keeps the tag's own facts and invents no capability). The shell only has to select
+/// it and open the flow on it.
+class LaunchRequestVm {
+  const LaunchRequestVm({
+    this.section,
+    this.printLastDocument = false,
+    this.printerId = '',
+  });
+
+  /// The section the door named, when it named one. Null means it named none the shell has, and a
+  /// name the shell does not have opens nothing rather than a default screen.
+  final AppSection? section;
+
+  /// The launcher shortcut that says "print the last document". The flow opens on the document
+  /// step and takes the same one-tap action the screen's own button takes, not a second copy of it.
+  final bool printLastDocument;
+
+  /// A printer the host saved for this launch (a tag or a link). Empty when the door named none.
+  final String printerId;
+
+  bool get asksForNothing =>
+      section == null && !printLastDocument && printerId.isEmpty;
+
+  factory LaunchRequestVm.fromMap(Map<dynamic, dynamic> m) => LaunchRequestVm(
+        section: appSectionFromName(m['section']?.toString()),
+        printLastDocument: m['printLastDocument'] == true,
+        printerId: '${m['printerId'] ?? ''}'.trim(),
+      );
+}
+
+/// Where a launch lands. One rule, in one place, because eight doors landing eight different ways
+/// is how one of them ends up on a screen the flow cannot continue from.
+///
+/// - A printer the host saved for this launch wins: the user tapped that printer's tag or link, so
+///   the flow opens on it - at the printer step when a document is already loaded, at the document
+///   step otherwise.
+/// - "Print the last document" opens the document step and takes its last-document action there.
+/// - Anything else lands on the section the door named.
+///
+/// [hasSource] is whether the app already holds a document, and [printerKnown] whether the shell
+/// has read the printer the host saved. A printer it has not read yet still opens the flow: the
+/// list catches up on the next tick, and landing nowhere would lose the launch.
+AppSection? landingSectionFor({
+  required LaunchRequestVm request,
+  required bool hasSource,
+  required bool printerKnown,
+}) {
+  if (request.printerId.isNotEmpty) {
+    return hasSource && printerKnown
+        ? AppSection.printSetup
+        : AppSection.printSource;
+  }
+  if (request.printLastDocument) return AppSection.printSource;
+  return request.section;
+}

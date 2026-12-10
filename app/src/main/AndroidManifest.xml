@@ -110,6 +110,25 @@
                 <category android:name="android.intent.category.LAUNCHER" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
+            <!-- 50.51: every door opens this activity, because this activity is the app. The tile, the
+                 widget, the two launcher shortcuts, the tolbaprint://printer link and an NFC tag all
+                 arrive here and become one launch request (core/LaunchRequest.kt), and that request
+                 opens the one print flow. MainActivity is no longer an entry point. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="tolbaprint" android:host="printer" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.nfc.action.NDEF_DISCOVERED" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="tolbaprint" android:host="printer" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.mtolba.printerhubpro.action.QUICK_PRINT" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
             <!-- Spec 52b/52b2: share-sheet intake accepts ANY file type; unsupported formats are
                  refused at selection with the format named (SourceFormatPolicy). -->
             <intent-filter>
@@ -141,34 +160,19 @@
                 <data android:mimeType="image/jpeg" />
                 <data android:mimeType="image/png" />
             </intent-filter>
-        </activity>
-
-        <activity
-            android:name=".MainActivity"
-            android:exported="true"
-            android:launchMode="singleTask">
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="tolbaprint" android:host="printer" />
-            </intent-filter>
-
-            <intent-filter>
-                <action android:name="android.nfc.action.NDEF_DISCOVERED" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="tolbaprint" android:host="printer" />
-            </intent-filter>
-
-                    <intent-filter>
-                <action android:name="com.mtolba.printerhubpro.action.QUICK_PRINT" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
 
             <meta-data
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
         </activity>
+
+        <!-- Not an entry point: nothing the user can press opens this activity. It is the screen the
+             Android print service's own settings hooks open (res/xml/tolbaprint_printservice.xml), and
+             the Compose shell behind them. -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask" />
 
         <!-- Spec 50: Quick Settings tile that opens Quick Print. -->
         <service

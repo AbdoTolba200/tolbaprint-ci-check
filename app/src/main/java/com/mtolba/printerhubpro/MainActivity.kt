@@ -1,7 +1,6 @@
 package com.mtolba.printerhubpro
 
 import com.mtolba.printerhubpro.printing.isAppRefusal
-import com.mtolba.printerhubpro.printing.NfcTagRow
 import android.app.PendingIntent
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -92,7 +91,6 @@ import com.mtolba.printerhubpro.printing.AndroidPrintDispatcher
 import com.mtolba.printerhubpro.printing.CanonicalPreparedDocument
 import com.mtolba.printerhubpro.printing.CanonicalPrintPlan
 import com.mtolba.printerhubpro.printing.PrintExecutionPath
-import com.mtolba.printerhubpro.printing.PrintFlowController
 import com.mtolba.printerhubpro.service.LiveStatusMonitorService
 import com.mtolba.printerhubpro.service.PrintTaskService
 import com.mtolba.printerhubpro.util.PrintDocumentHelper
@@ -111,8 +109,6 @@ import com.mtolba.printerhubpro.ui.screens.HealthScreen
 import com.mtolba.printerhubpro.ui.screens.HomeScreen
 import com.mtolba.printerhubpro.ui.screens.JobsScreen
 import com.mtolba.printerhubpro.ui.screens.PrintersScreen
-import com.mtolba.printerhubpro.ui.screens.PrintScreen
-import com.mtolba.printerhubpro.ui.screens.PrintSetupScreen
 import com.mtolba.printerhubpro.ui.screens.ScanScreen
 import com.mtolba.printerhubpro.ui.screens.SettingsScreen
 import com.mtolba.printerhubpro.ui.screens.InteractiveScreen
@@ -123,11 +119,6 @@ import com.mtolba.printerhubpro.ui.screens.HelpSupportScreen
 import com.mtolba.printerhubpro.ui.screens.AboutSystemScreen
 import com.mtolba.printerhubpro.ui.screens.AlertsScreen
 import com.mtolba.printerhubpro.ui.screens.WelcomeSetupScreen
-import com.mtolba.printerhubpro.ui.screens.ChooseFileScreen
-import com.mtolba.printerhubpro.ui.screens.PreviewScreen
-import com.mtolba.printerhubpro.ui.screens.ChoosePrinterScreen
-import com.mtolba.printerhubpro.ui.screens.ConfirmPrintScreen
-import com.mtolba.printerhubpro.ui.screens.LiveJobScreen
 import com.mtolba.printerhubpro.ui.screens.DiagnosticsScreen
 import com.mtolba.printerhubpro.ui.screens.PrinterDetailsScreen
 import com.mtolba.printerhubpro.ui.screens.SplashScreen
@@ -248,8 +239,6 @@ fun screenTitle(screen: AppScreen): String = when (screen) {
     AppScreen.HEALTH -> "الحالة"
     AppScreen.TEST -> "مختبر الاختبار"
     AppScreen.SCAN -> "الاكتشاف"
-    AppScreen.PRINT -> "الطباعة"
-    AppScreen.PRINT_SETUP -> "إعداد الطباعة"
     AppScreen.JOBS -> "المهام"
     AppScreen.SETTINGS -> "الإعدادات"
     AppScreen.MORE -> "المزيد"
@@ -268,8 +257,6 @@ fun screenSubtitle(screen: AppScreen): String = when (screen) {
     AppScreen.HEALTH -> "متابعة الوصول والحالة والورق والمواد الاستهلاكية."
     AppScreen.TEST -> "تشغيل اختبارات عملية وإنشاء تقارير استكشاف الأعطال."
     AppScreen.SCAN -> "اكتشاف الأجهزة على الشبكة وحفظ الطابعات الحقيقية."
-    AppScreen.PRINT -> "اختر الملفات والطابعة ثم اطبع أو افتح الإعدادات."
-    AppScreen.PRINT_SETUP -> "عاين الصفحات، تحقق من الخيارات، وأرسل خطة طباعة موثوقة."
     AppScreen.JOBS -> "راجع نتائج دورة حياة المهام وصدّر سجل الطباعة."
     AppScreen.SETTINGS -> "التحكم في سلوك التطبيق وإعدادات التكامل."
     AppScreen.MORE -> "وصول سريع للشاشات الإدارية والتشخيصية والمساعدة."
@@ -279,10 +266,6 @@ fun screenSubtitle(screen: AppScreen): String = when (screen) {
     AppScreen.ALERTS -> "تنبيهات مبنية على بيانات فعلية من المهام والطابعات."
     AppScreen.INTERACTIVE -> "تشخيصات تفاعلية ومساعدة موجهة."
     else -> ""
-}
-
-fun String.toArabicPageRange(): String {
-    return if (equals("All", ignoreCase = true)) "الكل" else this
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -307,7 +290,6 @@ internal fun submissionToastText(result: Result<*>, sent: String, refused: Strin
 
 class MainActivity : ComponentActivity() {
     private lateinit var repo: PrinterRepository
-    private val incomingUrisFlow = MutableStateFlow<List<Uri>>(emptyList())
     private val usbGate by lazy(LazyThreadSafetyMode.NONE) { UsbPermissionGate(this) }
 
     /** The words the user reads for a USB access result. The gate itself shows nothing. */
@@ -320,99 +302,6 @@ class MainActivity : ComponentActivity() {
             else -> "تم إلغاء طلب إذن USB."
         }
         else -> ""
-    }
-
-    private fun handleIncomingIntent(intent: Intent?) {
-        if (intent == null) return
-        if (isNfcIntent(intent)) {
-            val nfcPrinter = parseNfcPrinter(intent)
-            if (nfcPrinter != null) {
-                lifecycleScope.launch {
-                    repo.savePrinter(nfcPrinter)
-                    toast("تم التقاط ملف الطابعة عبر NFC.")
-                    // §51.29: the tap is done once the row is saved. The probe runs after it, so a
-                    // tag that hangs cannot hold the screen, and the row carries no capability claim
-                    // while the probe is in flight.
-                    launch {
-                        val saved = runCatching {
-                            repo.printers.first().firstOrNull { it.id == nfcPrinter.id }
-                        }.getOrNull()
-                        if (saved != null) {
-                            val settings = runCatching { repo.settings.first() }.getOrDefault(AppSettings())
-                            val probe = runCatching {
-                                withContext(Dispatchers.IO) { repo.testPrinter(saved, settings) }
-                            }
-                            val failure = probe.exceptionOrNull()
-                            if (failure != null) {
-                                // The row keeps the address it was saved with, and says the probe
-                                // failed instead of looking merely untested.
-                                runCatching {
-                                    repo.savePrinter(
-                                        saved.copy(
-                                            lastStatusDetails = listOf(
-                                                saved.lastStatusDetails,
-                                                "NFC probe failed: " +
-                                                    (failure.message ?: failure.javaClass.simpleName)
-                                            ).filter { it.isNotBlank() }.joinToString("\n")
-                                        )
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        val list = mutableListOf<Uri>()
-        when (intent.action) {
-            QuickPrintWidgetProvider.ACTION_QUICK_PRINT -> {
-                toast("اختصار الطباعة السريعة جاهز.")
-            }
-            Intent.ACTION_SEND -> {
-                @Suppress("DEPRECATION")
-                val uri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
-                if (uri != null) list += uri
-            }
-            Intent.ACTION_SEND_MULTIPLE -> {
-                @Suppress("DEPRECATION")
-                val uris = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
-                if (uris != null) list += uris
-            }
-            Intent.ACTION_VIEW -> {
-                intent.data?.let { list += it }
-            }
-        }
-        if (list.isNotEmpty()) incomingUrisFlow.value = list
-    }
-
-    private fun isNfcIntent(intent: Intent): Boolean {
-        return intent.action == android.nfc.NfcAdapter.ACTION_TAG_DISCOVERED ||
-            intent.action == android.nfc.NfcAdapter.ACTION_NDEF_DISCOVERED ||
-            intent.action == android.nfc.NfcAdapter.ACTION_TECH_DISCOVERED
-    }
-
-    private fun parseNfcPrinter(intent: Intent): PrinterDevice? {
-        val data = intent.data ?: return null
-        if (!data.toString().startsWith("tolbaprint://printer", true)) return null
-        val ip = data.getQueryParameter("ip").orEmpty()
-        val name = data.getQueryParameter("name").orEmpty().ifBlank { "طابعة NFC" }
-        val channel = data.getQueryParameter("channel").orEmpty().ifBlank { "NFC" }
-        val endpoint = data.getQueryParameter("endpoint").orEmpty()
-        val source = data.getQueryParameter("source").orEmpty()
-        val decodedName = runCatching { URLDecoder.decode(name, Charsets.UTF_8.name()) }.getOrDefault(name)
-        
-        // If no IP is provided, treat as a Notice/Incomplete profile
-        val isNotice = ip.isBlank() || ip == "0.0.0.0"
-
-        return NfcTagRow.from(
-            ip = ip,
-            name = decodedName,
-            channel = channel,
-            endpoint = endpoint,
-            source = source,
-            healthSummary = if (isNotice) "ملف NFC غير مكتمل" else "تم اكتشاف ملف NFC",
-            statusDetails = "القناة: $channel | نقطة الاتصال: ${endpoint.ifBlank { "-" }}"
-        )
     }
 
     private fun tryTakePermission(uri: Uri) {
@@ -494,24 +383,20 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        if (forwardExternalDocumentIntent(intent)) {
-            finish()
-            return
-        }
         repo = PrinterRepository(applicationContext)
         usbGate.register()
-        handleIncomingIntent(intent)
         startLiveMonitoringService()
 
         setContent {
             val printers by repo.printers.collectAsState(initial = emptyList())
             val jobs by repo.jobs.collectAsState(initial = emptyList())
             val settings by repo.settings.collectAsState(initial = AppSettings())
-            val sharedUris by incomingUrisFlow.collectAsState()
 
-            // 50.51: one place decides where a launch shortcut lands, so a new shortcut cannot quietly open the splash
-            // and be counted as wired. See InitialScreen for what each action maps to and why.
-            var currentScreen by remember { mutableStateOf(InitialScreen.forAction(intent?.action)) }
+            // 50.51: no launch action is read here any more. Every door - the icon, the tile, the widget, the
+            // shortcuts, the tolbaprint://printer link and an NFC tag - opens FlutterFrontendActivity, which reads the
+            // intent once (core/LaunchRequest.kt) and opens the app's one print flow. This activity opens on its
+            // splash, because the only thing that starts it is the print service's own settings hooks.
+            var currentScreen by remember { mutableStateOf(AppScreen.SPLASH) }
             var selectedPrinter by remember { mutableStateOf<PrinterDevice?>(null) }
             var scanResults by remember { mutableStateOf<List<PrinterDevice>>(emptyList()) }
             var scanning by remember { mutableStateOf(false) }
@@ -562,7 +447,6 @@ class MainActivity : ComponentActivity() {
             val appVersionName = packageInfo?.versionName ?: "unknown"
             val appVersionCode = packageInfo?.let { PackageInfoCompat.getLongVersionCode(it) } ?: 0L
             val scope = rememberCoroutineScope()
-            val printFlowController = remember { PrintFlowController(selectedPrinter, settings) }
 
             LaunchedEffect(Unit) {
                 delay(2100)
@@ -591,15 +475,10 @@ class MainActivity : ComponentActivity() {
                 aiAvailabilityState = withContext(Dispatchers.IO) { repo.checkAiAvailability(settings) }
             }
 
-            LaunchedEffect(settings) {
-                printFlowController.updateSettings(settings)
-            }
-
             LaunchedEffect(selectedPrinter?.id) {
                 aiExplainResponse = null
                 aiLastChatResponse = null
                 aiChatHistory = emptyList()
-                printFlowController.selectPrinter(selectedPrinter)
             }
 
             val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -783,25 +662,6 @@ class MainActivity : ComponentActivity() {
                 ensureDiscoveryEnvironment(scanSettings, autoScanOnReady = true)
             }
 
-            val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-                uri?.let {
-                    tryTakePermission(it)
-                    incomingUrisFlow.value = listOf(it)
-                    currentScreen = AppScreen.PREVIEW
-                }
-            }
-            val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-                uri?.let {
-                    tryTakePermission(it)
-                    incomingUrisFlow.value = listOf(it)
-                    currentScreen = AppScreen.PREVIEW
-                }
-            }
-            val filesPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-                uris.forEach { tryTakePermission(it) }
-                incomingUrisFlow.value = uris
-                if (uris.isNotEmpty()) currentScreen = AppScreen.PREVIEW
-            }
             val createDocument = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
                 val content = pendingExportText
                 if (uri != null && content != null) {
@@ -836,11 +696,6 @@ class MainActivity : ComponentActivity() {
                     }
                     pendingImportKind = ""
                 }
-            }
-
-            LaunchedEffect(sharedUris) {
-                printFlowController.loadDocuments(this@MainActivity, sharedUris)
-                if (sharedUris.isNotEmpty()) currentScreen = AppScreen.PREVIEW
             }
 
             LaunchedEffect(printers, settings.lastPrinterId) {
@@ -886,129 +741,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            suspend fun materializeCanonicalPreparedPlan(plan: CanonicalPrintPlan): CanonicalPrintPlan {
-                if (plan.preparedDocuments.isNotEmpty()) return plan
-                val uris = plan.sourceUris
-                if (uris.isEmpty()) return plan
-                val totalPages = plan.totalPages
-                val selectedPages = plan.selectedPages
-                val requiresPageFiltering =
-                    uris.size == 1 &&
-                        totalPages > 0 &&
-                        selectedPages.isNotEmpty() &&
-                        !(selectedPages.size == totalPages && (1..totalPages).all { it in selectedPages })
-                val prepared = withContext(Dispatchers.IO) {
-                    if (requiresPageFiltering) {
-                        listOfNotNull(PrintDocumentHelper.createFilteredPdfFile(this@MainActivity, uris.first(), selectedPages))
-                    } else {
-                        PrintDocumentHelper.buildPreparedFiles(this@MainActivity, uris)
-                    }
-                }
-                val canonicalDocs = prepared.map { file ->
-                    CanonicalPreparedDocument.fromPreparedFile(
-                        file = file,
-                        fromPageFiltering = requiresPageFiltering && file.tempFile != null && file.sourceUri == null
-                    )
-                }
-                return plan.withPreparedDocuments(canonicalDocs)
-            }
-
-            fun submitCanonicalPrintPlan(plan: CanonicalPrintPlan) {
-                val printer = printers.firstOrNull { it.id == plan.printerId } ?: selectedPrinter
-                if (printer == null) {
-                    toast("اختر طابعة قبل الطباعة.")
-                    return
-                }
-                val submitPrint = {
-                    launchGuardedPrint {
-                        printFlowController.markSubmissionStarted(plan.requestId)
-                        var submissionError: String? = null
-                        try {
-                            if (plan.limitations.isNotEmpty()) {
-                                toast(plan.limitations.joinToString(" | "))
-                            }
-                            val preparedPlan = materializeCanonicalPreparedPlan(plan)
-                            val prepared = preparedPlan.preparedFilesForSubmit()
-                            if (prepared.isEmpty()) {
-                                submissionError = "تعذر تجهيز المستند المحدد للطباعة."
-                                toast(submissionError)
-                                return@launchGuardedPrint
-                            }
-                            when (preparedPlan.executionPath) {
-                                PrintExecutionPath.ANDROID_FRAMEWORK -> {
-                                    if (prepared.size != 1) {
-                                        submissionError = "مسار إطار أندرويد يدعم مستندًا مجهزًا واحدًا فقط في كل مرة. استخدم المسار المباشر للمهام متعددة الملفات."
-                                        toast(submissionError)
-                                        return@launchGuardedPrint
-                                    }
-                                    if (!ensureNotificationPermission()) {
-                                        submissionError = "إذن الإشعارات مطلوب للطباعة عبر إطار أندرويد."
-                                        return@launchGuardedPrint
-                                    }
-                                    startService(
-                                        Intent(this@MainActivity, PrintTaskService::class.java)
-                                            .putExtra(
-                                                PrintTaskService.EXTRA_TEXT,
-                                                "نافذة طباعة أندرويد: ${preparedPlan.effectivePayload.pageRange.toArabicPageRange()} / ${preparedPlan.effectivePayload.copies} نسخة"
-                                            )
-                                    )
-                                    val frameworkAttributes = AndroidPrintDispatcher.attributesFromPayload(preparedPlan.effectivePayload)
-                                    val result = withContext(Dispatchers.IO) {
-                                        runCatching {
-                                            val file = prepared.first().tempFile
-                                            if (file != null) {
-                                                AndroidPrintDispatcher.printFile(
-                                                    context = this@MainActivity,
-                                                    file = file,
-                                                    jobName = prepared.first().displayName,
-                                                    attributes = frameworkAttributes,
-                                                    rotationDegrees = preparedPlan.effectivePayload.rotationDegrees
-                                                )
-                                                file
-                                            } else {
-                                                AndroidPrintDispatcher.cacheAndPrintUri(
-                                                    this@MainActivity,
-                                                    prepared.first().sourceUri ?: error("رابط المصدر مفقود"),
-                                                    prepared.first().displayName,
-                                                    frameworkAttributes,
-                                                    preparedPlan.effectivePayload.rotationDegrees
-                                                ).getOrThrow()
-                                            }
-                                        }
-                                    }
-                                    stopService(Intent(this@MainActivity, PrintTaskService::class.java))
-                                    submissionError = result.exceptionOrNull()?.message
-                                    toast(if (result.isSuccess) "تم فتح إطار طباعة أندرويد." else "فشلت الطباعة: $submissionError")
-                                }
-                                PrintExecutionPath.DIRECT_BACKEND, PrintExecutionPath.ANDROID_PRINT_SERVICE -> {
-                                    val strictSettings = settings.copy(vendorFallbackEnabled = false)
-                                    val result = runCatching {
-                                        withContext(Dispatchers.IO) {
-                                            repo.submitCanonicalPrintPlan(
-                                                printer = printer,
-                                                plan = preparedPlan,
-                                                currentSettings = strictSettings
-                                            )
-                                        }
-                                    }.getOrElse { Result.failure(it) }
-                                    submissionError = result.exceptionOrNull()?.message
-                                    toast(if (result.isSuccess) "تم إرسال مهمة الطباعة." else "فشلت الطباعة: $submissionError")
-                                }
-                            }
-                        } finally {
-                            printFlowController.markSubmissionCompleted(plan.requestId, submissionError)
-                        }
-                    }
-                }
-                if (plan.executionPath == PrintExecutionPath.ANDROID_FRAMEWORK) {
-                    submitPrint()
-                } else {
-                    ensurePrinterReady(printer, submitPrint)
-                }
-            }
-
-            val primaryScreens = remember { listOf(AppScreen.HOME, AppScreen.PRINTERS, AppScreen.CHOOSE_FILE, AppScreen.JOBS, AppScreen.MORE) }
-            val printFlowScreens = listOf(AppScreen.CHOOSE_FILE, AppScreen.PREVIEW, AppScreen.CHOOSE_PRINTER, AppScreen.CONFIRM_PRINT, AppScreen.LIVE_JOB, AppScreen.DIAGNOSTICS, AppScreen.PRINT, AppScreen.PRINT_SETUP)
+            val primaryScreens = remember { listOf(AppScreen.HOME, AppScreen.PRINTERS, AppScreen.JOBS, AppScreen.MORE) }
             val isMainUiVisible = currentScreen !in listOf(AppScreen.SPLASH, AppScreen.ONBOARDING, AppScreen.WELCOME)
 
             TolbaPrintTheme(darkTheme = settings.darkMode, dynamicColor = false) {
@@ -1040,10 +773,10 @@ class MainActivity : ComponentActivity() {
                 ) {
                                 primaryScreens.forEach { screen ->
                                     NavigationBarItem(
-                                        selected = currentScreen == screen || (screen == AppScreen.CHOOSE_FILE && currentScreen in printFlowScreens),
+                                        selected = currentScreen == screen,
                                         onClick = { currentScreen = screen },
                                         icon = { AppBottomBarIcon(screen) },
-                                        label = { Text(if (screen == AppScreen.CHOOSE_FILE) "طباعة" else screen.label) },
+                                        label = { Text(screen.label) },
                                         colors = NavigationBarItemDefaults.colors(
                                             selectedIconColor = MaterialTheme.colorScheme.primary,
                                             selectedTextColor = MaterialTheme.colorScheme.primary,
@@ -1089,6 +822,7 @@ class MainActivity : ComponentActivity() {
                                 jobs = jobs,
                                 settings = settings,
                                 onNavigate = { currentScreen = it },
+                                onStartPrint = { openFlutterPrint() },
                                 onFavorite = { id -> scope.launch { repo.toggleFavorite(id) } },
                                 onOpenDefault = {
                                     selectedPrinter = it
@@ -1106,45 +840,6 @@ class MainActivity : ComponentActivity() {
                             )
 
                             // New Print Flow Stubs
-                            AppScreen.CHOOSE_FILE -> ChooseFileScreen(
-                                sharedUris = sharedUris,
-                                onPickPdf = { pdfPicker.launch(arrayOf("application/pdf")) },
-                                onPickImage = { imagePicker.launch(arrayOf("image/*")) },
-                                onPickFiles = { filesPicker.launch(arrayOf("*/*")) },
-                                onNavigateNext = { currentScreen = AppScreen.PREVIEW },
-                                onCancel = { currentScreen = AppScreen.HOME }
-                            )
-                            AppScreen.PREVIEW -> PreviewScreen(
-                                sharedUris = sharedUris,
-                                controller = printFlowController,
-                                onClearUris = {
-                                    // There is no setSharedUris exposed right now, but we'll mock clearing by just popping screen
-                                },
-                                onNavigateNext = { currentScreen = AppScreen.CHOOSE_PRINTER },
-                                onBack = { currentScreen = AppScreen.CHOOSE_FILE }
-                            )
-                            AppScreen.CHOOSE_PRINTER -> ChoosePrinterScreen(
-                                printers = printers,
-                                selectedPrinter = selectedPrinter,
-                                onSelectPrinter = { selectedPrinter = it },
-                                onNavigateNext = { currentScreen = AppScreen.PRINT_SETUP },
-                                onBack = { currentScreen = AppScreen.PREVIEW },
-                                onNavigateScan = { currentScreen = AppScreen.SCAN }
-                            )
-                            AppScreen.CONFIRM_PRINT -> ConfirmPrintScreen(
-                                controller = printFlowController,
-                                onSubmitPrint = { plan -> 
-                                    // 30.2 stage B: this button is the human's answer to the plan it shows.
-                                    submitCanonicalPrintPlan(plan.copy(confirmed = true))
-                                    currentScreen = AppScreen.LIVE_JOB
-                                },
-                                onBack = { currentScreen = AppScreen.PRINT_SETUP }
-                            )
-                            AppScreen.LIVE_JOB -> LiveJobScreen(
-                                controller = printFlowController,
-                                onNavigateHome = { currentScreen = AppScreen.HOME },
-                                onRetry = { currentScreen = AppScreen.CONFIRM_PRINT }
-                            )
                             AppScreen.DIAGNOSTICS -> DiagnosticsScreen(
                                 printers = printers,
                                 selectedPrinter = selectedPrinter,
@@ -1330,63 +1025,6 @@ class MainActivity : ComponentActivity() {
                                 }
                             )
 
-                            AppScreen.PRINT -> PrintScreen(
-                                printers = printers,
-                                selectedPrinter = selectedPrinter,
-                                expertMode = settings.expertMode,
-                                settings = settings,
-                                sharedUris = sharedUris,
-                                onSelectPrinter = {
-                                    selectedPrinter = it
-                                    printFlowController.selectPrinter(it)
-                                },
-                                onToggleFavorite = { id -> scope.launch { repo.toggleFavorite(id) } },
-                                onOpenPrinterDetails = {
-                                    selectedPrinter = it
-                                    currentScreen = AppScreen.PRINTERS
-                                },
-                                onPickPdf = { pdfPicker.launch(arrayOf("application/pdf")) },
-                                onPickImage = { imagePicker.launch(arrayOf("image/*")) },
-                                onPickFiles = { filesPicker.launch(arrayOf("application/pdf", "image/*", "text/*", "application/octet-stream")) },
-                                onOpenPrintSetup = { currentScreen = AppScreen.PRINT_SETUP },
-                                onQuickPrint = { text ->
-                                    resolveQuickPrinter()?.let { quickPrinter ->
-                                        ensurePrinterReady(quickPrinter) {
-                                            launchGuardedPrint {
-                                                val result = withContext(Dispatchers.IO) { repo.quickPrintText(text, printers, settings) }
-                                                toast(if (result.isSuccess) "تم إرسال الطباعة السريعة." else "فشل: ${result.exceptionOrNull()?.message}")
-                                            }
-                                        }
-                                    } ?: toast("لا توجد طابعة جاهزة للطباعة السريعة.")
-                                },
-                                onPrintTestPage = { printer ->
-                                    ensurePrinterReady(printer) {
-                                        launchGuardedPrint {
-                                            val result = withContext(Dispatchers.IO) { repo.printTestPage(printer, settings) }
-                                            toast(submissionToastText(result, "تم إرسال صفحة الاختبار.", "رفض إرسال صفحة الاختبار."))
-                                        }
-                                    }
-                                },
-                                onReprintLast = {
-                                    resolveQuickPrinter()?.let { quickPrinter ->
-                                        ensurePrinterReady(quickPrinter) {
-                                            launchGuardedPrint {
-                                                val result = withContext(Dispatchers.IO) { repo.reprintLastJob(printers, settings) }
-                                                toast(submissionToastText(result, "تم إرسال إعادة الطباعة.", "رفضت إعادة الطباعة."))
-                                            }
-                                        }
-                                    } ?: toast("لا توجد طابعة لديها مهمة مكتملة حديثًا لإعادة الطباعة.")
-                                }
-                            )
-
-                            AppScreen.PRINT_SETUP -> PrintSetupScreen(
-                                printers = printers,
-                                controller = printFlowController,
-                                expertMode = settings.expertMode,
-                                onNavigateNext = { currentScreen = AppScreen.CONFIRM_PRINT },
-                                onBack = { currentScreen = AppScreen.CHOOSE_PRINTER }
-                            )
-
                             AppScreen.JOBS -> JobsScreen(
                                 jobs = jobs,
                                 expertMode = settings.expertMode,
@@ -1455,7 +1093,7 @@ class MainActivity : ComponentActivity() {
 
                             AppScreen.HELP -> HelpSupportScreen(
                                 onOpenDiscovery = { currentScreen = AppScreen.SCAN },
-                                onOpenPrintSetup = { currentScreen = AppScreen.PRINT_SETUP },
+                                onOpenPrintSetup = { openFlutterPrint() },
                                 onOpenDiagnostics = { currentScreen = AppScreen.DIAGNOSTICS },
                                 onOpenWebService = { currentScreen = AppScreen.WEB_SERVICE },
                                 onOpenSettings = { currentScreen = AppScreen.SETTINGS },
@@ -1483,7 +1121,7 @@ class MainActivity : ComponentActivity() {
                                 expertMode = settings.expertMode,
                                 onOpenPrinters = { currentScreen = AppScreen.PRINTERS },
                                 onOpenDiagnostics = { currentScreen = AppScreen.TEST },
-                                onOpenPrintSetup = { currentScreen = AppScreen.PRINT_SETUP },
+                                onOpenPrintSetup = { openFlutterPrint() },
                                 onOpenDiscovery = { currentScreen = AppScreen.SCAN }
                             )
 
@@ -1621,37 +1259,27 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (forwardExternalDocumentIntent(intent)) {
-            finish()
-            return
-        }
-        handleIncomingIntent(intent)
     }
 
     /**
-     * External apps should enter the same Flutter print flow as in-app files.
-     * The legacy Compose host remains available for its internal/quick-print
-     * surface, but must not create a second, divergent external-file journey.
+     * 50.51: a Compose screen that offers printing hands the user to the app's one print flow.
+     *
+     * The Compose print screens are gone; what is left here is a door, not a second journey. It asks
+     * FlutterFrontendActivity for the flow's first step, and the activity reads that request the same
+     * way it reads a shortcut (core/LaunchRequest.kt) - so this is the eighth way in, and it lands
+     * exactly where the other seven do.
      */
-    private fun forwardExternalDocumentIntent(incoming: Intent?): Boolean {
-        if (incoming == null) return false
-        val action = incoming.action
-        if (action != Intent.ACTION_SEND &&
-            action != Intent.ACTION_SEND_MULTIPLE &&
-            action != Intent.ACTION_VIEW
-        ) return false
-        val hasUri = incoming.data != null || incoming.hasExtra(Intent.EXTRA_STREAM) || incoming.clipData != null
-        if (!hasUri) return false
-        val target = Intent(this, FlutterFrontendActivity::class.java).apply {
-            this.action = action
-            data = incoming.data
-            incoming.extras?.let { putExtras(it) }
-            clipData = incoming.clipData
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        return runCatching { startActivity(target) }.isSuccess
+    private fun openFlutterPrint() {
+        startActivity(
+            Intent(this, com.mtolba.printerhubpro.FlutterFrontendActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                putExtra(
+                    com.mtolba.printerhubpro.core.OpenSection.EXTRA,
+                    com.mtolba.printerhubpro.core.OpenSection.PRINT_SOURCE,
+                )
+            }
+        )
     }
-
 
     private fun startLiveMonitoringService() {
         val intent = Intent(this, LiveStatusMonitorService::class.java)
@@ -1966,7 +1594,6 @@ fun AppBottomBarIcon(screen: AppScreen) {
         AppScreen.WELCOME -> Icon(Icons.Rounded.Home, contentDescription = null)
         AppScreen.HOME -> Icon(Icons.Rounded.Home, contentDescription = null)
         AppScreen.PRINTERS -> Icon(Icons.Rounded.Print, contentDescription = null)
-        AppScreen.PRINT, AppScreen.PRINT_SETUP, AppScreen.CHOOSE_FILE -> Icon(Icons.Rounded.Print, contentDescription = null)
         AppScreen.JOBS -> Icon(Icons.AutoMirrored.Rounded.ViewList, contentDescription = null)
         AppScreen.SETTINGS, AppScreen.ABOUT -> Icon(Icons.Rounded.Settings, contentDescription = null)
         AppScreen.MORE -> Icon(Icons.Rounded.MoreHoriz, contentDescription = null)

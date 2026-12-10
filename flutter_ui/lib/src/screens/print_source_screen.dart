@@ -27,10 +27,19 @@ import 'print_readiness.dart';
 /// docs state — the core keeps a single preview session). Nothing is invented
 /// when no document is selected: an honest EmptyState is shown instead.
 class PrintSourceScreen extends StatefulWidget {
-  const PrintSourceScreen({super.key, required this.bridge, required this.setSection});
+  const PrintSourceScreen({
+    super.key,
+    required this.bridge,
+    required this.setSection,
+    this.takeAutoUseLast,
+  });
 
   final TolbaBridge bridge;
   final void Function(AppSection) setSection;
+
+  /// 50.51: a launcher shortcut can ask for the last document. It answers true once, and the screen
+  /// then takes the same action its own button takes - one implementation, whichever door was used.
+  final bool Function()? takeAutoUseLast;
 
   @override
   State<PrintSourceScreen> createState() => _PrintSourceScreenState();
@@ -97,6 +106,13 @@ class _PrintSourceScreenState extends State<PrintSourceScreen> {
           return;
         }
       }
+    });
+    // 50.51: the launcher shortcut that says "print the last document" arrives here. Asked once, after the
+    // first frame, because the action reports a failure through the messenger and there is no messenger before
+    // the shell is built.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (widget.takeAutoUseLast?.call() ?? false) _useLast();
     });
   }
 

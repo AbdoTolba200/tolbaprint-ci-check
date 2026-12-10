@@ -17,6 +17,7 @@ import 'screens/job_history_screen.dart';
 import 'screens/live_job_screen.dart';
 import 'screens/manual_add_printer_screen.dart';
 import 'models/first_run.dart';
+import 'models/launch_request.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/preview_screen.dart';
 import 'screens/printer_details_screen.dart';
@@ -82,6 +83,9 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
   final GlobalKey<ScaffoldMessengerState> _messengerKey =
       GlobalKey<ScaffoldMessengerState>();
   AppSection _section = AppSection.dashboard;
+  /// One-shot: the next document step takes the last-document action once, because a launcher
+  /// shortcut asked for it. Read and cleared by the screen that owns that action.
+  bool _autoUseLastPending = false;
 
   @override
   void initState() {
@@ -90,18 +94,44 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
     TolbaBridge.current = _bridge;
     shareArrived.addListener(_onShareArrived);
     _bridge.sharedFileDoorbell.addListener(_takeSharedFile);
-    // 50.51: a launch shortcut may ask for a section (the scan shortcut asks for the scan centre).
-    _bridge.openSectionRequest.addListener(_takeOpenSection);
+    // 50.51: a door may ask for a section, the last document, or a printer (the scan shortcut asks for the scan
+    // centre; the tile, the widget and the launcher shortcuts ask for the print flow).
+    _bridge.launchRequest.addListener(_takeLaunchRequest);
     _bootstrap();
   }
 
-  /// 50.51: a shortcut asked for a section. Taken once - cleared as it is read - so a rebuild cannot yank the user
+  /// 50.51: a door asked for something. Taken once - cleared as it is read - so a rebuild cannot yank the user
   /// back to the screen a shortcut opened ten minutes ago.
-  void _takeOpenSection() {
-    final AppSection? requested = _bridge.openSectionRequest.value;
-    if (requested == null || !mounted) return;
-    _bridge.openSectionRequest.value = null;
-    setState(() => _section = requested);
+  void _takeLaunchRequest() {
+    final LaunchRequestVm? request = _bridge.launchRequest.value;
+    if (request == null || !mounted) return;
+    _bridge.launchRequest.value = null;
+    final AppSection? landing = _applyLaunch(request);
+    if (landing != null) setState(() => _section = landing);
+  }
+
+  /// Applies one launch and answers where it lands, or null when it asks for nothing the shell has.
+  AppSection? _applyLaunch(LaunchRequestVm request) {
+    final bool printerKnown = request.printerId.isNotEmpty &&
+        _bridge.printerById(request.printerId) != null;
+    if (printerKnown) {
+      // The host saved the printer this launch names; the flow opens on it.
+      _bridge.selectPrinter(request.printerId);
+    }
+    if (request.printLastDocument) _autoUseLastPending = true;
+    return landingSectionFor(
+      request: request,
+      hasSource: _bridge.preview.hasSource,
+      printerKnown: printerKnown,
+    );
+  }
+
+  /// The document step takes the shortcut's last-document action once. Same action as its own
+  /// button (`_useLast`), not a second implementation of it.
+  bool _takeAutoUseLast() {
+    if (!_autoUseLastPending) return false;
+    _autoUseLastPending = false;
+    return true;
   }
 
   /// 50.3: the host says a file arrived from the share sheet. The flag is
@@ -167,6 +197,12 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
     // bootstrap cannot overwrite the card with Home.
     await _takeSharedFile();
     if (!mounted) return;
+    // A door that launched the app is read here as well as on the event: the host may have delivered it before
+    // this shell subscribed, and the launch must not be lost because of a race it cannot see.
+    final LaunchRequestVm? launched = _bridge.launchRequest.value;
+    _bridge.launchRequest.value = null;
+    final AppSection? launchedSection =
+        launched == null ? null : _applyLaunch(launched);
     setState(() {
       // A share pre-empts first-run, always. Someone who shares a document to this app has chosen
       // it, with a file, and is waiting: a permission dialog and then onboarding in front of that
@@ -178,12 +214,14 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
       // A document shared from another Android app is already prepared by
       // the native bridge; land directly in the real preview step after the
       // shell becomes available instead of making the user find it again.
-      // 50.51: a shortcut that launched the app outranks the default landing, and a shared file outranks both - the
-      // file is the thing the user was doing, the shortcut is where they wanted to be when nothing else arrived.
+      // 50.51: a door that launched the app outranks the default landing, and a shared file outranks both - the
+      // file is the thing the user was doing, the door is where they wanted to be when nothing else arrived.
       _section = pendingSharedFile.value != null
           ? AppSection.shareConfirm
-          : (_bridge.openSectionRequest.value ??
-              (_bridge.preview.hasSource ? AppSection.preview : AppSection.dashboard));
+          : (launchedSection ??
+              (_bridge.preview.hasSource
+                  ? AppSection.preview
+                  : AppSection.dashboard));
       // Real failure signal: the bridge only lands here when hydration failed.
       _bootstrapFailed = _bridge.discovery.phase == 'disconnected';
     });
@@ -225,7 +263,7 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
   void dispose() {
     shareArrived.removeListener(_onShareArrived);
     _bridge.sharedFileDoorbell.removeListener(_takeSharedFile);
-    _bridge.openSectionRequest.removeListener(_takeOpenSection);
+    _bridge.launchRequest.removeListener(_takeLaunchRequest);
     _bridge.dispose();
     super.dispose();
   }
@@ -280,7 +318,11 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
       case AppSection.printerDetails:
         return PrinterDetailsScreen(bridge: _bridge);
       case AppSection.printSource:
-        return PrintSourceScreen(bridge: _bridge, setSection: setSection);
+        return PrintSourceScreen(
+          bridge: _bridge,
+          setSection: setSection,
+          takeAutoUseLast: _takeAutoUseLast,
+        );
       case AppSection.printSetup:
         return PrintSetupScreen(bridge: _bridge, setSection: setSection);
       case AppSection.presets:

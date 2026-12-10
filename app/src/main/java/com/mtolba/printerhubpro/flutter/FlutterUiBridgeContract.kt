@@ -111,10 +111,12 @@ object FlutterUiBridgeContract {
     const val EVENT_TYPE_SHARED_FILE = "shared_file"
 
     /**
-     * 50.51: a launch shortcut asked the shell to open a section. Payload: {"section": "<AppSection name>"}.
-     * Sent once, only when Dart is listening, and never re-sent after a recreate.
+     * 50.51: a door asked for something. Payload: {"section"?: "<AppSection name>", "printLastDocument"?: true,
+     * "printerId"?: "<saved printer id>"}. Sent once, only when Dart is listening, and never re-sent after a recreate.
+     * Every entry point the app publishes arrives here - the tile, the widget, the launcher shortcuts, the
+     * tolbaprint://printer link and an NFC tag - so there is one request shape and one flow it can open.
      */
-    const val EVENT_TYPE_OPEN_SECTION = "open_section"
+    const val EVENT_TYPE_LAUNCH_REQUEST = "launch_request"
     const val METHOD_SET_QUICK_PRINT_CARD_AVAILABLE = "setQuickPrintCardAvailable"
     const val METHOD_TAKE_PENDING_SHARED_FILE = "takePendingSharedFile"
     const val METHOD_CONFIRM_SHARED_FILE = "confirmSharedFile"
@@ -300,8 +302,6 @@ object FlutterUiBridgeContract {
     const val ARG_SCAN_FILE_NAMES = "fileNames"
     const val METHOD_SUBMIT_PRINT = "submitPrint"
     const val METHOD_SUBMIT_COPY_PAGES = "submitCopyPages"
-    const val METHOD_OPEN_NATIVE_PRINT = "openNativePrint"
-    const val METHOD_OPEN_PRINTER = "openPrinter"
     const val METHOD_SAVE_APP_SETTINGS = "saveAppSettings"
     const val METHOD_AI_HEALTH_CHECK = "aiHealthCheck"
     const val METHOD_AI_EXPLAIN_PRINTER = "aiExplainPrinter"

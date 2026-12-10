@@ -29,6 +29,9 @@ fun HomeScreen(
     jobs: List<PrintJob>,
     settings: AppSettings,
     onNavigate: (AppScreen) -> Unit,
+    /// 50.51: printing starts in the app's one print flow, which lives in the Flutter shell. The Compose
+    /// screens that used to hold it are gone, so this is a door rather than a journey.
+    onStartPrint: () -> Unit,
     onFavorite: (String) -> Unit,
     onOpenDefault: (PrinterDevice) -> Unit
 ) {
@@ -71,7 +74,7 @@ fun HomeScreen(
         }
 
         Button(
-            onClick = { onNavigate(AppScreen.CHOOSE_FILE) },
+            onClick = onStartPrint,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(64.dp),

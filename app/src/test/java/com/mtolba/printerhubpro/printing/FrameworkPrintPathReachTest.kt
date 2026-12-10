@@ -81,28 +81,32 @@ class FrameworkPrintPathReachTest {
     }
 
     @Test
-    fun `the framework path is switched on only by the native expert switch`() {
-        val screen = source("src/main/java/com/mtolba/printerhubpro/ui/screens/PrintSetupScreen.kt").readText()
-        val switchAt = screen.indexOf("state.useFrameworkPath")
+    fun `nothing turns the framework path on`() {
+        // The one control that could switch printing to PrintManager was the expert switch in
+        // ui/screens/PrintSetupScreen.kt. That screen is gone with the rest of the Compose print journey, and the
+        // framework path now has no door at all - which is the strongest form of the rule this guard exists for:
+        // no screen can move printing away from the direct path without the user knowing what it changes.
+        val setupScreen = listOf(
+            "app/src/main/java/com/mtolba/printerhubpro/ui/screens/PrintSetupScreen.kt",
+            "src/main/java/com/mtolba/printerhubpro/ui/screens/PrintSetupScreen.kt",
+        ).map(::File)
         assertTrue(
-            "ui/screens/PrintSetupScreen.kt:151 is the only control that turns the framework path on. If the " +
-                "switch moved, this guard has to move with it, not be deleted.",
-            switchAt >= 0
+            "PrintSetupScreen.kt is back. If a screen offers the framework path again, this guard has to be " +
+                "rewritten around it, not deleted.",
+            setupScreen.none { it.exists() },
         )
-        val expertAt = screen.indexOf("if (expertMode)")
-        assertTrue(
-            "the framework switch must stay inside the expert block: outside it, every user of the native app " +
-                "can switch printing away from the direct path without knowing what it changes.",
-            expertAt in 0 until switchAt
+        val ui = sourceDir("src/main/java/com/mtolba/printerhubpro/ui")
+        val offenders = ui.walkTopDown().filter { it.isFile && it.extension == "kt" }
+            .filter { it.readText().let { t -> t.contains("setUseFramework(") || t.contains("useFrameworkPath") } }
+            .map { it.name }.toList()
+        assertEquals(
+            "no Compose screen may turn the framework print path on: it prints through PrintManager with none of " +
+                "the options the screen offers.",
+            emptyList<String>(),
+            offenders,
         )
-        assertTrue("the switch must call the controller's one setter", screen.contains("setUseFramework("))
-
         val activity = source("src/main/java/com/mtolba/printerhubpro/MainActivity.kt").readText()
-        assertFalse(
-            "MainActivity sets the framework path itself. The control is the expert switch in PrintSetupScreen, " +
-                "reached from AppScreen.PRINT_SETUP at MainActivity:1364; a second setter here is a path no " +
-                "user can see and no test of the screen would cover.",
-            activity.contains("setUseFramework(")
-        )
+        assertFalse("MainActivity sets the framework path itself.", activity.contains("setUseFramework("))
     }
+
 }

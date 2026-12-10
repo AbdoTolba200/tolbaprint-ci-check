@@ -9,7 +9,6 @@ import 'package:http/http.dart' as http;
 import '../models/app_models.dart';
 import '../models/arrival_hold.dart';
 import '../models/job_group_status.dart';
-import '../navigation/app_destinations.dart';
 import '../models/brain_models.dart';
 import '../models/fault_next_fix_vm.dart';
 import '../models/catalog_match_type.dart';
@@ -22,6 +21,7 @@ import '../models/network_trust.dart';
 import '../models/printer_location.dart';
 import '../models/reader_layout.dart';
 import '../models/last_document.dart';
+import '../models/launch_request.dart';
 import '../models/margin_policy.dart';
 import '../models/numeral_style.dart';
 import '../models/model_match.dart';
@@ -67,7 +67,9 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   static const _eventUndoHoldFailed = 'undo_hold_failed';
   static const _eventNfcTag = 'nfc_tag';
   static const _eventSharedFile = 'shared_file';
-  static const _eventOpenSection = 'open_section';
+  // One launch, from any of the app's doors: the section the door named, whether it asked for the
+  // last document, and the printer the host saved for a tag or a link. See LaunchRequestVm.
+  static const _eventLaunchRequest = 'launch_request';
   static const _eventCatalogRefresh = 'catalog_refresh';
   // 52f: a link download's progress. This one arrives flat - type, token, bytes and total at the top
   // of the map - not wrapped in 'data' like the others, so it is read from raw and not from data.
@@ -92,9 +94,10 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   /// pending file itself (`takePendingSharedFile`).
   final ValueNotifier<int> sharedFileDoorbell = ValueNotifier<int>(0);
 
-  /// 50.51: the section a launch shortcut asked the shell to open. Null means no request - never a default screen.
-  /// The shell takes it (reads and clears it), so one shortcut opens one screen once.
-  final ValueNotifier<AppSection?> openSectionRequest = ValueNotifier<AppSection?>(null);
+  /// 50.51: the launch the host read - a shortcut, the tile, the widget, a tag or a link. Null means no request,
+  /// never a default screen. The shell takes it (reads and clears it), so one door opens one screen once.
+  final ValueNotifier<LaunchRequestVm?> launchRequest =
+      ValueNotifier<LaunchRequestVm?>(null);
 
   /// Doorbell for a catalog check (50.4/50.5 provenance): the event says only
   /// that a check landed or failed, so the card re-reads `getCatalogInfo`
@@ -515,12 +518,13 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
           if (data is Map) nfcTag.value = NfcTagVm.fromMap(data);
           _setEventsHealth(true);
           break;
-        case _eventOpenSection:
-          // 50.51: a shortcut asked for a section. A name the shell does not have opens nothing, rather than the
-          // wrong screen - AppSection.scanCenter is a document scan, and nothing here may fall back to a default.
-          final String? name = data is Map ? data['section']?.toString() : null;
-          final AppSection? requested = appSectionFromName(name);
-          if (requested != null) openSectionRequest.value = requested;
+        case _eventLaunchRequest:
+          // 50.51: a door asked for something. A section name the shell does not have opens nothing, rather than
+          // the wrong screen - AppSection.scanCenter is a document scan, and nothing here may fall back to a
+          // default. A request that asks for nothing at all is dropped rather than opening a screen.
+          final LaunchRequestVm request = LaunchRequestVm.fromMap(
+              data is Map ? data : const <dynamic, dynamic>{});
+          if (!request.asksForNothing) launchRequest.value = request;
           _setEventsHealth(true);
           break;
         case _eventSharedFile:

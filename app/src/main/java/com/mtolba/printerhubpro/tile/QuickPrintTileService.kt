@@ -7,7 +7,7 @@ import android.content.Intent
 import android.os.Build
 import android.service.quicksettings.TileService
 import androidx.annotation.RequiresApi
-import com.mtolba.printerhubpro.MainActivity
+import com.mtolba.printerhubpro.FlutterFrontendActivity
 import com.mtolba.printerhubpro.R
 import com.mtolba.printerhubpro.data.AppDatabase
 import com.mtolba.printerhubpro.widget.QuickPrintWidgetProvider
@@ -100,7 +100,7 @@ class QuickPrintTileService : TileService() {
     @Suppress("DEPRECATION")
     override fun onClick() {
         super.onClick()
-        val intent = Intent(this, MainActivity::class.java).apply {
+        val intent = Intent(this, FlutterFrontendActivity::class.java).apply {
             action = QuickPrintWidgetProvider.ACTION_QUICK_PRINT
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }

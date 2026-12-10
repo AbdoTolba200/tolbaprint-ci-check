@@ -7,13 +7,13 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
-import com.mtolba.printerhubpro.MainActivity
+import com.mtolba.printerhubpro.FlutterFrontendActivity
 import com.mtolba.printerhubpro.R
 
 class QuickPrintWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         appWidgetIds.forEach { appWidgetId ->
-            val intent = Intent(context, MainActivity::class.java).apply {
+            val intent = Intent(context, FlutterFrontendActivity::class.java).apply {
                 action = ACTION_QUICK_PRINT
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             }

@@ -15,8 +15,14 @@ object OpenSection {
     /** The document scan centre. This is the one the scan shortcut uses. */
     const val SCAN_CENTER = "scanCenter"
 
+    /**
+     * The print flow's first step. Every print door opens here: the Quick Settings tile, the home-screen widget, the
+     * Quick Print launcher shortcut, print-the-last-document, and a tolbaprint://printer link or NFC tag.
+     */
+    const val PRINT_SOURCE = "printSource"
+
     /** Every section a shortcut may ask for. Deliberately small: a shortcut exists for a journey, not a tour. */
-    val KNOWN: Set<String> = setOf(SCAN_CENTER, "dashboard", "discoveryResults", "savedPrinters")
+    val KNOWN: Set<String> = setOf(SCAN_CENTER, PRINT_SOURCE, "dashboard", "discoveryResults", "savedPrinters")
 
     /** The requested section, or null when nothing usable was asked for. Null is "no request", not a default. */
     fun normalize(raw: String?): String? = raw?.trim()?.takeIf { it.isNotEmpty() && it in KNOWN }
