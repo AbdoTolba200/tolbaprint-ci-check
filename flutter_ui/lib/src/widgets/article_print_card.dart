@@ -6,6 +6,7 @@ import '../article/article_extractor.dart';
 import '../models/reader_layout.dart';
 import '../article/article_fetcher.dart';
 import 'link_print_strings.dart' show linkLocalProblem;
+import 'field_label.dart';
 
 typedef ArticleFetch = Future<ArticleFetchResult> Function(String url);
 
@@ -284,7 +285,7 @@ class _ArticlePrintCardState extends State<ArticlePrintCard> {
                   }
                 },
                 decoration: InputDecoration(
-                  labelText: l.articleCardLabel,
+                  label: fieldLabel(l.articleCardLabel),
                   border: const OutlineInputBorder(),
                 ),
               ),

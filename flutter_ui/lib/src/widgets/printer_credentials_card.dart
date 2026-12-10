@@ -7,6 +7,7 @@ import '../models/app_models.dart';
 import 'banner.dart';
 import 'credentials_strings.dart';
 import 'section_card.dart';
+import 'field_label.dart';
 
 /// Phase 2c: lets the user save the login a password-protected printer asks
 /// for. The native layer encrypts it (Android Keystore) and the engine sends
@@ -253,7 +254,7 @@ class _PrinterCredentialsCardState extends State<PrinterCredentialsCard> {
             autocorrect: false,
             textInputAction: TextInputAction.next,
             decoration: InputDecoration(
-              labelText: _ar ? 'اسم المستخدم' : 'Username',
+              label: fieldLabel(_ar ? 'اسم المستخدم' : 'Username'),
               prefixIcon: const Icon(Icons.person_rounded),
             ),
           ),
@@ -270,9 +271,9 @@ class _PrinterCredentialsCardState extends State<PrinterCredentialsCard> {
             enableIMEPersonalizedLearning: false,
             autofillHints: const <String>[],
             decoration: InputDecoration(
-              labelText: saved
+              label: fieldLabel(saved
                   ? (_ar ? 'كلمة مرور جديدة (اتركها فاضية للإبقاء على المحفوظة)' : 'New password (leave empty to keep the saved one)')
-                  : (_ar ? 'كلمة المرور' : 'Password'),
+                  : (_ar ? 'كلمة المرور' : 'Password')),
               prefixIcon: const Icon(Icons.lock_rounded),
               suffixIcon: IconButton(
                 tooltip: _ar ? 'إظهار/إخفاء' : 'Show/hide',
@@ -349,7 +350,7 @@ class _PrinterCredentialsCardState extends State<PrinterCredentialsCard> {
             autocorrect: false,
             textInputAction: TextInputAction.next,
             decoration: InputDecoration(
-              labelText: _ar ? 'رقم الحساب' : 'Account id',
+              label: fieldLabel(_ar ? 'رقم الحساب' : 'Account id'),
               prefixIcon: const Icon(Icons.numbers_rounded),
             ),
           ),
@@ -361,7 +362,7 @@ class _PrinterCredentialsCardState extends State<PrinterCredentialsCard> {
             autocorrect: false,
             textInputAction: TextInputAction.done,
             decoration: InputDecoration(
-              labelText: _ar ? 'مستخدم المحاسبة' : 'Accounting user id',
+              label: fieldLabel(_ar ? 'مستخدم المحاسبة' : 'Accounting user id'),
               prefixIcon: const Icon(Icons.badge_rounded),
             ),
           ),

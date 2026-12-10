@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../models/reader_layout.dart';
 import '../theme/app_theme.dart';
+import 'field_label.dart';
 
 /// 52.19c: the article page control.
 ///
@@ -137,7 +138,7 @@ class _ReaderLayoutFieldsState extends State<ReaderLayoutFields> {
           keyboardType: TextInputType.number,
           inputFormatters: <TextInputFormatter>[FilteringTextInputFormatter.digitsOnly],
           onChanged: (_) => _read(),
-          decoration: InputDecoration(labelText: label),
+          decoration: InputDecoration(label: fieldLabel(label)),
         ),
       );
 

@@ -43,6 +43,7 @@ import '../widgets/undo_hold_strings.dart';
 import '../widgets/print_refusal.dart';
 import 'print_flow_shared.dart';
 import 'print_readiness.dart';
+import '../widgets/field_label.dart';
 
 /// The confirm screen's own sheet estimate for one document: copies × the pages
 /// actually going to print, two pages a sheet when the job is two-sided. Null
@@ -982,7 +983,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
           autofocus: true,
           onChanged: (value) => typed = value,
           decoration: InputDecoration(
-            labelText: l10n.setupCustomRange,
+            label: fieldLabel(l10n.setupCustomRange),
             hintText: l10n.setupRangeHint,
           ),
         ),

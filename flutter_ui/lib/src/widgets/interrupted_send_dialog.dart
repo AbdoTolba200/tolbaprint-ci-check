@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../models/interrupted_send.dart';
 import 'bidi_text.dart';
 import 'interrupted_send_strings.dart';
+import 'field_label.dart';
 
 /// What the user picked. [page] is set only for [InterruptedChoiceKind.continueFromPage];
 /// [pages] (the raw typed selection, e.g. "3-7, 9") only for
@@ -253,7 +254,7 @@ class _InterruptedSendDialogState extends State<_InterruptedSendDialog> {
                   inputFormatters: [_digitsFormatter],
                   onChanged: (_) => setState(() {}),
                   decoration: InputDecoration(
-                    labelText: t('pageLabel'),
+                    label: fieldLabel(t('pageLabel')),
                     helperText: t('pageHint'),
                     helperMaxLines: 3,
                     errorText: typed && page == null ? t('invalidPage') : null,
@@ -268,7 +269,7 @@ class _InterruptedSendDialogState extends State<_InterruptedSendDialog> {
                   inputFormatters: [_selectionFormatter],
                   onChanged: (_) => setState(() {}),
                   decoration: InputDecoration(
-                    labelText: t('pagesLabel'),
+                    label: fieldLabel(t('pagesLabel')),
                     helperText: knownTotal ? '${t('pagesHint')}\n${t('pagesTotal')}${widget.totalPages}' : t('pagesHint'),
                     helperMaxLines: 4,
                     errorText: pagesTyped.isNotEmpty && !pagesOk ? t('pagesInvalid') : null,

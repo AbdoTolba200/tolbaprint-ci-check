@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
+import 'field_label.dart';
 
 /// Row 20.2: the network scan settings. The fields show what the host reported and an empty
 /// field with "not reported" when it did not. Apply sends only what changed and then says what the
@@ -133,7 +134,7 @@ class _ScanSettingsCardState extends State<ScanSettingsCard> {
     final scheme = Theme.of(context).colorScheme;
     InputDecoration deco(String label, bool reported) => InputDecoration(
           isDense: true,
-          labelText: label,
+          label: fieldLabel(label),
           // A value the host did not report is shown as exactly that, never as a default.
           hintText: reported ? null : _s('notReported'),
         );

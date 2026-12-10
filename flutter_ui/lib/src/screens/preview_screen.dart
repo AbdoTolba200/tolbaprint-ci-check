@@ -16,6 +16,7 @@ import '../widgets/premium_widgets.dart';
 import '../widgets/skeleton.dart';
 import 'print_flow_shared.dart';
 import '../widgets/bidi_text.dart';
+import '../widgets/field_label.dart';
 
 /// Step 2 of the print journey: preview the document.
 ///
@@ -604,7 +605,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
                         TextField(
                           controller: _rangeController,
                           decoration: InputDecoration(
-                            labelText: l10n.previewRangeLabel,
+                            label: fieldLabel(l10n.previewRangeLabel),
                             hintText: l10n.previewRangeHint,
                             suffixIcon: IconButton(tooltip: a11yLabel(context, 'apply'), 
                               icon: const Icon(Icons.check_circle_rounded, color: TolbaColors.primary),

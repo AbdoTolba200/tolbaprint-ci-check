@@ -32,6 +32,7 @@ import 'memory_screen.dart';
 import 'saved_suggestions_screen.dart';
 import '../widgets/status_badge.dart';
 import '../dialect/dialect_rebuild.dart';
+import '../widgets/field_label.dart';
 
 /// Settings (S5) — fully localized (ar/en), every control wired to the REAL
 /// bridge surface:
@@ -1034,7 +1035,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
                 }),
                 decoration: InputDecoration(
                   isDense: true,
-                  labelText: sc(lang, 'snmpCommunityLabel'),
+                  label: fieldLabel(sc(lang, 'snmpCommunityLabel')),
                   helperText: sc(lang, 'snmpCommunityHint'),
                   suffixIcon: IconButton(tooltip: a11yLabel(context, 'apply'), 
                     icon: const Icon(Icons.check_rounded, size: 20),
@@ -1165,7 +1166,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
           child: TextFormField(
             initialValue: value == 0 ? '' : value.toString(),
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: InputDecoration(labelText: label, isDense: true),
+            decoration: InputDecoration(label: fieldLabel(label), isDense: true),
             onFieldSubmitted: (raw) {
               final parsed = double.tryParse(raw.trim());
               if (parsed == null || parsed < 0) return;
@@ -1203,7 +1204,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
         const SizedBox(height: 6),
         TextFormField(
           initialValue: settings.costCurrency,
-          decoration: InputDecoration(labelText: t('costCurrency'), isDense: true),
+          decoration: InputDecoration(label: fieldLabel(t('costCurrency')), isDense: true),
           onFieldSubmitted: (value) => _saveSetting('costCurrency', {'costCurrency': value.trim()}),
         ),
         const SizedBox(height: 10),
@@ -1224,7 +1225,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
             child: TextFormField(
               key: const Key('settings.costTypeName'),
               controller: _costTypeName,
-              decoration: InputDecoration(labelText: t('costTypeName'), isDense: true),
+              decoration: InputDecoration(label: fieldLabel(t('costTypeName')), isDense: true),
             ),
           ),
           const SizedBox(width: 8),
@@ -1234,7 +1235,7 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
               key: const Key('settings.costTypePrice'),
               controller: _costTypePrice,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(labelText: t('costPerTypePrice'), isDense: true),
+              decoration: InputDecoration(label: fieldLabel(t('costPerTypePrice')), isDense: true),
             ),
           ),
           const SizedBox(width: 4),
@@ -2289,7 +2290,7 @@ class CostTypeRow extends StatelessWidget {
       child: TextFormField(
         initialValue: price == 0 ? '' : price.toString(),
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        decoration: InputDecoration(labelText: priceLabel, isDense: true),
+        decoration: InputDecoration(label: fieldLabel(priceLabel), isDense: true),
         onFieldSubmitted: (raw) {
           final parsed = double.tryParse(raw.trim());
           if (parsed == null || parsed < 0) return;

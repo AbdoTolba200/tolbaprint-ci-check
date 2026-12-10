@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../bridge/tolba_bridge.dart';
 import '../models/refusal_vocabulary.dart';
+import '../widgets/field_label.dart';
 
 /// Spec 7: the user's own presets, saved per printer. The host stores them;
 /// this bar lists, applies, saves (from the current settings) and deletes them.
@@ -229,7 +230,7 @@ class _PresetNameDialogState extends State<_PresetNameDialog> {
           maxLength: 40,
           textInputAction: TextInputAction.done,
           onSubmitted: (_) => _submit(),
-          decoration: InputDecoration(labelText: widget.ar ? 'اسم الإعداد' : 'Preset name'),
+          decoration: InputDecoration(label: fieldLabel(widget.ar ? 'اسم الإعداد' : 'Preset name')),
         ),
         actions: [
           TextButton(

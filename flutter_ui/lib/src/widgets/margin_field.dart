@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../bridge/tolba_bridge.dart';
 import '../models/margin_policy.dart';
+import 'field_label.dart';
 
 /// Spec 34.26: the margin control.
 ///
@@ -156,7 +157,7 @@ class _MarginFieldState extends State<MarginField> {
           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
           onChanged: _onText,
           decoration: InputDecoration(
-            labelText: mfText(widget.lang, 'marginLabel'),
+            label: fieldLabel(mfText(widget.lang, 'marginLabel')),
             helperText: mfText(widget.lang, 'marginHint'),
             suffixText: mfText(widget.lang, 'marginMmSuffix'),
           ),

@@ -32,6 +32,7 @@ import '../widgets/bidi_text.dart';
 import '../widgets/margin_field.dart';
 import '../widgets/colour_notice_banner.dart';
 import '../widgets/doc_facts_line.dart';
+import '../widgets/field_label.dart';
 
 /// Step 3 of the print journey: configure the job.
 ///
@@ -674,7 +675,7 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                 : null,
             hint: Text(pfs(l10n.localeName, 'setupPrinterDefault')),
             decoration: InputDecoration(
-              labelText: pfs(l10n.localeName, 'setupScalingLegacy'),
+              label: fieldLabel(pfs(l10n.localeName, 'setupScalingLegacy')),
             ),
             items: [
               for (final mode in setup.scalingModes)
@@ -701,7 +702,10 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
     );
   }
 
-  /// The finishing control (34.11). Two answers from the printer, two readings:
+  /// The finishing control (34.11), in the basic settings card beside the other capability
+  /// controls. It is not behind the advanced mode: see the note where it is called.
+  ///
+  /// Two answers from the printer, two readings:
   /// - it reported finishings: a picker of exactly those, plus "بدون" first so a choice can be taken
   ///   back. No finishing is hard-coded: whatever the host lists is offered.
   /// - it reported none: no picker, a read-only line saying so, and nothing is sent. A hidden control
@@ -736,7 +740,7 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
             key: ValueKey('setup-option-finishing-$_setupSignature-$_presetEpoch'),
             isExpanded: true,
             initialValue: _finishing,
-            decoration: InputDecoration(labelText: label),
+            decoration: InputDecoration(label: fieldLabel(label)),
             items: [
               DropdownMenuItem(
                 value: '',
@@ -845,8 +849,7 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
             // isExpanded: the field takes the row width, so a long option label wraps/clips inside it.
             isExpanded: true,
             decoration: InputDecoration(
-              labelText: label,
-              labelStyle: const TextStyle(fontWeight: FontWeight.bold),
+              label: fieldLabel(label, style: const TextStyle(fontWeight: FontWeight.bold)),
             ),
             items: [
               // 7.6: the host's value is its own entry when the list omits it,
@@ -1379,12 +1382,20 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                                   widget.bridge.updatePrintDraftValue('quality', v);
                                 },
                               ),
+                              // 34.11, and the reason it sits here rather than in the advanced card: the
+                              // app's own description of that mode (settingsModeAdvancedNote) says advanced
+                              // ADDS protocol, media type, scaling and the technical details. Finishing is
+                              // not in that list, so a finishing the printer reported was hidden behind a
+                              // mode whose own words do not cover it - a side effect of where the field was
+                              // first written, not a decision the app explains. A capability the printer
+                              // reported belongs on the screen.
+                              _finishingField(l10n, setup),
                               if (pageRangeEnabled) ...[
                                 const SizedBox(height: 8),
                                 TextField(
                                   controller: _pageRangeController,
                                   decoration: InputDecoration(
-                                    labelText: l10n.setupCustomRange,
+                                    label: fieldLabel(l10n.setupCustomRange),
                                     hintText: l10n.setupRangeHint,
                                     prefixIcon: const Icon(Icons.pages_rounded),
                                     suffixIcon: IconButton(tooltip: a11yLabel(context, 'apply'), 
@@ -1448,7 +1459,6 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                                   // nothing is invented; each state of the printer's answer reads differently
                                   // (see _scalingField).
                                   _scalingField(l10n, setup, support['scaling']),
-                                  _finishingField(l10n, setup),
                             // Row 19.14: what the printer itself reported as professional options (Advanced only).
                                   if ((widget.bridge.selectedPrinterId ?? '').isNotEmpty)
                                     ProfessionalOptionsBlock(

@@ -43,6 +43,7 @@ import 'print_source_screen.dart';
 import 'test_page_screen.dart';
 import '../widgets/empty_hints.dart';
 import '../widgets/bidi_text.dart';
+import '../widgets/field_label.dart';
 
 /// SCREEN 06/07 — Printer Details. The flagship console: identity hero with
 /// real actions (refresh / print / test page / favorite / default), then five
@@ -1591,7 +1592,7 @@ class _RenamePrinterDialogState extends State<_RenamePrinterDialog> {
           maxLength: 60,
           textInputAction: TextInputAction.done,
           onSubmitted: (_) => _submit(),
-          decoration: InputDecoration(labelText: widget.ar ? 'الاسم' : 'Name'),
+          decoration: InputDecoration(label: fieldLabel(widget.ar ? 'الاسم' : 'Name')),
         ),
         actions: [
           TextButton(

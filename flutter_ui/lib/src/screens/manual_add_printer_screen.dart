@@ -17,6 +17,7 @@ import '../widgets/printer_card.dart';
 import '../widgets/section_card.dart';
 import '../widgets/section_header.dart';
 import 's1_strings.dart';
+import '../widgets/field_label.dart';
 
 /// Manual add — the complete flow, no longer a dead end:
 /// form (name, host, port, protocol, notes) with validation → real
@@ -420,7 +421,7 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
                     validator: _validateName,
                     autovalidateMode: AutovalidateMode.onUserInteraction,
                     textInputAction: TextInputAction.next,
-                    decoration: InputDecoration(labelText: l10n.friendlyNameLabel),
+                    decoration: InputDecoration(label: fieldLabel(l10n.friendlyNameLabel)),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -444,7 +445,7 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
                     autovalidateMode: AutovalidateMode.onUserInteraction,
                     keyboardType: TextInputType.url,
                     textInputAction: TextInputAction.next,
-                    decoration: InputDecoration(labelText: l10n.hostLabel),
+                    decoration: InputDecoration(label: fieldLabel(l10n.hostLabel)),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -468,7 +469,7 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
                     autovalidateMode: AutovalidateMode.onUserInteraction,
                     textInputAction: TextInputAction.next,
                     decoration: InputDecoration(
-                      labelText: l10n.protocolLabel,
+                      label: fieldLabel(l10n.protocolLabel),
                       helperText: l10n.protocolHelper,
                     ),
                   ),
@@ -495,7 +496,7 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
                     keyboardType: const TextInputType.numberWithOptions(decimal: false),
                     textInputAction: TextInputAction.next,
                     decoration: InputDecoration(
-                      labelText: l10n.portLabel,
+                      label: fieldLabel(l10n.portLabel),
                       helperText: l10n.portHelper,
                     ),
                   ),
@@ -520,7 +521,7 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
                     maxLines: 2,
                     textInputAction: TextInputAction.newline,
                     decoration: InputDecoration(
-                      labelText: PrintersClusterStrings.of(context, 'notesLabel'),
+                      label: fieldLabel(PrintersClusterStrings.of(context, 'notesLabel')),
                     ),
                   ),
                 ),
@@ -537,7 +538,7 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
                     controller: _roomController,
                     textInputAction: TextInputAction.next,
                     decoration: InputDecoration(
-                      labelText: PrintersClusterStrings.of(context, 'roomOrRoleLabel'),
+                      label: fieldLabel(PrintersClusterStrings.of(context, 'roomOrRoleLabel')),
                       helperText: PrintersClusterStrings.of(context, 'roomOrRoleHelper'),
                     ),
                   ),

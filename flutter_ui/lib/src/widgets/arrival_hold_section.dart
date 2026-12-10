@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/arrival_hold.dart';
+import 'field_label.dart';
 
 const Map<String, Map<String, String>> _hs = {
   'option': {'ar': 'انتظر حتى أصل', 'en': 'Wait until I arrive'},
@@ -173,8 +174,8 @@ class _HoldUntilSectionState extends State<HoldUntilSection> {
                   controller: _text,
                   onChanged: (_) => setState(() {}),
                   decoration: InputDecoration(
-                    labelText: holdText(
-                        l, _kind == HoldKind.network ? 'networkField' : 'placeField'),
+                    label: fieldLabel(holdText(
+                        l, _kind == HoldKind.network ? 'networkField' : 'placeField')),
                   ),
                 ),
               const SizedBox(height: 8),

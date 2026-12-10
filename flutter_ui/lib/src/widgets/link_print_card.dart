@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import 'link_cache.dart';
 import 'link_print_strings.dart';
+import 'field_label.dart';
 
 typedef LinkFetch = Future<Map<String, dynamic>> Function(String url);
 typedef LinkUseFile = Future<Map<String, dynamic>?> Function(String outputPath);
@@ -223,7 +224,7 @@ class _LinkPrintCardState extends State<LinkPrintCard> {
                 textInputAction: TextInputAction.go,
                 onSubmitted: (_) => _busy ? null : _go(),
                 decoration: InputDecoration(
-                  labelText: t('label'),
+                  label: fieldLabel(t('label')),
                   border: const OutlineInputBorder(),
                   suffixIcon: IconButton(
                     key: const ValueKey('link-paste'),

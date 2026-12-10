@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/app_models.dart';
 import 'held_jobs_strings.dart';
+import 'field_label.dart';
 
 /// Row 43.2: the printer's own held queue, with a release on each row.
 ///
@@ -100,7 +101,7 @@ class _HeldJobsSectionState extends State<HeldJobsSection> {
                 obscureText: true,
                 keyboardType: TextInputType.number,
                 decoration: InputDecoration(
-                  labelText: heldJobsText(widget.lang, 'pinLabel'),
+                  label: fieldLabel(heldJobsText(widget.lang, 'pinLabel')),
                   hintText: heldJobsText(widget.lang, 'pinHint'),
                   floatingLabelBehavior: FloatingLabelBehavior.always,
                 ),

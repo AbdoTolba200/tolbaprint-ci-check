@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
+import 'field_label.dart';
 
 /// The local web service port setting (the Compose "منفذ الخدمة" field). The field shows the stored
 /// port; an unreported port is shown as exactly that. A port outside 1025..65535 is refused with a
@@ -127,7 +128,7 @@ class _WebPortCardState extends State<WebPortCard> {
             inputFormatters: [FilteringTextInputFormatter.digitsOnly],
             decoration: InputDecoration(
               isDense: true,
-              labelText: _s('label'),
+              label: fieldLabel(_s('label')),
               hintText: reported ? null : _s('notReported'),
               helperText: _s('restartNote'),
               helperMaxLines: 2,

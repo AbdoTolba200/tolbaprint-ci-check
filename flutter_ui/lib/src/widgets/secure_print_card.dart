@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../models/engine_flags.dart';
 import 'secure_print_strings.dart';
+import 'field_label.dart';
 
 /// Secure-print PIN gate: the field is offered only when the engine says it is
 /// supported AND the chosen protocol is IPP.
@@ -66,7 +67,7 @@ class _SecurePrintCardState extends State<SecurePrintCard> {
               autofillHints: const <String>[],
               textInputAction: TextInputAction.done,
               decoration: InputDecoration(
-                labelText: securePrintText(lang, 'label'),
+                label: fieldLabel(securePrintText(lang, 'label')),
                 border: const OutlineInputBorder(),
                 suffixIcon: IconButton(
                   key: const ValueKey('secure-print-toggle'),
