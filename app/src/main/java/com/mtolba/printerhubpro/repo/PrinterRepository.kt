@@ -2612,12 +2612,33 @@ class PrinterRepository(
     }
 
     /**
-     * Saves the firmware version found in a capability query reply (RustNetBridge.queryCapabilities) for this printer:
-     * recordFirmwareVersion(printerId, firmwareVersionOf(replyJson)). A reply with no usable version stores nothing and
-     * erases nothing. Returns the value now stored. Written, not compiled, not run.
+     * Saves what a capability query reply (RustNetBridge.queryCapabilities) says about this printer: the firmware
+     * version it reported, and spec 6.3's per-source outcome written into the row's capabilitiesJson beside
+     * `sourceProtocols`, which is where CapabilityConfidence already reads. A reply with no usable version stores no
+     * version and erases none; a reply with no `sources` writes no capability JSON and erases none, so an older
+     * native reply changes nothing. Returns the firmware version now stored, or null when none was ever reported.
+     *
+     * Written, not compiled, not run.
      */
-    suspend fun applyCapabilityQueryReply(printerId: String, replyJson: String): String? =
-        recordFirmwareVersion(printerId, com.mtolba.printerhubpro.nativecore.RustNetBridge.firmwareVersionOf(replyJson))
+    suspend fun applyCapabilityQueryReply(printerId: String, replyJson: String): String? {
+        val printer = printerDao.getById(printerId) ?: return null
+        val mergedFirmware = com.mtolba.printerhubpro.model.FirmwareVersionRules.merge(
+            printer.firmwareVersion,
+            com.mtolba.printerhubpro.nativecore.RustNetBridge.firmwareVersionOf(replyJson)
+        )
+        val mergedJson = CapabilityReplyOutcome.merge(printer.capabilitiesJson, replyJson)
+        val writesFirmware = mergedFirmware != printer.firmwareVersion
+        val writesJson = mergedJson != null && mergedJson != printer.capabilitiesJson
+        if (writesFirmware || writesJson) {
+            printerDao.upsert(
+                printer.copy(
+                    firmwareVersion = mergedFirmware,
+                    capabilitiesJson = if (writesJson) mergedJson!! else printer.capabilitiesJson
+                )
+            )
+        }
+        return mergedFirmware
+    }
 
     /** The firmware version to give analyzeIdentity(raw, firmwareVersion): the stored one, or null when none was ever reported. */
     suspend fun savedFirmwareVersion(printerId: String): String? = printerDao.getById(printerId)?.firmwareVersion
@@ -2625,8 +2646,8 @@ class PrinterRepository(
     /**
      * One explicit, user-asked capability refresh of one printer. Builds the four strings the native query reads
      * (ip, hostname, model, vendor, from what the row already holds, blank when it holds nothing), runs the query
-     * off the main thread and stores the firmware version it reports through applyCapabilityQueryReply. Only the
-     * firmware version is stored here; nothing else in the reply is trusted into the row by this function.
+     * off the main thread and stores what it reports through applyCapabilityQueryReply: the firmware version, and
+     * spec 6.3's per-source outcome. The capabilities themselves are not trusted into the row by this function.
      *
      * Call it only from a user action. The native call takes no timeout, so it must not be put in any path with a
      * time bound (verifyDevice, the sweep). A reply of any other shape (ok false, a panic fallback, no capabilities,
@@ -2659,7 +2680,9 @@ class PrinterRepository(
         val parsed = runCatching { JSONObject(reply) }.getOrNull()
         val replyOk = parsed?.optBoolean("ok", false) == true
         val reportedVersion = if (replyOk) com.mtolba.printerhubpro.nativecore.RustNetBridge.firmwareVersionOf(reply) else null
-        val stored = if (reportedVersion.isNullOrBlank()) savedFirmwareVersion(printerId) else applyCapabilityQueryReply(printerId, reply)
+        // Always applied: the per-source outcome is worth keeping even when the reply carried no
+        // version, and a query whose sources failed is exactly the case worth recording.
+        val stored = applyCapabilityQueryReply(printerId, reply)
         return mapOf(
             "ok" to replyOk,
             "printerId" to printerId,

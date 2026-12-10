@@ -94,7 +94,13 @@ data class CapabilityInputs(
      * (`sourceProtocols`, written from the Rust provenance model: IPP, PPD, SNMP, ...). Empty on rows
      * written before that field existed, which is why the old two-word rule is still the fallback.
      */
-    val sourceProtocols: List<String> = emptyList()
+    val sourceProtocols: List<String> = emptyList(),
+    /**
+     * Spec 6.3: what each source produced on the last query, read out of the same stored capability JSON
+     * (`sources`). Empty on rows written before that key existed, or by a reply that consulted no source,
+     * which reads as "not recorded" rather than "no sources exist".
+     */
+    val sources: List<com.mtolba.printerhubpro.repo.CapabilitySourceStatus> = emptyList()
 ) {
     companion object {
         fun from(printer: PrinterDevice): CapabilityInputs = CapabilityInputs(
@@ -107,7 +113,8 @@ data class CapabilityInputs(
             supportedDuplexModes = printer.supportedDuplexModes,
             supportedResolutions = printer.supportedResolutions,
             supportedMediaTypes = printer.supportedMediaTypes,
-            sourceProtocols = sourceProtocolsOf(printer)
+            sourceProtocols = sourceProtocolsOf(printer),
+            sources = CapabilityConfidence.sourcesIn(printer.capabilitiesJson)
         )
 
         /**
@@ -128,6 +135,29 @@ data class CapabilityInputs(
 }
 
 object CapabilityConfidence {
+
+    /**
+     * Spec 6.3: the per-source report out of the stored capability JSON. A row with no JSON, no key or a
+     * malformed one answers empty, and every caller treats empty as "not recorded" rather than "none".
+     * A row with no source name is dropped, so nothing downstream has to guess which source it means.
+     */
+    internal fun sourcesIn(capabilitiesJson: String): List<com.mtolba.printerhubpro.repo.CapabilitySourceStatus> {
+        if (capabilitiesJson.isBlank()) return emptyList()
+        return runCatching {
+            val array = org.json.JSONObject(capabilitiesJson).optJSONArray("sources") ?: return emptyList()
+            (0 until array.length()).mapNotNull { i ->
+                val o = array.optJSONObject(i) ?: return@mapNotNull null
+                val source = o.optString("source", "").trim()
+                if (source.isEmpty()) return@mapNotNull null
+                com.mtolba.printerhubpro.repo.CapabilitySourceStatus(
+                    source = source,
+                    queried = o.optBoolean("queried", false),
+                    claims = o.optInt("claims", 0),
+                    note = o.optString("note", "")
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
 
     const val SOURCE_LIVE_QUERY = "استعلام مباشر"
     const val SOURCE_SAVED = "محفوظ"

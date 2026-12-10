@@ -2684,6 +2684,17 @@ fn capability_query_reply(printer: PrinterDevice) -> Value {
     // Query capabilities
     let engine = CapabilityEngine::new();
     let result = engine.query_printer_capabilities(&printer);
+    capability_reply_json(result)
+}
+
+/// The reply body, split from the query so a test can build one without a printer on the wire.
+///
+/// Spec 6.3: `sources` names every source the query consulted with what it produced. It is computed
+/// once here and carried by both reply shapes, because the shape that matters most is the one where
+/// nothing answered: it still reports a row per source with the reason, instead of an empty array
+/// that a reader would take to mean this engine has no sources.
+fn capability_reply_json(result: capabilities::CapabilityQueryResult) -> Value {
+    let sources = serde_json::to_value(&result.sources).unwrap_or_else(|_| Value::Array(Vec::new()));
 
     // Convert result to JSON
     let firmware_version = result.firmware_version.clone();
@@ -2751,7 +2762,8 @@ fn capability_query_reply(printer: PrinterDevice) -> Value {
             },
             "queryTimeMs": result.query_time_ms,
             "protocolsUsed": result.protocols_used,
-            "errors": result.errors
+            "errors": result.errors,
+            "sources": sources.clone()
         })
     } else {
         json!({
@@ -2763,6 +2775,7 @@ fn capability_query_reply(printer: PrinterDevice) -> Value {
             "error": "No capabilities discovered",
             "protocolsUsed": result.protocols_used,
             "errors": result.errors,
+            "sources": sources,
             "queryTimeMs": result.query_time_ms
         })
     };
@@ -3465,5 +3478,71 @@ mod sweep_gate_tests {
         assert_eq!(named["localAddress"], serde_json::json!("10.213.213.7"));
         assert_eq!(named["interfaceNamed"], serde_json::json!(true));
         assert_eq!(named["sweepNote"], serde_json::json!(""));
+    }
+}
+
+
+#[cfg(test)]
+mod capability_reply_sources_tests {
+    use super::*;
+    use crate::capabilities::CapabilitySourceStatus;
+
+    fn a_printer() -> PrinterDevice {
+        PrinterDevice {
+            id: "reply-sources".to_string(),
+            ip: "192.168.1.50".to_string(),
+            hostname: "printer".to_string(),
+            model: String::new(),
+            vendor: String::new(),
+            capabilities: None,
+            last_seen: chrono::Utc::now(),
+            discovery_method: "capability_query".to_string(),
+            confidence_score: 1.0,
+        }
+    }
+
+    fn status(source: &str, queried: bool, claims: usize, note: &str) -> CapabilitySourceStatus {
+        CapabilitySourceStatus {
+            source: source.to_string(),
+            queried,
+            claims,
+            note: note.to_string(),
+        }
+    }
+
+    /// Spec 6.3: the reply says what each source produced, and the silent printer is the case that
+    /// must not collapse to an empty array.
+    #[test]
+    fn a_capability_reply_carries_every_source_with_what_it_produced() {
+        let reply = capability_reply_json(capabilities::CapabilityQueryResult {
+            printer: a_printer(),
+            capabilities: None,
+            query_time_ms: 12,
+            confidence: 0.0,
+            protocols_used: vec![],
+            errors: vec!["IPP: connection refused".to_string()],
+            sources: vec![
+                status("IPP", true, 0, "connection refused"),
+                status("PPD", false, 0, "the printer advertised no PPD"),
+                status("PJL", true, 0, "no answer within the budget"),
+                status("HTTP", false, 0, "skipped: nothing else answered"),
+            ],
+            firmware_version: None,
+        });
+
+        assert_eq!(reply["ok"], false, "{reply}");
+        let rows = reply["sources"].as_array().expect("sources must be an array");
+        assert_eq!(rows.len(), 4, "{reply}");
+        assert_eq!(rows[0]["source"], "IPP");
+        assert_eq!(rows[0]["queried"], true);
+        assert_eq!(rows[0]["claims"], 0);
+        assert_eq!(rows[0]["note"], "connection refused");
+        assert_eq!(rows[1]["source"], "PPD");
+        assert_eq!(rows[1]["queried"], false);
+        assert_eq!(rows[1]["note"], "the printer advertised no PPD");
+        assert_eq!(rows[2]["source"], "PJL");
+        assert_eq!(rows[2]["note"], "no answer within the budget");
+        assert_eq!(rows[3]["source"], "HTTP");
+        assert_eq!(rows[3]["note"], "skipped: nothing else answered");
     }
 }

@@ -75,7 +75,8 @@ class CapabilityRepository(
                     queryTimeMs = json.optLong("queryTimeMs", 0),
                     confidence = 0f,
                     protocolsUsed = parseStringArray(json.optJSONArray("protocolsUsed")),
-                    errors = listOf(json.optString("error", "Unknown error"))
+                    errors = listOf(json.optString("error", "Unknown error")),
+                    sources = parseSources(json.optJSONArray("sources"))
                 )
             }
 
@@ -93,7 +94,8 @@ class CapabilityRepository(
                 queryTimeMs = json.optLong("queryTimeMs", 0),
                 confidence = json.optDouble("confidence", 0.0).toFloat(),
                 protocolsUsed = parseStringArray(json.optJSONArray("protocolsUsed")),
-                errors = parseStringArray(json.optJSONArray("errors"))
+                errors = parseStringArray(json.optJSONArray("errors")),
+                sources = parseSources(json.optJSONArray("sources"))
             )
 
         } catch (e: Exception) {
@@ -175,6 +177,25 @@ class CapabilityRepository(
         }
     }
 
+    /**
+     * Spec 6.3: what each source produced, as the reply reports it. A row with no source name is
+     * dropped rather than kept blank, so nothing downstream has to guess which source it means.
+     */
+    private fun parseSources(jsonArray: org.json.JSONArray?): List<CapabilitySourceStatus> {
+        if (jsonArray == null) return emptyList()
+        return (0 until jsonArray.length()).mapNotNull { i ->
+            val o = jsonArray.optJSONObject(i) ?: return@mapNotNull null
+            val source = o.optString("source", "").trim()
+            if (source.isEmpty()) return@mapNotNull null
+            CapabilitySourceStatus(
+                source = source,
+                queried = o.optBoolean("queried", false),
+                claims = o.optInt("claims", 0),
+                note = o.optString("note", "")
+            )
+        }
+    }
+
     private fun parseStringArray(jsonArray: org.json.JSONArray?): List<String> {
         if (jsonArray == null) return emptyList()
 
@@ -192,8 +213,54 @@ data class CapabilityQueryResult(
     val queryTimeMs: Long,
     val confidence: Float,
     val protocolsUsed: List<String>,
-    val errors: List<String>
+    val errors: List<String>,
+    /**
+     * Spec 6.3: one row per source the query consulted, with what it produced. Empty when the reply
+     * carried none (an older native build, or a reply that never got as far as consulting a source),
+     * which every caller reads as "not recorded" rather than "no sources exist".
+     */
+    val sources: List<CapabilitySourceStatus> = emptyList()
 )
+
+/**
+ * One row of spec 6.3's source report, as the native query reports it: which source, whether this
+ * pass queried it, how many attributes the evidence credits to it, and why it was not queried.
+ */
+data class CapabilitySourceStatus(
+    val source: String,
+    val queried: Boolean,
+    val claims: Int,
+    val note: String
+)
+
+/**
+ * Spec 6.3's per-source outcome, kept where the app already reads the capability record.
+ *
+ * The reply's `sources` and `errors` are top-level, while `sourceProtocols` - the key
+ * CapabilityConfidence reads out of the stored row - lives inside the stored capability object. So the
+ * outcome is written into that same object, beside it, in the same write: a new column would put the
+ * data somewhere the reader has to be taught to look.
+ */
+object CapabilityReplyOutcome {
+
+    /**
+     * Returns the capability JSON to store for [replyJson] on a row whose stored JSON is [existing],
+     * or null when the reply carries no `sources` and there is therefore nothing to record. A null
+     * return means "write nothing", never "write an empty report": a reply that never consulted a
+     * source must not erase what an earlier one recorded.
+     */
+    fun merge(existing: String, replyJson: String): String? {
+        val reply = runCatching { org.json.JSONObject(replyJson) }.getOrNull() ?: return null
+        val sources = reply.optJSONArray("sources") ?: return null
+        val errors = reply.optJSONArray("errors") ?: org.json.JSONArray()
+        val stored = runCatching {
+            if (existing.isBlank()) org.json.JSONObject() else org.json.JSONObject(existing)
+        }.getOrNull() ?: org.json.JSONObject()
+        stored.put("sources", sources)
+        stored.put("errors", errors)
+        return stored.toString()
+    }
+}
 
 data class PrinterCapabilities(
     val supportedMediaSizes: List<MediaSize>,
