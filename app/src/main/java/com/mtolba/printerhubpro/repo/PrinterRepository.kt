@@ -4,6 +4,7 @@ import com.mtolba.printerhubpro.printing.withStoredVerdictIfMissing
 import com.mtolba.printerhubpro.printing.JobSettingLimits
 import com.mtolba.printerhubpro.printing.JobSettingsRefused
 import com.mtolba.printerhubpro.printing.DocumentUnreadable
+import com.mtolba.printerhubpro.printing.isAppRefusal
 import com.mtolba.printerhubpro.printing.OfficeRefused
 import com.mtolba.printerhubpro.printing.PrintRefused
 import com.mtolba.printerhubpro.printing.IppLayoutCapabilities
@@ -7183,7 +7184,12 @@ class PrinterRepository(
                         key,
                         if (outcome.isSuccess) QueuedJobState.DONE else QueuedJobState.FAILED
                     )
-                    if (outcome.exceptionOrNull() is PrintRefused) printJobQueue.purgeFinished()
+                    // 11.9: an unreadable document leaves the queue the same way a refusal does. The entry
+                    // was closed FAILED above, and FAILED is a claim that a printer failed a job - one this
+                    // app never sent, because it could not read the document. purgeFinished() drops it, the
+                    // same as for a refusal, and for the same reason: it is safe here only because
+                    // PrintTurnScheduler.release purges every finished entry at the end of the lane turn.
+                    if (outcome.exceptionOrNull().isAppRefusal()) printJobQueue.purgeFinished()
                     if (outcome.isSuccess && sendStartedAtMs != null) {
                         com.mtolba.printerhubpro.printing.QueueRuntime.recordSendFinished(
                             printerId, System.currentTimeMillis() - sendStartedAtMs
@@ -7202,7 +7208,12 @@ class PrinterRepository(
                         // weights that a printer failed a job it was never asked to do - the history row's
                         // false claim, one surface over and worse, because this one changes what the app
                         // believes about the printer.
-                        if (outcome.exceptionOrNull() is PrintRefused) return@runCatching
+                        // 11.9: a document the app could not read is the same claim about the same printer -
+                        // nothing was sent, so the printer answered nothing - and it was getting past a
+                        // PrintRefused-only test and into the weights. isAppRefusal() is the pair of types
+                        // that mean "the app stopped this job itself", and it is the condition this line
+                        // always meant.
+                        if (outcome.exceptionOrNull().isAppRefusal()) return@runCatching
                         val atMs = System.currentTimeMillis()
                         printUsageStore.record(
                             com.mtolba.printerhubpro.printing.PrintUsageLearning.Outcome(

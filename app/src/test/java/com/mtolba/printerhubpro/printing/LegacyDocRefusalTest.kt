@@ -48,9 +48,12 @@ class LegacyDocRefusalTest {
 
     @Test
     fun `a latin legacy doc is refused instead of printing its binary runs`() {
+        // 8.56: the reader names the format it was handed, so a caller that knows the file's name passes
+        // it. Without it the refusal says "a Word document" - true, but not which one this was.
         val result = DocumentTextExtractor.extract(
             DocumentTypeRouter.Kind.WORD,
-            legacyDoc("Quarterly sales report\r\nItem\tTotal\r\nPaper\t42\r\n", Charsets.ISO_8859_1)
+            legacyDoc("Quarterly sales report\r\nItem\tTotal\r\nPaper\t42\r\n", Charsets.ISO_8859_1),
+            "letter.doc"
         )
         assertFalse("a legacy .doc must not claim text it cannot read", result.ok)
         assertEquals("", result.text)
@@ -61,7 +64,8 @@ class LegacyDocRefusalTest {
     fun `an arabic legacy doc reads as nothing rather than mojibake`() {
         val result = DocumentTextExtractor.extract(
             DocumentTypeRouter.Kind.WORD,
-            legacyDoc("تقرير المبيعات الشهري لشهر نوفمبر", Charsets.UTF_16LE)
+            legacyDoc("تقرير المبيعات الشهري لشهر نوفمبر", Charsets.UTF_16LE),
+            "letter.doc"
         )
         assertFalse(result.ok)
         assertEquals("", result.text)
@@ -73,7 +77,7 @@ class LegacyDocRefusalTest {
         val route = OfficePrintPlan.route("letter.doc", PrinterProtocol.IPP, true, emptyList())
         assertTrue(route is OfficePrintPlan.Route.Refused)
         assertEquals("NO_EXTRACTOR_FOR_DOC", (route as OfficePrintPlan.Route.Refused).reason)
-        assertFalse(DocumentTextExtractor.extract(DocumentTypeRouter.Kind.WORD, bytes).ok)
+        assertFalse(DocumentTextExtractor.extract(DocumentTypeRouter.Kind.WORD, bytes, "letter.doc").ok)
         // The format is not refused: a printer that advertises application/msword still gets the bytes.
         assertTrue(
             OfficePrintPlan.route("letter.doc", PrinterProtocol.IPP, true, listOf("application/msword"))

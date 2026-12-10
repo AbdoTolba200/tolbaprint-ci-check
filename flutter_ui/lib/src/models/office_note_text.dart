@@ -106,9 +106,12 @@ class OfficeNoteText {
       'ar': 'المستند لا يحتوي على نص قابل للطباعة',
       'en': 'the document holds no printable text',
     },
+    // 8.56: not "legacy". This clause is reached by a .docm and a .dotx too, and calling a macro-enabled
+    // document or a template an old Word file names a format the app never read for it. The format the
+    // person chose travels as the ext parameter, so the clause says only what failed.
     'WORD_TEXT_UNREADABLE': {
-      'ar': 'مستند Word القديم لا يمكن قراءة نصه داخل التطبيق',
-      'en': 'a legacy Word file cannot be read as text inside the app',
+      'ar': 'تعذّرت قراءة نص مستند Word هذا داخل التطبيق',
+      'en': 'the text of this Word document could not be read inside the app',
     },
     'SHEET_NO_TEXT': {'ar': 'الجدول لا يحتوي على نص', 'en': 'the sheet holds no text'},
     'SLIDES_NO_TEXT': {'ar': 'العرض لا يحتوي على نص', 'en': 'the deck holds no text'},
@@ -124,6 +127,14 @@ class OfficeNoteText {
     'NO_PRINTABLE_TEXT': {
       'ar': 'لا يوجد نص قابل للطباعة في هذا الملف',
       'en': 'there is no printable text in this file',
+    },
+    'PDF_TEXT_UNAVAILABLE': {
+      'ar': 'التطبيق لا يقرأ نصًا من ملفات PDF',
+      'en': 'the app does not read text out of PDF files',
+    },
+    'IMAGE_TEXT_UNAVAILABLE': {
+      'ar': 'الصورة لا تحتوي على نص يمكن قراءته',
+      'en': 'a picture holds no text this app can read',
     },
   };
 

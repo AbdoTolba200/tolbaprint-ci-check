@@ -70,6 +70,12 @@ object ExtractFailureCodes {
     /** Bytes this app could read nothing printable out of. */
     const val NO_PRINTABLE_TEXT = "NO_PRINTABLE_TEXT"
 
+    /** A PDF: this app has no reader for a PDF's text and does not claim the file's bytes as its text. */
+    const val PDF_TEXT_UNAVAILABLE = "PDF_TEXT_UNAVAILABLE"
+
+    /** A picture - an image, HEIC or TIFF: there is no text in it for this app to read. */
+    const val IMAGE_TEXT_UNAVAILABLE = "IMAGE_TEXT_UNAVAILABLE"
+
     /**
      * Every code above. A test reads this set, so a new failure cannot be added without a code and a
      * sentence for it, and the screen cannot be handed a code this table never learned.
@@ -89,6 +95,8 @@ object ExtractFailureCodes {
         PAGE_NO_TEXT,
         SVG_NO_TEXT,
         ARCHIVE_EMPTY,
-        NO_PRINTABLE_TEXT
+        NO_PRINTABLE_TEXT,
+        PDF_TEXT_UNAVAILABLE,
+        IMAGE_TEXT_UNAVAILABLE
     )
 }

@@ -183,7 +183,9 @@ object OfficePrintPlan {
     private val FORMATS: Map<String, Fmt> = mapOf(
         "docx" to Fmt("application/vnd.openxmlformats-officedocument.wordprocessingml.document", DocumentTypeRouter.Kind.WORD, true, "مستند Word"),
         "doc" to Fmt("application/msword", DocumentTypeRouter.Kind.WORD, false, "مستند Word قديم (DOC)"),
-        "docm" to Fmt("application/vnd.ms-word.document.macroEnabled.12", DocumentTypeRouter.Kind.WORD, true, "مستند Word (DOCM)"),
+        // 8.56: "macro-enabled" is part of what the file is, and the reader names the same format in the
+        // same words, so a refusal that has to name it says what the person actually chose.
+        "docm" to Fmt("application/vnd.ms-word.document.macroEnabled.12", DocumentTypeRouter.Kind.WORD, true, "مستند Word مع ماكرو (DOCM)"),
         "dotx" to Fmt("application/vnd.openxmlformats-officedocument.wordprocessingml.template", DocumentTypeRouter.Kind.WORD, true, "قالب مستند Word (DOTX)"),
         "xlsx" to Fmt("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", DocumentTypeRouter.Kind.SHEET, true, "ملف جداول Excel (XLSX)"),
         "xlsm" to Fmt("application/vnd.ms-excel.sheet.macroEnabled.12", DocumentTypeRouter.Kind.SHEET, true, "ملف جداول Excel (XLSM)"),
@@ -287,7 +289,9 @@ object OfficePrintPlan {
             if (d.success) DocumentTextExtractor.TextResult(true, d.text, d.paragraphs) else
                 DocumentTextExtractor.TextResult(false, "", 0, d.reason, reasonCode = d.reasonCode)
         } else {
-            DocumentTextExtractor.extract(fmt.kind, bytes)
+            // 8.56: the name travels with the bytes, so a reader that has to name the format names the one
+            // the person actually chose - a .docm as a macro-enabled document, a .dotx as a template.
+            DocumentTextExtractor.extract(fmt.kind, bytes, name)
         }
         if (!result.ok || result.text.isBlank()) {
             // 8.53: the reason is a code, not a sentence. The extractor says which failure it was

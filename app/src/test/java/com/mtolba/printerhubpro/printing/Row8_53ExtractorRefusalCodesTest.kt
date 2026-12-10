@@ -116,8 +116,109 @@ class Row8_53ExtractorRefusalCodesTest {
             ExtractFailureCodes.PAGE_NO_TEXT,
             ExtractFailureCodes.SVG_NO_TEXT,
             ExtractFailureCodes.ARCHIVE_EMPTY,
-            ExtractFailureCodes.NO_PRINTABLE_TEXT
+            ExtractFailureCodes.NO_PRINTABLE_TEXT,
+            ExtractFailureCodes.PDF_TEXT_UNAVAILABLE,
+            ExtractFailureCodes.IMAGE_TEXT_UNAVAILABLE
         ).forEach { assertTrue("$it is not in ExtractFailureCodes.all", it in ExtractFailureCodes.all) }
+    }
+
+    @Test
+    fun row8_53AWorkbookWithNoSheetsRefusesAndPrintsNothing() {
+        // The defect this row was opened for: the zip opens, holds no xl/worksheets/ entry, and the reader
+        // used to scrape the archive's own entry names out of the bytes and return them as the document.
+        // A person printing that workbook got a page saying "xl/workbook.xml" and a run of PK markers.
+        val r = refusal("book.xlsx", zip(mapOf("xl/workbook.xml" to "<workbook/>")))
+        assertEquals("NO_TEXT_IN_XLSX", r.reason)
+        assertEquals("XLSX", r.noteParams["ext"])
+        assertEquals(ExtractFailureCodes.SHEET_NO_TEXT, r.noteParams["why"])
+        assertFalse("the entry names must not reach the page: ${r.message}", r.message.contains("xl/workbook.xml"))
+        assertFalse("nor the archive's own markers: ${r.message}", r.message.contains("PK"))
+    }
+
+    @Test
+    fun row8_53AContainerThatIsNotAZipRefusesInsteadOfScrapingItsBytes() {
+        // The other half of the same fallback: bytes that are not a zip at all used to be scraped for
+        // printable runs, so a corrupt or renamed .xlsx printed whatever Latin text was inside the bytes.
+        val notAZip = "this is not a workbook, it is a sentence in a file named like one".toByteArray()
+        val r = refusal("book.xlsx", notAZip)
+        assertEquals(ExtractFailureCodes.SHEET_NO_TEXT, r.noteParams["why"])
+        assertFalse(
+            "the scraped bytes must not reach the page: ${r.message}",
+            r.message.contains("this is not a workbook")
+        )
+    }
+
+    @Test
+    fun row8_53TheSameRuleHoldsForDecksAndOpenDocuments() {
+        // The deck, OpenDocument and EPUB readers carried the same fallback, so the fix is checked on
+        // them too rather than on the one reader the defect was found in.
+        val deck = refusal("deck.pptx", zip(mapOf("ppt/presentation.xml" to "<p/>")))
+        assertEquals("NO_TEXT_IN_PPTX", deck.reason)
+        assertEquals(ExtractFailureCodes.SLIDES_NO_TEXT, deck.noteParams["why"])
+
+        val doc = refusal("doc.odt", zip(mapOf("mimetype" to "application/vnd.oasis.opendocument.text")))
+        assertEquals(ExtractFailureCodes.OPENDOCUMENT_NO_TEXT, doc.noteParams["why"])
+
+        // EPUB is not an Office extension this plan routes, so the reader is driven directly.
+        val book = DocumentTextExtractor.extract(
+            DocumentTypeRouter.Kind.EPUB,
+            zip(mapOf("META-INF/container.xml" to "<container/>"))
+        )
+        assertFalse("a book with no chapters must not print scraped bytes", book.ok)
+        assertEquals(ExtractFailureCodes.EPUB_NO_TEXT, book.reasonCode)
+    }
+
+    @Test
+    fun row8_53APdfRefusesInsteadOfPrintingItsOwnSyntax() {
+        // The same fallback on a class of ordinary files. A PDF's bytes are its syntax: objects, streams,
+        // and text operators like "BT /F1 12 Tf (the page says hello) Tj ET". Scraped as readable runs,
+        // that came out as the document, and the branch attached no note at all, so a person printing a
+        // PDF got "/Type /Catalog" on a page that looked successful.
+        val pdf = (
+            "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n" +
+                "4 0 obj\n<< /Length 44 >>\nstream\nBT /F1 12 Tf (the page says hello) Tj ET\nendstream\nendobj\n" +
+                "trailer\n<< /Root 1 0 R >>\nstartxref\n0\n%%EOF\n"
+            ).toByteArray()
+        val r = DocumentTextExtractor.extract(DocumentTypeRouter.Kind.PDF, pdf)
+        assertFalse("a PDF must not claim text by scraping its own bytes: ${r.text}", r.ok)
+        assertEquals(ExtractFailureCodes.PDF_TEXT_UNAVAILABLE, r.reasonCode)
+        assertTrue("nothing may print", r.text.isEmpty())
+        assertTrue("the refusal still says why, for a log", r.reason.isNotBlank())
+    }
+
+    @Test
+    fun row8_53APictureRefusesInsteadOfPrintingItsHeaderAndMetadata() {
+        // A JPEG with its JFIF header and a camera string, which is what a photo's readable runs are.
+        val jpeg = byteArrayOf(
+            0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 0x00, 0x10,
+            0x4A, 0x46, 0x49, 0x46, 0x00, 0x01
+        ) + "Canon EOS 90D 2024:07:14 18:22:01".toByteArray()
+        listOf(
+            DocumentTypeRouter.Kind.IMAGE,
+            DocumentTypeRouter.Kind.HEIC_IMAGE,
+            DocumentTypeRouter.Kind.TIFF_IMAGE
+        ).forEach { kind ->
+            val r = DocumentTextExtractor.extract(kind, jpeg)
+            assertFalse("$kind must not print its own bytes: ${r.text}", r.ok)
+            assertEquals(ExtractFailureCodes.IMAGE_TEXT_UNAVAILABLE, r.reasonCode)
+            assertTrue("nothing may print for $kind", r.text.isEmpty())
+            assertTrue("$kind still says why, for a log", r.reason.isNotBlank())
+        }
+    }
+
+    @Test
+    fun row8_53AnUnrecognisedFileStillPrintsItsReadableRunsAndSaysSo() {
+        // The deliberate difference, asserted so a later sweep cannot quietly make the two branches the
+        // same. An unknown file has no format to read, and the note tells the person that what prints is
+        // the readable parts of its bytes; a PDF or a picture HAS a format, and the format says there is
+        // no text to print, which is why those refuse instead of printing something plausible.
+        val r = DocumentTextExtractor.extract(
+            DocumentTypeRouter.Kind.UNKNOWN,
+            "some bytes that are not any known format".toByteArray()
+        )
+        assertTrue("an unknown file's readable runs are the documented behaviour: ${r.reason}", r.ok)
+        assertTrue("the note must say what printed", r.note.isNotBlank())
+        assertTrue("and the runs must be the bytes, not an invented sentence: ${r.text}", r.text.contains("some bytes"))
     }
 
     @Test

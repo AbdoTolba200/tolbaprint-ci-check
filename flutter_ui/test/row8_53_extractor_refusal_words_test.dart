@@ -47,6 +47,26 @@ void main() {
     expect(ar.contains('{'), isFalse, reason: 'no parameter may be left unfilled');
   });
 
+  test('row8_53_a_pdf_and_a_picture_are_worded_as_refusals_not_as_text', () {
+    // The two codes the reader gained when it stopped scraping a PDF's and a picture's own bytes. This is
+    // the sentence a person sees instead of "/Type /Catalog", so it is pinned here rather than only
+    // counted as present.
+    expect(
+      OfficeNoteText.forNote('en', 'OFFICE_NOTE_NO_TEXT', const {
+        'ext': 'PDF',
+        'why': 'PDF_TEXT_UNAVAILABLE',
+      }),
+      'No text could be extracted from the PDF file: the app does not read text out of PDF files, so nothing will print.',
+    );
+    expect(
+      OfficeNoteText.forNote('en', 'OFFICE_NOTE_NO_TEXT', const {
+        'ext': 'JPG',
+        'why': 'IMAGE_TEXT_UNAVAILABLE',
+      }),
+      'No text could be extracted from the JPG file: a picture holds no text this app can read, so nothing will print.',
+    );
+  });
+
   test('row8_53_a code this table does not know says the reader did not say why', () {
     final en = OfficeNoteText.forNote('en', 'OFFICE_NOTE_NO_TEXT', const {
       'ext': 'PDF',

@@ -295,10 +295,15 @@ object DocumentTextExtractor {
     private val NOTE_ARCHIVE =
         "الملف مضغوط: تُطبع قائمة أسماء الملفات داخله، لا محتواها."
 
-    fun extract(kind: DocumentTypeRouter.Kind, bytes: ByteArray): TextResult {
+    /**
+     * Row 8.56: [fileName] is what the file was called, and the Word reader needs it to name the format
+     * it was actually given. It is optional because every other reader answers from the bytes alone, and a
+     * caller that has no name gets the neutral wording rather than a format it guessed.
+     */
+    fun extract(kind: DocumentTypeRouter.Kind, bytes: ByteArray, fileName: String = ""): TextResult {
         if (bytes.isEmpty()) return TextResult(false, "", 0, "الملف فارغ.", reasonCode = ExtractFailureCodes.EMPTY_FILE)
         return when (kind) {
-            DocumentTypeRouter.Kind.WORD -> extractWord(bytes)
+            DocumentTypeRouter.Kind.WORD -> extractWord(bytes, fileName)
             DocumentTypeRouter.Kind.SHEET -> extractSheet(bytes)
             DocumentTypeRouter.Kind.SLIDES -> extractSlides(bytes)
             DocumentTypeRouter.Kind.OPEN_DOCUMENT -> extractOpenDocument(bytes)
@@ -311,10 +316,16 @@ object DocumentTextExtractor {
                 val decoded = TextDecoder.decode(bytes)
                 fromPlainText(decoded.text, blocks = 0, note = decoded.note)
             }
-            DocumentTypeRouter.Kind.PDF,
+            // Row 8.53, second half: a PDF and a picture hold no text this app reads, and the branch that
+            // ran here scraped the readable runs of their own bytes - a PDF's syntax and its text operators,
+            // a JPEG's or a TIFF's header and metadata strings - and returned them as the document, with no
+            // note at all. A person who printed a PDF got "/Type /Catalog" on a page that looked like a
+            // success, and a person who printed a photo got "JFIF". The workbook reader had the same defect
+            // on a broken file; this was the same defect on a class of ordinary ones, so both refuse.
+            DocumentTypeRouter.Kind.PDF -> pdfTextRefused()
             DocumentTypeRouter.Kind.IMAGE,
             DocumentTypeRouter.Kind.HEIC_IMAGE,
-            DocumentTypeRouter.Kind.TIFF_IMAGE -> fromPlainText(readableRuns(bytes), 0, "")
+            DocumentTypeRouter.Kind.TIFF_IMAGE -> imageTextRefused()
             DocumentTypeRouter.Kind.UNKNOWN -> fromPlainText(
                 readableRuns(bytes),
                 0,
@@ -323,11 +334,29 @@ object DocumentTextExtractor {
         }
     }
 
+    private fun pdfTextRefused() = TextResult(
+        false,
+        "",
+        0,
+        "لا يقرأ التطبيق نصًا من ملف PDF، فلن يُطبع شيء. أرسل الملف إلى طابعة تقبل PDF، أو حوّله إلى صورة.",
+        reasonCode = ExtractFailureCodes.PDF_TEXT_UNAVAILABLE
+    )
+
+    private fun imageTextRefused() = TextResult(
+        false,
+        "",
+        0,
+        "لا يوجد نص يمكن قراءته من صورة، فلن يُطبع شيء. أرسل الصورة إلى طابعة تقبل الصور.",
+        reasonCode = ExtractFailureCodes.IMAGE_TEXT_UNAVAILABLE
+    )
+
     // ---- Word ------------------------------------------------------------------------------
 
-    private fun extractWord(bytes: ByteArray): TextResult {
+    private fun extractWord(bytes: ByteArray, fileName: String): TextResult {
         val docx = DocxTextExtractor.extractText(bytes)
         if (docx.success) return TextResult(true, docx.text, docx.paragraphs, "", NOTE_TEXT_ONLY)
+        val ext = fileName.trim().lowercase(Locale.US).substringAfterLast('.', "")
+        val label = wordFormatLabel(ext)
         // A legacy .doc is an OLE compound file, not a zip, and its text is not a byte run: Word keeps it
         // in the WordDocument stream as UTF-16LE whenever the document is not plain Latin, so every other
         // byte is 0x00 and a byte-level reader sees nothing at all; on a Latin document the same reader
@@ -337,25 +366,63 @@ object DocumentTextExtractor {
         // instead of printing runs of binary and calling them text. A printer that advertises
         // application/msword still gets the original bytes: what is refused here is the app's own text
         // claim, not the format.
+        //
+        // Row 8.56: and it names the format of the file it was actually handed. This sentence was written
+        // for a .doc and said "مستند Word قديم (DOC)" whatever arrived, so a macro-enabled .docm or a .dotx
+        // template whose text could not be read was told it was an old DOC - a format the app never even
+        // tried to read for it, since route() refuses a .doc before extraction starts. The legacy wording
+        // now stays with the file it describes.
+        val sentence = if (ext == "doc") {
+            "مستند Word قديم (DOC): لا يمكن قراءة نصه داخل التطبيق — احفظه بصيغة DOCX أو أرسله PDF، أو استخدم طابعة تقبل ملفات DOC مباشرة."
+        } else {
+            "$label: تعذّرت قراءة نصه داخل التطبيق — الملف تالف أو محمي بكلمة مرور أو غير مكتمل. أعد حفظه بصيغة DOCX أو أرسله PDF."
+        }
         return TextResult(
             false,
             "",
             0,
-            "مستند Word قديم (DOC): لا يمكن قراءة نصه داخل التطبيق — احفظه بصيغة DOCX أو أرسله PDF، أو استخدم طابعة تقبل ملفات DOC مباشرة.",
+            sentence,
             reasonCode = ExtractFailureCodes.WORD_TEXT_UNREADABLE
         )
     }
 
+    /**
+     * The format names a Word file can arrive under, for a refusal that has to name the one it got.
+     *
+     * The same names OfficePrintPlan.FORMATS carries: a reader that answers "an old DOC" for a template is
+     * the defect this exists to stop, so the two tables have to agree, and the row's test reads both.
+     */
+    private fun wordFormatLabel(ext: String): String = when (ext) {
+        "docm" -> "مستند Word مع ماكرو (DOCM)"
+        "dotm" -> "قالب مستند Word مع ماكرو (DOTM)"
+        "dotx" -> "قالب مستند Word (DOTX)"
+        "docx" -> "مستند Word (DOCX)"
+        "doc" -> "مستند Word قديم (DOC)"
+        else -> "مستند Word"
+    }
+
     // ---- Excel -----------------------------------------------------------------------------
 
+    /**
+     * Row 8.53: a workbook with nothing to read, refused rather than scraped.
+     *
+     * A workbook is a zip. When it does not open as one, or it opens and holds no worksheet part, there
+     * is no cell text - and the fallback that used to run in both cases scraped the archive's own entry
+     * names out of the bytes and returned them as the document. A sheet-less workbook printed
+     * "xl/workbook.xml" and a run of PK markers as if that were the page: not a wrong sentence, the wrong
+     * thing entirely, and it would have gone out looking like a successful print.
+     *
+     * Structure is not content. The same rule is applied to the deck, OpenDocument and EPUB readers below,
+     * which carried the same fallback.
+     */
     private fun extractSheet(bytes: ByteArray): TextResult {
-        val entries = unzip(bytes) ?: return fromPlainText(readableRuns(bytes), 0, NOTE_SHEET)
+        val entries = unzip(bytes) ?: return sheetRefused("الملف ليس حزمة XLSX صالحة.")
         val shared = parseSharedStrings(xmlOf(entries, "xl/sharedStrings.xml"))
         val names = sheetNames(xmlOf(entries, "xl/workbook.xml"))
         val sheets = entries.keys
             .filter { it.startsWith("xl/worksheets/") && it.endsWith(".xml") }
             .sortedWith(compareBy({ it.length }, { it }))
-        if (sheets.isEmpty()) return fromPlainText(readableRuns(bytes), 0, NOTE_SHEET)
+        if (sheets.isEmpty()) return sheetRefused("لا يحتوي الملف على أي ورقة عمل.")
 
         val out = StringBuilder()
         var rows = 0
@@ -370,9 +437,13 @@ object DocumentTextExtractor {
                 rows++
             }
         }
-        if (out.isBlank()) return TextResult(false, "", 0, "لا يوجد نص داخل الجدول.", reasonCode = ExtractFailureCodes.SHEET_NO_TEXT)
+        if (out.isBlank()) return sheetRefused("لا يوجد نص داخل الجدول.")
         return TextResult(true, out.toString().trimEnd('\n'), rows, "", NOTE_SHEET)
     }
+
+    /** A workbook with no cell text to read: refused, with the code the screen words. */
+    private fun sheetRefused(why: String) =
+        TextResult(false, "", 0, why, reasonCode = ExtractFailureCodes.SHEET_NO_TEXT)
 
     private fun parseSharedStrings(xml: String?): List<String> {
         if (xml.isNullOrBlank()) return emptyList()
@@ -418,12 +489,13 @@ object DocumentTextExtractor {
 
     // ---- PowerPoint ------------------------------------------------------------------------
 
+    /** Row 8.53: a deck with no slide text, refused rather than scraped. See [extractSheet]. */
     private fun extractSlides(bytes: ByteArray): TextResult {
-        val entries = unzip(bytes) ?: return fromPlainText(readableRuns(bytes), 0, NOTE_SLIDES)
+        val entries = unzip(bytes) ?: return slidesRefused("الملف ليس حزمة PPTX صالحة.")
         val slides = entries.keys
             .filter { it.matches(Regex("ppt/slides/slide\\d+\\.xml")) }
             .sortedBy { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
-        if (slides.isEmpty()) return fromPlainText(readableRuns(bytes), 0, NOTE_SLIDES)
+        if (slides.isEmpty()) return slidesRefused("لا يحتوي الملف على أي شريحة.")
         val out = StringBuilder()
         var used = 0
         slides.forEach { path ->
@@ -433,32 +505,41 @@ object DocumentTextExtractor {
             out.append(body)
             used++
         }
-        if (out.isBlank()) return TextResult(false, "", 0, "لا يوجد نص داخل العرض.", reasonCode = ExtractFailureCodes.SLIDES_NO_TEXT)
+        if (out.isBlank()) return slidesRefused("لا يوجد نص داخل العرض.")
         return TextResult(true, out.toString(), used, "", NOTE_SLIDES)
     }
 
+    private fun slidesRefused(why: String) =
+        TextResult(false, "", 0, why, reasonCode = ExtractFailureCodes.SLIDES_NO_TEXT)
+
     // ---- OpenDocument ----------------------------------------------------------------------
 
+    /** Row 8.53: an OpenDocument with no content part, refused rather than scraped. See [extractSheet]. */
     private fun extractOpenDocument(bytes: ByteArray): TextResult {
-        val entries = unzip(bytes) ?: return fromPlainText(readableRuns(bytes), 0, NOTE_TEXT_ONLY)
-        val content = xmlOf(entries, "content.xml") ?: return fromPlainText(readableRuns(bytes), 0, NOTE_TEXT_ONLY)
+        val entries = unzip(bytes) ?: return openDocumentRefused("الملف ليس حزمة OpenDocument صالحة.")
+        val content = xmlOf(entries, "content.xml")
+            ?: return openDocumentRefused("لا يحتوي الملف على content.xml.")
         val paragraphs = Regex("<text:(?:p|h)\\b[^>]*>(.*?)</text:(?:p|h)>", RegexOption.DOT_MATCHES_ALL)
             .findAll(content)
             // OpenDocument puts the words straight inside the paragraph, not in a text run element.
             .map { match -> decodeEntities(match.groupValues[1].replace(Regex("<[^>]*>"), "")) }
             .toList()
-        if (paragraphs.isEmpty()) return TextResult(false, "", 0, "لا يوجد نص داخل المستند.", reasonCode = ExtractFailureCodes.OPENDOCUMENT_NO_TEXT)
+        if (paragraphs.isEmpty()) return openDocumentRefused("لا يوجد نص داخل المستند.")
         return TextResult(true, paragraphs.joinToString("\n"), paragraphs.size, "", NOTE_TEXT_ONLY)
     }
 
+    private fun openDocumentRefused(why: String) =
+        TextResult(false, "", 0, why, reasonCode = ExtractFailureCodes.OPENDOCUMENT_NO_TEXT)
+
     // ---- EPUB ------------------------------------------------------------------------------
 
+    /** Row 8.53: a book with no chapter text, refused rather than scraped. See [extractSheet]. */
     private fun extractEpub(bytes: ByteArray): TextResult {
-        val entries = unzip(bytes) ?: return fromPlainText(readableRuns(bytes), 0, NOTE_TEXT_ONLY)
+        val entries = unzip(bytes) ?: return epubRefused("الملف ليس حزمة EPUB صالحة.")
         val chapters = entries.keys
             .filter { it.endsWith(".xhtml", true) || it.endsWith(".html", true) || it.endsWith(".htm", true) }
             .sorted()
-        if (chapters.isEmpty()) return fromPlainText(readableRuns(bytes), 0, NOTE_TEXT_ONLY)
+        if (chapters.isEmpty()) return epubRefused("لا يحتوي الكتاب على أي فصل.")
         val parts = mutableListOf<String>()
         chapters.forEach { path ->
             val markup = xmlOf(entries, path)
@@ -467,9 +548,12 @@ object DocumentTextExtractor {
                 if (body.isNotEmpty()) parts.add(body)
             }
         }
-        if (parts.isEmpty()) return TextResult(false, "", 0, "لا يوجد نص داخل الكتاب.", reasonCode = ExtractFailureCodes.EPUB_NO_TEXT)
+        if (parts.isEmpty()) return epubRefused("لا يوجد نص داخل الكتاب.")
         return TextResult(true, parts.joinToString("\n\n"), parts.size, "", NOTE_TEXT_ONLY)
     }
+
+    private fun epubRefused(why: String) =
+        TextResult(false, "", 0, why, reasonCode = ExtractFailureCodes.EPUB_NO_TEXT)
 
     // ---- RTF -------------------------------------------------------------------------------
 
