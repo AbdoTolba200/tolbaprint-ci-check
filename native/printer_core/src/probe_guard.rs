@@ -2,24 +2,34 @@
 //! printing may be sent - IPP property reads, SNMP reads, HTTP read requests and certificate
 //! reads. Nothing may carry a document, a print command or a state change.
 //!
-//! One allow-list over the bytes a probe is about to write. The kinds and the refusal codes are
-//! the Kotlin `DiscoveryProbeGuard`'s (`app/src/main/java/com/mtolba/printerhubpro/network/
-//! DiscoveryProbeGuard.kt`), so a probe refused on one side of the bridge is refused under the
-//! same name on the other. Anything this list cannot recognise as a read is refused; it never
-//! guesses.
+//! One allow-list over the bytes a probe is about to write. Anything this list cannot recognise as
+//! a read is refused; it never guesses.
 //!
-//! A refusal means no bytes are written: every caller checks here before its write, and SNMP asks
-//! before the request can be built at all.
+//! The Kotlin guard (`app/src/main/java/com/mtolba/printerhubpro/network/DiscoveryProbeGuard.kt`)
+//! is the same rule for the probes the app builds, and it is not a mirror of this one: Kotlin builds
+//! HTTP, TLS and PJL probes, and never builds an IPP, SNMP or LPD probe, so those three kinds are
+//! this guard's alone. What the two sides share is pinned in `tools/fixtures/probe_allow_list.json`,
+//! which both sides' tests read: the cap, the kinds each side covers, and the PJL commands that are
+//! reads and the ones that are not. Payload tolerance is not shared and is not pinned there: Kotlin
+//! strips only the UEL wrapper and refuses a line it does not recognise, so a CRLF-wrapped or
+//! UEL-separated payload this guard accepts is refused by the app. That direction is safe - nothing
+//! the app allows is refused here for a wrapper reason - but it is a difference, and this comment
+//! says so instead of claiming the two lists are one.
+//!
+//! A refusal means no bytes are written: every caller of this guard checks here before its write,
+//! and SNMP asks before the request can be built at all.
 //!
 //! What this does not cover, said plainly:
 //!  - `SnmpRead` has no caller at a write site: the engine's SNMP reads are built in `snmp.rs`,
 //!    which asks this guard inside `build_snmp_request`, so a message that is not a read cannot be
 //!    constructed and the refusal happens before any socket exists. Its only production write site
-//!    is the send in `snmp_request`, which can only send a message this guard has passed.
+//!    is the send in `snmp_request`, which can only send a message this guard has passed. The check
+//!    sits in the builder rather than at that send because the send loops over resolved addresses,
+//!    and a check per attempt would run after a bind with part of the deadline already spent.
 //!  - `TlsCertRead` has no caller in this crate yet. The engine's TLS check is passive (it reads a
 //!    greeting and writes nothing). Its rule is here so the list is one list, and so the first
 //!    sender that uses it cannot skip it.
-//!  - SLP's UDP 427 service request is not one of the four kinds and does not pass through here.
+//!  - SLP's UDP 427 service request is not one of the kinds and does not pass through here.
 
 /// The probes the engine may send, spelled as the Kotlin enum spells them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -349,6 +359,80 @@ mod tests {
         out.extend_from_slice(b"\r\n");
         out.extend_from_slice(&UEL);
         out
+    }
+
+    #[test]
+    fn the_shared_vocabulary_is_the_fixture_and_not_a_comment() {
+        // 51.4: the app's guard and this one are two implementations, so what they share is pinned in
+        // a file both sides read rather than in a comment claiming agreement. What the fixture does
+        // not pin is payload tolerance, which the module comment states instead of papering over.
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../../tools/fixtures/probe_allow_list.json"))
+                .expect("the shared allow-list is JSON");
+
+        let mut engine: Vec<&str> = [
+            ProbeKind::IppGetPrinterAttributes,
+            ProbeKind::SnmpRead,
+            ProbeKind::HttpRead,
+            ProbeKind::TlsCertRead,
+            ProbeKind::PjlRead,
+            ProbeKind::LpdQueueState,
+        ]
+        .iter()
+        .map(|kind| kind.name())
+        .collect();
+        engine.sort_unstable();
+        let mut named: Vec<&str> = fixture["engineKinds"]
+            .as_array()
+            .expect("engineKinds is a list")
+            .iter()
+            .map(|value| value.as_str().expect("a kind name"))
+            .collect();
+        named.sort_unstable();
+        assert_eq!(
+            named, engine,
+            "the engine's kind list changed; the fixture has to change with it"
+        );
+
+        let app: Vec<&str> = fixture["appKinds"]
+            .as_array()
+            .expect("appKinds is a list")
+            .iter()
+            .map(|value| value.as_str().expect("a kind name"))
+            .collect();
+        for kind in &app {
+            assert!(
+                engine.contains(kind),
+                "{kind} is in the app's list and not in the engine's"
+            );
+        }
+
+        assert_eq!(
+            fixture["maxPayloadBytes"].as_u64().expect("a number") as usize,
+            MAX_PAYLOAD_BYTES,
+            "the two guards have to cap a probe at the same size"
+        );
+
+        for command in fixture["pjlReadCommands"]
+            .as_array()
+            .expect("pjlReadCommands is a list")
+        {
+            let command = command.as_str().expect("a command");
+            assert_eq!(
+                check(ProbeKind::PjlRead, &pjl(command)),
+                Ok(()),
+                "{command} is a read on both sides"
+            );
+        }
+        for command in fixture["pjlPrintCommands"]
+            .as_array()
+            .expect("pjlPrintCommands is a list")
+        {
+            let command = command.as_str().expect("a command");
+            let refusal = check(ProbeKind::PjlRead, &pjl(command))
+                .expect_err("a command in this list must never be sent");
+            assert_eq!(refusal.code, "PJL_COMMAND_NOT_READ", "{command}");
+        }
     }
 
     #[test]
