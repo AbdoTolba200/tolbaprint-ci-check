@@ -423,20 +423,43 @@ jobs:
             tail -80 artifacts/logcat-stream.txt > artifacts/logcat-stream-tail.txt 2>/dev/null || true
             exit $drive_rc
 
+      # egress-proof-fix.fragment.yml - replaces the "Record what the app's photo resolver said" step
+      # placed from egress-proof.fragment.yml. Real YAML: parses as a list of workflow steps.
+      #
+      # Why it is being replaced, from run 104: that step hung. Both sim jobs that reached it sat inside
+      # it for 20 and 30 minutes - sim / healthy from 10:28:22Z and sim / job from 10:18:36Z - and the
+      # other fourteen scenarios never started, because the matrix runs two at a time. The cause is mine:
+      # the step called a bare `adb logcat -d` with no timeout, and `adb` waits for a device that has gone
+      # away instead of failing. After a failed drive the emulator is exactly the device that has gone
+      # away, so the step that was meant to report a failure became the failure.
+      #
+      # What changed, all of it to make the step unable to hang:
+      #   timeout-minutes: 2 on the step, so GitHub ends it whatever it is doing;
+      #   `timeout 60 adb get-state` first, so a missing device is a sentence rather than a wait;
+      #   `timeout 60 adb logcat -d -t 5000`, bounded in both time and size;
+      #   nothing in it can block on a pipe: every command is timed and every failure is tolerated.
+
       - name: Record what the app's photo resolver said
         if: always()
+        timeout-minutes: 2
         run: |
           out="$GITHUB_WORKSPACE/sim-logs/resolver.log"
-          mkdir -p "$(dirname "$out")"
-          adb logcat -d -v threadtime 2>/dev/null \
+          mkdir -p "$GITHUB_WORKSPACE/sim-logs"
+          : > "$out"
+          if ! timeout 60 adb get-state > /dev/null 2>&1; then
+            echo "no device answered 'adb get-state', so there was no logcat to read." | tee -a "$out"
+            echo "That is a finding about the emulator, not about the app's photo path." | tee -a "$out"
+            exit 0
+          fi
+          timeout 60 adb logcat -d -v threadtime -t 5000 2>/dev/null \
             | grep -iE "OnlinePrinterIdentityResolver|showablePrinterPhotoUrl|printer photo|imageHint" \
-            > "$out" || true
+            >> "$out" || true
           if [ -s "$out" ]; then
             echo "resolver said:"
             head -40 "$out"
           else
             echo "the app logged nothing from its photo resolver on this run"
-            echo "(that is a finding about the app's path, not a rig fault, when the step above reached the vendor)"
+            echo "(a finding about the app's path when the reach step above reached the vendor)"
           fi
 
       - name: Show the end of the logcat stream
