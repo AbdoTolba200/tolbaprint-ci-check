@@ -52,6 +52,20 @@ class RustNetBridgeJobOptionsJsonTest {
         assertFalse(json(RustNetBridge.IppJobOptions()).has("collate"))
     }
 
+    /**
+     * 6.27 / 34.11: the finishing names travel as a list under the name the engine's reader uses, and a
+     * job that asked for none sends no attribute at all. Absence is not "no finishing": the engine
+     * sends nothing for an empty list and the printer's own default applies.
+     */
+    @Test
+    fun `a finishing travels as a list and an absent one is not sent`() {
+        val sent = json(RustNetBridge.IppJobOptions(finishings = listOf("staple"))).getJSONArray("finishings")
+        assertEquals(1, sent.length())
+        assertEquals("staple", sent.getString(0))
+        assertFalse(json(RustNetBridge.IppJobOptions()).has("finishings"))
+        assertFalse(json(RustNetBridge.IppJobOptions(finishings = emptyList())).has("finishings"))
+    }
+
     @Test
     fun `existing fields are unchanged when a key is added`() {
         val o = json(RustNetBridge.IppJobOptions(media = "iso_a4_210x297mm", sides = "two-sided-long-edge", idempotencyKey = "k"))

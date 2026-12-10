@@ -190,7 +190,17 @@ object RustNetBridge {
          * a printer that never reported the capability both get. The engine drops a word it cannot map
          * and says so in collate_note; it never guesses one.
          */
-        val collate: String = ""
+        val collate: String = "",
+        /**
+         * 6.27 / 34.11: the finishing names this job asks for, in the engine's own vocabulary
+         * ("staple", "punch", "bind", "saddle-stitch", "edge-stitch", "fold", "trim", "booklet").
+         *
+         * The engine maps each name to its RFC 8011 `finishings` enum and sends the attribute, and a
+         * name it cannot map is dropped and reported in `finishingsNote` rather than guessed at.
+         * Empty sends no attribute at all: a job that asked for no finishing is not a job that asked
+         * for "none", and IPP says so with a different enum.
+         */
+        val finishings: List<String> = emptyList()
     ) {
         override fun toString(): String =
             "IppJobOptions(media=$media, mediaSource=$mediaSource, sides=$sides, " +
@@ -201,6 +211,7 @@ object RustNetBridge {
                 "jobAccountId=${if (jobAccountId.isEmpty()) "" else "<redacted>"}, " +
                 "jobAccountingUserId=${if (jobAccountingUserId.isEmpty()) "" else "<redacted>"}, " +
                 "marginMm=${marginMm ?: "none"}, " +
+                "finishings=$finishings, " +
                 "idempotencyKey=$idempotencyKey, resendUncertain=$resendUncertain)"
     }
 
@@ -1991,6 +2002,9 @@ object RustNetBridge {
             jobOptions.pagesPerSheet?.takeIf { it > 1 }?.let { put("pagesPerSheet", it) }
             // 6.27: sent only when this job has a collation word to send.
             if (jobOptions.collate.isNotEmpty()) put("collate", jobOptions.collate)
+            // 6.27: a list, because finishings is a 1setOf attribute in IPP. Absent when empty: the
+            // engine must be able to tell "no finishing asked for" from "finishing named, none mapped".
+            if (jobOptions.finishings.isNotEmpty()) put("finishings", JSONArray(jobOptions.finishings))
         }.toString()
 
     fun ippPrintJob(

@@ -9168,6 +9168,12 @@ class PrinterRepository(
             pagesPerSheet = pagesPerSheet,
             // 6.27: the collation word, or none when it could not mean anything on this printer.
             collate = collateWordFor(printer),
+            // 34.11: the finishing the job asks for, in the engine's vocabulary. The engine maps the
+            // name to its RFC 8011 finishings enum and sends the attribute; a name it cannot map is
+            // dropped and noted there rather than substituted here. Null sends no attribute at all.
+            // Whether the printer can do it was already decided before this point: the decision
+            // engine refuses a finishing the printer reported and does not list.
+            finishings = listOfNotNull(finishing?.takeIf { it.isNotBlank() }),
             jobPassword = secureEntry?.pin.orEmpty(),
             jobHoldUntil = secureEntry?.holdUntil.orEmpty(),
             // The engine refuses a job that says "secure" and carries no PIN, so the intent has to
