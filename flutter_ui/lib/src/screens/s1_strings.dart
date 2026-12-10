@@ -20,6 +20,17 @@ const Map<String, Map<String, String>> _s = {
     'ar': 'قائمتك المحفوظة',
     'en': 'Your saved list',
   },
+  // Row 50.85: the manual connection check could not run. The bridge reports the key and the screen
+  // words it, so an English screen never shows an Arabic sentence and a host exception never reaches
+  // the verdict card.
+  'probeUnavailableInBuild': {
+    'ar': 'فحص الاتصال اليدوي غير متاح في نسخة التطبيق المثبت حالياً.',
+    'en': 'Checking a connection by hand is not available in the installed app build.',
+  },
+  'probeFailed': {
+    'ar': 'تعذر فحص الاتصال. تحقق من العنوان والمنفذ وأعد المحاولة.',
+    'en': 'The connection check could not run. Check the address and the port, then try again.',
+  },
   // Shown only when the app knows how many printers are saved; the plain
   // label stays for the case where it does not.
   'dashQuickSavedCount': {

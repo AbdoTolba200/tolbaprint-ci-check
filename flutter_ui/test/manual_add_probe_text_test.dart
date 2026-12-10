@@ -1,0 +1,86 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tolbaprint_flutter_ui/l10n/app_localizations.dart';
+import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
+import 'package:tolbaprint_flutter_ui/src/screens/manual_add_printer_screen.dart';
+import 'package:tolbaprint_flutter_ui/src/screens/s1_strings.dart';
+
+/// Row 50.85 on the manual add screen: when the connection check cannot run at all, the bridge
+/// reports a key and the screen words it in the language on screen. Before this the bridge built an
+/// Arabic sentence itself (and put the host's exception inside it), so an English screen showed
+/// Arabic and a transport message reached the verdict card.
+///
+/// Bridge mocking follows the idiom in printers_cluster_test.dart: a mock MethodChannel handler plus
+/// a real TolbaBridge. The bridge owns a polling timer, so it is disposed inside the test body.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  const channel = MethodChannel('com.mtolba.printerhubpro/flutter_bridge');
+
+  tearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null);
+  });
+
+  Widget harness(TolbaBridge bridge) => MaterialApp(
+        locale: const Locale('ar'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: Scaffold(
+          body: ManualAddPrinterScreen(bridge: bridge, setSection: (_) {}),
+        ),
+      );
+
+  Future<void> fillForm(WidgetTester tester) async {
+    await tester.enterText(find.widgetWithText(TextFormField, 'الاسم الودي'), 'Copy Room HP');
+    await tester.enterText(find.widgetWithText(TextFormField, 'IP أو Hostname'), '192.168.1.77');
+    await tester.enterText(find.widgetWithText(TextFormField, 'البروتوكول'), 'IPP');
+    await tester.enterText(find.widgetWithText(TextFormField, 'المنفذ'), '9100');
+    await tester.pump();
+  }
+
+  testWidgets(
+      'a probe the host build cannot run is worded here, in the language on screen',
+      (tester) async {
+    tester.view.physicalSize = const Size(800, 2800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'probeHostAddress') {
+        // A host build that predates the probe method answers exactly like this.
+        throw MissingPluginException();
+      }
+      return null;
+    });
+    final bridge = TolbaBridge();
+    await bridge.bootstrap();
+
+    await tester.pumpWidget(harness(bridge));
+    await tester.pumpAndSettle();
+    await fillForm(tester);
+
+    final testConnection = find.text('اختبار الاتصال');
+    await tester.ensureVisible(testConnection);
+    await tester.pumpAndSettle();
+    await tester.tap(testConnection);
+    await tester.pumpAndSettle();
+
+    // The card words the bridge's key in Arabic, and the exception is nowhere on screen.
+    expect(
+      find.text('فحص الاتصال اليدوي غير متاح في نسخة التطبيق المثبتة حالياً.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('MissingPluginException'), findsNothing);
+
+    // The same key carries English, so an English screen is not left holding an Arabic sentence.
+    expect(s1('en', 'probeUnavailableInBuild'),
+        'Checking a connection by hand is not available in the installed app build.');
+    expect(s1('ar', 'probeFailed').isNotEmpty, isTrue);
+    expect(s1('en', 'probeFailed').isNotEmpty, isTrue);
+
+    bridge.dispose();
+  });
+}

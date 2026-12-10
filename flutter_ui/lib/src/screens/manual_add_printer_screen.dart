@@ -712,9 +712,13 @@ class ProbeResultCard extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: BidiText(
-                  result.message.isEmpty
-                      ? (result.reachable ? l10n.probeReachable : l10n.probeUnreachable)
-                      : result.message,
+                  // Row 50.85: a key from the bridge is worded here, in the language on screen. Only
+                  // a sentence the host itself sent is printed as it arrived.
+                  result.reasonKey.isNotEmpty
+                      ? s1(l10n.localeName, result.reasonKey)
+                      : (result.message.isEmpty
+                          ? (result.reachable ? l10n.probeReachable : l10n.probeUnreachable)
+                          : result.message),
                   style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 13),
                 ),
               ),

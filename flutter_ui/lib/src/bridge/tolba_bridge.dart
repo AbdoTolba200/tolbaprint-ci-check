@@ -4860,19 +4860,19 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       return const HostProbeResult(
         available: false,
         reachable: false,
-        message: 'فحص الاتصال اليدوي غير متاح في نسخة التطبيق المثبتة حالياً.',
+        reasonKey: 'probeUnavailableInBuild',
       );
-    } on PlatformException catch (e) {
-      return HostProbeResult(
+    } on PlatformException {
+      return const HostProbeResult(
         available: true,
         reachable: false,
-        message: 'تعذر فحص الاتصال: ${e.message ?? e.code}',
+        reasonKey: 'probeFailed',
       );
-    } catch (e) {
-      return HostProbeResult(
+    } catch (_) {
+      return const HostProbeResult(
         available: true,
         reachable: false,
-        message: 'تعذر فحص الاتصال: $e',
+        reasonKey: 'probeFailed',
       );
     }
   }
@@ -5408,6 +5408,7 @@ class HostProbeResult {
     this.protocol = '',
     this.confidence = '',
     this.message = '',
+    this.reasonKey = '',
     this.probedPorts = const <int>[],
     this.openPorts = const <ProbePortVm>[],
     this.evidence = const <String>[],
@@ -5420,6 +5421,11 @@ class HostProbeResult {
   final String protocol;
   final String confidence;
   final String message;
+
+  /// Row 50.85: the bridge never hands a screen a sentence in one language. When the probe could not
+  /// run at all, this is the key the screen words in the language on screen; [message] stays for what
+  /// the host itself said, in the host's own words.
+  final String reasonKey;
 
   /// Row 51.43: the reasoning the host already sends with the verdict. The card used to drop all of
   /// it and show the verdict alone.
