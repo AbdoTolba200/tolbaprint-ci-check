@@ -895,6 +895,7 @@ class PrinterVisual extends StatelessWidget {
       url: printer.imageUrl,
       source: 'official',
       hostVouches: true,
+      checkedAtMs: printer.imageCheckedAtMs,
     );
 
     // One frame for the image and its placeholder: [size] wide, [kPrinterImageAspect] ratio, one

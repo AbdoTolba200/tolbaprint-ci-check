@@ -45,6 +45,7 @@ class PrinterSummaryVm {
     required this.family,
     required this.imageUrl,
     required this.imageAssetKey,
+    this.imageCheckedAtMs = 0,
     required this.onlineState,
     required this.readinessState,
     required this.confidenceLabel,
@@ -93,6 +94,10 @@ class PrinterSummaryVm {
   final String family;
   final String imageUrl;
   final String imageAssetKey;
+
+  /// When the host checked the catalogue entry this picture came from, in epoch milliseconds.
+  /// Zero means no date was recorded, and a catalogue picture with no date does not render.
+  final int imageCheckedAtMs;
   final String onlineState;
   final String readinessState;
   final String confidenceLabel;
@@ -155,6 +160,7 @@ class PrinterSummaryVm {
         family: map['family']?.toString() ?? '',
         imageUrl: map['imageUrl']?.toString() ?? '',
         imageAssetKey: map['imageAssetKey']?.toString() ?? '',
+        imageCheckedAtMs: (map['catalogResolvedAt'] as num?)?.toInt() ?? 0,
         onlineState: map['onlineState']?.toString() ?? 'unknown',
         readinessState: map['readinessState']?.toString() ?? 'unknown',
         confidenceLabel: map['confidenceLabel']?.toString() ?? '',

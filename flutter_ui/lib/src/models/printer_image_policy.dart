@@ -34,10 +34,14 @@ bool sourceMayCarryPhoto(String source, {required bool hostVouches}) {
 ///
 /// Three refusals: anything that is not https, a brand wordmark, and a source the app cannot back. A refused URL is
 /// the same as no URL: the slot says what we did not get.
+/// A picture fetched from a catalogue needs the date it was checked as well as a source. A licence
+/// value is deliberately NOT a condition: the owner ruled the picture may be shown licensed or not,
+/// so "unknown" is a legitimate record and must never block a render. Do not add one here.
 String? showablePrinterPhotoUrl({
   required String? url,
   required String source,
   required bool hostVouches,
+  required int checkedAtMs,
 }) {
   final candidate = url?.trim() ?? '';
   if (candidate.isEmpty) return null;
@@ -45,6 +49,7 @@ String? showablePrinterPhotoUrl({
   if (parsed == null || parsed.scheme.toLowerCase() != 'https') return null;
   if (isBrandWordmarkAsset(candidate)) return null;
   if (!sourceMayCarryPhoto(source, hostVouches: hostVouches)) return null;
+  if (checkedAtMs <= 0) return null;
   return candidate;
 }
 
@@ -67,10 +72,12 @@ PrinterPhoto decidePrinterPhoto({
   required String? remoteUrl,
   required String source,
   required bool hostVouches,
+  required int checkedAtMs,
 }) {
   if (!sourceMayCarryPhoto(source, hostVouches: hostVouches)) return PrinterPhoto.none;
   final local = localPath?.trim() ?? '';
   if (local.isNotEmpty) return PrinterPhoto(localPath: local);
-  final remote = showablePrinterPhotoUrl(url: remoteUrl, source: source, hostVouches: hostVouches);
+  final remote = showablePrinterPhotoUrl(
+      url: remoteUrl, source: source, hostVouches: hostVouches, checkedAtMs: checkedAtMs);
   return remote == null ? PrinterPhoto.none : PrinterPhoto(remoteUrl: remote);
 }

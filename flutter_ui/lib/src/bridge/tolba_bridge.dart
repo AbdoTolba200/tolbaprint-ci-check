@@ -676,6 +676,10 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     final onlineTruth = map['onlineTruth']?.toString() ?? 'UNKNOWN';
     final imageUrl =
         (map['catalogImageUrl'] ?? map['imageUrl'] ?? '').toString();
+    // The date the host checked the catalogue entry behind that picture. Absent or zero means the
+    // entry has no recorded provenance, and the policy refuses to render it.
+    final imageCheckedAtMs =
+        int.tryParse((map['catalogResolvedAt'] ?? '0').toString()) ?? 0;
     final catalogModel = (map['catalogModelName'] ?? '').toString();
     final model = catalogModel.isNotEmpty
         ? catalogModel
@@ -696,6 +700,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       family: map['modelProfileKey']?.toString() ?? '',
       imageUrl: imageUrl,
       imageAssetKey: imageAssetKey,
+      imageCheckedAtMs: imageCheckedAtMs,
       onlineState: onlineTruth,
       readinessState: ((map['statusSummary'] ?? map['readinessState'] ?? '')
               .toString()

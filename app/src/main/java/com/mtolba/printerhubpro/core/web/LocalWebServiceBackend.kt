@@ -823,6 +823,9 @@ private fun PrinterDevice.toWebJson(): JSONObject {
         put("catalogProductUrl", catalogProductUrl)
         put("catalogDriverUrl", catalogDriverUrl)
         put("catalogSource", catalogSource)
+        // The date the catalogue entry was resolved. The Flutter picture policy refuses to render a
+        // fetched catalogue image without it: a source and a check date, or no picture.
+        put("catalogResolvedAt", catalogResolvedAt)
         put("status", status)
         put("deviceImageHint", deviceImageHint)
         put("vendorProfile", vendorProfile)

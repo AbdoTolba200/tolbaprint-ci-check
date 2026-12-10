@@ -116,7 +116,9 @@ class OnlinePrinterIdentityResolver internal constructor(
                 if (productUrl.isNullOrBlank()) "" else "Official page matched",
                 if (driverUrl.isNullOrBlank()) "" else "Support/driver page matched",
                 if (imageUrl.isBlank()) "No remote image; using profile fallback if needed" else "Remote product image resolved"
-            ).filter { it.isNotBlank() }.joinToString(" | ")
+            ).filter { it.isNotBlank() }.joinToString(" | "),
+            checkedAt = System.currentTimeMillis(),
+            sourceUrl = imageUrl.ifBlank { productUrl.orEmpty() }
         )
     }
 
@@ -139,7 +141,9 @@ class OnlinePrinterIdentityResolver internal constructor(
             catalogProductUrl = entry.productUrl,
             catalogDriverUrl = entry.driverUrl,
             catalogSource = matchType,
-            catalogResolvedAt = System.currentTimeMillis(),
+            // The date the entry was checked travels with the entry. A cached entry keeps its original
+            // date instead of being restamped with today's, which would make a stale picture look fresh.
+            catalogResolvedAt = if (entry.checkedAt > 0L) entry.checkedAt else System.currentTimeMillis(),
             deviceImageHint = imageHint,
             vendorProfile = entry.vendorProfile.ifBlank { printer.vendorProfile },
             compatibilityScore = maxOf(printer.compatibilityScore, entry.confidence.coerceIn(0, 100)),
@@ -339,7 +343,11 @@ data class ResolvedCatalogEntry(
     val source: String,
     val confidence: Int,
     val vendorProfile: String,
-    val notes: String
+    val notes: String,
+    /** When the source entry was actually checked, in epoch millis. 0 means the entry carries no date. */
+    val checkedAt: Long = 0L,
+    /** The page the picture came from, kept beside [checkedAt] so the record says what vouched for it. */
+    val sourceUrl: String = ""
 )
 
 private class OnlinePrinterIdentityCache(context: Context) : IdentityCache {
@@ -357,7 +365,9 @@ private class OnlinePrinterIdentityCache(context: Context) : IdentityCache {
             source = obj.optString("source", "CACHE"),
             confidence = obj.optInt("confidence", 0),
             vendorProfile = obj.optString("vendorProfile", ""),
-            notes = obj.optString("notes", "")
+            notes = obj.optString("notes", ""),
+            checkedAt = obj.optLong("checkedAt", 0L),
+            sourceUrl = obj.optString("sourceUrl", "")
         )
     }
 
@@ -372,6 +382,8 @@ private class OnlinePrinterIdentityCache(context: Context) : IdentityCache {
             put("confidence", value.confidence)
             put("vendorProfile", value.vendorProfile)
             put("notes", value.notes)
+            put("checkedAt", value.checkedAt)
+            put("sourceUrl", value.sourceUrl)
         }
         prefs.edit().putString(key, obj.toString()).apply()
     }
