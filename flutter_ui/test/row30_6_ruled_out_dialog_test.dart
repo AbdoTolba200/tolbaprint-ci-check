@@ -89,9 +89,24 @@ void main() {
         switch (c.method) {
           case 'getBootstrap':
             return <String, Object?>{
+              // Row 50.99 put one gate in front of every door that starts a print, and that gate
+              // reads the printer's two reported halves: a printer that reported nothing is not a
+              // printer the app may send to. These two are printers the engine ruled out while the
+              // app can still reach them, which is the case this row is about - an unreachable
+              // printer never reaches the ruled-out dialog at all.
               'printers': [
-                {'id': 'pMine', 'displayName': 'My Printer'},
-                {'id': 'pBest', 'displayName': 'Best Printer'},
+                {
+                  'id': 'pMine',
+                  'displayName': 'My Printer',
+                  'onlineState': 'ONLINE',
+                  'readinessState': 'READY',
+                },
+                {
+                  'id': 'pBest',
+                  'displayName': 'Best Printer',
+                  'onlineState': 'ONLINE',
+                  'readinessState': 'READY',
+                },
               ],
             };
           case 'getPrintSetupState':
