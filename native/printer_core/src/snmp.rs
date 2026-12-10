@@ -2,7 +2,7 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 use std::io;
 use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -70,6 +70,10 @@ pub struct SnmpProbeResult {
     pub hr_device_descr: String,
     pub online_state: String,
     pub error_state: String,
+    /// True when the probe's own budget ran out before the tray and consumable walks finished. An
+    /// empty list with this set means "not asked", which is a fact about the probe; an empty list
+    /// without it means the printer reported nothing there.
+    pub walks_cut_short: bool,
     pub tray_count: i32,
     pub trays: Vec<SnmpTrayState>,
     pub output_trays: Vec<SnmpOutputTrayState>,
@@ -90,6 +94,33 @@ struct SnmpDecodedValue {
 /// probe gives up on the host.
 const SNMP_SILENT_HOST_BAIL_AFTER: i32 = 3;
 
+/// One deadline for a whole probe. The caller's timeout bounds the call, not one packet: every
+/// request gets whatever time is left, and when none is left the probe stops and says the budget ran
+/// out instead of spending the caller's number again on the next OID. A host with nine base OIDs plus
+/// the tray and consumable walks used to cost a multiple of the timeout it was given.
+#[derive(Clone, Copy, Debug)]
+struct Budget {
+    deadline: Instant,
+}
+
+impl Budget {
+    fn new(timeout: Duration) -> Self {
+        Self {
+            deadline: Instant::now() + timeout,
+        }
+    }
+
+    /// The time left, or None once the budget is spent.
+    fn left(&self) -> Option<Duration> {
+        let left = self.deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            None
+        } else {
+            Some(left)
+        }
+    }
+}
+
 pub fn probe_printer(
     host: &str,
     community: &str,
@@ -97,12 +128,48 @@ pub fn probe_printer(
     trace_id: &str,
 ) -> SnmpProbeResult {
     let mut diagnostics = Vec::new();
-    let host_clean = host.trim().to_string();
+    // The same trailing dot the TCP paths strip: a name that arrives from a service record ends in
+    // one, and stripping it for IPP, LPD and RAW but not here meant one host got two answers about
+    // whether it existed - reachable for a print, "resolve failed" for the probe.
+    let host_clean = host.trim().trim_end_matches('.').to_string();
     if host_clean.is_empty() {
         return SnmpProbeResult {
             ok: false,
             classification: "Unsupported".to_string(),
             reason: "SNMP probe requires a host.".to_string(),
+            trace_request_id: trace_id.to_string(),
+            host: host_clean,
+            community: community.to_string(),
+            reachable: false,
+            request_count: 0,
+            sys_descr: String::new(),
+            sys_name: String::new(),
+            sys_location: String::new(),
+            printer_name: String::new(),
+            serial: String::new(),
+            model: String::new(),
+            hr_device_descr: String::new(),
+            online_state: "NOT_REPORTED".to_string(),
+            error_state: "NOT_REPORTED".to_string(),
+            walks_cut_short: false,
+            tray_count: 0,
+            trays: vec![],
+            output_trays: vec![],
+            consumables: vec![],
+            oid_values: vec![],
+            diagnostics,
+            error: "missing_host".to_string(),
+        };
+    }
+
+    // A community nobody set is a missing input, not a printer that stayed silent. Without this the
+    // probe goes on the wire with an empty community, every printer ignores it, and the timeout is
+    // reported as the device not answering - the missing input blamed on the printer.
+    if community.trim().is_empty() {
+        return SnmpProbeResult {
+            ok: false,
+            classification: "Unsupported".to_string(),
+            reason: "SNMP probe requires a community.".to_string(),
             trace_request_id: trace_id.to_string(),
             host: host_clean,
             community: community.to_string(),
@@ -123,11 +190,12 @@ pub fn probe_printer(
             consumables: vec![],
             oid_values: vec![],
             diagnostics,
-            error: "missing_host".to_string(),
+            walks_cut_short: false,
+            error: "missing_community".to_string(),
         };
     }
 
-    let timeout = Duration::from_millis(timeout_ms.max(900) as u64);
+    let budget = Budget::new(Duration::from_millis(timeout_ms.max(900) as u64));
     let mut request_count = 0;
     let mut oid_values = Vec::new();
 
@@ -143,6 +211,7 @@ pub fn probe_printer(
     ];
 
     let mut value_map = BTreeMap::new();
+    let mut error_state_bytes: Option<Vec<u8>> = None;
     let mut first_error = String::new();
     // An offline printer used to cost one full timeout for every OID (60+ requests).
     // If the first few base OIDs all fail with nothing answered, the host is not
@@ -151,9 +220,18 @@ pub fn probe_printer(
     let mut any_success = false;
     let mut host_silent = false;
 
+    let mut deadline_reached = false;
     for oid in base_oids {
+        if budget.left().is_none() {
+            deadline_reached = true;
+            diagnostics.push(format!(
+                "The probe spent its whole budget after {} request(s); the remaining OIDs were not asked.",
+                request_count
+            ));
+            break;
+        }
         request_count += 1;
-        match snmp_get(host_clean.as_str(), community, oid, timeout) {
+        match snmp_get(host_clean.as_str(), community, oid, budget) {
             Ok(decoded) => {
                 let value_text = decode_value(decoded.tag, &decoded.value);
                 diagnostics.push(format!("OID {} => {}", decoded.oid, value_text));
@@ -163,6 +241,11 @@ pub fn probe_printer(
                     value_type: value_tag_name(decoded.tag).to_string(),
                     reported: true,
                 });
+                if decoded.oid == "1.3.6.1.2.1.25.3.5.1.2.1" {
+                    // hrPrinterDetectedErrorState is a BIT STRING. Its decoded text loses the bits -
+                    // an all-zero string trims to "" - so the raw bytes are kept to read them.
+                    error_state_bytes = Some(decoded.value.clone());
+                }
                 value_map.insert(decoded.oid, value_text);
                 consecutive_failures = 0;
                 any_success = true;
@@ -191,13 +274,17 @@ pub fn probe_printer(
         }
     }
 
-    let (trays, output_trays, consumables) = if host_silent {
+    // A walk that starts and then runs out of budget leaves an empty list that looks exactly like a
+    // printer reporting nothing there. The flag is what separates the two: with it set, an empty list
+    // means the probe never finished asking.
+    let mut walks_cut_short = !host_silent && budget.left().is_none();
+    let (trays, output_trays, consumables) = if host_silent || budget.left().is_none() {
         (Vec::new(), Vec::new(), Vec::new())
     } else {
     let trays = collect_trays(
         host_clean.as_str(),
         community,
-        timeout,
+        budget,
         &mut request_count,
         &mut diagnostics,
         &mut oid_values,
@@ -205,7 +292,7 @@ pub fn probe_printer(
     let output_trays = collect_output_trays(
         host_clean.as_str(),
         community,
-        timeout,
+        budget,
         &mut request_count,
         &mut diagnostics,
         &mut oid_values,
@@ -213,13 +300,23 @@ pub fn probe_printer(
     let consumables = collect_consumables(
         host_clean.as_str(),
         community,
-        timeout,
+        budget,
         &mut request_count,
         &mut diagnostics,
         &mut oid_values,
     );
     (trays, output_trays, consumables)
     };
+
+    if !host_silent && budget.left().is_none() {
+        walks_cut_short = true;
+    }
+    if walks_cut_short {
+        diagnostics.push(format!(
+            "The probe's {} ms budget ran out before the tray and consumable walks finished; an empty list is not an answer.",
+            timeout_ms.max(900)
+        ));
+    }
 
     let sys_descr = value_map
         .get("1.3.6.1.2.1.1.1.0")
@@ -261,7 +358,7 @@ pub fn probe_printer(
         .unwrap_or_default();
 
     let online_state = map_online_state(status_code, &sys_descr, &sys_name);
-    let error_state = map_error_state(&error_state_raw);
+    let error_state = map_error_state(error_state_bytes.as_deref(), &error_state_raw);
 
     let has_any_data = !sys_descr.is_empty()
         || !sys_name.is_empty()
@@ -271,13 +368,35 @@ pub fn probe_printer(
         || !output_trays.is_empty()
         || !consumables.is_empty();
 
+    if !has_any_data && !deadline_reached && budget.left().is_none() {
+        deadline_reached = true;
+    }
     let (ok, classification, reason, reachable, error) = if has_any_data {
         (
             true,
             "Reachable".to_string(),
-            "SNMP printer metadata collected.".to_string(),
+            if walks_cut_short {
+                format!(
+                    "SNMP printer metadata collected, but the tray and consumable walks were cut short by the probe's {} ms budget: an empty list means not asked, not that the printer reported none.",
+                    timeout_ms.max(900)
+                )
+            } else {
+                "SNMP printer metadata collected.".to_string()
+            },
             true,
             String::new(),
+        )
+    } else if deadline_reached {
+        (
+            false,
+            "Limited".to_string(),
+            format!(
+                "SNMP probe reached its {} ms budget after {} request(s) without an answer.",
+                timeout_ms.max(900),
+                request_count
+            ),
+            false,
+            "deadline_reached".to_string(),
         )
     } else if !first_error.is_empty() {
         (
@@ -315,6 +434,7 @@ pub fn probe_printer(
         hr_device_descr,
         online_state,
         error_state,
+        walks_cut_short,
         tray_count: trays.len() as i32,
         trays,
         output_trays,
@@ -409,7 +529,7 @@ fn column_value(
     index: i64,
     host: &str,
     community: &str,
-    timeout: Duration,
+    budget: Budget,
     request_count: &mut i32,
     diagnostics: &mut Vec<String>,
     oid_values: &mut Vec<SnmpValueEntry>,
@@ -428,7 +548,7 @@ fn column_value(
         host,
         community,
         &fallback_oid,
-        timeout,
+        budget,
         request_count,
         diagnostics,
         oid_values,
@@ -441,12 +561,12 @@ fn walk_column(
     host: &str,
     community: &str,
     column: &str,
-    timeout: Duration,
+    budget: Budget,
     request_count: &mut i32,
     diagnostics: &mut Vec<String>,
     oid_values: &mut Vec<SnmpValueEntry>,
 ) -> WalkedColumn {
-    let mut get_next = |oid: &str| snmp_get_next(host, community, oid, timeout);
+    let mut get_next = |oid: &str| snmp_get_next(host, community, oid, budget);
     walk_with(&mut get_next, column, request_count, diagnostics, oid_values)
 }
 
@@ -504,7 +624,7 @@ where
 fn collect_trays(
     host: &str,
     community: &str,
-    timeout: Duration,
+    budget: Budget,
     request_count: &mut i32,
     diagnostics: &mut Vec<String>,
     oid_values: &mut Vec<SnmpValueEntry>,
@@ -514,7 +634,7 @@ fn collect_trays(
             host,
             community,
             column,
-            timeout,
+            budget,
             request_count,
             diagnostics,
             oid_values,
@@ -531,33 +651,33 @@ fn collect_trays(
     for index in 1..=6 {
         let idx = index as i64;
         let name = column_value(
-            &names, PRT_INPUT_NAME, idx, host, community, timeout, request_count, diagnostics,
+            &names, PRT_INPUT_NAME, idx, host, community, budget, request_count, diagnostics,
             oid_values,
         );
         let capacity = column_value(
-            &capacities, PRT_INPUT_MAX_CAPACITY, idx, host, community, timeout, request_count,
+            &capacities, PRT_INPUT_MAX_CAPACITY, idx, host, community, budget, request_count,
             diagnostics, oid_values,
         )
         .parse::<i32>()
         .unwrap_or(-1);
         let level = column_value(
-            &levels, PRT_INPUT_CURRENT_LEVEL, idx, host, community, timeout, request_count,
+            &levels, PRT_INPUT_CURRENT_LEVEL, idx, host, community, budget, request_count,
             diagnostics, oid_values,
         )
         .parse::<i32>()
         .unwrap_or(-1);
         let status_code = column_value(
-            &statuses, PRT_INPUT_STATUS, idx, host, community, timeout, request_count, diagnostics,
+            &statuses, PRT_INPUT_STATUS, idx, host, community, budget, request_count, diagnostics,
             oid_values,
         )
         .parse::<i32>()
         .unwrap_or(-1);
         let media_name = column_value(
-            &media_names, PRT_INPUT_MEDIA_NAME, idx, host, community, timeout, request_count,
+            &media_names, PRT_INPUT_MEDIA_NAME, idx, host, community, budget, request_count,
             diagnostics, oid_values,
         );
         let media_type = clean_media_type(&column_value(
-            &media_types, PRT_INPUT_MEDIA_TYPE, idx, host, community, timeout, request_count,
+            &media_types, PRT_INPUT_MEDIA_TYPE, idx, host, community, budget, request_count,
             diagnostics, oid_values,
         ));
 
@@ -589,7 +709,7 @@ fn collect_trays(
 fn collect_output_trays(
     host: &str,
     community: &str,
-    timeout: Duration,
+    budget: Budget,
     request_count: &mut i32,
     diagnostics: &mut Vec<String>,
     oid_values: &mut Vec<SnmpValueEntry>,
@@ -599,7 +719,7 @@ fn collect_output_trays(
             host,
             community,
             column,
-            timeout,
+            budget,
             request_count,
             diagnostics,
             oid_values,
@@ -613,17 +733,17 @@ fn collect_output_trays(
     for index in 1..=4 {
         let idx = index as i64;
         let name = column_value(
-            &names, PRT_OUTPUT_NAME, idx, host, community, timeout, request_count, diagnostics,
+            &names, PRT_OUTPUT_NAME, idx, host, community, budget, request_count, diagnostics,
             oid_values,
         );
         let max_capacity = column_value(
-            &maxima, PRT_OUTPUT_MAX_CAPACITY, idx, host, community, timeout, request_count,
+            &maxima, PRT_OUTPUT_MAX_CAPACITY, idx, host, community, budget, request_count,
             diagnostics, oid_values,
         )
         .parse::<i32>()
         .unwrap_or(-1);
         let remaining = column_value(
-            &remaining_rows, PRT_OUTPUT_REMAINING, idx, host, community, timeout, request_count,
+            &remaining_rows, PRT_OUTPUT_REMAINING, idx, host, community, budget, request_count,
             diagnostics, oid_values,
         )
         .parse::<i32>()
@@ -676,7 +796,7 @@ fn map_output_state(remaining: i32, max_capacity: i32) -> String {
 fn collect_consumables(
     host: &str,
     community: &str,
-    timeout: Duration,
+    budget: Budget,
     request_count: &mut i32,
     diagnostics: &mut Vec<String>,
     oid_values: &mut Vec<SnmpValueEntry>,
@@ -686,7 +806,7 @@ fn collect_consumables(
             host,
             community,
             column,
-            timeout,
+            budget,
             request_count,
             diagnostics,
             oid_values,
@@ -705,7 +825,7 @@ fn collect_consumables(
             idx,
             host,
             community,
-            timeout,
+            budget,
             request_count,
             diagnostics,
             oid_values,
@@ -716,7 +836,7 @@ fn collect_consumables(
             idx,
             host,
             community,
-            timeout,
+            budget,
             request_count,
             diagnostics,
             oid_values,
@@ -729,7 +849,7 @@ fn collect_consumables(
             idx,
             host,
             community,
-            timeout,
+            budget,
             request_count,
             diagnostics,
             oid_values,
@@ -762,13 +882,13 @@ fn query_optional(
     host: &str,
     community: &str,
     oid: &str,
-    timeout: Duration,
+    budget: Budget,
     request_count: &mut i32,
     diagnostics: &mut Vec<String>,
     oid_values: &mut Vec<SnmpValueEntry>,
 ) -> String {
     *request_count += 1;
-    match snmp_get(host, community, oid, timeout) {
+    match snmp_get(host, community, oid, budget) {
         Ok(decoded) => {
             let text = decode_value(decoded.tag, &decoded.value);
             diagnostics.push(format!("OID {} => {}", decoded.oid, text));
@@ -815,10 +935,34 @@ fn map_online_state(status_code: i32, sys_descr: &str, sys_name: &str) -> String
     .to_string()
 }
 
-fn map_error_state(raw: &str) -> String {
-    let token = raw.trim();
-    if token.is_empty() {
+/// What the printer said about its own error state, in three answers that must not be confused:
+/// not reported (it never answered the OID), none (it answered with no bits set), and a condition.
+///
+/// `raw` is the value's own bytes when the OID was answered, so an all-zero BIT STRING reads as NONE
+/// rather than being trimmed to "" and mistaken for silence - the healthiest possible printer is the
+/// common case, and calling it unknown is a wrong answer about a working device. A token this code
+/// does not recognise is NOT_REPORTED, never ERROR: an unread answer is not an asserted fault, and
+/// ERROR is the one value that puts a fault in front of a person.
+fn map_error_state(raw: Option<&[u8]>, text: &str) -> String {
+    let Some(bytes) = raw else {
         return "NOT_REPORTED".to_string();
+    };
+    if let Some(first) = bytes.first() {
+        if *first == 0 && bytes.iter().all(|b| *b == 0) {
+            return "NONE".to_string();
+        }
+        // RFC 3805: bit0 lowPaper .. bit3 noToner are supply warnings; bit4 doorOpen, bit5 jammed,
+        // bit6 offline and bit7 serviceRequested are conditions somebody has to act on.
+        let warning_only = first & 0xF0 != 0 && first & 0x0F == 0;
+        return if warning_only {
+            "WARNING".to_string()
+        } else {
+            "ERROR".to_string()
+        };
+    }
+    let token = text.trim();
+    if token.is_empty() {
+        return "NONE".to_string();
     }
     if token == "0" || token.eq_ignore_ascii_case("none") {
         return "NONE".to_string();
@@ -826,7 +970,7 @@ fn map_error_state(raw: &str) -> String {
     if token.contains("warning") {
         return "WARNING".to_string();
     }
-    "ERROR".to_string()
+    "NOT_REPORTED".to_string()
 }
 
 fn map_tray_state(level: i32, capacity: i32, status_code: i32) -> String {
@@ -893,9 +1037,9 @@ fn snmp_get(
     host: &str,
     community: &str,
     oid: &str,
-    timeout: Duration,
+    budget: Budget,
 ) -> Result<SnmpDecodedValue, String> {
-    snmp_request(host, community, oid, timeout, 0xA0)
+    snmp_request(host, community, oid, budget, 0xA0)
 }
 
 /// GETNEXT: the request the walk uses. Same transport, different PDU tag.
@@ -903,46 +1047,77 @@ fn snmp_get_next(
     host: &str,
     community: &str,
     oid: &str,
-    timeout: Duration,
+    budget: Budget,
 ) -> Result<SnmpDecodedValue, String> {
-    snmp_request(host, community, oid, timeout, 0xA1)
+    snmp_request(host, community, oid, budget, 0xA1)
 }
 
 fn snmp_request(
     host: &str,
     community: &str,
     oid: &str,
-    timeout: Duration,
+    budget: Budget,
     pdu_tag: u8,
 ) -> Result<SnmpDecodedValue, String> {
-    let socket = UdpSocket::bind("0.0.0.0:0").map_err(|e| format!("bind failed: {}", e))?;
-    socket
-        .set_read_timeout(Some(timeout))
-        .map_err(|e| format!("read-timeout failed: {}", e))?;
-    socket
-        .set_write_timeout(Some(timeout))
-        .map_err(|e| format!("write-timeout failed: {}", e))?;
-
-    let addr = resolve_snmp_addr(host)?;
+    let addrs = resolve_snmp_addrs(host)?;
     let request_id = next_request_id();
     let packet = build_snmp_request(community, request_id, oid, pdu_tag)?;
-    socket
-        .send_to(&packet, addr)
-        .map_err(|e| format!("send failed: {}", e))?;
-
-    let mut buf = [0u8; 4096];
-    let (size, _) = socket
-        .recv_from(&mut buf)
-        .map_err(|e| format!("receive failed: {}", map_io_error(&e)))?;
-
-    parse_snmp_response(&buf[..size])
+    let mut last_error = String::from("no address to try");
+    // Every address the name resolves to, tried inside the one budget: a printer that answers on
+    // IPv4 only must not fail because the resolver listed its AAAA record first. UDP has no connect
+    // to fail on, so "try the next address" means sending again when this one stays silent.
+    for addr in addrs {
+        let left = match budget.left() {
+            Some(left) => left,
+            None => return Err(format!("deadline reached before asking {addr}")),
+        };
+        let socket = UdpSocket::bind("0.0.0.0:0").map_err(|e| format!("bind failed: {}", e))?;
+        socket
+            .set_read_timeout(Some(left))
+            .map_err(|e| format!("read-timeout failed: {}", e))?;
+        socket
+            .set_write_timeout(Some(left))
+            .map_err(|e| format!("write-timeout failed: {}", e))?;
+        // Connected, not send_to: a connected UDP socket is the only one that is told when the far
+        // side has nothing listening, so an address nobody answers costs an immediate refusal
+        // instead of the whole budget - which is what leaves time for the next address.
+        if let Err(error) = socket.connect(addr) {
+            last_error = format!("connect failed: {}", error);
+            continue;
+        }
+        if let Err(error) = socket.send(&packet) {
+            last_error = format!("send failed: {}", error);
+            continue;
+        }
+        let mut buf = [0u8; 4096];
+        match socket.recv(&mut buf) {
+            Ok(size) => return parse_snmp_response(&buf[..size]),
+            Err(error) => last_error = format!("receive failed: {}", map_io_error(&error)),
+        }
+    }
+    Err(last_error)
 }
-
 #[cfg(test)]
 thread_local! {
     /// Test-only: the UDP port the probe on this thread talks to instead of 161, so a
     /// fake agent can listen on an unprivileged port. Production always uses 161.
     static TEST_SNMP_PORT: std::cell::Cell<Option<u16>> = std::cell::Cell::new(None);
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Test-only: the address list a probe on this thread is given instead of resolving the host, so a
+    /// witness can put a silent address in front of a live one and prove the second is tried. The
+    /// resolver cannot be made to answer in a chosen order, so without this the retry is untestable
+    /// on a host whose name resolves to one address.
+    static TEST_SNMP_ADDRS: std::cell::RefCell<Option<Vec<SocketAddr>>> =
+        std::cell::RefCell::new(None);
+}
+
+/// Test-only: aim the probe at `addrs` (`None` returns it to real resolution).
+#[cfg(test)]
+fn set_test_snmp_addrs(addrs: Option<Vec<SocketAddr>>) {
+    TEST_SNMP_ADDRS.with(|slot| *slot.borrow_mut() = addrs);
 }
 
 fn snmp_port() -> u16 {
@@ -955,13 +1130,24 @@ fn snmp_port() -> u16 {
     161
 }
 
-fn resolve_snmp_addr(host: &str) -> Result<SocketAddr, String> {
+/// Every address the name resolves to, not just the first: the same defect the TCP paths had until
+/// one host with both an A and an AAAA record could fail because of the order DNS answered in.
+fn resolve_snmp_addrs(host: &str) -> Result<Vec<SocketAddr>, String> {
+    #[cfg(test)]
+    {
+        if let Some(addrs) = TEST_SNMP_ADDRS.with(|slot| slot.borrow().clone()) {
+            return Ok(addrs);
+        }
+    }
     let addr_text = format!("{}:{}", host.trim(), snmp_port());
-    addr_text
+    let addrs: Vec<SocketAddr> = addr_text
         .to_socket_addrs()
         .map_err(|e| format!("resolve failed: {}", e))?
-        .next()
-        .ok_or_else(|| "no socket address resolved".to_string())
+        .collect();
+    if addrs.is_empty() {
+        return Err("no socket address resolved".to_string());
+    }
+    Ok(addrs)
 }
 
 fn map_io_error(err: &io::Error) -> String {
@@ -1640,6 +1826,9 @@ mod walk_tests {
         Full,
         /// Answers only sysDescr; every other OID gets noSuchName.
         OnlySysDescr,
+        /// Answers every GET it holds and says nothing at all to a GETNEXT, which is what a device
+        /// that answers the base OIDs and then goes quiet on the tables looks like.
+        SilentWalks,
     }
 
     fn oid_key(oid: &str) -> Vec<u32> {
@@ -1725,6 +1914,10 @@ mod walk_tests {
                     table.get_key_value(&oid_key(&oid))
                 };
                 let answer = match (hit, mode) {
+                    (Some((_, (name, v))), AgentMode::SilentWalks) if pdu == 0xA0 => {
+                        encode_response(id, 0, name, Some(v))
+                    }
+                    (_, AgentMode::SilentWalks) if pdu == 0xA1 => continue,
                     (Some((_, (name, v))), AgentMode::Full) => encode_response(id, 0, name, Some(v)),
                     (Some((_, (name, v))), AgentMode::OnlySysDescr) if name == "1.3.6.1.2.1.1.1.0" => {
                         encode_response(id, 0, name, Some(v))
@@ -1782,5 +1975,275 @@ mod walk_tests {
             .map(|e| e.oid.as_str())
             .collect();
         assert_eq!(reported, vec!["1.3.6.1.2.1.1.1.0"]);
+    }
+
+    /// A printer that answers the base OIDs and then goes quiet on the tables must not come back as
+    /// "Reachable, no trays". An empty list the probe never finished asking for is a fact about the
+    /// probe, and the result has to be able to say so.
+    #[test]
+    fn a_probe_cut_short_during_the_walks_says_so_instead_of_reporting_empty_tables() {
+        let (stop, _seen) = start_fake_agent(AgentMode::SilentWalks);
+        let result = probe_printer("127.0.0.1", "public", 900, "test-walks-cut-short");
+        stop.store(true, std::sync::atomic::Ordering::SeqCst);
+
+        assert!(result.ok, "the base OIDs were answered: {}", result.reason);
+        assert_eq!(result.sys_descr, "Fake Printer 1000");
+        assert!(
+            result.walks_cut_short,
+            "the walks never got an answer, so the flag must be set: {}",
+            result.reason
+        );
+        assert!(result.trays.is_empty() && result.consumables.is_empty());
+        assert!(
+            result.reason.contains("cut short") && result.reason.contains("not asked"),
+            "the reason must say the list was not asked for, not that the printer reported none: {}",
+            result.reason
+        );
+    }
+
+    /// The other side of the same flag: a probe that finished its walks leaves it down, so an empty
+    /// list there is the printer's own answer.
+    #[test]
+    fn a_probe_that_finished_its_walks_does_not_claim_they_were_cut_short() {
+        let (stop, _seen) = start_fake_agent(AgentMode::Full);
+        let result = probe_printer("127.0.0.1", "public", 900, "test-walks-finished");
+        stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(!result.walks_cut_short, "reason={}", result.reason);
+    }
+}
+
+#[cfg(test)]
+mod deadline_and_address_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    /// Every address the name resolves to is tried inside the one budget. The resolver cannot be
+    /// made to answer in a chosen order - on this host localhost resolves to one address - so the
+    /// witness supplies the list: a refused address first, a live agent second.
+    #[test]
+    fn the_second_address_the_name_resolves_to_is_tried_when_the_first_is_silent() {
+        let agent = std::net::UdpSocket::bind("127.0.0.1:0").expect("bind the agent");
+        let live = agent.local_addr().expect("local_addr");
+        agent
+            .set_read_timeout(Some(Duration::from_millis(500)))
+            .expect("read timeout");
+        // A port the kernel has just given out and taken back: connecting there is refused, so the
+        // first attempt fails fast and the retry is what the test is about.
+        let freed = std::net::UdpSocket::bind("127.0.0.1:0").expect("bind a port to free");
+        let dead = freed.local_addr().expect("local_addr");
+        drop(freed);
+
+        set_test_snmp_addrs(Some(vec![dead, live]));
+        let result = probe_printer("127.0.0.1", "public", 900, "test-second-address");
+        set_test_snmp_addrs(None);
+
+        let mut buf = [0u8; 1500];
+        assert!(
+            agent.recv_from(&mut buf).is_ok(),
+            "nothing reached {live}, so the probe never tried the second address: {}",
+            result.reason
+        );
+    }
+
+    /// The caller's timeout bounds the whole probe, not one packet: a silent agent costs one
+    /// deadline, and the result says the budget ran out instead of blaming the printer.
+    #[test]
+    fn a_silent_agent_costs_one_deadline_and_the_result_says_so() {
+        let agent = std::net::UdpSocket::bind("127.0.0.1:0").expect("bind a silent agent");
+        let port = agent.local_addr().expect("local_addr").port();
+        TEST_SNMP_PORT.with(|p| p.set(Some(port)));
+
+        let started = Instant::now();
+        let result = probe_printer("127.0.0.1", "public", 0, "test-one-deadline");
+        let elapsed = started.elapsed();
+        TEST_SNMP_PORT.with(|p| p.set(None));
+
+        assert!(!result.ok);
+        assert_eq!(
+            result.error, "deadline_reached",
+            "a spent budget is its own answer, not a silent printer: {}",
+            result.reason
+        );
+        assert!(
+            elapsed.as_millis() >= 900,
+            "the probe returned before its 900 ms floor: {} ms",
+            elapsed.as_millis()
+        );
+        assert!(
+            elapsed.as_millis() < 1800,
+            "the probe spent {} ms of a 900 ms budget: the timeout is per request again",
+            elapsed.as_millis()
+        );
+    }
+}
+
+#[cfg(test)]
+mod trailing_dot_tests {
+    use super::*;
+    use std::time::Duration;
+
+    /// A DNS name arrives with a trailing dot. The TCP paths strip it and the SNMP probe did not, so
+    /// `printer.local.` printed over IPP and failed here with "resolve failed": one host, two answers
+    /// about whether it exists. The witness is that the probe reaches the agent at all, not just that
+    /// the string was trimmed.
+    #[test]
+    fn a_host_with_a_trailing_dot_reaches_the_agent_and_is_echoed_stripped() {
+        let agent = std::net::UdpSocket::bind("127.0.0.1:0").expect("bind an agent");
+        let port = agent.local_addr().expect("local_addr").port();
+        TEST_SNMP_PORT.with(|p| p.set(Some(port)));
+
+        let result = probe_printer("127.0.0.1.", "public", 900, "test-trailing-dot");
+        TEST_SNMP_PORT.with(|p| p.set(None));
+
+        assert_eq!(result.host, "127.0.0.1", "the host is echoed without the dot");
+        assert!(
+            result.request_count > 0,
+            "the probe never asked anything, so the name did not resolve: {}",
+            result.reason
+        );
+        assert!(
+            !result.reason.contains("resolve failed"),
+            "a trailing dot is not a resolution failure: {}",
+            result.reason
+        );
+    }
+}
+
+#[cfg(test)]
+mod production_defaults_tests {
+    use super::*;
+    use std::time::Instant;
+
+    /// The two values in this file that production reads and no test set: the port the probe talks
+    /// to when nothing aimed it elsewhere, and the floor a caller's timeout is raised to. The rest of
+    /// the crate's SNMP tests either set the seam or pass a timeout of 900 or more, so both could have
+    /// changed without a single test noticing.
+
+    #[test]
+    fn the_probe_talks_to_161_unless_a_test_aims_it_elsewhere() {
+        TEST_SNMP_PORT.with(|p| p.set(None));
+        assert_eq!(snmp_port(), 161, "with no seam set the probe must use the SNMP port");
+        assert_eq!(
+            resolve_snmp_addrs("127.0.0.1")
+                .expect("loopback resolves")
+                .first()
+                .expect("one address")
+                .port(),
+            161,
+            "the address the probe sends to must carry that port, not just the accessor"
+        );
+
+        TEST_SNMP_PORT.with(|p| p.set(Some(9101)));
+        assert_eq!(snmp_port(), 9101, "a set seam must aim the probe at that port");
+        assert_eq!(
+            resolve_snmp_addrs("127.0.0.1")
+                .expect("loopback resolves")
+                .first()
+                .expect("one address")
+                .port(),
+            9101
+        );
+
+        TEST_SNMP_PORT.with(|p| p.set(None));
+        assert_eq!(snmp_port(), 161, "clearing the seam must put the probe back on 161");
+    }
+
+    #[test]
+    fn a_probe_waits_at_least_the_floor_even_when_the_caller_asks_for_none() {
+        // A bound socket that never answers: an unbound port would let the kernel answer with an
+        // ICMP refusal and the wait would be zero, which would pass whatever the floor was.
+        let silent = std::net::UdpSocket::bind("127.0.0.1:0").expect("bind a silent agent");
+        let port = silent.local_addr().expect("local_addr").port();
+        TEST_SNMP_PORT.with(|p| p.set(Some(port)));
+
+        let started = Instant::now();
+        let result = probe_printer("127.0.0.1", "public", 0, "test-floor");
+        let elapsed = started.elapsed();
+        TEST_SNMP_PORT.with(|p| p.set(None));
+
+        assert!(!result.ok, "a silent agent is not a printer");
+        assert!(
+            elapsed.as_millis() >= 900,
+            "the probe waited {} ms on a caller timeout of 0; the floor is 900",
+            elapsed.as_millis()
+        );
+    }
+}
+
+#[cfg(test)]
+mod missing_community_tests {
+    use super::*;
+    use std::time::Duration;
+
+    /// A probe with no community is a question with a missing input, not a printer that stayed
+    /// silent. Before this guard it went on the wire: every printer ignored it, the probe timed out,
+    /// and the result blamed the device. The witness is the reason AND the wire - an empty community
+    /// must produce no datagram at all, which is the half a reason-only test cannot see.
+    #[test]
+    fn a_probe_with_no_community_is_refused_by_name_and_sends_nothing() {
+        let agent = std::net::UdpSocket::bind("127.0.0.1:0").expect("bind an agent");
+        let port = agent.local_addr().expect("local_addr").port();
+        agent
+            .set_read_timeout(Some(Duration::from_millis(200)))
+            .expect("read timeout");
+        TEST_SNMP_PORT.with(|p| p.set(Some(port)));
+
+        let empty = probe_printer("127.0.0.1", "", 900, "test-no-community");
+        let blank = probe_printer("127.0.0.1", "   ", 900, "test-blank-community");
+        TEST_SNMP_PORT.with(|p| p.set(None));
+
+        assert!(!empty.ok, "a probe with no community is not a probe");
+        assert_eq!(
+            empty.error, "missing_community",
+            "the reason must name the missing input, not the printer"
+        );
+        assert_eq!(empty.request_count, 0, "nothing was asked");
+        assert!(!blank.ok);
+        assert_eq!(blank.error, "missing_community", "a blank community is a missing one");
+
+        let mut buf = [0u8; 1500];
+        if let Ok((size, _)) = agent.recv_from(&mut buf) {
+            panic!("a probe with no community put {size} bytes on the wire");
+        }
+    }
+}
+
+#[cfg(test)]
+mod error_state_tests {
+    use super::map_error_state;
+
+    /// The three answers, kept apart. There was no test for this function at all, in this file or in
+    /// the tests directory, which is how both of its inversions survived: a healthy printer read as
+    /// unknown, and an unreadable answer read as a fault.
+    #[test]
+    fn a_printer_that_never_answered_is_not_a_printer_with_no_errors() {
+        assert_eq!(map_error_state(None, ""), "NOT_REPORTED");
+    }
+
+    #[test]
+    fn an_all_zero_bit_string_is_the_printer_saying_none() {
+        assert_eq!(map_error_state(Some(&[0x00]), ""), "NONE");
+        assert_eq!(map_error_state(Some(&[0x00, 0x00]), ""), "NONE");
+    }
+
+    #[test]
+    fn the_supply_bits_are_a_warning_and_the_condition_bits_are_an_error() {
+        assert_eq!(map_error_state(Some(&[0x20]), ""), "WARNING", "bit2 lowToner");
+        assert_eq!(map_error_state(Some(&[0x80]), ""), "WARNING", "bit0 lowPaper");
+        assert_eq!(map_error_state(Some(&[0x04]), ""), "ERROR", "bit5 jammed");
+        assert_eq!(map_error_state(Some(&[0x01]), ""), "ERROR", "bit7 serviceRequested");
+        assert_eq!(map_error_state(Some(&[0x24]), ""), "ERROR", "a condition outranks a warning");
+    }
+
+    #[test]
+    fn an_unreadable_answer_is_not_a_fault() {
+        assert_eq!(
+            map_error_state(Some(&[]), "0x08"),
+            "NOT_REPORTED",
+            "a token this code cannot read must not become an asserted error"
+        );
+        assert_eq!(map_error_state(Some(&[]), "0"), "NONE");
+        assert_eq!(map_error_state(Some(&[]), "none"), "NONE");
+        assert_eq!(map_error_state(Some(&[]), "warning: low toner"), "WARNING");
     }
 }
