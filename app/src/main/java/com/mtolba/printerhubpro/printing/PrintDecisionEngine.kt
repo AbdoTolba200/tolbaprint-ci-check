@@ -931,6 +931,20 @@ data class Reason(
 )
 
 /**
+ * One reason as the bridge sends it.
+ *
+ * The code and the values its sentence needs travel with the text, so a screen can word the refusal in
+ * the language it is showing. The text stays for a screen that does not know the code, and for the
+ * surfaces that only show text; params is always a map, never null, so the wire shape does not change
+ * with the reason.
+ */
+fun Reason.toWire(): Map<String, Any?> = mapOf(
+    "code" to code,
+    "text" to textAr,
+    "params" to (params ?: emptyMap<String, String>())
+)
+
+/**
  * 36.6: one term of a score, named.
  *
  * [weight] is the policy weight that was applied to this term, and [points] is what the term actually

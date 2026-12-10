@@ -34,6 +34,7 @@ import com.mtolba.printerhubpro.printing.BusyNoticePayload
 import com.mtolba.printerhubpro.printing.CostEstimationSwitch
 import com.mtolba.printerhubpro.printing.RescanCapabilityRefresh
 import com.mtolba.printerhubpro.printing.TraceIdRules
+import com.mtolba.printerhubpro.printing.toWire
 import com.mtolba.printerhubpro.data.JobRetentionRules
 import com.mtolba.printerhubpro.data.ScanSettingsRules
 import com.mtolba.printerhubpro.model.AppSettings
@@ -5725,13 +5726,7 @@ class FlutterFrontendActivity : FlutterActivity() {
                 // 50.96: the code and the values its sentence needs travel with the sentence, so the
                 // screen can word the refusal in the language it is showing. The text stays for a
                 // screen that does not know the code, and for the surfaces that only show text.
-                "reasons" to it.blockers.map { blocker ->
-                    mapOf(
-                        "code" to blocker.code,
-                        "text" to blocker.textAr,
-                        "params" to (blocker.params ?: emptyMap<String, String>())
-                    )
-                }
+                "reasons" to it.blockers.map { blocker -> blocker.toWire() }
             )
         },
         "snapshotFacts" to decision.snapshotFacts
