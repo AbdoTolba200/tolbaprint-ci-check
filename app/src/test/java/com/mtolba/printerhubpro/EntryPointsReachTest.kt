@@ -1,6 +1,7 @@
 package com.mtolba.printerhubpro
 
 import com.mtolba.printerhubpro.core.LaunchRequest
+import com.mtolba.printerhubpro.core.OpenSection
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -215,18 +216,34 @@ class EntryPointsReachTest {
 
     @Test
     fun `the Flutter activity reads its launch intent and delivers one request`() {
-        assertTrue(
-            "the activity must read the intent through LaunchRequest, the one place the doors are read",
-            activity.contains("LaunchRequest.from(intent)"),
-        )
-        assertTrue(
-            "the request must be delivered as launch_request, the event the shell listens for",
-            activity.contains("EVENT_TYPE_LAUNCH_REQUEST"),
-        )
-        assertTrue(
-            "a recreate must not replay a launch the user already left",
-            activity.contains("if (savedInstanceState == null)"),
-        )
+        val action = "com.mtolba.printerhubpro.action.QUICK_PRINT"
+        val cold = LaunchRequest.onColdStart(false, action, null, null)
+        val warm = LaunchRequest.onNewIntent(action, null, null)
+        assertEquals(listOf(OpenSection.PRINT_SOURCE, OpenSection.PRINT_SOURCE), listOf(cold?.section, warm?.section))
+        assertEquals("a recreate does not deliver a request", null, LaunchRequest.onColdStart(true, action, null, null))
+
+        // The plain JVM rule can be run here, but it cannot prove the Activity wires its real intent
+        // or its Flutter listener to the rule. Read just those lifecycle connections; the behavioral
+        // no-read witness for both share doors lives in LaunchDoorOneShotTest.
+        val create = activity.substringAfter("override fun onCreate(", "").substringBefore("private fun requestNotificationPermissionOnce(")
+        val newIntent = activity.substringAfter("override fun onNewIntent(", "").substringBefore("private fun flushPendingLaunch(")
+        assertEquals(1, Regex("pendingLaunch\\s*=").findAll(create).count())
+        assertEquals(1, Regex("pendingLaunch\\s*=").findAll(newIntent).count())
+        assertTrue("the cold request uses the actual saved-state flag", create.contains("savedStatePresent = savedInstanceState != null"))
+        for (read in listOf("extractExternalUris", "extractSharedLink")) {
+            assertTrue(
+                "the Activity must defer $read until the cold-start guard accepts the intent",
+                Regex("onColdStart\\(savedInstanceState != null\\)\\s*\\{\\s*$read\\(intent\\)").containsMatchIn(create),
+            )
+        }
+        assertTrue("the warm Activity offers the request to the listener", newIntent.contains("flushPendingLaunch()"))
+        val listen = activity.substringAfter("override fun onListen(", "").substringBefore("override fun onCancel(")
+        assertTrue("a late listener receives the pending request", listen.contains("flushPendingLaunch()"))
+        val delivery = activity.substringAfter("private fun flushPendingLaunch(", "").substringBefore("private fun saveTaggedPrinter(")
+        val ready = delivery.indexOf("eventSink ?: return")
+        val consumed = delivery.indexOf("pendingLaunch = null")
+        val emitted = delivery.indexOf("EVENT_TYPE_LAUNCH_REQUEST")
+        assertTrue("wait for the listener, consume once, then emit launch_request", ready >= 0 && consumed > ready && emitted > consumed)
         // This assertion, the one below it, and the AppScreen.CHOOSE_FILE check in the case above are
         // name-absence checks: they catch a behaviour coming back under the name it had before, and a
         // rename defeats them. They are kept because a revert is far more likely than a rename, and this
