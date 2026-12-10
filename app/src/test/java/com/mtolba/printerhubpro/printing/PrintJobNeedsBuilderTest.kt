@@ -167,7 +167,7 @@ class PrintJobNeedsBuilderTest {
 
         // A checkpoint stores the record, so the record is what has to carry it: a job that resumed
         // without its finishing prints a different document from the one that was approved.
-        val recorded = RecordedJobNeeds.from(PrintJobNeedsBuilder.record(payload, 3, 3))
+        val recorded = PrintJobNeedsBuilder.record(payload, 3, 3)
         assertEquals("punch", recorded.finishing)
         assertEquals("punch", recorded.toJobNeeds()!!.finishing)
     }
