@@ -55,20 +55,19 @@ void main() {
         expect(word, isNotNull,
             reason: 'the queue can send $state and the table has no $lang word for it, so a row '
                 'would fall back to the code');
-        // The screen shows the table's word for this state, not the host's token and not the
-        // unknown-state fallback.
-        expect(jobStateText(lang, state), isNot(jobStateUnknownText(lang)),
+        final rendered = jobStateText(lang, state);
+        // The screen shows the table's word for this state, not the unknown-state fallback.
+        expect(rendered, isNot(jobStateUnknownText(lang)),
             reason: '$state fell through to the fallback in $lang instead of reading as a word');
-        if (lang == 'ar') {
-          // This half can only be asserted in Arabic. In English the word for a state is often
-          // the code itself - PAUSED reads "Paused", canceled reads "Canceled" - so demanding
-          // that the rendered text differ from the code would fail on a correct app, which is
-          // what it did at the tree: expected: not 'paused', actual: 'paused', for a table that
-          // maps paused to Paused and موقوفة. An Arabic word can never be an ASCII code, so this
-          // is where a fallback-to-code regression is caught.
-          expect(word!.toLowerCase(), isNot(state.toLowerCase()),
-              reason: '$state must read as a state in Arabic, not as itself');
-        }
+        // The host's wire form is the enum name, upper case (PrintJobQueue.kt:3 - QUEUED,
+        // RUNNING, PAUSED, CANCELED, DONE, FAILED), and the table holds title case: "Paused" is
+        // the word this row wants and PAUSED is the code that must never reach the screen. The
+        // comparison is exact on purpose. An earlier form of this assertion lower-cased both
+        // sides, which demanded that a correct app not render "Paused" for PAUSED, and failed at
+        // 3b268d59 with expected: not 'paused', actual: 'paused'. No state in the table renders
+        // as its own code in exact form, so this holds for every state the queue can send.
+        expect(rendered, isNot(state),
+            reason: '$state must read as a state, never as the host\'s own token');
       }
     }
   });
