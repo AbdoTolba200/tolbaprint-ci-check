@@ -2,6 +2,8 @@
 // Responsible for discovering hosts on the network
 
 use serde::{Deserialize, Serialize};
+use socket2::{Domain, Protocol, Socket, Type};
+use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -131,6 +133,10 @@ pub struct SweepOutcome {
     pub hosts_checked: usize,
     /// True when the deadline stopped the sweep before every host was checked.
     pub truncated: bool,
+    /// The interface address every probe was bound to, or None when the caller named no interface
+    /// and the route table chose. None is the state that must never read as an ordinary result: it
+    /// means this sweep cannot say which network it looked at.
+    pub local_address: Option<String>,
 }
 
 impl SweepOutcome {
@@ -140,11 +146,32 @@ impl SweepOutcome {
     }
 }
 
+/// One connect attempt, leaving by `local` when the caller named an interface.
+///
+/// `std::net::TcpStream::connect_timeout` takes only the destination, so a sweep through it leaves
+/// by whatever the route table picks. Binding the source address first is what makes a probe leave
+/// by the network its range was chosen for.
+fn connect_from(local: Option<IpAddr>, addr: SocketAddr, timeout: Duration) -> bool {
+    let Some(local) = local else {
+        return std::net::TcpStream::connect_timeout(&addr, timeout).is_ok();
+    };
+    let domain = if addr.is_ipv4() { Domain::IPV4 } else { Domain::IPV6 };
+    let Ok(socket) = Socket::new(domain, Type::STREAM, Some(Protocol::TCP)) else {
+        return false;
+    };
+    if socket.bind(&SocketAddr::new(local, 0).into()).is_err() {
+        return false;
+    }
+    socket.connect_timeout(&addr.into(), timeout).is_ok()
+}
+
 pub struct NetworkScanner {
     subnet: String,
     start_host: u8,
     end_host: u8,
     timeout_ms: i32,
+    /// Every connect is bound to this source address. None means the route table chose.
+    local_address: Option<IpAddr>,
 }
 
 impl NetworkScanner {
@@ -153,7 +180,13 @@ impl NetworkScanner {
     /// acknowledged, private prefix, sane range under the cap), and its limits ride along, so
     /// no caller can sweep without the gate or with different limits.
     pub fn from_authorized(sweep: &super::scan_policy::AuthorizedSweep, timeout_ms: i32) -> Self {
-        Self::new(sweep.subnet.clone(), sweep.start_host, sweep.end_host, timeout_ms)
+        Self::new(
+            sweep.subnet.clone(),
+            sweep.start_host,
+            sweep.end_host,
+            timeout_ms,
+            sweep.local_address.as_deref().and_then(|value| value.parse().ok()),
+        )
     }
 
     /// Sweeps with exactly the limits the authorization carried.
@@ -166,12 +199,19 @@ impl NetworkScanner {
 
     // Private on purpose (spec 42.3 / 42.4): outside code reaches the scanner through
     // `from_authorized` / `run_authorized` only.
-    fn new(subnet: String, start_host: u8, end_host: u8, timeout_ms: i32) -> Self {
+    fn new(
+        subnet: String,
+        start_host: u8,
+        end_host: u8,
+        timeout_ms: i32,
+        local_address: Option<IpAddr>,
+    ) -> Self {
         Self {
             subnet,
             start_host,
             end_host,
             timeout_ms,
+            local_address,
         }
     }
 
@@ -203,6 +243,7 @@ impl NetworkScanner {
                 hosts_in_range: 0,
                 hosts_checked: 0,
                 truncated: false,
+                local_address: self.local_address.map(|address| address.to_string()),
             };
         }
         let ips = self.generate_ip_range();
@@ -246,6 +287,7 @@ impl NetworkScanner {
             hosts_in_range,
             hosts_checked,
             truncated: hosts_checked < hosts_in_range,
+            local_address: self.local_address.map(|address| address.to_string()),
         }
     }
 
@@ -277,10 +319,12 @@ impl NetworkScanner {
             if !wait.is_zero() {
                 std::thread::sleep(wait);
             }
-            if let Ok(addr) = format!("{}:{}", ip, port).parse::<std::net::SocketAddr>() {
-                if std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(self.timeout_ms.max(50) as u64))
-                    .is_ok()
-                {
+            if let Ok(addr) = format!("{}:{}", ip, port).parse::<SocketAddr>() {
+                if connect_from(
+                    self.local_address,
+                    addr,
+                    Duration::from_millis(self.timeout_ms.max(50) as u64),
+                ) {
                     reachable = true;
                     break;
                 }
@@ -310,8 +354,55 @@ mod tests {
     use super::*;
 
     #[test]
+    fn each_range_probes_out_of_the_interface_it_came_from() {
+        // The address travels from the authorized range, through the scanner, and back out on the
+        // outcome, so the screen can say which network was swept. Without it a phone with a VPN up
+        // sweeps through the tunnel while the report names the Wi-Fi network.
+        let consent = super::super::scan_policy::ScanConsent {
+            network_kind: super::super::scan_policy::NetworkKind::Private,
+            network_confirmed: true,
+            notice_acknowledged: true,
+        };
+        let sweep = super::super::scan_policy::authorize_sweep(
+            "10.255.255",
+            1,
+            1,
+            &ScanProfile::Fast,
+            &consent,
+        )
+        .expect("a private single-host range is authorized")
+        .leaving_by(Some("10.255.255.7"));
+        let outcome = NetworkScanner::run_authorized(&sweep, 50);
+        assert_eq!(
+            outcome.local_address.as_deref(),
+            Some("10.255.255.7"),
+            "the sweep must report the interface it was authorized for"
+        );
+
+        // A range with no interface named says so rather than pretending it left by one.
+        let unnamed = NetworkScanner::run_authorized(&sweep.leaving_by(None), 50);
+        assert_eq!(unnamed.local_address, None);
+    }
+
+    #[test]
+    fn a_probe_bound_to_a_foreign_address_does_not_reach_what_an_unbound_probe_reaches() {
+        // The same destination, twice: once leaving by whatever the route table picks, once bound
+        // to an address this machine does not have. If the bind were silently ignored both would
+        // succeed, which is the defect this is here to catch.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback listener");
+        let port = listener.local_addr().expect("an address").port();
+        let addr: SocketAddr = format!("127.0.0.1:{port}").parse().expect("parses");
+        let timeout = Duration::from_millis(500);
+        assert!(connect_from(None, addr, timeout), "the unbound probe connects");
+        assert!(
+            !connect_from(Some("203.0.113.9".parse().expect("a test-net address")), addr, timeout),
+            "a probe bound to an address this machine does not have must not connect"
+        );
+    }
+
+    #[test]
     fn test_ip_range_generation() {
-        let scanner = NetworkScanner::new("192.168.1".to_string(), 1, 3, 350);
+        let scanner = NetworkScanner::new("192.168.1".to_string(), 1, 3, 350, None);
         let ips = scanner.generate_ip_range();
         assert_eq!(ips.len(), 3);
         assert_eq!(ips[0], "192.168.1.1");
@@ -353,13 +444,13 @@ mod tests {
 
     #[test]
     fn public_prefix_is_refused_without_scanning() {
-        let scanner = NetworkScanner::new("8.8.8".to_string(), 1, 254, 50);
+        let scanner = NetworkScanner::new("8.8.8".to_string(), 1, 254, 50, None);
         assert!(scanner.ping_sweep().is_empty());
     }
 
     #[test]
     fn inverted_range_is_refused() {
-        let scanner = NetworkScanner::new("192.168.1".to_string(), 10, 5, 50);
+        let scanner = NetworkScanner::new("192.168.1".to_string(), 10, 5, 50, None);
         assert!(scanner.ping_sweep_with(ScanLimits::for_profile(&ScanProfile::Fast)).is_empty());
     }
 
@@ -399,7 +490,7 @@ mod tests {
 
     #[test]
     fn row42_4_a_deadline_cut_sweep_reports_the_hosts_it_never_reached() {
-        let scanner = NetworkScanner::new("10.255.255".to_string(), 1, 254, 200);
+        let scanner = NetworkScanner::new("10.255.255".to_string(), 1, 254, 200, None);
         let limits = ScanLimits { max_workers: 4, min_connect_gap_ms: 0, deadline_ms: 1 };
         let outcome = scanner.sweep_with(limits);
         assert!(outcome.truncated, "a 1 ms deadline cannot cover a /24");
@@ -414,7 +505,7 @@ mod tests {
 
     #[test]
     fn row42_4_a_sweep_that_finishes_reports_nothing_unreached() {
-        let scanner = NetworkScanner::new("10.255.255".to_string(), 1, 2, 50);
+        let scanner = NetworkScanner::new("10.255.255".to_string(), 1, 2, 50, None);
         let limits = ScanLimits { max_workers: 2, min_connect_gap_ms: 0, deadline_ms: 20_000 };
         let outcome = scanner.sweep_with(limits);
         assert!(!outcome.truncated);
@@ -425,7 +516,7 @@ mod tests {
     #[test]
     fn deadline_stops_the_sweep() {
         // 192.0.2.x-style unroutable hosts would hang; use a private prefix with a 1 ms deadline.
-        let scanner = NetworkScanner::new("10.255.255".to_string(), 1, 254, 200);
+        let scanner = NetworkScanner::new("10.255.255".to_string(), 1, 254, 200, None);
         let limits = ScanLimits { max_workers: 4, min_connect_gap_ms: 0, deadline_ms: 1 };
         let begin = std::time::Instant::now();
         let _ = scanner.ping_sweep_with(limits);

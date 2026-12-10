@@ -8562,7 +8562,10 @@ class PrinterRepository(
         txt.pageUrls.forEach { if (isLocal(it)) pages += it }
 
         // 2) UPnP / SSDP description icons.
-        DeviceIconSources.ssdpUnicastLocations(host, budget)
+        // An icon fetch is not a sweep: it asks one known host for a picture instead of deciding
+        // which network to look at, so it has no range and no interface to name. "" says that out
+        // loud rather than leaving it to a default that would read as an answer.
+        DeviceIconSources.ssdpUnicastLocations(host, budget, "")
             .filter { isLocal(it) }
             .take(2)
             .forEach { location ->

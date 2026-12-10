@@ -1760,6 +1760,17 @@ fn ssdp_device_json(device: &discovery::ssdp::SsdpDevice) -> Value {
     })
 }
 
+/// The interface an SSDP search must leave by, as the platform named it.
+///
+/// An empty string is the platform saying it has no interface to name - not an address, and not a
+/// reason to invent one. Anything that is not an address is treated the same way: the search then
+/// leaves by whatever the route table picks and says so, rather than pretending it used an
+/// interface it could not bind.
+fn ssdp_interface(env: &mut JNIEnv, value: JString) -> Option<std::net::IpAddr> {
+    let text = to_rust_string(env, value);
+    text.trim().parse().ok()
+}
+
 /// One M-SEARCH for the whole scan (D6). Returns the answers as a JSON array.
 #[no_mangle]
 pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeSsdpSearch(
@@ -1767,9 +1778,11 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     _class: JClass,
     timeout_ms: jint,
     limit: jint,
+    interface_address: JString,
 ) -> jstring {
     jni_guard(&mut env, "[]", |env| {
-        let devices = discovery::ssdp::discover(timeout_ms, limit);
+        let interface = ssdp_interface(env, interface_address);
+        let devices = discovery::ssdp::discover_with_interface(interface, timeout_ms, limit);
         let array: Vec<Value> = devices.iter().map(ssdp_device_json).collect();
         let json = safe_json_string(json!(array));
         env.new_string(json).unwrap().into_raw()
@@ -1804,10 +1817,13 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     _class: JClass,
     host: JString,
     timeout_ms: jint,
+    interface_address: JString,
 ) -> jstring {
     jni_guard(&mut env, "[]", |env| {
         let host_value = to_rust_string(env, host);
-        let locations = discovery::ssdp::unicast_locations(&host_value, timeout_ms);
+        let interface = ssdp_interface(env, interface_address);
+        let locations =
+            discovery::ssdp::unicast_locations_with_interface(interface, &host_value, timeout_ms);
         let json = safe_json_string(json!(locations));
         env.new_string(json).unwrap().into_raw()
     })
@@ -1833,9 +1849,11 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     mut env: JNIEnv,
     _class: JClass,
     timeout_ms: jint,
+    interface_address: JString,
 ) -> jstring {
     jni_guard(&mut env, "[]", |env| {
-        let devices = discovery::ssdp::discover_devices(timeout_ms);
+        let interface = ssdp_interface(env, interface_address);
+        let devices = discovery::ssdp::discover_devices_with_interface(interface, timeout_ms);
         let array: Vec<Value> = devices
             .iter()
             .map(|device| {
@@ -2162,6 +2180,7 @@ fn start_discovery_json(
     network_kind: &str,
     network_confirmed: bool,
     notice_acknowledged: bool,
+    local_address: &str,
 ) -> Value {
     use discovery::network_scanner::{NetworkScanner, ScanProfile};
     use discovery::scan_policy::{authorize_sweep, NetworkKind, ScanConsent, ScanRefusal};
@@ -2206,6 +2225,10 @@ fn start_discovery_json(
         }
     };
 
+    // The range was chosen for one network. Binding every probe to that network's address is what
+    // makes the sweep leave by it instead of by whatever the route table picks - a phone with a VPN
+    // up would otherwise sweep through the tunnel while the screen said the Wi-Fi was swept.
+    let sweep = sweep.leaving_by(Some(local_address));
     let outcome = NetworkScanner::run_authorized(&sweep, timeout_ms.clamp(50, 5000));
     json!({
         "ok": true,
@@ -2215,6 +2238,14 @@ fn start_discovery_json(
         "hostsInRange": outcome.hosts_in_range,
         "hostsNotReached": outcome.hosts_not_reached(),
         "truncated": outcome.truncated,
+        // Which interface the probes were bound to. Null means the caller named none and the route
+        // table chose, which is not the same fact as "this network has no printers".
+        "localAddress": outcome.local_address,
+        "interfaceNamed": outcome.local_address.is_some(),
+        "sweepNote": match outcome.local_address {
+            Some(_) => String::new(),
+            None => "the sweep left by an unnamed interface, so an empty result cannot say which network was looked at".to_string(),
+        },
         "notice": sweep.notice,
         "hosts": outcome.hosts.iter().map(|h| {
             json!({
@@ -2400,6 +2431,29 @@ mod subnet_bridge_tests {
         let v = choose_subnet_json("", "", 1, 254, interfaces);
         assert_eq!(v["ok"], false, "{v}");
         assert_eq!(v["code"], "BAD_INTERFACE_JSON", "{v}");
+        // The code alone cannot tell a missing isDefault from any other unreadable list, which is how
+        // an unknown field stayed invisible behind this test. The detail has to name the field.
+        let detail = v["detail"].as_str().unwrap_or("");
+        assert!(
+            detail.contains("isDefault"),
+            "the detail must name the missing field, not just the code: {v}"
+        );
+    }
+
+    #[test]
+    fn an_interface_that_names_its_transport_gives_the_same_range_as_one_that_does_not() {
+        // The platform's link transport travels with the interface. It is not an input to the range
+        // rule, so it must not change the answer - and with deny_unknown_fields on the struct it must
+        // not be an unknown field either, which would fail the whole list and make every sweep answer
+        // bad JSON before the range logic is reached.
+        let without = r#"[{"name":"wlan0","isUp":true,"isDefault":true,"addresses":[{"address":"10.0.2.15","prefixLen":24}]}]"#;
+        let with = r#"[{"name":"wlan0","isUp":true,"isDefault":true,"transport":"wifi","addresses":[{"address":"10.0.2.15","prefixLen":24}]}]"#;
+        let a = choose_subnet_json("", "", 1, 254, without);
+        let b = choose_subnet_json("", "", 1, 254, with);
+        assert_eq!(a["ok"], true, "a facts JSON with no transport must still parse: {a}");
+        assert_eq!(b["ok"], true, "transport must not fail the parse: {b}");
+        assert_eq!(a["range"], b["range"], "{a} {b}");
+        assert_eq!(b["range"]["prefix"], "10.0.2", "{b}");
     }
 
     #[test]
@@ -2477,11 +2531,13 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     network_kind: JString,
     network_confirmed: jboolean,
     notice_acknowledged: jboolean,
+    local_address: JString,
 ) -> jstring {
     jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
         let subnet_value = to_rust_string(env, subnet);
         let profile_value = to_rust_string(env, profile);
         let kind_value = to_rust_string(env, network_kind);
+        let local_value = to_rust_string(env, local_address);
         let result = start_discovery_json(
             &subnet_value,
             start_host,
@@ -2491,6 +2547,7 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
             &kind_value,
             network_confirmed != 0,
             notice_acknowledged != 0,
+            &local_value,
         );
         let json = serde_json::to_string(&result).unwrap_or_else(|_| {
             safe_json_string(json!({
@@ -3322,7 +3379,7 @@ mod sweep_gate_tests {
     #[test]
     fn row42_3_public_network_unconfirmed_is_refused_before_any_scan() {
         let started = std::time::Instant::now();
-        let v = start_discovery_json("192.168.1", 1, 254, 50, "balanced", "public", false, true);
+        let v = start_discovery_json("192.168.1", 1, 254, 50, "balanced", "public", false, true, "");
         assert_eq!(code(&v), "NETWORK_NEEDS_CONFIRMATION");
         assert!(v.get("hosts").is_none(), "a refused sweep must carry no hosts");
         assert!(started.elapsed().as_millis() < 500, "a refusal must not scan");
@@ -3330,41 +3387,41 @@ mod sweep_gate_tests {
 
     #[test]
     fn row42_3_untrusted_network_unconfirmed_is_refused() {
-        let v = start_discovery_json("10.0.7", 1, 254, 50, "fast", "untrusted", false, true);
+        let v = start_discovery_json("10.0.7", 1, 254, 50, "fast", "untrusted", false, true, "");
         assert_eq!(code(&v), "NETWORK_NEEDS_CONFIRMATION");
     }
 
     #[test]
     fn row42_3_an_unknown_network_label_is_refused_not_treated_as_private() {
-        let v = start_discovery_json("192.168.1", 1, 254, 50, "balanced", "", true, true);
+        let v = start_discovery_json("192.168.1", 1, 254, 50, "balanced", "", true, true, "");
         assert_eq!(code(&v), "UNKNOWN_NETWORK_KIND");
-        let v = start_discovery_json("192.168.1", 1, 254, 50, "balanced", "home-ish", true, true);
+        let v = start_discovery_json("192.168.1", 1, 254, 50, "balanced", "home-ish", true, true, "");
         assert_eq!(code(&v), "UNKNOWN_NETWORK_KIND");
     }
 
     #[test]
     fn row42_4_a_sweep_without_the_notice_acknowledged_is_refused() {
-        let v = start_discovery_json("192.168.1", 1, 254, 50, "balanced", "private", false, false);
+        let v = start_discovery_json("192.168.1", 1, 254, 50, "balanced", "private", false, false, "");
         assert_eq!(code(&v), "NOTICE_NOT_ACKNOWLEDGED");
         assert!(v["detail"]["notice"].as_str().unwrap().len() > 10, "the caller gets the notice text to show");
     }
 
     #[test]
     fn row42_4_public_prefix_inverted_range_and_out_of_range_hosts_are_refused() {
-        let v = start_discovery_json("8.8.8", 1, 254, 50, "balanced", "private", true, true);
+        let v = start_discovery_json("8.8.8", 1, 254, 50, "balanced", "private", true, true, "");
         assert_eq!(code(&v), "PREFIX_NOT_PRIVATE");
-        let v = start_discovery_json("192.168.1", 50, 10, 50, "balanced", "private", true, true);
+        let v = start_discovery_json("192.168.1", 50, 10, 50, "balanced", "private", true, true, "");
         assert_eq!(code(&v), "RANGE_INVERTED");
-        let v = start_discovery_json("192.168.1", 0, 254, 50, "balanced", "private", true, true);
+        let v = start_discovery_json("192.168.1", 0, 254, 50, "balanced", "private", true, true, "");
         assert_eq!(code(&v), "HOST_OUT_OF_RANGE");
-        let v = start_discovery_json("192.168.1", 1, 300, 50, "balanced", "private", true, true);
+        let v = start_discovery_json("192.168.1", 1, 300, 50, "balanced", "private", true, true, "");
         assert_eq!(code(&v), "HOST_OUT_OF_RANGE");
     }
 
     #[test]
     fn row42_4_an_authorized_sweep_runs_and_returns_its_notice() {
         // One private address, short timeout: proves the authorized path reaches the scanner.
-        let v = start_discovery_json("192.168.213", 7, 7, 50, "fast", "private", true, true);
+        let v = start_discovery_json("192.168.213", 7, 7, 50, "fast", "private", true, true, "");
         assert_eq!(v["ok"], true, "{v}");
         assert!(v["hosts"].is_array());
         assert!(v["notice"].as_str().unwrap().len() > 10);
@@ -3372,7 +3429,7 @@ mod sweep_gate_tests {
 
     #[test]
     fn row42_4_an_authorized_sweep_reports_whether_it_was_truncated() {
-        let v = start_discovery_json("10.213.213", 9, 9, 50, "fast", "public", true, true);
+        let v = start_discovery_json("10.213.213", 9, 9, 50, "fast", "public", true, true, "");
         assert_eq!(v["ok"], true, "{v}");
         assert_eq!(v["hostsInRange"], 1);
         assert_eq!(v["hostsNotReached"], 0);
@@ -3381,7 +3438,32 @@ mod sweep_gate_tests {
 
     #[test]
     fn row42_3_a_confirmed_public_network_may_be_swept_on_a_private_prefix() {
-        let v = start_discovery_json("10.213.213", 9, 9, 50, "fast", "public", true, true);
+        let v = start_discovery_json("10.213.213", 9, 9, 50, "fast", "public", true, true, "");
         assert_eq!(v["ok"], true, "{v}");
+    }
+
+    #[test]
+    fn a_sweep_that_left_by_an_unnamed_interface_does_not_read_as_an_empty_network() {
+        // No interface named: the sweep cannot say which network it looked at, and the answer says
+        // so instead of leaving an empty host list to read as "nothing is on this network".
+        let unnamed =
+            start_discovery_json("10.213.213", 9, 9, 50, "fast", "private", true, true, "");
+        assert_eq!(unnamed["ok"], true, "{unnamed}");
+        assert!(unnamed["localAddress"].is_null(), "{unnamed}");
+        assert_eq!(unnamed["interfaceNamed"], serde_json::json!(false));
+        assert_eq!(unnamed["hostsDiscovered"], serde_json::json!(0));
+        let note = unnamed["sweepNote"]
+            .as_str()
+            .expect("a sweep with no interface says so");
+        assert!(note.contains("unnamed interface"), "{note}");
+
+        // Named: the address rides back out, so the screen can say which network was swept, and the
+        // sentence that explains an empty result is not there.
+        let named = start_discovery_json(
+            "10.213.213", 9, 9, 50, "fast", "private", true, true, "10.213.213.7",
+        );
+        assert_eq!(named["localAddress"], serde_json::json!("10.213.213.7"));
+        assert_eq!(named["interfaceNamed"], serde_json::json!(true));
+        assert_eq!(named["sweepNote"], serde_json::json!(""));
     }
 }

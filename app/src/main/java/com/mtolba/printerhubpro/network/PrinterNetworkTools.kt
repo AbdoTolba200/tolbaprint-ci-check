@@ -598,7 +598,9 @@ object PrinterNetworkTools {
                     profile = "balanced",
                     networkKind = networkKind,
                     networkConfirmed = networkConfirmed,
-                    noticeAcknowledged = noticeAcknowledged
+                    noticeAcknowledged = noticeAcknowledged,
+                    // The range was built for this interface; every probe leaves by it.
+                    localAddress = r.interfaceAddress
                 )
             }
         }.awaitAll()
@@ -641,8 +643,17 @@ object PrinterNetworkTools {
         // A search that could not run must not read as "nobody answered": the sweep keeps its own
         // results and the list gets an SSDP notice row saying the search did not run.
         var ssdpNotice: PrinterDevice? = null
+        // One SSDP search covers the whole scan, but a scan may cover more than one range. It can
+        // name an interface only when every range agrees on one; "" then means "this search left by
+        // an unnamed interface", which is the most this site can honestly say and is a different
+        // fact from the ranges disagreeing. The engine's sweepNote carries whichever it was.
+        val ssdpInterface = ranges.map { it.interfaceAddress }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .singleOrNull()
+            .orEmpty()
         val ssdpByHost = try {
-            RustNetBridge.ssdpSearch(settings.timeoutMs.coerceIn(400, 1200))
+            RustNetBridge.ssdpSearch(settings.timeoutMs.coerceIn(400, 1200), ssdpInterface)
                 .filter { it.host.isNotBlank() }
                 .associateBy { it.host }
         } catch (error: DiscoveryChannelUnavailable) {

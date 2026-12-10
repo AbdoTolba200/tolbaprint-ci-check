@@ -53,7 +53,7 @@ class ScanPlanBridgeTest {
     fun theInterfaceFactsEmitExactlyTheKeysRustAccepts() {
         val facts = JSONArray(NetworkInterfaceFacts.toJson(interfaces))
         val first = facts.getJSONObject(0)
-        assertEquals(listOf("addresses", "isDefault", "isUp", "name"), keys(first))
+        assertEquals(listOf("addresses", "isDefault", "isUp", "name", "transport"), keys(first))
         assertEquals(
             listOf("address", "prefixLen"),
             keys(first.getJSONArray("addresses").getJSONObject(0))

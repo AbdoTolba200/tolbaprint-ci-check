@@ -15,6 +15,7 @@
 
 use serde::Serialize;
 use std::io::ErrorKind;
+use socket2::{Domain, Protocol, Socket, Type};
 use std::net::{IpAddr, TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
 
@@ -46,6 +47,9 @@ pub struct ConnectOutcome {
     pub latency_ms: i32,
     pub reason: String,
     pub error: String,
+    /// The interface address the attempt was bound to, or None when it left by whatever the route
+    /// table picked. None is what the screen must not read as an ordinary result.
+    pub local_address: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -118,6 +122,20 @@ pub fn reachable_for_outcome(outcome: &str) -> bool {
 }
 
 pub fn connect_outcome(host: &str, port: i32, timeout_ms: i32) -> ConnectOutcome {
+    connect_outcome_from(host, port, timeout_ms, None)
+}
+
+/// The same probe, leaving by `local` when an interface is named.
+///
+/// An address that is not an address is refused here rather than dropped: a caller that named an
+/// interface and got a silent fallback would be told the attempt was made on that interface when
+/// it was not.
+pub fn connect_outcome_from(
+    host: &str,
+    port: i32,
+    timeout_ms: i32,
+    local: Option<&str>,
+) -> ConnectOutcome {
     let safe_host = clean_host(host);
     let safe_port = port.clamp(1, 65535);
     let safe_timeout = timeout_ms.max(100);
@@ -131,6 +149,23 @@ pub fn connect_outcome(host: &str, port: i32, timeout_ms: i32) -> ConnectOutcome
         latency_ms: 0,
         reason: String::new(),
         error: String::new(),
+        local_address: local
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty()),
+    };
+    let local_ip: Option<IpAddr> = match result.local_address.clone() {
+        None => None,
+        Some(value) => match value.parse::<IpAddr>() {
+            Ok(ip) => Some(ip),
+            Err(_) => {
+                result.outcome = OUTCOME_ERROR.to_string();
+                result.reason = format!(
+                    "The interface address {value} is not an address, so the attempt was not made."
+                );
+                result.error = "bad_local_address".to_string();
+                return result;
+            }
+        },
     };
     if safe_host.is_empty() {
         result.reason = "Endpoint host is missing.".to_string();
@@ -158,7 +193,7 @@ pub fn connect_outcome(host: &str, port: i32, timeout_ms: i32) -> ConnectOutcome
     let mut last: Option<(String, String)> = None;
     for address in addresses {
         let socket = std::net::SocketAddr::new(address, safe_port as u16);
-        match TcpStream::connect_timeout(&socket, Duration::from_millis(safe_timeout as u64)) {
+        match connect_tcp_from(local_ip, socket, Duration::from_millis(safe_timeout as u64)) {
             Ok(_stream) => {
                 result.outcome = OUTCOME_OPEN.to_string();
                 result.reachable = true;
@@ -189,6 +224,23 @@ pub fn connect_outcome(host: &str, port: i32, timeout_ms: i32) -> ConnectOutcome
         result.error = message;
     }
     result
+}
+
+/// One connect, bound to `local` when it is named. `std` cannot bind a connect to a source
+/// address, so the bound case goes through `socket2` and hands back the stream it opened.
+fn connect_tcp_from(
+    local: Option<IpAddr>,
+    addr: std::net::SocketAddr,
+    timeout: Duration,
+) -> Result<TcpStream, std::io::Error> {
+    let Some(local) = local else {
+        return TcpStream::connect_timeout(&addr, timeout);
+    };
+    let domain = if addr.is_ipv4() { Domain::IPV4 } else { Domain::IPV6 };
+    let socket = Socket::new(domain, Type::STREAM, Some(Protocol::TCP))?;
+    socket.bind(&std::net::SocketAddr::new(local, 0).into())?;
+    socket.connect_timeout(&addr.into(), timeout)?;
+    Ok(socket.into())
 }
 
 fn resolve_addresses(host: &str) -> Result<Vec<IpAddr>, String> {
@@ -634,6 +686,37 @@ fn lookup_name(_address: IpAddr) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_connect_outcome_names_the_interface_it_left_by() {
+        // A listener on loopback: reachable when the attempt is allowed to leave normally, and not
+        // reachable when it is bound to an address this machine does not have. The outcome says
+        // which address it left by in both cases, so a screen can never attribute a failure to a
+        // network the attempt never used.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback listener");
+        let port = listener.local_addr().expect("an address").port() as i32;
+
+        let bound_here = connect_outcome_from("127.0.0.1", port, 500, Some("127.0.0.1"));
+        assert_eq!(bound_here.outcome, OUTCOME_OPEN, "{}", bound_here.reason);
+        assert_eq!(bound_here.local_address.as_deref(), Some("127.0.0.1"));
+
+        let bound_elsewhere = connect_outcome_from("127.0.0.1", port, 500, Some("203.0.113.9"));
+        assert_ne!(
+            bound_elsewhere.outcome, OUTCOME_OPEN,
+            "an attempt bound to a foreign address must not read as open"
+        );
+        assert_eq!(
+            bound_elsewhere.local_address.as_deref(),
+            Some("203.0.113.9"),
+            "the outcome names the address it was bound to, not the one that answered"
+        );
+
+        // An interface address that is not an address is refused, not dropped: a silent fallback
+        // would report the attempt as having left by an interface it never used.
+        let nonsense = connect_outcome_from("127.0.0.1", port, 500, Some("not-an-address"));
+        assert_eq!(nonsense.outcome, OUTCOME_ERROR);
+        assert_eq!(nonsense.error, "bad_local_address");
+    }
 
     #[test]
     fn a_refused_connection_is_reachable_but_not_open() {

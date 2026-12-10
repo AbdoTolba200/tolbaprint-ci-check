@@ -153,10 +153,14 @@ object DeviceIconSources {
      * answer). The search, the socket and the header parse are the engine's, so there is no
      * second SSDP implementation left in Kotlin.
      */
-    fun ssdpUnicastLocations(host: String, timeoutMs: Int): List<String> {
+    fun ssdpUnicastLocations(host: String, timeoutMs: Int, interfaceAddress: String): List<String> {
         // A name is not an address: a model name cannot be dialled, so there is nothing to search.
         val address = urlHost(host) ?: return emptyList()
-        return RustNetBridge.ssdpUnicastLocations(address.trimStart('[').trimEnd(']'), timeoutMs)
+        return RustNetBridge.ssdpUnicastLocations(
+            address.trimStart('[').trimEnd(']'),
+            timeoutMs,
+            interfaceAddress
+        )
     }
 
     /**

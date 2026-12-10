@@ -85,7 +85,9 @@ object SsdpDiscovery {
             // relays the caller's cancellation to it, so a stop is prompt instead of waiting out
             // the search budget.
             val devices = relayCancellation(isCancelled, onCancel = { RustNetBridge.ssdpCancel() }) {
-                RustNetBridge.ssdpDiscover(budget)
+                // This screen holds no range and no interface: it is a plain discovery sweep, not
+                // one built from a chosen subnet. "" is that fact stated, not an address invented.
+                RustNetBridge.ssdpDiscover(budget, "")
             }
             if (devices.isEmpty()) return@withContext emptyList()
             val observedAt = System.currentTimeMillis()

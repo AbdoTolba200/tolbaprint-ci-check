@@ -42,14 +42,53 @@ jobs:
     name: prepare / scenario list
     outputs:
       scenarios: ${{ steps.pick.outputs.scenarios }}
+      scenario_count: ${{ steps.pick.outputs.scenario_count }}
     steps:
       - id: pick
+        # The matrix is built from this output. An output that is empty, is not JSON, or is an empty
+        # array leaves the scenarios job with nothing to expand - and GitHub then creates ONE job,
+        # named with the unexpanded expression and with the key unset. Run 48530450343 is that shape:
+        # four jobs, one of them "sim / ${{ matrix.scenario }}", cancelled before it measured anything.
+        # A run in that shape reads exactly like a run that exercised the matrix, which is the failure
+        # this harness exists to refuse. The list is validated here, where an empty one can still stop
+        # the run instead of being rendered into a placeholder job.
+        env:
+          SCENARIOS_INPUT: ${{ github.event.inputs.scenarios }}
         run: |
-          if [ -n "${{ github.event.inputs.scenarios }}" ]; then
-            echo "scenarios=$(python3 -c "import json; print(json.dumps([s.strip() for s in '${{ github.event.inputs.scenarios }}'.split(',') if s.strip()]))")" >> "$GITHUB_OUTPUT"
+          default_list='healthy,job,no-media,refuses-job,offline,self-signed-tls,out-of-range-values,answers-nothing,file-preview,print-options,queue-duplicate,recovery-after-kill,settings-export,language-locale,vendor-hp,vendor-epson'
+          if [ -n "${SCENARIOS_INPUT:-}" ]; then
+            raw="$SCENARIOS_INPUT"; origin="scenarios input"
           else
-            echo 'scenarios=["healthy","job","no-media","refuses-job","offline","self-signed-tls","out-of-range-values","answers-nothing","file-preview","print-options","queue-duplicate","recovery-after-kill","settings-export","language-locale","vendor-hp","vendor-epson"]' >> "$GITHUB_OUTPUT"
+            raw="$default_list"; origin="default list"
           fi
+          printf '%s' "$raw" > scenarios.raw.txt
+          # One place decides what a valid list is, and it exits non-zero rather than printing
+          # nothing: a failed step here stops the run before any scenario job exists.
+          python3 - "$origin" <<'PY' > scenarios.json
+          import json, sys
+          origin = sys.argv[1]
+          raw = open("scenarios.raw.txt", encoding="utf-8").read()
+          keys = [k.strip() for k in raw.split(",") if k.strip()]
+          if not keys:
+              sys.exit("prepare: the %s produced no scenario keys at all" % origin)
+          print(json.dumps(keys))
+          PY
+          count=$(python3 - <<'PY'
+          import json
+          data = json.load(open("scenarios.json", encoding="utf-8"))
+          assert isinstance(data, list) and data, "not a non-empty JSON array"
+          print(len(data))
+          PY
+          ) || { echo "::error::prepare did not produce a non-empty JSON array; the matrix would expand to nothing and the run would read green"; exit 1; }
+          echo "scenarios=$(cat scenarios.json)" >> "$GITHUB_OUTPUT"
+          echo "scenario_count=$count" >> "$GITHUB_OUTPUT"
+          echo "prepared $count scenario(s) from the $origin: $(cat scenarios.json)"
+          {
+            echo "### printer-sim: $count scenario(s) from the $origin"
+            echo '```'
+            cat scenarios.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
   wire:
     runs-on: ubuntu-latest
@@ -216,6 +255,20 @@ jobs:
       matrix:
         scenario: ${{ fromJson(needs.prepare.outputs.scenarios) }}
     steps:
+      - name: Refuse a scenario job with no scenario
+        # A matrix that expanded to nothing still produces one job, named with the unexpanded
+        # expression and with the key unset. Every step below would then measure nothing and the job
+        # could still go green - run 48530450343 created exactly that job. An empty key is the one
+        # condition under which this job must not proceed.
+        env:
+          SCENARIO_KEY: ${{ matrix.scenario }}
+        run: |
+          if [ -z "${SCENARIO_KEY:-}" ]; then
+            echo "::error::this job has no matrix scenario: the prepare output did not expand, so nothing below it would measure anything"
+            exit 1
+          fi
+          echo "scenario under test: $SCENARIO_KEY"
+
       - uses: actions/checkout@v4
 
       - name: Resolve the simulator scenario

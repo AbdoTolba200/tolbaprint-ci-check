@@ -20,7 +20,7 @@ class SsdpSearchLoudnessTest {
         RustNetBridge.runtimeLoadedOverrideForTest = false
         try {
             try {
-                RustNetBridge.ssdpSearch(500)
+                RustNetBridge.ssdpSearch(500, "")
                 fail("an unavailable engine must throw, not return an empty list")
             } catch (expected: DiscoveryChannelUnavailable) {
                 assertTrue(expected.message.orEmpty().contains("did not run"))

@@ -98,7 +98,10 @@ class MdnsMappingTest {
                 endpointPath = "/ipp/print",
                 txtRecords = "note=مكتب;rp=/ipp/print;ty=HP Deskjet 2700",
                 summary = "IPP (mDNS)",
-                deviceKind = "Printer candidate"
+                deviceKind = "Printer candidate",
+                // The record always says which interface it arrived on; the mapper is not allowed
+                // to leave it out now that the field has no default.
+                interfaceAddress = "10.0.2.15"
             )
         )
         assertEquals("HP Deskjet 2700", device.name)
@@ -132,6 +135,7 @@ class MdnsMappingTest {
                 hostAddress = "192.168.1.90",
                 port = 80,
                 serviceTypes = listOf("_uscan._tcp."),
+                interfaceAddress = "",
                 summary = "Scanner (mDNS)",
                 deviceKind = "Scanner candidate"
             )

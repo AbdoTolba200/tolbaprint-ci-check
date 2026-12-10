@@ -27,10 +27,13 @@ sha2 = "0.10"
 md-5 = "=0.10.6"
 sha1 = "=0.10.6"
 hmac = "=0.12.1"
+# Binds a TCP connect to a source address. `std` cannot: `TcpStream::connect_timeout` takes only
+# the destination, so a sweep leaves by whatever the route table picks. Every probe must leave by
+# the interface its range was chosen for, which is what this crate is used for in
+# `network_scanner` and `probe`. Pure Rust plus libc, no C, so the Android cross-build is unaffected.
+socket2 = "0.6"
 
 [dev-dependencies]
-# Used only by tests/ to set SO_REUSEADDR on the fake LPD server: the engine
-# hardcodes LPD port 515 (RFC 1179), and without SO_REUSEADDR a TIME_WAIT
-# socket from a previous connection on Windows blocks re-binding 127.0.0.1:515.
-socket2 = "0.6"
+# `socket2` used to live here, for the fake LPD server in tests/ (SO_REUSEADDR on 127.0.0.1:515).
+# It is a real dependency now; the test build gets it from there.
 

@@ -173,8 +173,11 @@ object NetworkInterfaceFacts {
                     .put("name", fact.name)
                     .put("isUp", fact.isUp)
                     .put("isDefault", fact.isDefault)
-                    // Beside isDefault, and always written: the engine defaults it to unknown, but
-                    // writing it makes the fact visible in a log instead of implied by absence.
+                    // Beside isDefault, and always written. The engine parses this as a defaulted
+                    // String (NetworkInterface.transport) and does not read it: whether an address
+                    // may be swept is decided from the address itself. It is written so the link's
+                    // transport shows in a log instead of being implied by absence - and it is not
+                    // an unknown field there, which with deny_unknown_fields would fail the list.
                     .put("transport", fact.transport)
                     .put("addresses", addresses)
             )

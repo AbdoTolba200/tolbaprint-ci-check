@@ -23,7 +23,7 @@
 
 use std::collections::HashSet;
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpStream, ToSocketAddrs, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream, ToSocketAddrs, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -246,6 +246,15 @@ fn unescape(value: &str) -> String {
 /// normal outcome on a network that refuses multicast, and it is not evidence that nothing
 /// is there.
 pub fn discover(timeout_ms: i32, limit: i32) -> Vec<SsdpDevice> {
+    discover_with_interface(None, timeout_ms, limit)
+}
+
+/// The same search, leaving by `interface` when it is named.
+pub fn discover_with_interface(
+    interface: Option<IpAddr>,
+    timeout_ms: i32,
+    limit: i32,
+) -> Vec<SsdpDevice> {
     let target = match (MULTICAST_HOST, MULTICAST_PORT).to_socket_addrs() {
         Ok(mut addrs) => match addrs.next() {
             Some(addr) => addr,
@@ -253,7 +262,7 @@ pub fn discover(timeout_ms: i32, limit: i32) -> Vec<SsdpDevice> {
         },
         Err(_) => return Vec::new(),
     };
-    discover_from(target, timeout_ms, limit)
+    discover_from_interface(target, interface, timeout_ms, limit)
 }
 
 /// The same search, sent to a caller-supplied address.
@@ -262,12 +271,22 @@ pub fn discover(timeout_ms: i32, limit: i32) -> Vec<SsdpDevice> {
 /// can answer on loopback and count how many searches one call sends, which is the claim
 /// D6 makes and the bug this fixes (one M-SEARCH per scan, not one per host).
 pub fn discover_from(target: SocketAddr, timeout_ms: i32, limit: i32) -> Vec<SsdpDevice> {
+    discover_from_interface(target, None, timeout_ms, limit)
+}
+
+/// The same search at a caller-supplied address, leaving by `interface` when it is named.
+pub fn discover_from_interface(
+    target: SocketAddr,
+    interface: Option<IpAddr>,
+    timeout_ms: i32,
+    limit: i32,
+) -> Vec<SsdpDevice> {
     let safe_timeout = timeout_ms.clamp(200, 2000);
     let mut found: Vec<SsdpDevice> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
-    let socket = match UdpSocket::bind("0.0.0.0:0") {
-        Ok(socket) => socket,
-        Err(_) => return found,
+    let socket = match search_socket(interface) {
+        Some(socket) => socket,
+        None => return found,
     };
     let _ = socket.set_read_timeout(Some(Duration::from_millis(150)));
     let request = search_request();
@@ -513,6 +532,15 @@ pub fn search(budget_ms: i32) -> Vec<SsdpAnnouncement> {
 
 /// The same search with a caller-owned cancel flag, checked every `CANCEL_CHECK_MS`.
 pub fn search_with(budget_ms: i32, cancel: &AtomicBool) -> Vec<SsdpAnnouncement> {
+    search_with_interface(None, budget_ms, cancel)
+}
+
+/// The same search, leaving by `interface` when it is named.
+pub fn search_with_interface(
+    interface: Option<IpAddr>,
+    budget_ms: i32,
+    cancel: &AtomicBool,
+) -> Vec<SsdpAnnouncement> {
     let found: Vec<SsdpAnnouncement> = Vec::new();
     let target = match (MULTICAST_HOST, MULTICAST_PORT).to_socket_addrs() {
         Ok(mut addrs) => match addrs.next() {
@@ -521,16 +549,40 @@ pub fn search_with(budget_ms: i32, cancel: &AtomicBool) -> Vec<SsdpAnnouncement>
         },
         Err(_) => return found,
     };
-    search_at(target, budget_ms, cancel)
+    search_at_from(target, interface, budget_ms, cancel)
+}
+
+/// The search socket, bound to `interface` when one is named.
+///
+/// An unbound socket leaves by whatever the route table picks, which on a phone with a VPN up is
+/// the tunnel: the search then reports the networks the tunnel can see and the screen says the
+/// Wi-Fi network was searched. Binding the source address is what makes the search leave by the
+/// interface it was given.
+fn search_socket(interface: Option<IpAddr>) -> Option<UdpSocket> {
+    let local = SocketAddr::new(
+        interface.unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED)),
+        0,
+    );
+    UdpSocket::bind(local).ok()
 }
 
 /// The search sent to a caller-supplied address, so a test can answer on loopback.
 pub fn search_at(target: SocketAddr, budget_ms: i32, cancel: &AtomicBool) -> Vec<SsdpAnnouncement> {
+    search_at_from(target, None, budget_ms, cancel)
+}
+
+/// The same search, leaving by `interface` when it is named.
+pub fn search_at_from(
+    target: SocketAddr,
+    interface: Option<IpAddr>,
+    budget_ms: i32,
+    cancel: &AtomicBool,
+) -> Vec<SsdpAnnouncement> {
     let mut found: Vec<SsdpAnnouncement> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
-    let socket = match UdpSocket::bind("0.0.0.0:0") {
-        Ok(socket) => socket,
-        Err(_) => return found,
+    let socket = match search_socket(interface) {
+        Some(socket) => socket,
+        None => return found,
     };
     let _ = socket.set_read_timeout(Some(Duration::from_millis(CANCEL_CHECK_MS)));
     let _ = socket.set_broadcast(true);
@@ -572,15 +624,32 @@ fn build_search(search_target: &str) -> String {
 /// locations that may be read, read each description, keep the devices that look like
 /// printers. A cancelled or refused network yields an empty list, never an error.
 pub fn discover_devices(timeout_ms: i32) -> Vec<DiscoveredSsdpDevice> {
+    discover_devices_with_interface(None, timeout_ms)
+}
+
+/// The same pipeline, leaving by `interface` when it is named.
+pub fn discover_devices_with_interface(
+    interface: Option<IpAddr>,
+    timeout_ms: i32,
+) -> Vec<DiscoveredSsdpDevice> {
     CANCEL.store(false, Ordering::SeqCst);
-    discover_devices_with(timeout_ms, &CANCEL)
+    discover_devices_with_cancel(interface, timeout_ms, &CANCEL)
 }
 
 /// The same pipeline with a caller-owned cancel flag. Checked in the search loop and between
 /// description reads, so a stop returns promptly and lists nothing half-read.
 pub fn discover_devices_with(timeout_ms: i32, cancel: &AtomicBool) -> Vec<DiscoveredSsdpDevice> {
+    discover_devices_with_cancel(None, timeout_ms, cancel)
+}
+
+/// The same pipeline with a caller-owned cancel flag and a named interface.
+pub fn discover_devices_with_cancel(
+    interface: Option<IpAddr>,
+    timeout_ms: i32,
+    cancel: &AtomicBool,
+) -> Vec<DiscoveredSsdpDevice> {
     let budget = timeout_ms.clamp(800, 4000);
-    let announcements = search_with(budget, cancel);
+    let announcements = search_with_interface(interface, budget, cancel);
     if announcements.is_empty() {
         return Vec::new();
     }
@@ -888,6 +957,15 @@ pub fn locations_of(response: &str) -> Vec<String> {
 /// 5.1). Bounded by `timeout_ms` on the read and by a single datagram on the way out, and
 /// every failure is an empty list: a printer that does not answer simply has no icon.
 pub fn unicast_locations(host: &str, timeout_ms: i32) -> Vec<String> {
+    unicast_locations_with_interface(None, host, timeout_ms)
+}
+
+/// The same unicast search, leaving by `interface` when it is named.
+pub fn unicast_locations_with_interface(
+    interface: Option<IpAddr>,
+    host: &str,
+    timeout_ms: i32,
+) -> Vec<String> {
     let target = match (host, MULTICAST_PORT).to_socket_addrs() {
         Ok(mut addrs) => match addrs.next() {
             Some(addr) => addr,
@@ -895,7 +973,7 @@ pub fn unicast_locations(host: &str, timeout_ms: i32) -> Vec<String> {
         },
         Err(_) => return Vec::new(),
     };
-    unicast_locations_at(target, host, timeout_ms)
+    unicast_locations_at_from(target, host, timeout_ms, interface)
 }
 
 /// The same search at a caller-supplied address, so a test can answer on loopback.
@@ -904,14 +982,24 @@ pub fn unicast_locations_at(
     host_header: &str,
     timeout_ms: i32,
 ) -> Vec<String> {
+    unicast_locations_at_from(target, host_header, timeout_ms, None)
+}
+
+/// The same unicast search, leaving by `interface` when it is named.
+pub fn unicast_locations_at_from(
+    target: SocketAddr,
+    host_header: &str,
+    timeout_ms: i32,
+    interface: Option<IpAddr>,
+) -> Vec<String> {
     let request = format!(
         "M-SEARCH * HTTP/1.1\r\nHOST: {host}:{port}\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\nST: upnp:rootdevice\r\n\r\n",
         host = host_header,
         port = MULTICAST_PORT
     );
-    let socket = match UdpSocket::bind("0.0.0.0:0") {
-        Ok(socket) => socket,
-        Err(_) => return Vec::new(),
+    let socket = match search_socket(interface) {
+        Some(socket) => socket,
+        None => return Vec::new(),
     };
     let _ = socket.set_read_timeout(Some(Duration::from_millis(timeout_ms.max(1) as u64)));
     if socket.send_to(request.as_bytes(), target).is_err() {
@@ -924,5 +1012,101 @@ pub fn unicast_locations_at(
             locations_of(&text)
         }
         Err(_) => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::mpsc;
+
+    /// A loopback listener that reports the first datagram it receives, or None when the search
+    /// never reached it. The listener answers nothing: these cases are about where the search left
+    /// from, not about what a device replies.
+    fn listen_once(timeout: Duration) -> (SocketAddr, mpsc::Receiver<Option<String>>) {
+        let listener = UdpSocket::bind("127.0.0.1:0").expect("a loopback listener");
+        let addr = listener.local_addr().expect("an address");
+        let _ = listener.set_read_timeout(Some(timeout));
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut buffer = [0u8; 2048];
+            let heard = match listener.recv_from(&mut buffer) {
+                Ok((length, _from)) => Some(String::from_utf8_lossy(&buffer[..length]).to_string()),
+                Err(_) => None,
+            };
+            let _ = sender.send(heard);
+        });
+        (addr, receiver)
+    }
+
+    #[test]
+    fn the_search_goes_out_of_the_interface_it_was_given() {
+        // The same search twice: bound to loopback it reaches a loopback listener, bound to an
+        // address this machine does not have it reaches nothing. If the bind were ignored both
+        // would arrive, and a phone with a VPN up would search the tunnel while the screen said the
+        // Wi-Fi network was searched.
+        let cancel = AtomicBool::new(false);
+
+        let (reachable, heard) = listen_once(Duration::from_millis(800));
+        search_at_from(
+            reachable,
+            Some("127.0.0.1".parse().expect("loopback")),
+            200,
+            &cancel,
+        );
+        let first = heard
+            .recv_timeout(Duration::from_millis(1200))
+            .expect("the listener reports what it heard");
+        let message = first.expect("a search bound to loopback must reach a loopback listener");
+        assert!(message.starts_with("M-SEARCH"), "{message}");
+
+        let (unreachable, heard_nowhere) = listen_once(Duration::from_millis(800));
+        search_at_from(
+            unreachable,
+            Some("203.0.113.9".parse().expect("a test-net address")),
+            200,
+            &cancel,
+        );
+        let second = heard_nowhere
+            .recv_timeout(Duration::from_millis(1200))
+            .expect("the listener reports what it heard");
+        assert!(
+            second.is_none(),
+            "a search bound to an address this machine does not have must not reach the network: {second:?}"
+        );
+    }
+
+    #[test]
+    fn a_unicast_search_leaves_by_the_interface_it_was_given() {
+        // The unicast path is a second socket with the same choice to make, so it gets the same
+        // witness rather than the assumption that it behaves like the multicast one.
+        let (reachable, heard) = listen_once(Duration::from_millis(800));
+        let _ = unicast_locations_at_from(
+            reachable,
+            "127.0.0.1",
+            200,
+            Some("127.0.0.1".parse().expect("loopback")),
+        );
+        let first = heard
+            .recv_timeout(Duration::from_millis(1200))
+            .expect("the listener reports what it heard");
+        let message = first.expect("a unicast search bound to loopback must reach loopback");
+        assert!(message.starts_with("M-SEARCH"), "{message}");
+
+        let (unreachable, heard_nowhere) = listen_once(Duration::from_millis(800));
+        let _ = unicast_locations_at_from(
+            unreachable,
+            "127.0.0.1",
+            200,
+            Some("203.0.113.9".parse().expect("a test-net address")),
+        );
+        let second = heard_nowhere
+            .recv_timeout(Duration::from_millis(1200))
+            .expect("the listener reports what it heard");
+        assert!(
+            second.is_none(),
+            "a unicast search bound to a foreign address must not reach the network: {second:?}"
+        );
     }
 }

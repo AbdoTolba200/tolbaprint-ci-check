@@ -52,6 +52,15 @@ pub struct NetworkInterface {
     pub name: String,
     pub is_up: bool,
     pub is_default: bool,
+    /// The platform's link transport (`wifi`, `cellular`, `vpn`, `ethernet`), or `unknown` when it
+    /// did not say. Defaulted on the wire, and deliberately not read here: whether an address may be
+    /// swept is decided from the address itself, so a caller that sends no transport parses exactly
+    /// as it did before. It is a fact about the link, kept where a log can show it, not a rule.
+    ///
+    /// Defaulted rather than required because the caller writes it for its own sake; requiring it
+    /// would turn a newer caller into a bad request on this engine for no answer's benefit.
+    #[serde(default)]
+    pub transport: String,
     pub addresses: Vec<InterfaceAddress>,
 }
 

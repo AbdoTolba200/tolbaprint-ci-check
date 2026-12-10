@@ -332,8 +332,12 @@ object RustNetBridge {
         val hostAddress: String,
         val port: Int,
         val txt: List<Pair<String, String>>,
-        /** The interface the answer arrived on. Empty when the listener did not say. */
-        val interfaceAddress: String = ""
+        /**
+         * The interface the answer arrived on, as the listener named it. Required, not defaulted:
+         * the engine names the interface for every record it hears, so a caller that leaves this
+         * out would be passing an empty string that reads on screen as a real answer.
+         */
+        val interfaceAddress: String
     )
 
     /**
@@ -2478,7 +2482,14 @@ object RustNetBridge {
         /** Hosts in the requested range. */
         val hostsInRange: Int = 0,
         /** Hosts the deadline stopped the sweep reaching. Non-zero only when [truncated]. */
-        val hostsNotReached: Int = 0
+        val hostsNotReached: Int = 0,
+        /** The interface the probes were bound to, as the engine reported it. Empty when the sweep
+         *  left by an unnamed interface, which [sweepNote] then says out loud. */
+        val localAddress: String = "",
+        /** The engine's sentence for a sweep whose result cannot be read as an ordinary one - for
+         *  example one that left by an unnamed interface, so an empty host list does not mean the
+         *  network is empty. Empty when there is nothing to say. */
+        val sweepNote: String = ""
     )
 
     data class HostProbeResult(
@@ -2813,7 +2824,14 @@ object RustNetBridge {
         /** The user confirmed sweeping a public/untrusted network. Not needed for "private". */
         networkConfirmed: Boolean = false,
         /** The user was shown the scan notice. Required for every sweep. */
-        noticeAcknowledged: Boolean = false
+        noticeAcknowledged: Boolean = false,
+        /**
+         * The interface address the probes must leave by - the address of the interface the range
+         * was chosen for. Required, not defaulted: a default would keep every caller compiling by
+         * silently unbinding the sweep, and a sweep that left by the route table cannot say which
+         * network it looked at.
+         */
+        localAddress: String
     ): DiscoverySessionStart {
         if (!isRuntimeLoaded()) {
             // Spec 42.4/C7: an engine that is not there is its own state, never "nothing found on the network".
@@ -2829,7 +2847,7 @@ object RustNetBridge {
         return runCatching {
             val result = nativeStartDiscovery(
                 subnet, startHost, endHost, timeoutMs, profile,
-                networkKind, networkConfirmed, noticeAcknowledged
+                networkKind, networkConfirmed, noticeAcknowledged, localAddress
             )
             val json = JSONObject(result)
             val hosts = mutableListOf<NetworkHost>()
@@ -2859,7 +2877,9 @@ object RustNetBridge {
                 notice = json.optString("notice", ""),
                 truncated = json.optBoolean("truncated", false),
                 hostsInRange = json.optInt("hostsInRange", 0),
-                hostsNotReached = json.optInt("hostsNotReached", 0)
+                hostsNotReached = json.optInt("hostsNotReached", 0),
+                localAddress = json.optString("localAddress", ""),
+                sweepNote = json.optString("sweepNote", "")
             )
         }.getOrElse {
             DiscoverySessionStart(
@@ -3007,7 +3027,8 @@ object RustNetBridge {
         profile: String,
         networkKind: String,
         networkConfirmed: Boolean,
-        noticeAcknowledged: Boolean
+        noticeAcknowledged: Boolean,
+        localAddress: String
     ): String
 
     private external fun nativeProbeHost(
@@ -3055,11 +3076,11 @@ object RustNetBridge {
      * is not loaded, or a search that failed, throws [DiscoveryChannelUnavailable] so the caller can say
      * so; it never reads as "no printers answered".
      */
-    fun ssdpSearch(timeoutMs: Int, limit: Int = 8): List<SsdpAnnouncement> {
+    fun ssdpSearch(timeoutMs: Int, interfaceAddress: String, limit: Int = 8): List<SsdpAnnouncement> {
         requireEngine("SSDP")
         // An engine call that FAILED is a search that did not run, not a network where nobody
         // answered; an empty list from a normal search stays a normal answer.
-        return runCatching { parseSsdpAnnouncements(nativeSsdpSearch(timeoutMs, limit)) }
+        return runCatching { parseSsdpAnnouncements(nativeSsdpSearch(timeoutMs, limit, interfaceAddress)) }
             .getOrElse { error ->
                 throw DiscoveryChannelUnavailable("SSDP discovery did not run: ${error.message ?: error.javaClass.simpleName}")
             }
@@ -3093,9 +3114,9 @@ object RustNetBridge {
     }
 
     /** The discovery pipeline's SSDP phase: both search targets, the description, the filter. */
-    fun ssdpDiscover(timeoutMs: Int): List<SsdpDescriptionDevice> {
+    fun ssdpDiscover(timeoutMs: Int, interfaceAddress: String): List<SsdpDescriptionDevice> {
         if (!isRuntimeLoaded()) return emptyList()
-        return runCatching { parseSsdpDevices(nativeSsdpDiscover(timeoutMs)) }
+        return runCatching { parseSsdpDevices(nativeSsdpDiscover(timeoutMs, interfaceAddress)) }
             .getOrDefault(emptyList())
     }
 
@@ -3129,7 +3150,7 @@ object RustNetBridge {
 
     private external fun nativeSsdpCancel(): String
 
-    private external fun nativeSsdpSearch(timeoutMs: Int, limit: Int): String
+    private external fun nativeSsdpSearch(timeoutMs: Int, limit: Int, interfaceAddress: String): String
 
     private external fun nativeIppJobStateName(state: Int): String
 
@@ -3141,7 +3162,7 @@ object RustNetBridge {
 
     private external fun nativeSsdpIdentity(location: String): String
 
-    private external fun nativeSsdpDiscover(timeoutMs: Int): String
+    private external fun nativeSsdpDiscover(timeoutMs: Int, interfaceAddress: String): String
 
     private external fun nativeIppJobAttributePlan(inputJson: String): String
 
@@ -3155,9 +3176,9 @@ object RustNetBridge {
      * response parse are the engine's; an empty list means the printer did not answer, which
      * is not an error.
      */
-    fun ssdpUnicastLocations(host: String, timeoutMs: Int): List<String> {
+    fun ssdpUnicastLocations(host: String, timeoutMs: Int, interfaceAddress: String): List<String> {
         if (host.isBlank() || !isRuntimeLoaded()) return emptyList()
-        return runCatching { parseStringArray(nativeSsdpUnicastLocations(host, timeoutMs)) }
+        return runCatching { parseStringArray(nativeSsdpUnicastLocations(host, timeoutMs, interfaceAddress)) }
             .getOrDefault(emptyList())
     }
 
@@ -3168,7 +3189,7 @@ object RustNetBridge {
         }
     }
 
-    private external fun nativeSsdpUnicastLocations(host: String, timeoutMs: Int): String
+    private external fun nativeSsdpUnicastLocations(host: String, timeoutMs: Int, interfaceAddress: String): String
 
     // ---------------------------------------------------------------------------------
     // mDNS. NsdManager (find and resolve) is Android's and stays in core/MdnsDiscovery.kt. The
@@ -3201,8 +3222,12 @@ object RustNetBridge {
         val txtRecords: String = "",
         val summary: String = "",
         val deviceKind: String = "",
-        /** The interface the answer arrived on, as the listener named it. Empty when unreported. */
-        val interfaceAddress: String = ""
+        /**
+         * The interface the answer arrived on, as the listener named it. Required for the same
+         * reason as [MdnsServiceRecord.interfaceAddress]: the engine reports it, so nothing may
+         * leave it to a default that would render as an answer.
+         */
+        val interfaceAddress: String
     )
 
     /** Throws [DiscoveryChannelUnavailable] when the engine is not loaded or gave no plan. */

@@ -110,6 +110,21 @@ pub struct AuthorizedSweep {
     /// 42.4 "تحديد معدل الطلبات": workers, global connection spacing, deadline.
     pub limits: ScanLimits,
     pub notice: &'static str,
+    /// The interface address the probes must leave by, when the caller named one. The range was
+    /// chosen for a network; without this the route table picks the egress, and a phone with a VPN
+    /// up sweeps through the tunnel while the screen says the Wi-Fi network was swept.
+    pub local_address: Option<String>,
+}
+
+impl AuthorizedSweep {
+    /// Name the interface the probes must leave by. Blank and whitespace are treated as unnamed
+    /// rather than passed on as an address nothing can bind.
+    pub fn leaving_by(mut self, address: Option<&str>) -> Self {
+        self.local_address = address
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty());
+        self
+    }
 }
 
 /// The one entry point: decide whether this sweep may run.
@@ -157,6 +172,9 @@ pub fn authorize_sweep(
         host_count,
         limits: ScanLimits::for_profile(profile),
         notice: SCAN_NOTICE_TEXT,
+        // Unnamed here: this function judges whether a sweep may run. The caller that built the
+        // range is the one that knows which interface it came from, and `.leaving_by(...)` adds it.
+        local_address: None,
     })
 }
 
