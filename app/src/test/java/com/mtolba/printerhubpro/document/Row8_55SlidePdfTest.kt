@@ -1,7 +1,6 @@
 package com.mtolba.printerhubpro.document
 
-import com.tom_roush.pdfbox.pdmodel.PDDocument
-import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
+import android.graphics.BitmapFactory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -16,9 +15,16 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 /**
- * Row 8.55's witness: the produced PDF is opened, its pages counted, its images counted, and a page with no image on
- * it is a failure. This is the check the row's own words ask for - a file that really came out with one page per
- * slide, not a function that could produce one.
+ * Row 8.55, patch 1c, the half a JVM can witness: the composition.
+ *
+ * One page per slide, in deck order, each page the slide's own size in points, each page carrying the same bitmap the
+ * PNGs came from. That is pure logic over the model plus the renderer, so it is proved here.
+ *
+ * The other half - the file itself: it opens, it has that many pages, each page carries its image, no page is blank -
+ * cannot be proved here and is not pretended to be. android.graphics.pdf.PdfDocument's constructor gets no native
+ * document under Robolectric, so its first startPage throws "document is closed!" before a page exists. That half
+ * lives in app/src/androidTest as SlidePdfDeviceTest, which is device-gated: until an instrumented job runs it, the
+ * file half of this row is open, and the row says so.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -56,32 +62,46 @@ class Row8_55SlidePdfTest {
     )
 
     @Test
-    fun thePdfOpensAndHasOnePagePerSlideEachCarryingItsImage() {
-        val result = SlidePdfWriter.write(deck())
-        assertTrue(result.code, result.ok)
-        val file = result.file!!
-        assertTrue("no PDF was written", file.length() > 0)
-
-        PDDocument.load(file).use { document ->
-            assertEquals(3, document.numberOfPages)
+    fun theCompositionIsOnePagePerSlideInOrderAtTheSlidesOwnSize() {
+        val composed = SlidePdfWriter.compose(deck())
+        assertTrue("the deck was refused: $composed", composed is SlidePdfWriter.Composition.Pages)
+        val pages = (composed as SlidePdfWriter.Composition.Pages).pages
+        val rendered = SlideRenderer.render(deck())
+        try {
+            assertTrue(rendered.code, rendered.ok)
+            assertEquals(3, pages.size)
+            // Deck order, not file order and not a set: page 1 is the first slide.
+            assertEquals(listOf(1, 2, 3), pages.map { it.number })
             // 12192000 EMU is 960 pt by 540 pt: the page is the slide, not a letter sheet with the slide on it.
-            for (index in 0 until document.numberOfPages) {
-                val page = document.getPage(index)
-                val box = page.mediaBox
-                assertTrue("page ${index + 1} has no media box", box != null)
-                assertEquals(960f, box!!.width, 0.5f)
-                assertEquals(540f, box.height, 0.5f)
-                val resources = page.resources
-                assertTrue("page ${index + 1} has no resources", resources != null)
-                val images = resources!!.xObjectNames.count { resources.getXObject(it) is PDImageXObject }
-                assertEquals("page ${index + 1} carries no image, so it is blank", 1, images)
+            assertEquals(listOf(960, 960, 960), pages.map { it.widthPt })
+            assertEquals(listOf(540, 540, 540), pages.map { it.heightPt })
+
+            // Each page carries the same bitmap the PNGs come from: same size, same pixels at the fill and, on the
+            // page that lost something, same band along the bottom. One drawing path, so the two cannot disagree.
+            for ((index, page) in pages.withIndex()) {
+                val png = BitmapFactory.decodeFile(rendered.pages[index].file.absolutePath)
+                assertEquals(png.width, page.bitmap.width)
+                assertEquals(png.height, page.bitmap.height)
+                assertEquals(
+                    "page ${index + 1} does not carry the title box's fill",
+                    png.getPixel(400, 200),
+                    page.bitmap.getPixel(400, 200),
+                )
+                assertEquals(
+                    "page ${index + 1} does not carry the same bottom band",
+                    png.getPixel(4, png.height - 4),
+                    page.bitmap.getPixel(4, page.bitmap.height - 4),
+                )
             }
-            println("WITNESS_SLIDES slides=3 pages=${document.numberOfPages}")
+        } finally {
+            pages.forEach { it.bitmap.recycle() }
         }
     }
 
     @Test
     fun aFileThatIsNotADeckWritesNoPdfAndSaysWhy() {
+        val composed = SlidePdfWriter.compose(byteArrayOf(1, 2, 3))
+        assertEquals("NOT_A_ZIP", (composed as SlidePdfWriter.Composition.Refused).code)
         val result = SlidePdfWriter.write(byteArrayOf(1, 2, 3))
         assertEquals("NOT_A_ZIP", result.code)
         assertTrue(!result.ok)
