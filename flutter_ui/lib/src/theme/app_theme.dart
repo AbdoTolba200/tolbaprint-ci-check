@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../widgets/status_badge.dart';
+
 /// TolbaPrint Design System — PART 3 of the master spec.
 ///
 /// Identity: Modern Technology / Premium Enterprise.
@@ -452,7 +454,13 @@ ThemeData buildTolbaTheme(Brightness brightness) {
     fontFamily: 'Cairo',
     colorScheme: scheme,
     scaffoldBackgroundColor: scheme.surface,
-    extensions: <ThemeExtension<dynamic>>[tolbaEx],
+    // 51.53: the badge's palette is a theme extension, so a badge reads the theme it is painted
+    // in instead of the default. Without this line every badge in the app takes the default
+    // instance: the row would be met in code and never reach a screen.
+    extensions: <ThemeExtension<dynamic>>[
+      tolbaEx,
+      isDark ? StatusBadgePalette.dark : StatusBadgePalette.light,
+    ],
     textTheme: TextTheme(
       displayLarge: sized(TolbaType.display, FontWeight.w800, onSurface, height: 1.2),
       displaySmall: sized(24, FontWeight.w800, onSurface, height: 1.2, letterSpacing: -0.3),
