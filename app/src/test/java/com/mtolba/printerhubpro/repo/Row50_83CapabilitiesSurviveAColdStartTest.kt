@@ -2,7 +2,7 @@ package com.mtolba.printerhubpro.repo
 
 import androidx.test.platform.app.InstrumentationRegistry
 import com.mtolba.printerhubpro.model.CapabilityAvailability
-import com.mtolba.printerhubpro.model.OptionAvailability
+import com.mtolba.printerhubpro.printing.OptionAvailability
 import com.mtolba.printerhubpro.model.PrinterDevice
 import com.mtolba.printerhubpro.model.PrinterProtocol
 import com.mtolba.printerhubpro.printing.resolveCapabilityState

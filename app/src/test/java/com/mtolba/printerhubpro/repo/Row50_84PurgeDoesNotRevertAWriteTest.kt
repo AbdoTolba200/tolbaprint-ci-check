@@ -69,7 +69,7 @@ class Row50_84PurgeDoesNotRevertAWriteTest {
             repo.upsertPrinterRaw(current.copy(name = "Renamed while the cleanup ran"))
         }
 
-        repo.runUnconfirmedCapabilityPurgeForTest()
+        repo.runCapabilityCleanupForTest()
 
         assertTrue(
             "test precondition: the other writer ran before the cleanup wrote",

@@ -129,7 +129,6 @@ void main() {
   testWidgets('row 19.15: every row is read by its own node, not by the whole card', (tester) async {
     final bridge = await _start(tester);
     final semantics = tester.ensureSemantics();
-    addTearDown(semantics.dispose);
     await _pumpSettings(tester, bridge);
 
     // The first frame is the one that matters: that is where a fade at zero
@@ -166,6 +165,10 @@ void main() {
     expect(ids.length, titles.length,
         reason: 'rows share one semantics node: ${titles.length} labels resolved to ${ids.length} node(s)');
 
+    // Disposed here, in the body: the binding checks for a live SemanticsHandle at the end of the test
+    // body and runs that check before tear-downs, so a handle released by addTearDown is still active
+    // when the check runs and the test fails on the handle rather than on what it measured.
+    semantics.dispose();
     await _close(tester, bridge);
   });
 }
