@@ -1191,6 +1191,26 @@ pub fn job_options_refusal(
     result
 }
 
+/// The result for a Print-Job refused because there is no document: ok=false, outcome failed,
+/// nothing built and nothing sent. Its own reason so a caller can tell "we refused this" from "the
+/// printer refused it".
+///
+/// A Print-Job with zero document bytes is well-formed and the printer accepts it, so the failure
+/// is invisible on the wire: the job prints nothing or a blank sheet, spends the user's paper, and
+/// reads as success. That is why this is a gate before the request is built rather than a check on
+/// the answer.
+pub fn no_document_refusal(
+    operation: &str,
+    input: IppEndpointInput,
+    trace_request_id: &str,
+) -> IppOperationResult {
+    let mut result = base_result(operation, &input, trace_request_id);
+    result.reason = "NO_DOCUMENT".to_string();
+    result.error = "There is nothing to print: the job has no document bytes, so nothing was sent."
+        .to_string();
+    result
+}
+
 pub fn print_job(
     input: IppEndpointInput,
     document_name: &str,
@@ -1201,6 +1221,9 @@ pub fn print_job(
     trace_request_id: &str,
 ) -> IppOperationResult {
     let operation = "Print-Job";
+    if document.is_empty() {
+        return no_document_refusal(operation, input, trace_request_id);
+    }
     // Spec 34.20: read the key before the options move into the operation.
     let key = job_options.idempotency_key.trim().to_string();
     let resend_uncertain = job_options.resend_uncertain;
@@ -4438,6 +4461,63 @@ fn ipp_status_text(status: u16) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    /// A Print-Job with no document is refused before anything is built or sent, and the refusal is
+    /// typed: its own reason, outcome failed, no request id, no POST.
+    #[test]
+    fn an_empty_document_is_refused_before_a_request_is_built() {
+        let result = super::print_job(
+            super::IppEndpointInput {
+                host: "127.0.0.1".to_string(),
+                port: 0,
+                path: "/ipp/print".to_string(),
+                service_type: String::new(),
+                protocol_hint: "ipp".to_string(),
+                timeout_ms: 900,
+                allow_self_signed_tls: false,
+            },
+            "doc.pdf",
+            "application/pdf",
+            &[],
+            1,
+            super::IppJobOptions::default(),
+            "no-document",
+        );
+        assert_eq!(result.reason, "NO_DOCUMENT", "the refusal must name itself");
+        assert_eq!(result.outcome, "failed");
+        assert!(!result.ok);
+        assert_eq!(result.http_post_count, 0, "nothing may reach the printer");
+        assert_eq!(result.request_id, 0, "no request id was allocated");
+        assert!(result.error.contains("nothing was sent"));
+    }
+
+    /// The gate is a gate, not a wall: one byte of document is not refused for having no document,
+    /// so a formfeed-only or header-only job still goes out. What happens next is the connection.
+    #[test]
+    fn a_one_byte_document_is_not_refused_as_missing() {
+        let result = super::print_job(
+            super::IppEndpointInput {
+                host: "127.0.0.1".to_string(),
+                port: 0,
+                path: "/ipp/print".to_string(),
+                service_type: String::new(),
+                protocol_hint: "ipp".to_string(),
+                timeout_ms: 900,
+                allow_self_signed_tls: false,
+            },
+            "doc.ps",
+            "application/postscript",
+            b"\x0c",
+            1,
+            super::IppJobOptions::default(),
+            "one-byte",
+        );
+        assert_ne!(
+            result.reason, "NO_DOCUMENT",
+            "a one-byte document is a document: {}",
+            result.error
+        );
+    }
+
     #[test]
     fn a_resolution_value_keeps_its_units() {
         // 600 x 600, units 3 = dots per inch. Literal bytes, not encoder output: the
