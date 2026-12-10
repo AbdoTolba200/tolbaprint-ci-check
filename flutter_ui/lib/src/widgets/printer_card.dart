@@ -424,11 +424,36 @@ class PrinterCard extends StatelessWidget {
 
   /// What the card knows about printing right now. The control is present in every state; when it is not usable the
   /// card says why in words rather than hiding it or letting it claim readiness the printer never reported.
+  /// Words a readiness state uses when the printer is answering but will not print. Both languages, because the
+  /// host reports the printer's own status summary and does not always translate it.
+  static const _blockedReadiness = [
+    'error',
+    'fail',
+    'jam',
+    'stop',
+    'paused',
+    'offline',
+    'unreachable',
+    'خطأ',
+    'فشل',
+    'عطل',
+    'انحشار',
+    'متوقف',
+  ];
+
   ({bool ready, String? reason}) _printState(AppLocalizations l10n) {
     final state = printer.onlineState.toUpperCase();
-    if (state == 'ONLINE' || state == 'READY') return (ready: true, reason: null);
+    final readiness = printer.readinessState.toLowerCase();
     if (state.contains('OFFLINE') || state.contains('UNREACHABLE')) {
       return (ready: false, reason: l10n.pcPrintOffline);
+    }
+    if (state == 'ONLINE' || state == 'READY') {
+      // ONLINE is the network half, not the printing half (row 50.99). A printer that answers and then reports ERROR,
+      // FAILED, a jam or a stopped state is not ready, and a live button would promise something it never said.
+      if (_blockedReadiness.any(readiness.contains)) {
+        return (ready: false, reason: l10n.pcPrintNotReady);
+      }
+      return (ready: true, reason: null);
     }
     return (ready: false, reason: l10n.pcPrintNotReady);
   }
