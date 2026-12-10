@@ -527,6 +527,32 @@ data class PrintPlan(
     val ready: Boolean get() = missing.isEmpty()
 }
 
+/** The finishing row's value, and the app's finishing names in the sheet's own words.
+ *
+ * 34.11: "بدون" is printed only when nobody asked for one; a name this table does not know is
+ * printed as the printer's own word, because the job did ask for something and saying it asked for
+ * nothing would be the sheet inventing an answer. File-level and private because two objects in
+ * this file need the same table: the plan builder writes the row and the compatibility check writes
+ * the refusal, and a refusal that named a finishing differently from the row would be two answers.
+ */
+private fun finishingText(name: String?): String {
+    val trimmed = name?.trim().orEmpty()
+    if (trimmed.isEmpty()) return "بدون"
+    return FINISHING_LABELS[trimmed.lowercase()] ?: trimmed
+}
+
+/** The app's finishing names in the sheet's own words. Names come from the capability reader. */
+private val FINISHING_LABELS = mapOf(
+    "staple" to "تدبيس",
+    "punch" to "تخريم",
+    "bind" to "تجليد",
+    "saddle-stitch" to "تجليد سلكي",
+    "edge-stitch" to "خياطة الحافة",
+    "fold" to "طي",
+    "trim" to "قص",
+    "booklet" to "كتيّب"
+)
+
 object PrintPlanBuilder {
 
     const val NOT_CHOSEN = "غير محدد"
@@ -595,29 +621,6 @@ object PrintPlanBuilder {
     }
 
     /** The margin as a person reads it. Null is "not chosen", never "zero". */
-    /**
-     * 34.11: the finishing row's value. "بدون" is printed only when nobody asked for one; a name this
-     * table does not know is printed as the printer's own word, because the job did ask for
-     * something and saying it asked for nothing would be the sheet inventing an answer.
-     */
-    private fun finishingText(name: String?): String {
-        val trimmed = name?.trim().orEmpty()
-        if (trimmed.isEmpty()) return "بدون"
-        return FINISHING_LABELS[trimmed.lowercase()] ?: trimmed
-    }
-
-    /** The app's finishing names in the sheet's own words. Names come from the capability reader. */
-    private val FINISHING_LABELS = mapOf(
-        "staple" to "تدبيس",
-        "punch" to "تخريم",
-        "bind" to "تجليد",
-        "saddle-stitch" to "تجليد سلكي",
-        "edge-stitch" to "خياطة الحافة",
-        "fold" to "طي",
-        "trim" to "قص",
-        "booklet" to "كتيّب"
-    )
-
     private fun marginText(marginMm: Int?): String = marginMm?.let { "$it مم" } ?: NOT_CHOSEN
 
     /**
