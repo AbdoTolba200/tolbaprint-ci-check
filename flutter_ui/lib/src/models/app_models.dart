@@ -704,6 +704,7 @@ class JobVm {
     this.truthfulEstimate = false,
     this.statusSource = '',
     this.origin = '',
+    this.documentCheck = '',
     this.thumbnail,
     this.thumbnailUnreadable = false,
     this.thumbnailNotLoaded = false,
@@ -748,6 +749,14 @@ class JobVm {
   /// Empty is not 'app'. It is what every row written before the host recorded an origin holds, and the row draws
   /// its origin line only for a value it recognises, so a blank claims nothing.
   final String origin;
+
+  /// The document check this job's file went through, as a code from the host
+  /// (DocumentSendPolicy.kt), or empty when no check ran or it found nothing to say.
+  ///
+  /// Empty is not "the document was confirmed": it is the absence of a statement, which is why the row draws
+  /// nothing for it. Only the codes that print anyway can appear here; the two that refuse stop the send at
+  /// the document adapter, where the system print dialog shows the refusal instead of a row.
+  final String documentCheck;
 
   /// 50.65: the first-page image the host saved for this job, when it saved
   /// one. Null means none was saved. Nothing is generated here and no
@@ -805,6 +814,7 @@ class JobVm {
         truthfulEstimate: map['truthfulEstimate'] == true,
         statusSource: map['statusSource']?.toString() ?? '',
         origin: map['origin']?.toString() ?? '',
+        documentCheck: map['documentCheck']?.toString() ?? '',
         thumbnail: _thumbnailFromMap(map).$1,
         thumbnailUnreadable: _thumbnailFromMap(map).$2,
         thumbnailNotLoaded: map['thumbnailNotLoaded'] == true,

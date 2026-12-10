@@ -6589,6 +6589,20 @@ class PrinterRepository(
         )
     }
 
+    /**
+     * Records the document check a job's own file went through, on the row that job already has.
+     *
+     * The check runs where the file is (the print service, holding the spool), and the row is written here, so
+     * the code is carried across by the job's own trace id rather than by document name: two jobs can share a
+     * name, and a warning on the wrong row is worse than no warning. A blank trace id or an unknown row
+     * records nothing - the absence of a statement, which is what null means on the column.
+     */
+    suspend fun recordDocumentCheck(traceId: String, code: String) {
+        if (traceId.isBlank() || code.isBlank()) return
+        val job = jobDao.findByTraceId(traceId) ?: return
+        jobDao.upsert(job.copy(documentCheck = code))
+    }
+
     private suspend fun rememberLastTextJob(printerId: String, protocol: PrinterProtocol, text: String, submissionKey: String, documentHash: String, sentPayload: PrintPayload) {
         rememberRetryCache("text", submissionKey, printerId, protocol, "Text", documentHash, text.length.toLong(), sha1Hex(text.toByteArray(Charsets.UTF_8)), sentPayload)
         settingsStore.update {

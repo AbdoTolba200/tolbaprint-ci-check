@@ -109,15 +109,69 @@ class TolbaPrintDocumentAdapter(
             callback.onWriteCancelled()
             return
         }
+        // Document identity: the pages are written to a file this adapter owns, the file is asked whether it
+        // holds the document that was asked for, and only then are its bytes handed to the framework. The
+        // framework's descriptor cannot be read back, so without the copy there is nothing to ask.
+        var tempFile: File? = null
         runCatching {
-            when {
-                isPdfSource() -> writePdfSource(pages, destination, cancellationSignal)
-                isImageSource() -> writeImageSource(pages, destination, cancellationSignal)
-                isTextSource() -> writeTextSource(pages, destination, cancellationSignal)
-                // Spec §8.30/§8.37: office documents, archives and unknown bytes print their text
-                // instead of failing the job. No format is turned away.
-                else -> writeExtractedSource(pages, destination, cancellationSignal)
+            val facts = ProducedFacts()
+            val temp = runCatching { newIdentityFile() }.getOrNull()
+            if (temp == null) {
+                // A device where the app's own temp directory is unusable still prints: verification is
+                // best effort, and a check that cannot run is not a reason to refuse a person's document.
+                // "wrote unverified" is the phrase on purpose: a log search for it finds every document
+                // that was printed without the check, which is the set someone auditing this needs.
+                Log.w(TAG, "document identity: wrote unverified, no temp file")
+                val written = renderInto(destination, pages, cancellationSignal, facts)
+                if (written.isEmpty()) destination.fileDescriptor.syncSafe()
+                return@runCatching written
             }
+            tempFile = temp
+            val written = ParcelFileDescriptor.open(
+                temp,
+                ParcelFileDescriptor.MODE_READ_WRITE or ParcelFileDescriptor.MODE_CREATE or
+                    ParcelFileDescriptor.MODE_TRUNCATE
+            ).use { sink -> renderInto(sink, pages, cancellationSignal, facts) }
+            if (written.isEmpty()) {
+                destination.fileDescriptor.syncSafe()
+                return@runCatching written
+            }
+            val producedBytes = temp.readBytes()
+            // The reference is the source's own bytes where the output is meant to be those bytes (a verbatim
+            // copy, a rotation appended to them); otherwise the file is its own reference and the page count
+            // and paper are what get compared.
+            val claim = ProducedDocument.of(
+                sourcePages = facts.sourcePages,
+                pageSizesPt = facts.pageSizesPt,
+                produced = facts.reference ?: producedBytes
+            )
+            val check = DocumentIdentity.verify(producedBytes, claim)
+            when (val decision = DocumentSendPolicy.decide(check)) {
+                is DocumentSendPolicy.Decision.Refuse -> {
+                    // The framework's descriptor is untouched: a half-written page range is worse than a
+                    // refusal, because the print dialog has no way to tell it from a document.
+                    //
+                    // The message is what a person reads. PrintDocumentAdapter.WriteResultCallback's own
+                    // documentation says the error passed to onWriteFailed is "the localized error message
+                    // shown to the user", so this is a sentence for a person, not a code - the code stays in
+                    // the log line below, where it can be searched. It is worded here rather than on a
+                    // Flutter screen because the surface is the system print dialog and nothing of ours
+                    // paints it.
+                    Log.w(TAG, "document identity refused ${decision.code}: ${describeIdentity(check)}")
+                    error(refusalMessage(check))
+                }
+                is DocumentSendPolicy.Decision.Warn -> {
+                    Log.w(TAG, "document identity ${decision.code}: ${describeIdentity(check)}")
+                }
+                is DocumentSendPolicy.Decision.Proceed -> Unit
+            }
+            FileInputStream(temp).use { input ->
+                FileOutputStream(destination.fileDescriptor).use { output ->
+                    input.copyTo(output)
+                    output.flush()
+                }
+            }
+            written
         }.onSuccess {
             callback.onWriteFinished(it)
         }.onFailure {
@@ -126,13 +180,97 @@ class TolbaPrintDocumentAdapter(
             } else {
                 callback.onWriteFailed(it.message ?: "Write failed")
             }
+        }.also {
+            runCatching { tempFile?.delete() }
         }
+    }
+
+    /** The four sources, dispatched, into whichever descriptor the caller is filling. */
+    private fun renderInto(
+        sink: ParcelFileDescriptor,
+        pages: Array<PageRange>,
+        cancellationSignal: CancellationSignal,
+        facts: ProducedFacts
+    ): Array<PageRange> = when {
+        isPdfSource() -> writePdfSource(pages, sink, cancellationSignal, facts)
+        isImageSource() -> writeImageSource(pages, sink, cancellationSignal, facts)
+        isTextSource() -> writeTextSource(pages, sink, cancellationSignal, facts)
+        // Spec §8.30/§8.37: office documents, archives and unknown bytes print their text
+        // instead of failing the job. No format is turned away.
+        else -> writeExtractedSource(pages, sink, cancellationSignal, facts)
+    }
+
+    /** The file the pages are written to before they are verified and handed over. */
+    private fun newIdentityFile(): File {
+        val dir = file.absoluteFile.parentFile ?: File(".")
+        return File.createTempFile("identity-", ".pdf", dir)
+    }
+
+    /**
+     * What a person reads in the system print dialog when the send was refused, in the device's language.
+     *
+     * Only [DocumentIdentity.Check.PagesMissing] refuses (DocumentSendPolicy), so this is that one sentence
+     * plus a sentence for the case that should not happen. The numbers are wrapped in isolates so an Arabic
+     * line keeps them on the right side of the sentence, the same reason the Flutter side isolates a value.
+     *
+     * MARKED FOR NATIVE REVIEW, like the app's other Arabic: it is not final copy.
+     */
+    private fun refusalMessage(check: DocumentIdentity.Check): String {
+        val arabic = java.util.Locale.getDefault().language == "ar"
+        val missing = check as? DocumentIdentity.Check.PagesMissing
+        if (missing == null) {
+            return if (arabic) {
+                "لم يُطبع شيء: تعذّر على التطبيق التحقق من المستند الذي جُهّز."
+            } else {
+                "Nothing was printed: the app could not check the document it prepared."
+            }
+        }
+        val found = "\u2068${missing.found}\u2069"
+        val expected = "\u2068${missing.expected}\u2069"
+        return if (arabic) {
+            "لم يُطبع شيء: جُهّزت $found من $expected صفحات من هذا المستند."
+        } else {
+            "Nothing was printed: the app prepared $found of $expected pages of this document."
+        }
+    }
+
+    /** A log sentence for an identity outcome. Logs only: a screen words the code, never this. */
+    private fun describeIdentity(check: DocumentIdentity.Check): String = when (check) {
+        is DocumentIdentity.Check.Match -> "the file holds the document"
+        is DocumentIdentity.Check.PagesMissing -> "the file holds ${check.found} of ${check.expected} pages"
+        is DocumentIdentity.Check.PageSizeChanged ->
+            "page ${check.page} is ${check.found.widthPt}x${check.found.heightPt}pt, the source asked for " +
+                "${check.expected.widthPt}x${check.expected.heightPt}pt"
+        is DocumentIdentity.Check.BytesChanged -> "the bytes are not the ones produced"
+        is DocumentIdentity.Check.Unreadable -> "the file could not be read: ${check.reason}"
+    }
+
+    /**
+     * What this adapter knows about the document it just wrote, gathered by the writer as it goes.
+     *
+     * [sourcePages] is what the source had, from the source: the source's own page count on the PDF copy and
+     * rotation paths, the number of pages the layout produced on the text paths, one on the image path. It is
+     * never the count the writer's own PdfDocument reports, which is the same fact as the model's.
+     *
+     * [pageSizesPt] is empty where the producer has nothing independent to say about the paper: a verbatim
+     * copy of the source, or a rotation appended to it, hands over the source's own page objects, so asking
+     * the file what size its pages are and comparing that to the source would compare the file to itself.
+     * There the page count and the bytes are the check.
+     *
+     * [reference] is the bytes the output is supposed to be, when there are such bytes. Null means the output
+     * is its own reference.
+     */
+    private class ProducedFacts {
+        var sourcePages: Int = 0
+        var pageSizesPt: List<PageSizePt> = emptyList()
+        var reference: ByteArray? = null
     }
 
     private fun writePdfSource(
         requestedRanges: Array<PageRange>,
         destination: ParcelFileDescriptor,
-        cancellationSignal: CancellationSignal
+        cancellationSignal: CancellationSignal,
+        facts: ProducedFacts
     ): Array<PageRange> {
         val pageCount = detectPdfPageCount() ?: error("Cannot open PDF source")
         val selectedPages = expandRequestedPages(requestedRanges, pageCount)
@@ -140,6 +278,7 @@ class TolbaPrintDocumentAdapter(
             destination.fileDescriptor.syncSafe()
             return emptyArray()
         }
+        facts.sourcePages = pageCount
         val anyTurn = selectedPages.any { turnsFor(it) != PageRotation.NONE }
         val allPages = selectedPages.size == pageCount && selectedPages.firstOrNull() == 1 && selectedPages.lastOrNull() == pageCount
         if (anyTurn && allPages && cleanedRotations.isEmpty() && file.length() <= MAX_EXTRACTION_BYTES) {
@@ -148,6 +287,8 @@ class TolbaPrintDocumentAdapter(
             // below, which still turns every page. It is never printed unrotated.
             val outcome = PdfPageRotator.rotate(file.readBytes(), PageRotation.degrees(turnsFor(1)))
             if (outcome is PdfPageRotator.Outcome.Rotated) {
+                // The rotation appends to the source's own bytes, so those bytes are what the file must be.
+                facts.reference = outcome.bytes
                 FileOutputStream(destination.fileDescriptor).use { output ->
                     output.write(outcome.bytes)
                     output.flush()
@@ -156,6 +297,8 @@ class TolbaPrintDocumentAdapter(
             }
         }
         if (allPages && !anyTurn) {
+            // A verbatim copy: the file is the source's page objects, so the count is the check and the paper
+            // is the source's own.
             FileInputStream(file).use { input ->
                 FileOutputStream(destination.fileDescriptor).use { output ->
                     input.copyTo(output)
@@ -165,6 +308,7 @@ class TolbaPrintDocumentAdapter(
             return arrayOf(PageRange.ALL_PAGES)
         }
 
+        val drawnSizes = ArrayList<PageSizePt>(selectedPages.size)
         val readDescriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
         readDescriptor.use { pfd ->
             PdfRenderer(pfd).use { renderer ->
@@ -175,6 +319,9 @@ class TolbaPrintDocumentAdapter(
                         renderer.openPage(pageNumber - 1).use { sourcePage ->
                             val width = max(sourcePage.width, 1)
                             val height = max(sourcePage.height, 1)
+                            // The paper the source page is on, before any turn: the verifier accepts a turned
+                            // page as the same paper, so a turn is not reported as a size change.
+                            drawnSizes.add(PageSizePt(width.toDouble(), height.toDouble()))
                             val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                             try {
                                 sourcePage.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
@@ -195,13 +342,16 @@ class TolbaPrintDocumentAdapter(
                 }
             }
         }
+        facts.sourcePages = selectedPages.size
+        facts.pageSizesPt = drawnSizes
         return compressToFrameworkRanges(selectedPages)
     }
 
     private fun writeImageSource(
         requestedRanges: Array<PageRange>,
         destination: ParcelFileDescriptor,
-        cancellationSignal: CancellationSignal
+        cancellationSignal: CancellationSignal,
+        facts: ProducedFacts
     ): Array<PageRange> {
         val selectedPages = expandRequestedPages(requestedRanges, 1)
         if (selectedPages.isEmpty() || 1 !in selectedPages) {
@@ -235,6 +385,8 @@ class TolbaPrintDocumentAdapter(
         val dx = margins.left + (contentWidth - drawWidth) / 2f
         val dy = margins.top + (contentHeight - drawHeight) / 2f
 
+        facts.sourcePages = 1
+        facts.pageSizesPt = listOf(PageSizePt(pageSize.first.toDouble(), pageSize.second.toDouble()))
         val document = PdfDocument()
         try {
             val page = document.startTurnedPage(pageSize.first, pageSize.second, 1, turnsFor(1))
@@ -254,8 +406,10 @@ class TolbaPrintDocumentAdapter(
     private fun writeTextSource(
         requestedRanges: Array<PageRange>,
         destination: ParcelFileDescriptor,
-        cancellationSignal: CancellationSignal
-    ): Array<PageRange> = writeTextPages(decodeTextFile(file), requestedRanges, destination, cancellationSignal)
+        cancellationSignal: CancellationSignal,
+        facts: ProducedFacts
+    ): Array<PageRange> =
+        writeTextPages(decodeTextFile(file), requestedRanges, destination, cancellationSignal, facts)
 
     /**
      * Spec §8.30/§8.37: the text of a document this adapter cannot render (Word, Excel, PowerPoint,
@@ -266,13 +420,14 @@ class TolbaPrintDocumentAdapter(
     private fun writeExtractedSource(
         requestedRanges: Array<PageRange>,
         destination: ParcelFileDescriptor,
-        cancellationSignal: CancellationSignal
+        cancellationSignal: CancellationSignal,
+        facts: ProducedFacts
     ): Array<PageRange> {
         val extracted = extractSourceText()
         // The extractor carries a code beside its log sentence, and the code is what a screen can word.
         // 50.85's ninth site: the message was a variable that could only ever be the Arabic sentence.
         if (!extracted.ok) error(extracted.reasonCode.ifBlank { ExtractFailureCodes.NO_PRINTABLE_TEXT })
-        return writeTextPages(extracted.text, requestedRanges, destination, cancellationSignal)
+        return writeTextPages(extracted.text, requestedRanges, destination, cancellationSignal, facts)
     }
 
     private fun extractSourceText(): DocumentTextExtractor.TextResult {
@@ -397,7 +552,8 @@ class TolbaPrintDocumentAdapter(
         text: String,
         requestedRanges: Array<PageRange>,
         destination: ParcelFileDescriptor,
-        cancellationSignal: CancellationSignal
+        cancellationSignal: CancellationSignal,
+        facts: ProducedFacts
     ): Array<PageRange> {
         val layout = layoutText(text, latestAttributes)
         val selectedPages = expandRequestedPages(requestedRanges, layout.pages.size)
@@ -405,6 +561,8 @@ class TolbaPrintDocumentAdapter(
             destination.fileDescriptor.syncSafe()
             return emptyArray()
         }
+        facts.sourcePages = selectedPages.size
+        facts.pageSizesPt = listOf(PageSizePt(layout.pageWidth.toDouble(), layout.pageHeight.toDouble()))
         val paint = TextPagePreview.textPaint()
         val document = PdfDocument()
         try {

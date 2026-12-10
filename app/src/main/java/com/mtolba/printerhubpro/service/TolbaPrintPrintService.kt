@@ -13,6 +13,8 @@ import com.mtolba.printerhubpro.R
 import com.mtolba.printerhubpro.data.AppDatabase
 import com.mtolba.printerhubpro.model.PaperSize
 import com.mtolba.printerhubpro.printing.CanonicalPreparedDocument
+import com.mtolba.printerhubpro.printing.DocumentIdentity
+import com.mtolba.printerhubpro.printing.DocumentSendPolicy
 import com.mtolba.printerhubpro.repo.PrinterRepository
 import java.io.File
 import java.io.FileInputStream
@@ -132,6 +134,18 @@ class TolbaPrintPrintService : PrintService() {
                 failJob(printJob, getString(R.string.a60_ps_empty_document))
                 return
             }
+            // Document identity, at the only place that can reach this job's row: the file is here, and the row
+            // is written by the submit below. The source model is gone by now, so the one question this file
+            // can answer is whether it can be read at all - DOCUMENT_UNREADABLE - and a file that cannot be
+            // counted is a warning, not a refusal: it prints, and the row says the page count was never
+            // checked. The two codes that refuse live in the document adapter, where the source still exists.
+            val spoolPages = runCatching { spoolFile?.readBytes() }.getOrNull()
+                ?.let { bytes -> DocumentIdentity.countPages(bytes) }
+            val documentCheck = if (spoolPages == null || spoolPages < 1) {
+                DocumentSendPolicy.CODE_UNREADABLE
+            } else {
+                null
+            }
             updateJobState(printJob, progress = 0.35f, status = getString(R.string.a60_ps_sending))
             // Spec §4.3: read the system print dialog's choices (color/duplex/paper/
             // orientation/copies) and route them through the Canonical Print Plan —
@@ -172,6 +186,11 @@ class TolbaPrintPrintService : PrintService() {
             )
             result.fold(
                 onSuccess = {
+                    // Only when the file could not be counted: a file that counted cleanly records nothing,
+                    // because null is the absence of a statement and the row draws nothing for it.
+                    if (documentCheck != null) {
+                        runCatching { repo.recordDocumentCheck(traceId, documentCheck) }
+                    }
                     updateJobState(printJob, progress = 1f, status = getString(R.string.a60_ps_sent))
                     runCatching { printJob.complete() }
                     notifyLastJobTransition()

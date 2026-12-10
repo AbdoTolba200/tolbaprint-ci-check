@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import '../widgets/bidi_text.dart';
 import '../widgets/history_tiles.dart';
+import '../widgets/document_check_line.dart';
 import '../widgets/job_thumbnail.dart';
 import '../models/numeral_style.dart';
 import '../models/reprint.dart';
@@ -1084,6 +1085,9 @@ class _HistoryJobCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
+                // The document check this job's file went through, worded here. Empty draws nothing: a job
+                // that was never checked says nothing, rather than claiming the document was confirmed.
+                DocumentCheckLine(code: job.documentCheck, localeName: l10n.localeName),
                 const SizedBox(height: 4),
                 // 50.75: the actions wrap onto their own line instead of sharing
                 // one row with the text, so each keeps its full 48 tap target at

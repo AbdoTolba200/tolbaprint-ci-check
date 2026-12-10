@@ -581,7 +581,21 @@ data class PrintJob(
      * that recorded one, so a blank here claims nothing.
      */
     @ColumnInfo(defaultValue = "")
-    val origin: String = ""
+    val origin: String = "",
+    /**
+     * The document check this job's own file went through, as a code from
+     * [com.mtolba.printerhubpro.printing.DocumentSendPolicy], or null when no check ran or it found nothing
+     * to say.
+     *
+     * null is not "the document was confirmed". It is the absence of a statement, which is why the row draws
+     * nothing for it. The codes that can appear here are the ones that print anyway - DOCUMENT_UNREADABLE
+     * today - because the two that refuse never reach a row: they stop the send at the document adapter, and
+     * the system print dialog shows the refusal instead. A row therefore cannot express "the page count was
+     * checked and matched"; it can only express the two ways the check found something to warn about, and one
+     * of those cannot be computed where the row is created (a change in the bytes between the spool and the
+     * send is invisible from here - see the note on DOCUMENT_BYTES_CHANGED in DocumentSendPolicy).
+     */
+    val documentCheck: String? = null
 )
 
 @Entity(
