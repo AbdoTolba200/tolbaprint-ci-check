@@ -15,19 +15,21 @@ import org.junit.runner.RunWith
  * A1/A2 acceptance on a device: the host's own interface list through the real JNI bridge.
  *
  * This is the Kotlin-to-Rust hand-off, not the decision on its own. The decision is proved on the JVM by
- * the Rust tests (`a_blank_stored_subnet_on_an_emulator_interface_sweeps_10_0_2_not_192_168_1`) and the
- * wire shape by `SubnetChoiceBridgeTest`; here the live enumeration, the active interface name Android
- * reports, the JSON, the JNI call and the reply are all real.
+ * the Rust tests and the wire shape by `SubnetChoiceBridgeTest`; here the live enumeration, the active
+ * interface name Android reports, the JSON, the JNI call and the reply are all real.
  *
- * What this asserts is the behaviour, not the runner: the range the engine chose is derived from an
- * address this host actually reports, it is not loopback, and the engine's "this interface is not a
- * /24" flag agrees with the prefix the platform reports for that interface. Nothing here requires the
- * host to be on a /24: on a /16 the flag and the platform both say "not a /24" and the test holds.
- * The test reads the host's interfaces itself, with `java.net.NetworkInterface`, rather than through
- * the app's own enumeration, so it cannot agree with a bug in the thing it is checking. An earlier
- * version asserted the emulator's guest range was 10.0.2.x, which is a fact about the runner's
- * network rather than about the app: it failed on a runner whose subnet was different, and it would
- * have passed on any device that happened to sit on 10.0.2.0/24 whatever the engine did.
+ * What this proves, and no more: the engine reports back the prefix the platform reported for the address
+ * on the interface the engine named. It reads the host's interfaces itself, with
+ * `java.net.NetworkInterface`, rather than through the app's own enumeration, and it looks the reply's own
+ * interface name and address up in that list. It does not claim the engine chooses a network correctly,
+ * and it does not require the host to be on any particular subnet.
+ *
+ * Two earlier versions of this test were wrong in the same way, one after the other: the first asserted
+ * the emulator's guest range was 10.0.2.x, which is a fact about the runner's network; the second kept a
+ * map from the first three octets to a prefix length, which cannot tell two interfaces apart when they
+ * share a prefix, so it reported one interface's number while the engine reported the active interface's.
+ * On a runner with one interface the collision cannot arise, so the two-interface case is not exercised
+ * there - the lookup below is written so that it would still be correct if it were.
  *
  * Status: written, not compiled and not run here; CI's androidtest job compiles and runs it.
  */
@@ -37,40 +39,55 @@ class DiscoverySubnetChoiceTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Test
-    fun theLiveNetworkProducesARangeDerivedFromOneOfTheHostsOwnAddresses() {
+    fun theEngineReportsThePrefixThePlatformReportedForTheInterfaceItNamed() {
         val json = NetworkInterfaceFacts.toJson(NetworkInterfaceFacts.read(context))
         val choice = RustNetBridge.chooseSubnet("", "", 1, 254, json)
-        assertFalse("engine unavailable: ${choice.failure}", choice.engineUnavailable)
+        assertFalse("engine unavailable: ${choice.failure} (json: $json)", choice.engineUnavailable)
         val range = choice.range
-        assertNotNull("no range: ${choice.noRangeReason} from $json", range)
+        assertNotNull("no range: ${choice.noRangeReason} (json: $json)", range)
+        range!!
 
-        // The host's own IPv4 interfaces, read here rather than taken from the app's enumeration.
-        val hostPrefixes = hostIpv4Prefixes()
-        assertTrue(
-            "this device reports no non-loopback IPv4 interface, so there is nothing to derive from: $json",
-            hostPrefixes.isNotEmpty()
+        // The host's own addresses, read here rather than taken from the app's enumeration, so the test
+        // cannot agree with a bug in the thing it is checking.
+        val hostAddresses = hostIpv4Addresses()
+        val platform = hostAddresses.firstOrNull {
+            it.interfaceName == range.interfaceName && it.address == range.interfaceAddress
+        }
+        assertNotNull(
+            "the engine named ${range.interfaceName} ${range.interfaceAddress}, and this host does not " +
+                "report that address on that interface: $hostAddresses (json: $json)",
+            platform
         )
+        platform!!
 
-        val prefix = range!!.prefix
+        assertEquals(
+            "the engine's prefix length for ${range.interfaceAddress} on ${range.interfaceName} is not " +
+                "the platform's: platform $platform (json: $json)",
+            platform.prefixLength,
+            range.interfacePrefixLength
+        )
+        assertTrue(
+            "the engine's not-a-/24 flag disagrees with the platform's prefix: platform $platform, " +
+                "flag ${range.interfacePrefixIsNotA24} (json: $json)",
+            (platform.prefixLength != 24) == range.interfacePrefixIsNotA24
+        )
+        assertEquals(
+            "the engine's interface network is not the one this address and prefix make: platform $platform " +
+                "(json: $json)",
+            networkOf(platform.address, platform.prefixLength),
+            range.interfaceNetwork
+        )
+        assertEquals(
+            "the derived prefix is not the first three octets of the address the engine named: $platform " +
+                "(json: $json)",
+            platform.address.split(".").take(3).joinToString("."),
+            range.prefix
+        )
+        assertFalse("the engine derived a loopback range: ${range.prefix} (json: $json)",
+            range.prefix.startsWith("127."))
         assertEquals("derived", range.source)
-        assertFalse("the engine derived a loopback range: $prefix", prefix.startsWith("127."))
-        assertTrue(
-            "the range $prefix was not derived from any address this host reports: $hostPrefixes",
-            hostPrefixes.containsKey(prefix)
-        )
-        // The flag is app behaviour and the platform's prefix is the ground truth, so this witnesses the
-        // flag against the host instead of against a constant: on a /16 network both say "not a /24", and
-        // an engine that mis-reported the flag still reds here.
-        assertTrue(
-            "the engine's not-a-/24 flag disagrees with the platform's prefix for $prefix: " +
-                "the platform reports $hostPrefixes, the engine flag says ${range.interfacePrefixIsNotA24}",
-            (hostPrefixes[prefix] != 24) == range.interfacePrefixIsNotA24
-        )
         assertEquals(1, range.startHost)
         assertEquals(254, range.endHost)
-        // No bare `assertFalse(range.interfacePrefixIsNotA24)` here: that is the same demand as the
-        // /24 check above, and on a host that is not on a /24 it would red a correct engine. The flag
-        // is witnessed against the platform's prefix instead, where it can fail for the right reason.
     }
 
     @Test
@@ -78,28 +95,46 @@ class DiscoverySubnetChoiceTest {
         val json = NetworkInterfaceFacts.toJson(NetworkInterfaceFacts.read(context))
         val choice = RustNetBridge.chooseSubnet("", "192.168.1", 1, 254, json)
         val range = choice.range
-        assertNotNull("no range: ${choice.noRangeReason} from $json", range)
+        assertNotNull("no range: ${choice.noRangeReason} (json: $json)", range)
         assertEquals("192.168.1", range!!.prefix)
         assertEquals("stored", range.source)
     }
 
-    /** Every non-loopback IPv4 address this host reports, as first-three-octets to prefix length. */
-    private fun hostIpv4Prefixes(): Map<String, Int> {
-        val prefixes = mutableMapOf<String, Int>()
+    /** One IPv4 address the host reports, with the interface that carries it and the platform's prefix. */
+    private data class HostAddress(val interfaceName: String, val address: String, val prefixLength: Int)
+
+    private fun hostIpv4Addresses(): List<HostAddress> {
+        val out = mutableListOf<HostAddress>()
         java.net.NetworkInterface.getNetworkInterfaces()?.toList().orEmpty().forEach { nif ->
             if (!runCatching { nif.isUp }.getOrDefault(false)) return@forEach
+            val name = nif.name.orEmpty()
             nif.interfaceAddresses.forEach { entry ->
                 val address = entry.address
                 if (address is java.net.Inet4Address && !address.isLoopbackAddress) {
-                    val octets = address.hostAddress.orEmpty().split(".")
-                    if (octets.size == 4 && octets.all { part -> part.toIntOrNull()?.let { it in 0..255 } == true }) {
-                        val length = entry.networkPrefixLength.toInt()
-                        // A length of 0 means the platform did not say, and says nothing about the interface.
-                        if (length in 1..32) prefixes[octets.take(3).joinToString(".")] = length
-                    }
+                    val host = address.hostAddress.orEmpty()
+                    val length = entry.networkPrefixLength.toInt()
+                    // A length of 0 means the platform did not say, so it is not a fact to compare.
+                    if (isIpv4(host) && length in 1..32) out.add(HostAddress(name, host, length))
                 }
             }
         }
-        return prefixes
+        return out
+    }
+
+    private fun isIpv4(value: String): Boolean {
+        val parts = value.split(".")
+        return parts.size == 4 && parts.all { part -> part.toIntOrNull()?.let { it in 0..255 } == true }
+    }
+
+    /** The network this address and prefix make, in the engine's own "a.b.c.d/len" shape. */
+    private fun networkOf(address: String, prefixLength: Int): String {
+        val octets = address.split(".").map { it.toInt() }
+        val value = (octets[0].toLong() shl 24) or (octets[1].toLong() shl 16) or
+            (octets[2].toLong() shl 8) or octets[3].toLong()
+        val bits = prefixLength.coerceIn(0, 32)
+        val mask = if (bits == 0) 0L else (0xFFFFFFFFL shl (32 - bits)) and 0xFFFFFFFFL
+        val network = value and mask
+        return "${(network shr 24) and 0xFF}.${(network shr 16) and 0xFF}." +
+            "${(network shr 8) and 0xFF}.${network and 0xFF}/$bits"
     }
 }
