@@ -209,7 +209,7 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
     });
     if (!result.available) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: BidiText(result.message.isEmpty ? l10n.probeUnavailable : result.message)),
+        SnackBar(content: BidiText(_probeMessage(l10n, result, l10n.probeUnavailable))),
       );
     }
   }
@@ -677,6 +677,11 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
   }
 }
 
+String _probeMessage(AppLocalizations l10n, HostProbeResult result, String fallback) {
+  if (result.reasonKey.isNotEmpty) return s1(l10n.localeName, result.reasonKey);
+  return result.message.isEmpty ? fallback : result.message;
+}
+
 /// Probe result card — the verdict, and the reasoning behind it (row 51.43): which ports were probed,
 /// which answered and how long each took, what the host read, and a line when part of the probe could
 /// not run. Unknown/absent values stay absent; nothing is invented.
@@ -714,11 +719,11 @@ class ProbeResultCard extends StatelessWidget {
                 child: BidiText(
                   // Row 50.85: a key from the bridge is worded here, in the language on screen. Only
                   // a sentence the host itself sent is printed as it arrived.
-                  result.reasonKey.isNotEmpty
-                      ? s1(l10n.localeName, result.reasonKey)
-                      : (result.message.isEmpty
-                          ? (result.reachable ? l10n.probeReachable : l10n.probeUnreachable)
-                          : result.message),
+                  _probeMessage(
+                    l10n,
+                    result,
+                    result.reachable ? l10n.probeReachable : l10n.probeUnreachable,
+                  ),
                   style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 13),
                 ),
               ),

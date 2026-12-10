@@ -69,10 +69,16 @@ void main() {
     await tester.pumpAndSettle();
 
     // The card words the bridge's key in Arabic, and the exception is nowhere on screen.
-    expect(
-      find.text('فحص الاتصال اليدوي غير متاح في نسخة التطبيق المثبتة حالياً.'),
-      findsOneWidget,
+    const wording = 'فحص الاتصال اليدوي غير متاح في نسخة التطبيق المثبت حالياً.';
+    final card = find.byType(ProbeResultCard);
+    expect(card, findsOneWidget);
+    expect(find.descendant(of: card, matching: find.text(wording)), findsOneWidget);
+    final snack = tester.widget<Text>(
+      find.descendant(of: find.byType(SnackBar), matching: find.byType(Text)).first,
     );
+    expect(snack.data, wording);
+    expect(snack.data, contains('غير متاح'));
+    expect(snack.textDirection, TextDirection.rtl);
     expect(find.textContaining('MissingPluginException'), findsNothing);
 
     // The same key carries English, so an English screen is not left holding an Arabic sentence.

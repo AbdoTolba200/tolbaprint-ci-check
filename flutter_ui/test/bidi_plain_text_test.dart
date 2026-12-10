@@ -347,15 +347,15 @@ void main() {
     // The host's own words in the probe-result card.
     expectOwnDirection(t, 'لا تستجيب');
 
-    // An older host that has no probe method at all: the bridge's own sentence goes to the snackbar.
+    // An older host has no probe method. Unlike host verdict text, the snackbar follows the UI locale.
     probeAnswer = MissingPluginException('probeHostAddress');
     await t.tap(probe);
     await t.pumpAndSettle();
     final snack = t.widget<Text>(
         find.descendant(of: find.byType(SnackBar), matching: find.byType(Text)).first);
-    expect(snack.data, contains('غير متاح'));
-    expect(snack.textDirection, TextDirection.rtl,
-        reason: 'the snackbar line reads in its own direction, not the interface direction');
+    expect(snack.data, 'Checking a connection by hand is not available in the installed app build.');
+    expect(snack.textDirection, TextDirection.ltr,
+        reason: 'the localized snackbar follows the English screen, unlike the Arabic host message');
     await finish(t, b);
   });
 

@@ -100,10 +100,11 @@ void main() {
     final result = await bridge.probeHostAddress('braille.local', null);
     expect(result.available, isFalse);
     expect(result.reachable, isFalse);
-    expect(result.message, isNotEmpty);
+    expect(result.reasonKey, 'probeUnavailableInBuild');
+    expect(result.message, isEmpty);
   });
 
-  test('PlatformException degrades to an honest failure message', () async {
+  test('PlatformException returns a reason key without raw transport text', () async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
       throw PlatformException(code: 'PROBE_TIMEOUT', message: 'no answer');
@@ -114,8 +115,9 @@ void main() {
     expect(result.available, isTrue);
     expect(result.reachable, isFalse);
     expect(result.classification, isEmpty);
-    // The bridge surfaces the human-readable message when present.
-    expect(result.message, contains('no answer'));
+    // A transport error is not host-authored verdict text.
+    expect(result.reasonKey, 'probeFailed');
+    expect(result.message, isEmpty);
   });
 
   test('updateLanguageCode normalizes and only accepts supported codes', () async {
