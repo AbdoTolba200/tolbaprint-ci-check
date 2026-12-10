@@ -151,8 +151,14 @@ class Row8_55SlideGeometryTest {
         assertTrue(gradient.notes.contains("gradient fill"))
         // The text is still there: a page we cannot draw fully still prints what it can read.
         assertEquals("Still readable", gradient.paragraphs[0].text)
+        // The page holds two things the renderer cannot draw: this gradient-filled shape and the table
+        // frame below it. Both are named, in document order, so the list catches one appearing or one
+        // going missing.
         assertEquals(
-            listOf("Gradient 5: no explicit geometry, inherited from the layout, gradient fill"),
+            listOf(
+                "Gradient 5: no explicit geometry, inherited from the layout, gradient fill",
+                "Table 6: table or chart frame",
+            ),
             page.unmodelled,
         )
     }
