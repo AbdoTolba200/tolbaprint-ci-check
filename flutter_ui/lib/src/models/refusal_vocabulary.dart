@@ -114,8 +114,8 @@ const Map<String, Map<String, String>> kRefusalWording = {
   // The same refusal as above, as the print path states it. One wording, two keys: the print path
   // names the mode `mode`, the settings check names it `scaling`.
   'SCALING_UNSUPPORTED': {
-    'ar': 'الطابعة لم تعلن أنها تدعم وضع التحجيم المختار[[ ({mode})]].',
-    'en': 'The printer did not report support for the chosen scaling mode[[ ({mode})]].',
+    'ar': 'التحجيم المطلوب[[ ({mode})]] غير مدعوم في هذه الطابعة.',
+    'en': 'The requested scaling[[ ({mode})]] is not supported on this printer.',
   },
   'PAGES_PER_SHEET_UNSUPPORTED': {
     'ar': 'الطابعة لا تدعم هذا العدد من الصفحات في الورقة الواحدة[[ ({pagesPerSheet})]].',

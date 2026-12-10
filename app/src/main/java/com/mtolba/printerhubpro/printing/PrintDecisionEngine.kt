@@ -327,7 +327,12 @@ object PrintDecisionEngine {
         needs.scaling?.let { wanted ->
             val reported = snapshot.supportedScalings
             if (reported != null && reported.none { it.equals(wanted, ignoreCase = true) }) {
-                blockers += Reason("SCALING_UNSUPPORTED", "التحجيم المطلوب ($wanted) غير مدعوم في هذه الطابعة.", snapshot.capabilitySource)
+                blockers += Reason(
+                    "SCALING_UNSUPPORTED",
+                    "التحجيم المطلوب ($wanted) غير مدعوم في هذه الطابعة.",
+                    snapshot.capabilitySource,
+                    mapOf("mode" to wanted)
+                )
             }
         }
         needs.marginsMm?.let { wanted ->
@@ -910,7 +915,20 @@ data class DecisionPolicy(
     val approvalPageLimit: Int? = null
 )
 
-data class Reason(val code: String, val textAr: String, val source: String? = null)
+/**
+ * One reason a printer was ruled out, or one note about it.
+ *
+ * [code] is the stable name of the reason and [params] are the values its sentence needs, so a screen
+ * can word it in the language it is showing. [textAr] stays the engine's own sentence: the surfaces
+ * that only show text (the comparison rows, the explanation bullets, the job log) keep reading it,
+ * and a screen that does not know the code shows it too.
+ */
+data class Reason(
+    val code: String,
+    val textAr: String,
+    val source: String? = null,
+    val params: Map<String, String>? = null
+)
 
 /**
  * 36.6: one term of a score, named.

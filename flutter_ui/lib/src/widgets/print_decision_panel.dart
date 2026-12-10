@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/print_decision.dart';
+import '../models/refusal_vocabulary.dart';
 import 'banner.dart';
 import 'print_decision_strings.dart';
 import 'bidi_text.dart';
@@ -132,7 +133,7 @@ class _PrintDecisionPanelState extends State<PrintDecisionPanel> {
                 if (_selectedRejected(d) != null) ...[
                   const SizedBox(height: 8),
                   Text(t('choiceInvalid'), key: const ValueKey('decision-choice-invalid'), style: TextStyle(fontWeight: FontWeight.w700, color: cs.error)),
-                  for (final r in _selectedRejected(d)!.reasons) Text(r, style: const TextStyle(fontSize: 12)),
+                  for (final r in _selectedRejected(d)!.reasons) _reasonText(lang, r),
                 ],
               ]
               else ...[
@@ -168,7 +169,7 @@ class _PrintDecisionPanelState extends State<PrintDecisionPanel> {
                   const SizedBox(height: 8),
                   if (_selectedRejected(d) != null) ...[
                     Text(t('choiceInvalid'), key: const ValueKey('decision-choice-invalid'), style: TextStyle(fontWeight: FontWeight.w700, color: cs.error)),
-                    for (final r in _selectedRejected(d)!.reasons) Text(r, style: const TextStyle(fontSize: 12)),
+                    for (final r in _selectedRejected(d)!.reasons) _reasonText(lang, r),
                   ] else if (_selectedEligible(d)) ...[
                     Text(
                       '${t('choiceKept')} ${d.chosenPrinterName.isEmpty ? d.chosenPrinterId : d.chosenPrinterName}',
@@ -271,6 +272,9 @@ class _PrintDecisionPanelState extends State<PrintDecisionPanel> {
         ]),
       );
 
+  Widget _reasonText(String lang, DecisionReason r) =>
+      BidiText(decisionReasonText(lang, r), style: const TextStyle(fontSize: 12));
+
   Widget _candidate(BuildContext context, DecisionCandidate c, String lang, {Widget? action}) => Padding(
         padding: const EdgeInsets.only(bottom: 8),
         child: Column(
@@ -279,7 +283,7 @@ class _PrintDecisionPanelState extends State<PrintDecisionPanel> {
             Text(c.name.isEmpty ? c.printerId : c.name, style: const TextStyle(fontWeight: FontWeight.w700)),
             if (widget.showScores && c.score != null)
               Text('${decisionText(lang, 'score')}: ${c.score}', key: ValueKey('decision-score-${c.printerId}'), style: const TextStyle(fontSize: 12)),
-            for (final r in c.reasons) Text(r, style: const TextStyle(fontSize: 12)),
+            for (final r in c.reasons) _reasonText(lang, r),
             if (action != null) Padding(padding: const EdgeInsets.only(top: 4), child: action),
           ],
         ),
@@ -330,6 +334,17 @@ Future<bool> showDecisionChangesDialog(BuildContext context, List<DecisionNote> 
   return ok == true;
 }
 
+/// A reason a printer was ruled out, in the language on screen.
+///
+/// The host reports a refusal as a key and the values its sentence needs, so the app words it from its
+/// own table: an English screen was printing the engine's Arabic, because the reason was shown as the
+/// host wrote it. A key this build has no words for is shown as the host wrote it, which is what every
+/// reason did before.
+String decisionReasonText(String lang, DecisionReason r) {
+  final key = r.code.trim();
+  return key.isNotEmpty && hasRefusalWording(key) ? refusalText(lang, key, params: r.params) : r.text;
+}
+
 /// Row 30.6: raised when Print is pressed on a printer the engine ruled out. The inline line in the plan panel can be
 /// scrolled past, so this one cannot. Returns true only on an explicit "print anyway"; closing it any other way is "go back".
 /// It never selects or swaps a printer.
@@ -355,7 +370,8 @@ Future<bool> showRuledOutChoiceDialog(BuildContext context, DecisionCandidate pr
             if (printer.reasons.isEmpty)
               Text(t('ruledOutNoReason'))
             else
-              for (final r in printer.reasons) BidiText(r, style: const TextStyle(fontWeight: FontWeight.w700)),
+              for (final r in printer.reasons)
+                BidiText(decisionReasonText(lang, r), style: const TextStyle(fontWeight: FontWeight.w700)),
           ],
         ),
       ),

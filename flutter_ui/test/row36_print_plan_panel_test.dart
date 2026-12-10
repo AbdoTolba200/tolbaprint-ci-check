@@ -15,10 +15,10 @@ PrintDecisionVm _plan({String id = 'p1', String name = 'HP LaserJet', List<Decis
       explanation: const ['Closest ready printer'],
       warnings: warnings,
       eligible: const [
-        DecisionCandidate(printerId: 'p1', name: 'HP LaserJet', score: 9, reasons: ['ready']),
-        DecisionCandidate(printerId: 'p2', name: 'Brother', score: 7, reasons: ['farther']),
+        DecisionCandidate(printerId: 'p1', name: 'HP LaserJet', score: 9, reasons: [DecisionReason(code: '', text: 'ready')]),
+        DecisionCandidate(printerId: 'p2', name: 'Brother', score: 7, reasons: [DecisionReason(code: '', text: 'farther')]),
       ],
-      rejected: const [DecisionCandidate(printerId: 'p3', name: 'Old Canon', reasons: ['offline'])],
+      rejected: const [DecisionCandidate(printerId: 'p3', name: 'Old Canon', reasons: [DecisionReason(code: '', text: 'offline')])],
       snapshotFacts: const [],
     );
 

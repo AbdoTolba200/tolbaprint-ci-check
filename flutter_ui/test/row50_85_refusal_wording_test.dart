@@ -178,9 +178,9 @@ void main() {
   });
 
   test('Row50_85TheScalingRefusalReadsInArabicEndToEndWithOnlyTheModeInLatin', () {
-    // The print path states this refusal as a key and an English sentence (PrinterRepository.kt:6954).
-    // Under an Arabic prefix that used to reach the person as English. The key is read out of it and the
-    // sentence is the table's, with the mode filled in.
+    // The print path states this refusal as a key. Under an Arabic prefix that used to reach the person
+    // as English. The key is read out of it and the sentence is the table's, with the mode filled in.
+    // The host sentence quoted below is the old shape, kept because that is what older hosts still send.
     const host = 'SCALING_UNSUPPORTED: the printer did not report the FIT_TO_PAGE scaling mode.';
     const params = {'mode': 'FIT_TO_PAGE'};
 
@@ -193,9 +193,14 @@ void main() {
     expect(ar.replaceAll('FIT_TO_PAGE', ''), isNot(matches(latin)));
 
     final en = pr.notSentText('en', 'JOB_SETTINGS_REFUSED', hostMessage: host, params: params);
-    expect(en, contains('scaling mode'));
+    // 50.96 unified this code on one wording, the decision engine's: the printer listed its scaling
+    // modes and none of them matched, so "does not support" is what we know and "did not report" is
+    // less than we know. The assertion is rewritten to the new sentence, not loosened: it still pins
+    // the words and still requires the mode to come through.
+    expect(en, contains('The requested scaling'));
     expect(en, contains('FIT_TO_PAGE'));
-    expect(en, isNot(contains('did not report the FIT_TO_PAGE')));
+    expect(en, contains('is not supported on this printer'));
+    expect(en, isNot(contains('did not report')));
   });
 
   test('Row50_85AJobSettingsRefusalWithNoKeyOrParamsStillReadsAsASentence', () {

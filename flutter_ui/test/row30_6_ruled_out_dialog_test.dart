@@ -25,7 +25,7 @@ void main() {
     final d = _plan(eligible: [
       {'printerId': 'pBest', 'name': 'Best Printer', 'reasons': <String>[]}
     ], rejected: [_mine]);
-    expect(ruledOutSelection(d, 'pMine')?.reasons, ['Out of paper', 'Offline']);
+    expect(ruledOutSelection(d, 'pMine')?.reasonTexts, ['Out of paper', 'Offline']);
     expect(ruledOutSelection(d, 'pBest'), isNull);
     expect(ruledOutSelection(d, 'pOther'), isNull);
     expect(ruledOutSelection(d, ''), isNull);

@@ -24,11 +24,11 @@ PrintDecisionVm decision({
         DecisionNote(code: 'SUPPLY_LOW_C', text: 'الحبر السماوي منخفض', source: 'snapshot'),
       ],
       eligible: const [
-        DecisionCandidate(printerId: 'p1', name: 'HP LaserJet', score: 9, reasons: ['ready']),
-        DecisionCandidate(printerId: 'p2', name: 'Brother', score: 7, reasons: ['farther']),
+        DecisionCandidate(printerId: 'p1', name: 'HP LaserJet', score: 9, reasons: [DecisionReason(code: '', text: 'ready')]),
+        DecisionCandidate(printerId: 'p2', name: 'Brother', score: 7, reasons: [DecisionReason(code: '', text: 'farther')]),
       ],
       rejected: const [
-        DecisionCandidate(printerId: 'p3', name: 'Old Canon', reasons: ['offline']),
+        DecisionCandidate(printerId: 'p3', name: 'Old Canon', reasons: [DecisionReason(code: '', text: 'offline')]),
       ],
       snapshotFacts: const ['duplex: declared'],
     );
@@ -82,7 +82,7 @@ void main() {
     expect(d.autoPickAllowed, isFalse);
     expect(d.warnings.single.code, 'TRAY_LOW');
     expect(d.warnings.single.source, 'snapshot');
-    expect(d.rejected.single.reasons, ['offline']);
+    expect(d.rejected.single.reasonTexts, ['offline']);
     expect(d.snapshotFacts, ['duplex: declared']);
     expect(d.valid, isNull);
     expect(PrintDecisionVm.fromMap({'ok': false}), isNull);

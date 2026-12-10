@@ -14,6 +14,18 @@ class DecisionWeight {
   final num points;
 }
 
+/// One reason a candidate was ruled out: the host's code, its own sentence, and the values that
+/// sentence needs.
+///
+/// The code is what lets a screen say the same refusal in the language on screen. A host that sends
+/// only text still works: [code] is then empty and [text] is shown as the host wrote it.
+class DecisionReason {
+  const DecisionReason({required this.code, required this.text, this.params = const <String, String>{}});
+  final String code;
+  final String text;
+  final Map<String, String> params;
+}
+
 class DecisionCandidate {
   const DecisionCandidate({
     required this.printerId,
@@ -25,7 +37,10 @@ class DecisionCandidate {
   final String printerId;
   final String name;
   final num? score;
-  final List<String> reasons;
+  final List<DecisionReason> reasons;
+
+  /// The reasons as the host wrote them, for a caller that only needs the sentences.
+  List<String> get reasonTexts => [for (final r in reasons) r.text];
 
   /// Empty when the host sent none. Empty is "not reported", never "all zero".
   final List<DecisionWeight> weights;
@@ -110,6 +125,27 @@ class PrintDecisionVm {
                 ),
           ]
         : const [];
+    Map<String, String> paramsOf(Object? v) => v is Map
+        ? {
+            for (final e in v.entries)
+              if ('${e.key}'.trim().isNotEmpty && e.value != null) '${e.key}': '${e.value}',
+          }
+        : const <String, String>{};
+    /// A reason as the host sends it now (a map with code, text and params) or as it sent it before
+    /// (a bare sentence). Both are read, because the two sides of the bridge do not ship together.
+    List<DecisionReason> reasonsOf(Object? v) => v is List
+        ? [
+            for (final i in v)
+              if (i is Map)
+                DecisionReason(
+                  code: '${i['code'] ?? ''}'.trim(),
+                  text: '${i['text'] ?? ''}',
+                  params: paramsOf(i['params']),
+                )
+              else if (i is String)
+                DecisionReason(code: '', text: i),
+          ]
+        : const [];
     List<DecisionCandidate> cands(Object? v) => v is List
         ? [
             for (final i in v)
@@ -118,7 +154,7 @@ class PrintDecisionVm {
                   printerId: '${i['printerId'] ?? ''}',
                   name: '${i['name'] ?? ''}'.trim(),
                   score: i['score'] is num ? i['score'] as num : null,
-                  reasons: strings(i['reasons']),
+                  reasons: reasonsOf(i['reasons']),
                   weights: weightsOf(i['weights']),
                 ),
           ]

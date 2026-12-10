@@ -5722,7 +5722,16 @@ class FlutterFrontendActivity : FlutterActivity() {
             mapOf(
                 "printerId" to it.printerId,
                 "name" to it.displayName,
-                "reasons" to it.blockers.map { blocker -> blocker.textAr }
+                // 50.96: the code and the values its sentence needs travel with the sentence, so the
+                // screen can word the refusal in the language it is showing. The text stays for a
+                // screen that does not know the code, and for the surfaces that only show text.
+                "reasons" to it.blockers.map { blocker ->
+                    mapOf(
+                        "code" to blocker.code,
+                        "text" to blocker.textAr,
+                        "params" to (blocker.params ?: emptyMap<String, String>())
+                    )
+                }
             )
         },
         "snapshotFacts" to decision.snapshotFacts
