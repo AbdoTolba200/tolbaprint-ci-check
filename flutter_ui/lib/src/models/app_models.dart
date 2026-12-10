@@ -697,6 +697,7 @@ class JobVm {
     this.canCancel = false,
     this.truthfulEstimate = false,
     this.statusSource = '',
+    this.origin = '',
     this.thumbnail,
     this.thumbnailUnreadable = false,
     this.thumbnailNotLoaded = false,
@@ -734,6 +735,13 @@ class JobVm {
   final bool canCancel;
   final bool truthfulEstimate;
   final String statusSource;
+
+  /// Where this job came from, as the host recorded it: 'print_service' when another app's print dialog spooled
+  /// it through the Android print service, 'app' when this app started it, empty when the row recorded none.
+  ///
+  /// Empty is not 'app'. It is what every row written before the host recorded an origin holds, and the row draws
+  /// its origin line only for a value it recognises, so a blank claims nothing.
+  final String origin;
 
   /// 50.65: the first-page image the host saved for this job, when it saved
   /// one. Null means none was saved. Nothing is generated here and no
@@ -790,6 +798,7 @@ class JobVm {
         canCancel: map['canCancel'] == true,
         truthfulEstimate: map['truthfulEstimate'] == true,
         statusSource: map['statusSource']?.toString() ?? '',
+        origin: map['origin']?.toString() ?? '',
         thumbnail: _thumbnailFromMap(map).$1,
         thumbnailUnreadable: _thumbnailFromMap(map).$2,
         thumbnailNotLoaded: map['thumbnailNotLoaded'] == true,

@@ -21,23 +21,29 @@ H=${SZ#*x}
 echo "[shots] screen ${W}x${H}"
 case "$W" in ''|*[!0-9]*) W=1080; H=1920 ;; esac
 
-adb shell am start -W -n "$PKG/.MainActivity" >/dev/null 2>&1 || true
+# A refused start used to be swallowed here, and the script then photographed the launcher and
+# reported success. Fail with the reason instead: no screenshot is better than a wrong one.
+if ! adb shell am start -W -n "$PKG/.FlutterFrontendActivity" >/dev/null; then
+  echo "[shots] the app did not start: am start refused $PKG/.FlutterFrontendActivity" >&2
+  exit 1
+fi
 sleep 15
 shot 01-home
 
-# Five primary tabs on the compact layout, evenly spaced along the bottom bar:
-# Home, Printers, Jobs, Files, Settings.
+# Four primary tabs on the compact layout, evenly spaced along the bottom bar:
+# Home, Printers, Jobs, More. There is no print tab and no files tab any more: printing is the
+# Flutter flow every door opens, so the bar has four doors and this divides the width by four.
 tap_tab() {
   local idx="$1" name="$2"
-  local x=$(( W * (2 * idx + 1) / 10 ))
+  local x=$(( W * (2 * idx + 1) / 8 ))
   adb shell input tap "$x" $(( H - 40 )) >/dev/null 2>&1 || true
   sleep 5
   shot "$name"
 }
 
 tap_tab 1 02-printers
-tap_tab 3 03-files
-tap_tab 4 04-settings
+tap_tab 2 03-jobs
+tap_tab 3 04-more
 tap_tab 0 05-home
 
 # A wide layout swaps the bottom bar for a rail plus a secondary destinations

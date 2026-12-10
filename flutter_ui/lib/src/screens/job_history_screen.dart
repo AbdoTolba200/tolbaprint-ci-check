@@ -6,6 +6,7 @@ import '../widgets/job_thumbnail.dart';
 import '../models/numeral_style.dart';
 import '../models/reprint.dart';
 import '../models/job_history_filter.dart';
+import '../models/job_origin.dart';
 import '../models/job_result_presentation.dart';
 import '../widgets/a11y_labels.dart';
 import 'dart:async';
@@ -915,6 +916,24 @@ class _HistoryJobCard extends StatelessWidget {
                         fontSize: 11,
                         color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
                       ),
+                    ),
+                  ],
+                  // Where the job came from, when the host recorded it: a job another app's print dialog spooled
+                  // through the Android print service was approved by that dialog's Print button, not by this
+                  // app's confirm screen. A row that recorded no origin says nothing, rather than claiming the
+                  // job started here. Two lines then an ellipsis: the line gets the column's width, never one
+                  // character per line.
+                  if (jobCameFromAnotherAppsPrintDialog(job)) ...[
+                    const SizedBox(height: 2),
+                    BidiText(
+                      historyText(l10n.localeName, 'fromPrintDialog'),
+                      key: const Key('job-origin-line'),
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.6),
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ],
                 ],

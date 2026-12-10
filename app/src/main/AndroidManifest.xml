@@ -166,12 +166,15 @@
                 android:resource="@xml/shortcuts" />
         </activity>
 
-        <!-- Not an entry point: nothing the user can press opens this activity. It is the screen the
-             Android print service's own settings hooks open (res/xml/tolbaprint_printservice.xml), and
-             the Compose shell behind them. -->
+        <!-- Not an entry point, and not open to anyone else either. Nothing the user can press opens this
+             activity, and android:exported="false" means no other app on the device can start it by name
+             either. The Android print service's settings hooks used to open it; they open
+             FlutterFrontendActivity now (res/xml/tolbaprint_printservice.xml), so the only thing left here
+             is the Compose shell the remaining screens live in. EntryPointsReachTest fails if this activity
+             becomes reachable again. -->
         <activity
             android:name=".MainActivity"
-            android:exported="true"
+            android:exported="false"
             android:launchMode="singleTask" />
 
         <!-- Spec 50: Quick Settings tile that opens Quick Print. -->

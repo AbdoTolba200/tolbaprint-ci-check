@@ -14,6 +14,13 @@ const Map<String, Map<String, String>> _hs = {
     'en': 'Show {n} similar jobs',
   },
   'mixed': {'ar': 'نتائجها مختلفة', 'en': 'Results differ'},
+  // Where a job came from, for the one case the row draws: another app's print dialog spooled it through the
+  // Android print service. It states the origin and nothing about the result - the row's own status line says
+  // what the printer did.
+  'fromPrintDialog': {
+    'ar': 'جاءت من نافذة طباعة تطبيق آخر',
+    'en': "Came from another app's print dialog",
+  },
   'reprint': {'ar': 'أعد الطباعة', 'en': 'Print again'},
   'gone': {'ar': 'الطابعة لم تعد موجودة', 'en': 'That printer is gone'},
   'offline': {'ar': 'الطابعة غير متصلة الآن', 'en': 'That printer is offline'},

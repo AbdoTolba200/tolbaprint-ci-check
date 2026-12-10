@@ -4775,7 +4775,11 @@ class PrinterRepository(
             officeTextApproved = com.mtolba.printerhubpro.printing.OfficePrintPlan.textAnswerFrom(
                 officeTextApproved, plan.confirmed
             ),
-            onSubmissionKey = onSubmissionKey
+            onSubmissionKey = onSubmissionKey,
+            // The plan knows which path produced it, so the row records that instead of a flag the caller
+            // remembers: a print-service job says it came from another app's print dialog, and every path
+            // through this function that is the app's own says so too.
+            origin = com.mtolba.printerhubpro.printing.JobOrigin.of(plan.executionPath).wire
         )
     }
 
@@ -4860,7 +4864,14 @@ class PrinterRepository(
          * 34.2: the journal key of THIS submission, handed back the moment it is computed, so a caller
          * can follow the job it just sent. Null means the caller does not follow it.
          */
-        onSubmissionKey: ((String) -> Unit)? = null
+        onSubmissionKey: ((String) -> Unit)? = null,
+        /**
+         * Where this submission came from, as [com.mtolba.printerhubpro.printing.JobOrigin]'s wire value. The row
+         * this send writes carries it, so the queue can say a job came from another app's print dialog.
+         * [submitCanonicalPrintPlan] derives it from the plan's execution path; blank means the caller has no
+         * origin to record, and a blank row claims nothing.
+         */
+        origin: String = ""
     ): Result<Unit> {
         val safePayload = payload.withSafeCopies()
         val docsIdentity = files.joinToString("|") {
@@ -5015,6 +5026,7 @@ class PrinterRepository(
                     val finalProtocol = used ?: throw (lastError ?: IllegalStateException("No protocol succeeded"))
                     registerSuccess(
                         submissionKey = submissionKey,
+                        origin = origin,
                         printer = printer,
                         documentName = file.displayName,
                         protocol = finalProtocol,
@@ -5041,6 +5053,7 @@ class PrinterRepository(
                         logPipeline(submissionId, "submission finished status=CANCELLED mid-send")
                         registerCanceled(
                             submissionKey = submissionKey,
+                            origin = origin,
                             printer = printer,
                             documentName = "Prepared files",
                             protocol = protocols.first(),
@@ -5058,6 +5071,7 @@ class PrinterRepository(
                         )
                         registerUncertainOutcome(
                             submissionKey = submissionKey,
+                            origin = origin,
                             printer = printer,
                             documentName = "Prepared files",
                             protocol = protocols.first(),
@@ -5113,6 +5127,7 @@ class PrinterRepository(
                             protocols.size > 1,
                             cause.stackTraceToString().take(1200),
                             submissionKey = submissionKey,
+                            origin = origin,
                         )
                     }
                 }
@@ -6123,7 +6138,9 @@ class PrinterRepository(
          * open this job's own recovery plan. Default empty: a path with no key in hand records none, and the
          * surface is then not offered rather than guessing at a key.
          */
-        submissionKey: String = ""
+        submissionKey: String = "",
+        /** Where this job came from, from [com.mtolba.printerhubpro.printing.JobOrigin]. Blank records none. */
+        origin: String = ""
     ) {
         // One identity: when this send was journaled the row carries the same key the journal entry and
         // the tracking record use, so the poll that runs from the live-status service reaches the
@@ -6195,6 +6212,7 @@ class PrinterRepository(
         jobDao.upsert(
             PrintJob(
                 id = UUID.randomUUID().toString(),
+                origin = origin,
                 printerId = printer.id,
                 printerName = printer.customName.ifBlank { printer.name },
                 printerIp = printer.ip,
@@ -6258,7 +6276,9 @@ class PrinterRepository(
          * open this job's own recovery plan. Default empty: a path with no key in hand records none, and the
          * surface is then not offered rather than guessing at a key.
          */
-        submissionKey: String = ""
+        submissionKey: String = "",
+        /** Where this job came from, from [com.mtolba.printerhubpro.printing.JobOrigin]. Blank records none. */
+        origin: String = ""
     ) {
         val traceId = payload.requestTraceId.ifBlank { nextSubmissionId("JOB_TRACE") }
         // 6.3/32.3: a job that failed still sent a mode, so the row still says which one it sent.
@@ -6297,6 +6317,7 @@ class PrinterRepository(
         jobDao.upsert(
             PrintJob(
                 id = UUID.randomUUID().toString(),
+                origin = origin,
                 printerId = printer.id,
                 printerName = printer.customName.ifBlank { printer.name },
                 printerIp = printer.ip,
@@ -6398,7 +6419,9 @@ class PrinterRepository(
          * open this job's own recovery plan. Default empty: a path with no key in hand records none, and the
          * surface is then not offered rather than guessing at a key.
          */
-        submissionKey: String = ""
+        submissionKey: String = "",
+        /** Where this job came from, from [com.mtolba.printerhubpro.printing.JobOrigin]. Blank records none. */
+        origin: String = ""
     ) {
         val traceId = payload.requestTraceId.ifBlank { nextSubmissionId("JOB_TRACE") }
         // 34.1: the same classifier the send dispatch used, on the same printer row.
@@ -6421,6 +6444,7 @@ class PrinterRepository(
         jobDao.upsert(
             PrintJob(
                 id = UUID.randomUUID().toString(),
+                origin = origin,
                 printerId = printer.id,
                 printerName = printer.customName.ifBlank { printer.name },
                 printerIp = printer.ip,
@@ -6482,7 +6506,9 @@ class PrinterRepository(
          * open this job's own recovery plan. Default empty: a path with no key in hand records none, and the
          * surface is then not offered rather than guessing at a key.
          */
-        submissionKey: String = ""
+        submissionKey: String = "",
+        /** Where this job came from, from [com.mtolba.printerhubpro.printing.JobOrigin]. Blank records none. */
+        origin: String = ""
     ) {
         val traceId = payload.requestTraceId.ifBlank { nextSubmissionId("JOB_TRACE") }
         // 34.1: the same classifier the send dispatch used, on the same printer row.
@@ -6492,6 +6518,7 @@ class PrinterRepository(
         jobDao.upsert(
             PrintJob(
                 id = UUID.randomUUID().toString(),
+                origin = origin,
                 printerId = printer.id,
                 printerName = printer.customName.ifBlank { printer.name },
                 printerIp = printer.ip,

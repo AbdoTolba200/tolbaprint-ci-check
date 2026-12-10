@@ -45,7 +45,7 @@ import com.mtolba.printerhubpro.model.SupplySnapshotEntity
  * The database version, in one place: the annotation reads it, and the migration-chain tests
  * assert their chain reaches it instead of a literal that goes stale the next time a migration lands.
  */
-const val DATABASE_VERSION = 25
+const val DATABASE_VERSION = 26
 
 @Database(
     entities = [
@@ -381,6 +381,20 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v25 -> v26: print_jobs gains the origin of the job.
+         *
+         * A job can arrive from another app's print dialog through the Android print service, and the queue row
+         * says so. Existing rows recorded nothing, and "" is exactly that: no row is backfilled and no origin is
+         * invented, because this app has no way to tell afterwards which of them came through the service. The
+         * column is NOT NULL with a default so every insert that does not know about it keeps working.
+         */
+        val MIGRATION_25_26 = object : Migration(25, 26) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE print_jobs ADD COLUMN origin TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         const val SQL_16_17_CREATE_PRINTER_PROFILES =
             "CREATE TABLE IF NOT EXISTS `printer_profiles` (`printerId` TEXT NOT NULL, `placePhotoPath` TEXT, " +
                 "`note` TEXT, `roomOrRole` TEXT, `modelImagePath` TEXT, `updatedAt` INTEGER NOT NULL, " +
@@ -416,7 +430,8 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_21_22,
             MIGRATION_22_23,
             MIGRATION_23_24,
-            MIGRATION_24_25
+            MIGRATION_24_25,
+            MIGRATION_25_26
         )
 
         @Volatile

@@ -175,7 +175,11 @@ object FlutterUiBridgeMapper {
             // cancel is real from the stage; this is the protocol-and-transport fact it must not copy.
             "protocolReportsJobState" to protocolReportsJobState(job.protocolUsed, job.transport),
             "truthfulEstimate" to job.truthfulEstimate,
-            "statusSource" to job.statusSource
+            "statusSource" to job.statusSource,
+            // Where the job came from, as the row recorded it: "print_service" for a job another app's print
+            // dialog spooled, "app" for one this app started, empty when the row recorded none. The queue draws
+            // its origin line for the first of those only, so an empty value is handed over as it is.
+            "origin" to job.origin
         )
     }
 

@@ -36,7 +36,7 @@ import time
 import zipfile
 
 PACKAGE = "com.mtolba.printerhubpro"
-ACTIVITY = "%s/.MainActivity" % PACKAGE
+ACTIVITY = "%s/.FlutterFrontendActivity" % PACKAGE
 
 PRIMARY = ["healthy", "no-media", "refuses-job", "offline", "self-signed-tls",
            "out-of-range-values", "answers-nothing"]

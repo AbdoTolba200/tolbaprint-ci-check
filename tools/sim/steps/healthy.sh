@@ -29,18 +29,23 @@ preflight
 # empty, then name it. Two openings of the same form was a leftover from when the probe needed its
 # own visit, and run 64 spent minutes in the second one.
 add_printer healthy "$SIM_HOST" "$SIM_PORT" IPP probe
+shot "00-add-form"
 if ! test_connection healthy; then
   fail healthy "the probe did not report the printer as responding, and every other \
 assertion in this scenario assumes a healthy device answered"
 fi
 save_printer healthy
+shot "01-printer-saved"
 
 share_pdf healthy
+shot "02-shared-pdf"
 enter_print_flow healthy
+shot "03-preview"
 if ! goto_setup healthy; then
   fail healthy "the app could not load print settings from a healthy printer: \
 setupLoadFailed was shown for a device that answers IPP on $SIM_HOST:$SIM_PORT"
 fi
+shot "04-setup"
 
 # The paper size control has to be live and carry the device's own label.
 if ! tap_scrolling "حجم الورق" "Paper size"; then
@@ -53,6 +58,7 @@ if ! has_text "A4" > /dev/null 2>&1; then
 A4 in media-supported and ready in Tray 1"
 fi
 pass healthy "the paper size control offers the device's A4"
+shot "05-paper-size"
 adb shell input keyevent 4 > /dev/null 2>&1 || true
 sleep 1
 
@@ -69,6 +75,7 @@ printer (no \"مؤكدة من الطابعة\" / \"Confirmed by printer\"), so a
 printer-confirmed result from an estimate"
 fi
 pass healthy "the completed state is labelled as confirmed by the printer"
+shot "06-job-completed"
 assert_no_text healthy "$JOB_FAILED_AR" "a completed job must not also show a failure line" \
   "$JOB_CONFIRMED_AR" "$JOB_CONFIRMED_EN"
 

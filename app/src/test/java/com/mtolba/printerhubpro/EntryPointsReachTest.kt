@@ -17,7 +17,8 @@ import org.junit.Test
  * target activity by hand. A door that still names the Compose activity opens a second app's print
  * path: the screens are the same words over a different flow, so it looks wired and is not. These
  * tests fail by name when a door is pointed back at MainActivity, when a shortcut's action is one
- * the host does not read, or when the activity stops reading its launch intent at all.
+ * the host does not read, when the activity stops reading its launch intent at all, or when the
+ * Compose activity is left exported so that something outside the app can still open it by name.
  *
  * Written against the real files; compiled and run by CI's Kotlin unit-test job.
  */
@@ -138,6 +139,29 @@ class EntryPointsReachTest {
         assertFalse(
             "the Compose activity has no door left: it is not an entry point",
             compose.contains("<intent-filter>"),
+        )
+    }
+
+    @Test
+    fun `the Compose activity is not exported, so nothing outside the app can open it`() {
+        // Exported is a door even with no intent filter on it: any app on the device can start an exported
+        // component by name, without a filter, and land the user in the Compose shell. "No entry point" and
+        // "no way in" are different claims, and only the second one is true of this activity.
+        val compose = activityBlock("MainActivity")
+        val flutter = activityBlock("FlutterFrontendActivity")
+        assertTrue(
+            "MainActivity must be android:exported=\"false\": an exported activity is reachable by name " +
+                "from any other app, which is a door with no filter on it",
+            compose.contains("android:exported=\"false\""),
+        )
+        assertFalse(
+            "MainActivity must not be exported",
+            compose.contains("android:exported=\"true\""),
+        )
+        assertTrue(
+            "FlutterFrontendActivity must stay exported: it is the app, and the launcher, the shortcuts, " +
+                "the tile, the widget, the tolbaprint link and other apps' print intents all reach it",
+            flutter.contains("android:exported=\"true\""),
         )
     }
 

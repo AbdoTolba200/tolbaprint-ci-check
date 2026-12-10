@@ -564,7 +564,17 @@ data class PrintJob(
      * exactly as the app behaved before. One honest limit: a row registered for a failure that happened before
      * any bytes were sent carries the printer's connection, not a transport that carried a job.
      */
-    val transport: String? = null
+    val transport: String? = null,
+    /**
+     * Where this job came from: a [com.mtolba.printerhubpro.printing.JobOrigin] wire value, or "" when the row
+     * recorded none.
+     *
+     * "" is not "came from this app". It is what every row written before v26 holds, and what the send paths
+     * that do not go through the canonical submit record. The queue row draws its origin line only for a row
+     * that recorded one, so a blank here claims nothing.
+     */
+    @ColumnInfo(defaultValue = "")
+    val origin: String = ""
 )
 
 @Entity(
