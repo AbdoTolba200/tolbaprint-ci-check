@@ -1104,3 +1104,106 @@ fn ipps_a_pin_for_the_plain_endpoint_does_not_authorise_the_ipps_one() {
     ipp::set_tls_pin("127.0.0.1", sim.ipp_port as i32, "");
 }
 
+/// Case 2: the probe runs, the user trusts the fingerprint the probe recorded, and then the
+/// document goes out. The expected fingerprint is computed from the PEM, so a pass here is not the
+/// engine agreeing with itself.
+#[test]
+fn ipps_probe_then_pin_then_print_puts_the_document_on_the_wire() {
+    let sim = Sim::start("self-signed-tls");
+    let expected = ipp::cert_sha256_hex(&sim_cert_der("printer-cert.pem"));
+    ipp::set_tls_pin("127.0.0.1", sim.ipps_port as i32, "");
+
+    let probe = ipp::get_printer_attributes(ipps_endpoint(sim.ipps_port, 5000), TRACE);
+    assert!(
+        probe.ok,
+        "the probe failed over TLS: reason={} error={}",
+        probe.reason, probe.error
+    );
+    assert_eq!(
+        ipp::last_seen_tls_fingerprint("127.0.0.1", sim.ipps_port as i32),
+        expected,
+        "the fingerprint the engine recorded is not the one in the certificate"
+    );
+
+    assert!(
+        ipp::set_tls_pin("127.0.0.1", sim.ipps_port as i32, &expected),
+        "the user's trust decision was not stored"
+    );
+
+    let document = b"%PDF-1.7\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n";
+    let printed = ipp::print_job(
+        ipps_endpoint(sim.ipps_port, 5000),
+        "Trusted.pdf",
+        "application/pdf",
+        document,
+        1,
+        ipp::IppJobOptions::default(),
+        TRACE,
+    );
+    assert!(
+        printed.ok,
+        "the print was refused after the certificate was trusted: reason={} error={}",
+        printed.reason, printed.error
+    );
+    let wire = sim.wire_log_dump_waiting_for("Print-Job", Duration::from_secs(5));
+    assert!(
+        wire.contains("Print-Job request-id="),
+        "the device never saw the Print-Job. Its log:\n{wire}"
+    );
+    ipp::set_tls_pin("127.0.0.1", sim.ipps_port as i32, "");
+}
+
+/// Case 5: an expired certificate is accepted - printers ship them - and the date the app reports
+/// is the date in the certificate, computed here from the same PEM.
+#[test]
+fn ipps_an_expired_certificate_is_accepted_and_its_date_comes_from_the_certificate() {
+    let sim = Sim::start("tls-expired-only");
+    let der = sim_cert_der("expired-only-cert.pem");
+    let expected = ipp::cert_sha256_hex(&der);
+    let expected_date = ipp::cert_not_after(&der).expect("the fixture certificate has no notAfter");
+    ipp::set_tls_pin("127.0.0.1", sim.ipps_port as i32, "");
+
+    let probe = ipp::get_printer_attributes(ipps_endpoint(sim.ipps_port, 5000), TRACE);
+    assert!(
+        probe.ok,
+        "a printer with an expired certificate was refused outright: reason={} error={}",
+        probe.reason, probe.error
+    );
+    assert_eq!(
+        ipp::last_seen_tls_fingerprint("127.0.0.1", sim.ipps_port as i32),
+        expected,
+        "the recorded fingerprint is not the one in the expired certificate"
+    );
+    assert_eq!(
+        ipp::last_seen_tls_not_after("127.0.0.1", sim.ipps_port as i32),
+        expected_date.to_rfc3339(),
+        "the date recorded is not the date in the certificate, so it did not come from the certificate"
+    );
+    assert_eq!(
+        ipp::last_seen_tls_expired("127.0.0.1", sim.ipps_port as i32),
+        Some(true),
+        "the certificate is expired and the engine did not say so"
+    );
+
+    assert!(ipp::set_tls_pin("127.0.0.1", sim.ipps_port as i32, &expected));
+    let printed = ipp::print_job(
+        ipps_endpoint(sim.ipps_port, 5000),
+        "Expired cert.pdf",
+        "application/pdf",
+        b"%PDF-1.7\n%%EOF\n",
+        1,
+        ipp::IppJobOptions::default(),
+        TRACE,
+    );
+    assert!(
+        printed.ok,
+        "an expired but trusted certificate was refused: reason={} error={}",
+        printed.reason, printed.error
+    );
+    let wire = sim.wire_log_dump_waiting_for("Print-Job", Duration::from_secs(5));
+    assert!(
+        wire.contains("Print-Job request-id="),
+        "the device never saw the Print-Job:\n{wire}"
+    );
+    ipp::set_tls_pin("127.0.0.1", sim.ipps_port as i32, "");
+}
