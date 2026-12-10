@@ -17,7 +17,10 @@ class PrintRecoveryPlannerTest {
         reasons: List<String> = emptyList(),
         color: Boolean? = true,
         duplex: Boolean? = true,
-        sizes: List<String>? = listOf("iso_a4_210x297mm", "na_letter_8.5x11in")
+        sizes: List<String>? = listOf("iso_a4_210x297mm", "na_letter_8.5x11in"),
+        flipEdges: List<String>? = null,
+        collate: Boolean? = null,
+        finishings: List<String>? = null
     ) = PrinterSnapshot(
         printerId = id,
         displayName = "Printer $id",
@@ -30,6 +33,9 @@ class PrintRecoveryPlannerTest {
         supportedMediaTypes = listOf("stationery"),
         supportsColor = color,
         supportsDuplex = duplex,
+        supportedFlipEdges = flipEdges,
+        supportsCollate = collate,
+        supportedFinishings = finishings,
         queuedJobs = 0,
         stateSource = "ipp",
         capabilitySource = "ipp",
@@ -551,4 +557,64 @@ class PrintRecoveryPlannerTest {
         assertTrue(plan.duplicateRisk)
         assertTrue(plan.needsUserApproval)
     }
+
+    @Test
+    fun `an unconfirmed flip edge on the replacement needs the user`() {
+        // The same rule as colour and duplex: a capability the replacement did not report is unknown,
+        // not a mismatch, and for a recovery unknown is not good enough - the person decides.
+        val progress = listOf(unit(0, 0, 0, PrintRecoveryPlanner.UnitState.NOT_STARTED))
+        val plan = PrintRecoveryPlanner.plan(
+            jobId = "job-20",
+            needs = JobNeeds(pages = 2, wantsDuplex = true, flipEdge = "short"),
+            progress = progress,
+            originalPrinterId = "p1",
+            originalMayStillBeRunning = false,
+            candidates = listOf(printer("p1", reasons = listOf("media-jam")), printer("p2", flipEdges = null))
+        )
+        assertEquals("p2", plan.targetPrinterId)
+        val mismatch = plan.mismatches.single()
+        assertEquals("flip", mismatch.setting)
+        assertTrue(mismatch.material)
+        assertTrue(plan.needsUserApproval)
+        assertTrue(plan.reasons.any { it.code == "SETTING_MISMATCH_FLIP" })
+    }
+
+    @Test
+    fun `unconfirmed collation on the replacement needs the user`() {
+        val progress = listOf(unit(0, 0, 0, PrintRecoveryPlanner.UnitState.NOT_STARTED))
+        val plan = PrintRecoveryPlanner.plan(
+            jobId = "job-21",
+            needs = JobNeeds(pages = 2, collate = true),
+            progress = progress,
+            originalPrinterId = "p1",
+            originalMayStillBeRunning = false,
+            candidates = listOf(printer("p1", reasons = listOf("media-jam")), printer("p2", collate = null))
+        )
+        assertEquals("p2", plan.targetPrinterId)
+        val mismatch = plan.mismatches.single()
+        assertEquals("collate", mismatch.setting)
+        assertTrue(mismatch.material)
+        assertTrue(plan.needsUserApproval)
+        assertTrue(plan.reasons.any { it.code == "SETTING_MISMATCH_COLLATE" })
+    }
+
+    @Test
+    fun `unconfirmed finishing on the replacement needs the user`() {
+        val progress = listOf(unit(0, 0, 0, PrintRecoveryPlanner.UnitState.NOT_STARTED))
+        val plan = PrintRecoveryPlanner.plan(
+            jobId = "job-22",
+            needs = JobNeeds(pages = 1, finishing = "staple"),
+            progress = progress,
+            originalPrinterId = "p1",
+            originalMayStillBeRunning = false,
+            candidates = listOf(printer("p1", reasons = listOf("media-jam")), printer("p2", finishings = null))
+        )
+        assertEquals("p2", plan.targetPrinterId)
+        val mismatch = plan.mismatches.single()
+        assertEquals("finishing", mismatch.setting)
+        assertTrue(mismatch.material)
+        assertTrue(plan.needsUserApproval)
+        assertTrue(plan.reasons.any { it.code == "SETTING_MISMATCH_FINISHING" })
+    }
+
 }
