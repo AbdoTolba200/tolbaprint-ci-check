@@ -18,25 +18,43 @@ const IPP_VERSION_MINOR: u8 = 0x01;
 ///
 /// 1.1 is the floor and the default: every printer that speaks IPP accepts it, so a printer that
 /// never advertises 2.0 must not see a failed request before the working one. The value is keyed by
-/// the printer's host rather than held in one global, because one printer advertising 2.0 says
-/// nothing about the printer in the next room.
+/// the printer's host and port rather than held in one global, because one printer advertising 2.0
+/// says nothing about the printer in the next room - nor about a second printer behind the same
+/// address on another port.
+///
+/// Nothing here expires an entry: it lives as long as the process does, so recording a version for
+/// a printer changes what every later request to that printer sends. Anything that asserts the two
+/// version bytes has to set them for the printer it uses rather than trust what is left over.
 fn version_registry() -> &'static Mutex<HashMap<String, [u8; 2]>> {
     static REGISTRY: OnceLock<Mutex<HashMap<String, [u8; 2]>>> = OnceLock::new();
     REGISTRY.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// The host part of an ipp(s) URI, lowercased and without the port: the key a printer is remembered by.
+/// The host and port of an ipp(s) URI: the key a printer is remembered by.
+///
+/// The address alone is not the printer. Two devices can answer on one address at different ports,
+/// so a 2.0 answer from the one on 631 must not put 2.0 on the wire for the one on 632. The port is
+/// the one the request would actually connect to: an explicit port wins, and a URI with none takes
+/// the scheme's default, which is 631 for ipp and 443 for ipps - the same defaults the endpoint
+/// normaliser applies, so "ipp://host/ipp/print" and "ipp://host:631/ipp/print" stay one printer.
 fn version_host_key(printer_uri: &str) -> String {
-    let after_scheme = printer_uri
-        .split_once("://")
-        .map(|(_, rest)| rest)
-        .unwrap_or(printer_uri);
-    let authority = after_scheme.split('/').next().unwrap_or(after_scheme);
-    let host = match authority.rsplit_once(':') {
-        Some((host, port)) if !host.is_empty() && port.chars().all(|c| c.is_ascii_digit()) => host,
-        _ => authority,
+    let (scheme, rest) = match printer_uri.split_once("://") {
+        Some((scheme, rest)) => (scheme, rest),
+        None => ("", printer_uri),
     };
-    host.to_ascii_lowercase()
+    let authority = rest.split('/').next().unwrap_or(rest);
+    let (host, explicit_port) = match authority.rsplit_once(':') {
+        Some((host, port))
+            if !host.is_empty() && !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()) =>
+        {
+            (host, Some(port))
+        }
+        _ => (authority, None),
+    };
+    let default_port = if scheme.eq_ignore_ascii_case("ipps") { "443" } else { "631" };
+    let port = explicit_port.unwrap_or(default_port).trim_start_matches('0');
+    let port = if port.is_empty() { "0" } else { port };
+    format!("{}:{}", host.to_ascii_lowercase(), port)
 }
 
 /// The version bytes for a request to this printer: what it advertised, or 1.1 when it never did.
@@ -7951,6 +7969,25 @@ mod malformed_reply_tests {
         adopt_ipp_version("ipp://10.90.1.4:631/ipp/print", &[version_entry("1.1,2.0")]);
         assert_eq!(request_version_bytes("ipp://10.90.1.4/ipp/print"), [0x02, 0x00]);
         assert_eq!(request_version_bytes("ipp://10.90.1.5:631/ipp/print"), [0x01, 0x01]);
+    }
+
+    /// Two devices can answer on one address at different ports, and the version is the printer's,
+    /// not the address's: a 2.0 answer from the printer on 631 must not move the printer on 632.
+    /// The port-less spelling of an endpoint is the same printer as its explicit default port.
+    #[test]
+    fn row_ipp_version_two_printers_on_one_address_do_not_share_a_version() {
+        adopt_ipp_version("ipp://10.91.1.9:631/ipp/print", &[version_entry("1.1,2.0")]);
+        assert_eq!(print_request_head("ipp://10.91.1.9:631/ipp/print"), [0x02, 0x00]);
+        assert_eq!(
+            print_request_head("ipp://10.91.1.9:632/ipp/print"),
+            [0x01, 0x01],
+            "a 2.0 answer from the printer on port 631 must not send 2.0 to the printer on port 632"
+        );
+        assert_eq!(
+            print_request_head("ipp://10.91.1.9/ipp/print"),
+            [0x02, 0x00],
+            "an ipp URI with no port is the printer on 631, not a third entry"
+        );
     }
 
     /// A filtered reply carries only the attributes named in the request, so the probe has to ask for
