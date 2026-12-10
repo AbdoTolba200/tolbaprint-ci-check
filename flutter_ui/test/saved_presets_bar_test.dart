@@ -122,11 +122,15 @@ void main() {
     expect(find.text('Draft A4'), findsNothing);
   });
 
-  testWidgets('a failed delete keeps the preset and says so', (tester) async {
+  testWidgets('a failed delete keeps the preset and says the host reason', (tester) async {
+    // This used to assert the bar's own generic line for a host that had sent 'NOPE', which was a test
+    // asserting the defect: the host's reason was dropped and every failure read the same. The bar now
+    // shows the reason the host sent, so that is what this asserts.
+    const hostReason = 'The host could not rewrite the preset list';
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'getPrinterPresets') return {'ok': true, 'presets': presets};
-      if (call.method == 'deletePrinterPreset') return {'ok': false, 'error': 'NOPE'};
+      if (call.method == 'deletePrinterPreset') return {'ok': false, 'error': hostReason};
       return null;
     });
     await pumpBar(tester, onApply: (_) {});
@@ -135,7 +139,8 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
     await tester.pumpAndSettle();
     expect(find.text('Draft A4'), findsOneWidget);
-    expect(find.text('Could not delete the preset'), findsOneWidget);
+    expect(find.text(hostReason), findsOneWidget);
+    expect(find.text('Could not delete the preset'), findsNothing);
   });
 
   testWidgets('a printer change drops the old list before the new one arrives',

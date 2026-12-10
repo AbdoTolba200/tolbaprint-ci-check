@@ -133,16 +133,21 @@ class _SavedPresetsBarState extends State<SavedPresetsBar> {
     );
     if (confirmed != true || !mounted) return;
     setState(() => _busy = true);
-    final list = await widget.bridge.deletePrinterPreset(widget.printerId, name);
+    final deleted = await widget.bridge.deletePrinterPreset(widget.printerId, name);
     if (!mounted) return;
     setState(() {
       _busy = false;
+      final list = deleted.presets;
       if (list != null) _presets = list;
     });
-    if (list == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(_ar ? 'تعذّر حذف الإعداد' : 'Could not delete the preset')),
-      );
+    if (deleted.presets == null) {
+      // A refused delete says the host's own reason, in the language on screen, for the same reason a
+      // refused save does: one generic line for every failure told the person nothing they could act on.
+      final refusal = deleted.refusal;
+      final line = (refusal != null && refusal.isNotEmpty)
+          ? refusalText(_ar ? 'ar' : 'en', refusal)
+          : (_ar ? 'تعذّر حذف الإعداد' : 'Could not delete the preset');
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(line)));
     }
   }
 

@@ -52,6 +52,44 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+
+  /// Same bar, but the delete call is the one that fails. Kept beside the save cases because it is the
+  /// same defect on the other button of the same screen.
+  Future<void> pumpDelete(WidgetTester tester,
+      {required String locale, required Object? deleteAnswer}) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getPrinterPresets') {
+        return {
+          'ok': true,
+          'presets': [
+            {'name': 'Draft A4', 'quality': 'DRAFT', 'copies': 1},
+          ],
+        };
+      }
+      if (call.method == 'deletePrinterPreset') return deleteAnswer;
+      return null;
+    });
+    final bridge = TolbaBridge();
+    addTearDown(bridge.dispose);
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SavedPresetsBar(
+          bridge: bridge,
+          printerId: 'p1',
+          locale: locale,
+          currentValues: () => const {'quality': 'NORMAL', 'copies': 2},
+          onApply: (_) {},
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip(locale == 'ar' ? 'حذف' : 'Delete'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, locale == 'ar' ? 'حذف' : 'Delete'));
+    await tester.pumpAndSettle();
+  }
+
   tearDown(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, null);
@@ -90,5 +128,16 @@ void main() {
     await pumpBar(tester, locale: 'en', saveAnswer: {'ok': false, 'error': 'NOT_A_REAL_KEY'});
     expect(find.text('NOT_A_REAL_KEY'), findsNothing);
     expect(find.text(refusalFallback('en')), findsOneWidget);
+  });
+  testWidgets('SavedPresetARefusedDeleteIsWordedFromTheHostKey', (tester) async {
+    await pumpDelete(tester, locale: 'en', deleteAnswer: {'ok': false, 'error': 'PRESET_NAME_EMPTY'});
+    final wording = refusalText('en', 'PRESET_NAME_EMPTY');
+    expect(find.text(wording), findsOneWidget);
+    expect(find.text('Could not delete the preset'), findsNothing);
+  });
+
+  testWidgets('SavedPresetADeleteTheHostNeverAnsweredStillGetsAnAnswer', (tester) async {
+    await pumpDelete(tester, locale: 'en', deleteAnswer: null);
+    expect(find.text('Could not delete the preset'), findsOneWidget);
   });
 }

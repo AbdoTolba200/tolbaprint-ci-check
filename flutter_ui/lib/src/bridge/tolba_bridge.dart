@@ -4184,15 +4184,23 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  /// `deletePrinterPreset` — removes a preset by name; returns the updated list.
-  Future<List<Map<String, dynamic>>?> deletePrinterPreset(
+  /// `deletePrinterPreset` — removes a preset by name.
+  ///
+  /// Same shape as [savePrinterPreset], for the same reason: `presets` is null whenever the host did
+  /// not answer or refused, and `refusal` carries the host's own reason so the screen can word it.
+  Future<({List<Map<String, dynamic>>? presets, String? refusal})> deletePrinterPreset(
       String printerId, String presetName) async {
     try {
-      return _presetList(await _channel.invokeMethod<Map<dynamic, dynamic>>(
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
           'deletePrinterPreset',
-          {'printerId': printerId, 'presetName': presetName}));
+          {'printerId': printerId, 'presetName': presetName});
+      final list = _presetList(raw);
+      if (list != null) return (presets: list, refusal: null);
+      final error = raw?['error'];
+      final reason = error is String ? error.trim() : '';
+      return (presets: null, refusal: reason.isEmpty ? null : reason);
     } catch (_) {
-      return null;
+      return (presets: null, refusal: null);
     }
   }
 
