@@ -10,7 +10,10 @@
 //!   * a job that asks for collated copies sends `multiple-document-handling`,
 //!   * a job that asks for nothing sends NEITHER attribute (no default, no "none"),
 //!   * a name or a collation word this app cannot map is dropped and reported, never guessed.
-//! The app-side transport of the setting is a Kotlin row and is not claimed here.
+//! The app-side transport of the setting is a Kotlin row and is not claimed here, but the seam
+//! between the Kotlin JSON and these options is: tests/job_options_parse.rs starts at that JSON and
+//! drives the same engine to the same bytes, so read the two together before concluding that a
+//! finishing could be lost between the app and the wire.
 
 mod support;
 

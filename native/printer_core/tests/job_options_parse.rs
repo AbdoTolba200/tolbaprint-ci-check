@@ -173,5 +173,39 @@ fn a_job_that_asked_for_no_finishing_carries_no_finishings_attribute() {
             "the request carried a finishings attribute for {json:?}: {:?}",
             attrs
         );
+        assert!(
+            result.finishings_note.is_empty(),
+            "nothing was asked for, so there is nothing to report as unmapped: {}",
+            result.finishings_note
+        );
     }
+}
+
+/// What it would catch: a name the app does not model being substituted with a neighbouring enum on
+/// its way out, or the note going missing. The person asked for a finishing the app cannot express;
+/// the honest outcome is the mapped one sent, the unmapped one named in the note, and nothing
+/// invented in between - and that has to hold when the name arrives as JSON, not only when the
+/// options are built by hand.
+#[test]
+fn an_unmapped_finishing_named_in_the_job_options_is_reported_not_substituted() {
+    let (result, attrs) = send_options_json(r#"{"finishings":["staple","emboss"]}"#);
+
+    assert!(result.request_has_finishings, "the mapped finishing was not sent");
+    let finishing: Vec<&Attr> = attrs.iter().filter(|a| a.name == "finishings").collect();
+    assert_eq!(
+        finishing.len(),
+        1,
+        "expected one finishings attribute, got {:?}",
+        attrs
+    );
+    assert_eq!(
+        finishing[0].enum_value(),
+        4,
+        "the mapped name must still be staple (4); nothing may be substituted for emboss"
+    );
+    assert!(
+        result.finishings_note.contains("emboss"),
+        "the unmapped name must be reported in the note, got {:?}",
+        result.finishings_note
+    );
 }
