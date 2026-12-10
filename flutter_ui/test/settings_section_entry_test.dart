@@ -34,7 +34,12 @@ void main() {
     addTearDown(tester.view.reset);
 
     final bridge = TolbaBridge();
-    addTearDown(bridge.dispose);
+    // No addTearDown(bridge.dispose) here, on purpose. bootstrap() ends with _openEventChannel()
+    // and _startPolling(), which arms a 15-second periodic timer with no channel call in front of
+    // it to stub out, and the framework checks for pending timers at the end of the test body -
+    // before teardowns run. A dispose in teardown is therefore too late to satisfy that check,
+    // which is how both cases below failed with "Pending timers" while their assertions had
+    // already passed. endSettings() disposes inside the body instead.
     addTearDown(() =>
         tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(_channel, null));
 
@@ -71,9 +76,18 @@ void main() {
     return bridge;
   }
 
+  /// Unmount the screen, then stop the bridge.
+  ///
+  /// In that order: the screen's dispose removes its listeners from the bridge, so the bridge has
+  /// to outlive the tree. Stopping the bridge is what cancels the poll timer bootstrap armed.
+  Future<void> endSettings(WidgetTester tester, TolbaBridge bridge) async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    bridge.dispose();
+  }
+
   testWidgets('19.15: no section overlaps the next, on any frame of the entry',
       (tester) async {
-    await pumpSettings(tester);
+    final bridge = await pumpSettings(tester);
 
     // The entrance window is 300 ms with a stagger; a frame every 50 ms covers it and then some.
     for (var frame = 0; frame < 9; frame++) {
@@ -93,6 +107,7 @@ void main() {
       }
       await tester.pump(const Duration(milliseconds: 50));
     }
+    await endSettings(tester, bridge);
   });
 
   test('19.15: every entrance on the settings screen is turned off in the source', () {
@@ -115,7 +130,7 @@ void main() {
   testWidgets('19.15: each toggle is read through its own node and its own label',
       (tester) async {
     final semantics = tester.ensureSemantics();
-    await pumpSettings(tester);
+    final bridge = await pumpSettings(tester);
     await tester.pumpAndSettle();
 
     final tiles = find.byType(SwitchListTile);
@@ -133,6 +148,7 @@ void main() {
         reason: 'two toggles resolved to one semantics node: the card is being read '
             'instead of the control inside it');
 
+    await endSettings(tester, bridge);
     semantics.dispose();
   });
 }

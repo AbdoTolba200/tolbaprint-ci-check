@@ -51,8 +51,24 @@ void main() {
   test('8.54: the word is a word, never the host code', () {
     for (final state in hostStates()) {
       for (final lang in ['ar', 'en']) {
-        expect(jobStateText(lang, state).toLowerCase(), isNot(state.toLowerCase()),
-            reason: '$state must read as a state, not as itself');
+        final word = jobStateWord(lang, state);
+        expect(word, isNotNull,
+            reason: 'the queue can send $state and the table has no $lang word for it, so a row '
+                'would fall back to the code');
+        // The screen shows the table's word for this state, not the host's token and not the
+        // unknown-state fallback.
+        expect(jobStateText(lang, state), isNot(jobStateUnknownText(lang)),
+            reason: '$state fell through to the fallback in $lang instead of reading as a word');
+        if (lang == 'ar') {
+          // This half can only be asserted in Arabic. In English the word for a state is often
+          // the code itself - PAUSED reads "Paused", canceled reads "Canceled" - so demanding
+          // that the rendered text differ from the code would fail on a correct app, which is
+          // what it did at the tree: expected: not 'paused', actual: 'paused', for a table that
+          // maps paused to Paused and موقوفة. An Arabic word can never be an ASCII code, so this
+          // is where a fallback-to-code regression is caught.
+          expect(word!.toLowerCase(), isNot(state.toLowerCase()),
+              reason: '$state must read as a state in Arabic, not as itself');
+        }
       }
     }
   });
