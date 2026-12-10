@@ -776,10 +776,11 @@ data class PrintPayload(
      * 34.11 / 813: the finishing this job asks for, in the printer's own vocabulary ("staple",
      * "punch", "bind"), or null when the job asks for none.
      *
-     * It is carried and recorded, not sent: the IPP writer that turns it into a finishing attribute is
-     * its own change, so nothing here can ask a printer for something this app does not write. What it
-     * buys today is that a checkpoint written at submit says what the person chose, and that the
-     * selection check can hold that choice against what the printer reported.
+     * It is sent: the job's options carry it as the finishings list, the engine maps the name to its
+     * RFC 8011 finishings enum and writes the attribute, and a name the engine cannot map is dropped
+     * and reported in finishingsNote rather than substituted with something close. The checkpoint
+     * written at submit records the same choice, and the selection check holds it against what the
+     * printer reported.
      *
      * Null is "no finishing asked for", and every caller with nothing to send passes it, so a job that
      * never asked cannot be recorded as one that did.

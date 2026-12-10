@@ -107,6 +107,33 @@ class PrintPlanTest {
         assertEquals("emboss", plan.finishing)
     }
 
+    /**
+     * 34.11: two names, one table. The confirm row words a finishing through the file-level
+     * finishingText and the setup step words it through PrintPlanBuilder.finishingLabel. If they ever
+     * disagree, the picker and the sheet would name the same operation differently, and no other test
+     * would say so. finishingText is private to Models.kt, so the row it words is where the two can be
+     * held against each other from here.
+     */
+    @Test
+    fun `the plan row and the sheet label word a finishing the same way`() {
+        val names = listOf(
+            "staple", "punch", "bind", "saddle-stitch", "edge-stitch", "fold", "trim", "booklet",
+            // One the table does not know: both must hand back the printer's own word.
+            "emboss"
+        )
+        for (name in names) {
+            val plan = PrintPlanBuilder.plan(fullSettings.copy(finishing = name), DocumentFacts(totalPages = 2))
+            assertEquals(
+                "the row and the label disagree about $name",
+                PrintPlanBuilder.finishingLabel(name),
+                plan.lines[7].value
+            )
+        }
+        val none = PrintPlanBuilder.plan(fullSettings.copy(finishing = null), DocumentFacts(totalPages = 2))
+        assertEquals("nobody chose one, so the row says so", "بدون", none.lines[7].value)
+        assertEquals("a blank name is nobody's choice, not a label", "", PrintPlanBuilder.finishingLabel("  "))
+    }
+
     @Test
     fun `no finishing is shown as none`() {
         val plan = PrintPlanBuilder.plan(fullSettings.copy(finishing = null), DocumentFacts(totalPages = 2))
