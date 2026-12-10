@@ -7,6 +7,7 @@ machine can move a device, and the emulator's host alias (10.0.2.2) does not rea
 loopback-only listeners, so the app cannot see it either.
 
     GET  /state                  -> {"state": ..., "state_reasons": [...], "jobs": [...]}
+    GET  /counts                 -> how many print jobs arrived, were accepted, were rejected
     POST /state?value=processing -> move the printer-state (idle | processing | stopped)
     GET  /health                 -> {"ok": true, "scenario": ...}
 """
@@ -40,6 +41,9 @@ class _Handler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/state":
             self._json(200, self.server.describe())
+            return
+        if parsed.path == "/counts":
+            self._json(200, self.server.counts())
             return
         self._json(404, {"error": "no such control", "path": parsed.path})
 
@@ -88,11 +92,29 @@ class ControlServer:
             "jobs": self.device.describe().get("jobs", []) if self.device else [],
         }
 
+    def counts(self):
+        """What the device has seen, counted.
+
+        A claim that a second print did not happen is settled by counting the requests the
+        printer received, and by nothing on a screen: a UI that says "sent once" is the
+        app's opinion about itself. The device counts every Print-Job it is handed, so the
+        count is here rather than inferred from a job list that a scenario may clear.
+        """
+        device = self.device
+        return {
+            "print_jobs_received": getattr(device, "print_jobs_received", None),
+            "jobs_accepted": getattr(device, "jobs_accepted", None),
+            "jobs_rejected": getattr(device, "jobs_rejected", None),
+            "jobs_held": len(getattr(device, "jobs", {}) or {}),
+            "scenario": self.scenario_key,
+        }
+
     def start(self):
         server = ThreadingHTTPServer((self.host, self.port), _Handler)
         server.scenario_key = self.scenario_key
         server.describe = self.describe
         server.set_state = self.set_state
+        server.counts = self.counts
         self._httpd = server
         self.port = server.server_address[1]
         # Not exercised by the self-test, which never starts this listener: the

@@ -169,6 +169,23 @@ jobs:
             adb install -r app/build/outputs/apk/debug/app-x86_64-debug.apk
             bash tools/sim/emulator-shots.sh artifacts
 
+      - name: Index the six smoke screenshots against the rows they are evidence for
+        if: always()
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          mkdir -p artifacts/screenshots
+          printf '%s\n' "${{ github.run_id }}" > artifacts/run.txt
+          printf '%s\n' "${{ github.sha }}" > artifacts/commit.txt
+          printf '%s\n' "API 34 emulator, x86_64, swiftshader, emulator-smoke job" > artifacts/device.txt
+          printf '%s\n' "debug APK, built by this run" > artifacts/build.txt
+          python3 tools/sim/shots-index.py \
+            --artifacts artifacts \
+            --rows tools/sim/shots/rows.json \
+            --only-scenario smoke \
+            --out artifacts/screenshots/index.md \
+            --summary | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Upload emulator evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -290,6 +307,7 @@ jobs:
           nohup python3 -u -m tolbaprint_sim.cli serve \
             --scenario "$SIM_SCENARIO" \
             --host 0.0.0.0 \
+            --control-port 18631 \
             --log-dir "$GITHUB_WORKSPACE/sim-logs" \
             --capture-dir "$GITHUB_WORKSPACE/sim-capture" \
             --quiet > "$GITHUB_WORKSPACE/sim-logs/simulator.out" 2>&1 &
@@ -359,9 +377,8 @@ jobs:
             # where that ask timed out: artifacts/logcat.txt was one line and the stall was
             # unanswerable. This stream keeps everything up to the moment the device stopped,
             # which is exactly the evidence a stall needs.
-            (adb logcat -v threadtime > artifacts/logcat-live.txt 2>&1 &) 
-            LOGCAT_PID=$!
-            echo "$LOGCAT_PID" > artifacts/logcat-live.pid
+            nohup setsid bash tools/sim/logcat-stream.sh artifacts/logcat-stream.txt > artifacts/logcat-stream.out 2>&1 &
+            echo $! > artifacts/logcat-stream.pid
             # A ceiling on the whole drive. Without one, a wedged adb turns a failed run into
             # a hung one, and the artifacts below never get written.
             #
@@ -387,7 +404,27 @@ jobs:
             adb exec-out screencap -p > artifacts/02-after-drive.png
             adb shell pidof com.mtolba.printerhubpro > artifacts/pid.txt || true
             timeout 90 adb logcat -d -v threadtime > artifacts/logcat.txt || true
+            [ -f artifacts/logcat-stream.pid ] && kill "$(cat artifacts/logcat-stream.pid)" 2>/dev/null || true
+            sleep 1
+            tail -80 artifacts/logcat-stream.txt > artifacts/logcat-stream-tail.txt 2>/dev/null || true
             exit $drive_rc
+
+      - name: Show the end of the logcat stream
+        if: always()
+        run: |
+          f="$GITHUB_WORKSPACE/artifacts/logcat-stream.txt"
+          if [ ! -f "$f" ]; then
+            echo "no logcat stream was written; the streamer did not start" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          {
+            echo "### logcat stream"
+            echo '```'
+            grep -E '^== ' "$f" | tail -6
+            echo '--- last 40 lines ---'
+            tail -40 "$f"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Index the screenshots and read what the app sent
         if: always()

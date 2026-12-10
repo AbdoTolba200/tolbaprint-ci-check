@@ -176,7 +176,7 @@ walk_one() {
       ;;
     stable)
       unverified=$((unverified + 1))
-      record "screen-$section" PASS "OPENED-UNVERIFIED: settled to a stable screen in ${i}s with text on it, but none of its own title strings appeared, so what rendered is not identified as this screen. Tree: $last"
+      record "screen-$section" BLOCKED "OPENED-UNVERIFIED: settled to a stable screen in ${i}s with text on it, but none of its own title strings appeared, so what rendered is not identified as this screen. Tree: $last"
       ;;
     crash)
       failed=$((failed + 1)); fail_list="$fail_list $section(crash)"

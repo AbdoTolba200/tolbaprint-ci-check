@@ -355,6 +355,131 @@ def _vendor_checks(checker, run):
                   str(more_info))
 
 
+def _shipped_cert_der(path):
+    """The DER bytes of the certificate in a PEM fixture.
+
+    The fixtures open with comment lines saying they are test identities, so the PEM
+    block is sliced out before the stdlib decoder sees it. Decoding the body by hand
+    instead is how this check first compared 1077 bytes against an 830 byte
+    certificate and reported a fault in the simulator that was a fault in the check.
+    """
+    import ssl as _ssl
+    with open(path, encoding="ascii") as handle:
+        pem = handle.read()
+    return _ssl.PEM_cert_to_DER_cert(pem[pem.index("-----BEGIN CERTIFICATE-----"):])
+
+
+def _cert_dns_names(der):
+    """The DNS names in a certificate, read from its own bytes.
+
+    A hand-rolled ASN.1 walk would be a second parser to get wrong, so this uses the
+    stdlib's own decoder on a PEM copy. It returns () when the decoder is unavailable or
+    the bytes do not decode, and a caller must treat () as "unproven", never as "no names".
+    """
+    import os as _os
+    import ssl as _ssl
+    import tempfile
+    if not der:
+        return ()
+    decode = getattr(getattr(_ssl, "_ssl", None), "_test_decode_cert", None)
+    if decode is None:
+        return ()
+    path = None
+    try:
+        handle, path = tempfile.mkstemp(suffix=".pem")
+        with _os.fdopen(handle, "w", encoding="ascii") as pem:
+            pem.write(_ssl.DER_cert_to_PEM_cert(der))
+        info = decode(path)
+    except Exception:
+        return ()
+    finally:
+        if path:
+            try:
+                _os.unlink(path)
+            except OSError:
+                pass
+    return tuple(value for kind, value in info.get("subjectAltName", ()) if kind == "DNS")
+
+
+def _control_checks(checker, run):
+    """The loopback control surface, which until now nothing exercised.
+
+    ControlServer.start() carried the note "Not exercised by the self-test, which never
+    starts this listener", so the surface a steps file is about to depend on - the print
+    job count for the "did it print twice" row - had never been asked a single question.
+    """
+    import json as _json
+    import urllib.request
+    base = "http://127.0.0.1:%d" % run.control_port
+    key = run.scenario["key"]
+
+    def get(path):
+        with urllib.request.urlopen(base + path, timeout=3) as response:
+            return _json.loads(response.read().decode("utf-8"))
+
+    try:
+        health = get("/health")
+        checker.check(key, "the control surface answers /health with its scenario",
+                      health.get("ok") is True and health.get("scenario") == key, str(health))
+    except Exception as exc:
+        checker.check(key, "the control surface answers /health with its scenario", False, repr(exc))
+        return
+
+    try:
+        before = get("/counts")
+    except Exception as exc:
+        checker.check(key, "the control surface reports a print job count as a number",
+                      False, repr(exc))
+        return
+    checker.check(key, "the control surface reports a print job count as a number",
+                  isinstance(before.get("print_jobs_received"), int), str(before))
+
+    # A scenario whose printer refuses IPP has no job to count, and that is the scenario's
+    # business, not the control surface's: sending one here and reporting the refusal as a
+    # control-surface fault is how a check ends up blaming the wrong component.
+    if not run.ipp:
+        return
+    from . import clients as _clients
+    status = None
+    try:
+        status = _clients.IppClient("127.0.0.1", run.ports["ipp"], timeout=3.0).print_job()[0]
+    except Exception:
+        status = None
+    after = get("/counts")
+    if status == 200:
+        checker.check(key, "one Print-Job moves the count by exactly one",
+                      after.get("print_jobs_received") == before.get("print_jobs_received", 0) + 1,
+                      "%s then %s" % (before.get("print_jobs_received"),
+                                      after.get("print_jobs_received")))
+    else:
+        # A scenario that refuses the job (auth-required answers 401) must not have its
+        # refusal counted as a job. That is a different assertion, and the right one here.
+        checker.check(key, "a refused Print-Job does not move the count",
+                      after.get("print_jobs_received") == before.get("print_jobs_received"),
+                      "http %s, %s then %s" % (status, before.get("print_jobs_received"),
+                                               after.get("print_jobs_received")))
+
+    try:
+        import urllib.error
+        request = urllib.request.Request(base + "/state?value=stopped&reason=selftest",
+                                         method="POST")
+        with urllib.request.urlopen(request, timeout=3) as response:
+            moved = _json.loads(response.read().decode("utf-8"))
+        checker.check(key, "a POST moves the printer state and the next read agrees",
+                      moved.get("state") == "stopped" and get("/state").get("state") == "stopped",
+                      str(moved.get("state")))
+        request = urllib.request.Request(base + "/state?value=nonsense", method="POST")
+        refused = False
+        try:
+            urllib.request.urlopen(request, timeout=3)
+        except urllib.error.HTTPError as exc:
+            refused = exc.code == 400
+        checker.check(key, "a state the device cannot hold is refused with 400, not stored",
+                      refused and get("/state").get("state") == "stopped")
+    except Exception as exc:
+        checker.check(key, "a POST moves the printer state and the next read agrees", False, repr(exc))
+
+
 def _scenario_checks(checker, run):
     key = run.scenario["key"]
     host = "127.0.0.1"
@@ -615,6 +740,106 @@ def _scenario_checks(checker, run):
         status, _, payload = ipp.cancel_job(job_id)
         checker.check(key, "Cancel-Job on a held job succeeds",
                       ipp_mod.parse_response(payload).status == 0)
+
+    elif key == "lpd-drops-final-ack":
+        # The daemon takes the whole data file and then closes without the final
+        # acknowledgement, so the state to pin down is "data accepted, outcome
+        # unknown". An app that reports this as a clean failure tells the user a job
+        # did not go out when the printer may already be printing it, which is the
+        # defect this scenario exists to expose. Nothing here proves what the app
+        # does; it proves the printer really is in that state when the app looks.
+        lpd = clients.LpdClient(host, run.ports["lpd"], timeout=3.0)
+        result = lpd.send_job(queue="lp", payload=b"%PDF-1.7\nlpd-selftest\n")
+        acks = result["events"]
+        checker.check(key, "the daemon acked receive-job, control and data headers",
+                      acks == [("receive-job", 0), ("control-header", 0),
+                               ("control-body", 0), ("data-header", 0)], str(acks))
+        checker.check(key, "the connection closed before the final data ack",
+                      result["ok"] is False and "acknowledgement" in result.get("error", ""),
+                      str(result.get("error")))
+        taken = [entry["message"] for entry in run.log.entries
+                 if entry["protocol"] == "lpd" and entry["message"].startswith("data file ")]
+        checker.check(key, "the daemon logged the data file it took",
+                      len(taken) == 1, str(taken))
+        why = [entry["message"] for entry in run.log.entries
+               if "without the final data acknowledgement" in entry["message"]]
+        checker.check(key, "the sim closed on purpose, and the log says so",
+                      len(why) == 1, str([e["message"] for e in run.log.entries][-3:]))
+
+    elif key == "self-signed-tls":
+        # The row is about what the app decides when nobody signed the certificate, so
+        # the state to pin down is: this really is a device-generated certificate, it
+        # names the device, and the plain path is still there to compare against. A
+        # certificate that quietly came from a public CA would make the row vacuous,
+        # and a rig that presents one is testing a printer nobody owns.
+        import socket as _socket
+        import ssl as _ssl
+        from .ipp_server import DEFAULT_CERT
+
+        shipped = _shipped_cert_der(DEFAULT_CERT)
+
+        context = _ssl.SSLContext(_ssl.PROTOCOL_TLS_CLIENT)
+        context.check_hostname = False
+        context.verify_mode = _ssl.CERT_NONE
+        presented = b""
+        try:
+            with _socket.create_connection((host, run.ports["ipps"]), timeout=3.0) as raw:
+                with context.wrap_socket(raw, server_hostname="tolbaprint-lab") as tls:
+                    presented = tls.getpeercert(binary_form=True) or b""
+        except Exception as exc:
+            presented = b""
+            checker.check(key, "the IPPS port presents a certificate", False, repr(exc))
+        checker.check(key, "the certificate presented is the shipped device certificate",
+                      presented == shipped,
+                      "%d bytes presented, %d shipped" % (len(presented), len(shipped)))
+
+        # The trust question, asked without naming the device from this file. The name
+        # lives in the certificate fixture, and hardcoding it here made the check measure
+        # this copy of the fixture instead of the tree's: the applier's tree has a
+        # certificate valid for a different name, so this line failed there while passing
+        # here. The name is read out of the certificate that was actually presented.
+        pinned = _ssl.create_default_context(cafile=DEFAULT_CERT)
+        pinned.check_hostname = False
+        verified = True
+        try:
+            with _socket.create_connection((host, run.ports["ipps"]), timeout=3.0) as raw:
+                with pinned.wrap_socket(raw):
+                    pass
+        except Exception as exc:
+            verified = repr(exc)
+        checker.check(key, "a client trusting only the shipped certificate verifies the port",
+                      verified is True, str(verified))
+
+        names = _cert_dns_names(presented)
+        named = True
+        if not names:
+            # Not a pass: without a name to check, the name claim is unproven rather than
+            # satisfied. Either the decoder is unavailable or the certificate has no DNS SAN.
+            named = ("no DNS name could be read from the presented certificate, so the name "
+                     "claim is unproven")
+        else:
+            named_context = _ssl.create_default_context(cafile=DEFAULT_CERT)
+            try:
+                with _socket.create_connection((host, run.ports["ipps"]), timeout=3.0) as raw:
+                    with named_context.wrap_socket(raw, server_hostname=names[0]):
+                        pass
+            except Exception as exc:
+                named = repr(exc)
+        checker.check(key, "it verifies under the name it carries: self-signed CN/SAN",
+                      named is True, str(named))
+
+        plain_client = clients.IppClient(host, run.ports["ipp"], timeout=3.0)
+        plain_status, _h, plain_payload = plain_client.get_printer_attributes()
+        tls_client = clients.IppClient(host, run.ports["ipps"], timeout=3.0, tls=DEFAULT_CERT)
+        tls_status, _h2, tls_payload = tls_client.get_printer_attributes()
+        from . import ipp as ipp_mod
+        plain_name = ipp_mod.parse_response(plain_payload).get("printer-name")
+        tls_name = ipp_mod.parse_response(tls_payload).get("printer-name")
+        checker.check(key, "plain IPP on its own port names the same device, so both compare",
+                      plain_status == 200 and tls_status == 200 and bool(plain_name)
+                      and plain_name == tls_name,
+                      "plain %r over http %s, tls %r over http %s"
+                      % (plain_name, plain_status, tls_name, tls_status))
 
     elif key == "no-consumables":
         from . import ipp as ipp_mod
@@ -1390,7 +1615,11 @@ def _run_scenario(key, index):
     # never make another fail to bind, whether they run one after another or at the
     # same time.
     ports = {name: port + index * 10 for name, port in TEST_PORTS.items()}
-    run_harness = Harness(key, host="127.0.0.1", ports=ports, echo=False)
+    # A control port per scenario, offset from its own IPP port so two scenarios running
+    # at once cannot collide. The control surface is loopback-only and the app cannot reach
+    # it, which is why the port never appears in TEST_PORTS beside the ones the app uses.
+    run_harness = Harness(key, host="127.0.0.1", ports=ports, echo=False,
+                          control_port=ports["ipp"] + 3000)
     trace = ""
     try:
         # No settle time. Every listener binds its socket inside start(), before it
@@ -1400,6 +1629,7 @@ def _run_scenario(key, index):
         # machine or too short on a loaded one.
         run_harness.start()
         _scenario_checks(local, run_harness)
+        _control_checks(local, run_harness)
         _tls_checks(local, run_harness)
         _mdns_checks(local, run_harness)
         _web_checks(local, run_harness)

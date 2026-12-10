@@ -36,6 +36,13 @@ export SIM_SCENARIO="$SCENARIO"
 
 mkdir -p "$ARTIFACTS"
 
+# A clean directory before every scenario, so a picture in the zip is a picture from this run.
+# Without this, a capture left by an earlier attempt at the same scenario sits beside this one
+# under the name the manifest looks for, and a row closes on a screen this run never reached.
+# The gate does not check timestamps and should not have to: it reads a directory that is clean.
+find "$ARTIFACTS" -maxdepth 1 -name '*.png' -delete 2>/dev/null || true
+rm -f "$ARTIFACTS"/steps.jsonl "$ARTIFACTS"/logcat-stream.txt "$ARTIFACTS"/logcat-stream-tail.txt 2>/dev/null || true
+
 # Memory stream (temp-repo CI diagnostic): the workflow starts tools/sim/memlog.sh
 # before the emulator boots, writing MEMLOG_STREAM. Tail it into this step's stdout
 # so samples up to a runner kill survive in the job log (a file artifact would not).

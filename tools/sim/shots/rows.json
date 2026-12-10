@@ -1,367 +1,391 @@
 {
-  "version": 1,
-  "note": "Which spec row each capture is evidence for, and what it is not evidence for. Row ids are the numbers in the 44-row device/field list. 'closable: false' means no emulator run can settle that row, whatever the screenshots show; the reason is printed under 'Not closable by an emulator run'.",
-  "captures": {
-    "healthy": [
-      "00-add-form.png",
-      "01-printer-saved.png",
-      "02-shared-pdf.png",
-      "03-preview.png",
-      "04-setup.png",
-      "05-paper-size.png",
-      "06-job-completed.png"
-    ]
-  },
-  "scenarios": {
-    "healthy": {
-      "steps_recorded": true,
-      "driven_by": "tools/sim/steps/healthy.sh",
-      "rows": [
-        {
-          "id": "0.1",
-          "kind": "L",
-          "step": "healthy",
-          "image": "01-printer-saved.png",
-          "claim": "the app in this tree carries a printers screen and a share intake",
-          "does_not_prove": "that it is the codebase the spec describes, only that this build shows both surfaces"
-        },
-        {
-          "id": "0.2",
-          "kind": "L",
-          "step": "healthy",
-          "image": "03-preview.png",
-          "claim": "the flow reaches a preview and a print setup, not only a file send",
-          "does_not_prove": "that the platform is complete: this is one journey on one simulated device"
-        },
-        {
-          "id": "0.3",
-          "kind": "S",
-          "step": "healthy",
-          "image": "04-setup.png",
-          "claim": "the setup screen shows the device's own attributes, including its ink and paper",
-          "does_not_prove": "that a real printer reports what this simulator reports"
-        },
-        {
-          "id": "0.5",
-          "kind": "S",
-          "step": "healthy",
-          "image": "05-paper-size.png",
-          "claim": "the paper size control offers the device's own A4 and is enabled",
-          "does_not_prove": "that the app hides every option a printer does not report; this shows one printer's supported set, not the refusal path"
-        },
-        {
-          "id": "3.2",
-          "kind": "S",
-          "step": "healthy",
-          "image": "00-add-form.png",
-          "claim": "the manual add form takes host, protocol and port",
-          "does_not_prove": "that discovery by every other protocol works"
-        },
-        {
-          "id": "19.3",
-          "kind": "S",
-          "step": "healthy",
-          "image": "01-printer-saved.png",
-          "claim": "the screen is drawn in the app's own Material 3 theme",
-          "does_not_prove": "that every screen uses it, or that the colours match the spec exactly"
-        },
-        {
-          "id": "24.33",
-          "kind": "L",
-          "step": "healthy",
-          "image": "06-job-completed.png",
-          "claim": "the journey runs detect, model, capabilities, device image, ink and paper, document, preview, pages, setup, send, completed",
-          "does_not_prove": "that a real printer completes it; the record beside this row is the drive's own steps file"
-        },
-        {
-          "id": "52.27",
-          "kind": "L",
-          "step": "healthy",
-          "image": "06-job-completed.png",
-          "claim": "the job reaches the printer through the app's ordinary send path, as the simulated printer's own wire log shows",
-          "does_not_prove": "that a real printer's engine behaves the same"
-        },
-        {
-          "id": "8.37",
-          "kind": "S",
-          "closable": false,
-          "claim": "slide preview",
-          "why": "needs a slide deck fed through the intake; the healthy drive shares a PDF, so this screen is never shown"
-        },
-        {
-          "id": "8.14",
-          "kind": "S",
-          "closable": false,
-          "claim": "JPEG handling",
-          "why": "a decode/convert claim about produced bytes, not a screen; the evidence is the output file, and no run produces one yet"
-        },
-        {
-          "id": "8.25",
-          "kind": "S",
-          "closable": false,
-          "claim": "fonts preserved",
-          "why": "needs a printed page compared against the preview; a simulated printer prints nothing"
-        },
-        {
-          "id": "8.30",
-          "kind": "F",
-          "closable": false,
-          "claim": "conversion preserves formatting",
-          "why": "the fixture PDF comes from the repo and the drive writes no converted file into the artifacts, so there is nothing to compare"
-        },
-        {
-          "id": "8.55",
-          "kind": "S",
-          "closable": false,
-          "claim": "the host renders one image per slide",
-          "why": "a claim about the rendered output, not the screen; needs the produced images"
-        },
-        {
-          "id": "21.2",
-          "kind": "S",
-          "closable": false,
-          "claim": "notifications fire",
-          "why": "the healthy drive triggers no notifiable event and never reads the notification shade; a screenshot of a screen is not a notification"
-        },
-        {
-          "id": "24.1",
-          "kind": "S",
-          "closable": false,
-          "claim": "tests exist for every layer",
-          "why": "the evidence is the test runs in CI, not a screen; a screenshot cannot show that a test exists"
-        },
-        {
-          "id": "24.2",
-          "kind": "S",
-          "closable": false,
-          "claim": "protocol parsing tests",
-          "why": "same: evidence is a test run"
-        },
-        {
-          "id": "24.13",
-          "kind": "S",
-          "closable": false,
-          "claim": "MethodChannel tests",
-          "why": "same: evidence is a test run"
-        },
-        {
-          "id": "24.20",
-          "kind": "S",
-          "closable": false,
-          "claim": "widget tests",
-          "why": "same: evidence is a test run"
-        },
-        {
-          "id": "24.32",
-          "kind": "S",
-          "closable": false,
-          "claim": "the full journey is covered by a test",
-          "why": "same: the drive is not a test suite and its screenshots are not a test result"
-        },
-        {
-          "id": "45.4",
-          "kind": "S",
-          "closable": false,
-          "claim": "Arabic print matches the preview; every screen passes TalkBack",
-          "why": "needs a printed page, and a TalkBack pass is a spoken traversal of every screen that no run performs"
-        },
-        {
-          "id": "50.7",
-          "kind": "S",
-          "closable": false,
-          "claim": "share to send in two steps under five seconds",
-          "why": "the steps are countable from the drive's record, the five seconds are not: emulator timings are not representative of a device, which is the same reason the launch rig refuses to publish them"
-        },
-        {
-          "id": "50.79",
-          "kind": "S",
-          "closable": false,
-          "claim": "follow-system theme persists for the session",
-          "why": "needs a toggle and a restart to show persistence; one screenshot shows one theme"
-        },
-        {
-          "id": "52.9",
-          "kind": "S",
-          "closable": false,
-          "claim": "a jam message is read and turned into steps",
-          "why": "needs a photograph of a printer screen and the OCR path; no steps file drives the camera flow"
-        }
-      ]
+ "version": 1,
+ "note": "Which spec row each capture is evidence for, and what it is not evidence for. Row ids are the numbers in the 44-row device/field list. 'closable: false' means no emulator run can settle that row, whatever the screenshots show; the reason is printed under 'Not closable by an emulator run'.",
+ "captures": {
+  "healthy": [
+   "00-add-form.png",
+   "01-printer-saved.png",
+   "02-shared-pdf.png",
+   "03-preview.png",
+   "04-setup.png",
+   "05-paper-size.png",
+   "06-job-completed.png"
+  ]
+ },
+ "scenarios": {
+  "healthy": {
+   "steps_recorded": true,
+   "driven_by": "tools/sim/steps/healthy.sh",
+   "rows": [
+    {
+     "id": "0.1",
+     "kind": "L",
+     "step": "healthy",
+     "image": "01-printer-saved.png",
+     "claim": "the app in this tree carries a printers screen and a share intake",
+     "does_not_prove": "that it is the codebase the spec describes, only that this build shows both surfaces"
     },
-    "unsupported-attributes-soft": {
-      "steps_recorded": false,
-      "needs": "a steps file that asks the app for an option the device does not report and captures the refusal",
-      "rows": []
+    {
+     "id": "0.2",
+     "kind": "L",
+     "step": "healthy",
+     "image": "03-preview.png",
+     "claim": "the flow reaches a preview and a print setup, not only a file send",
+     "does_not_prove": "that the platform is complete: this is one journey on one simulated device"
     },
-    "media-mismatch": {
-      "steps_recorded": false,
-      "needs": "a steps file that sends a document the loaded media cannot take and captures the warning",
-      "rows": [
-        {
-          "id": "31.5",
-          "kind": "S",
-          "claim": "changing the tray re-checks the settings before send",
-          "does_not_prove": "nothing until this scenario is driven"
-        },
-        {
-          "id": "32.5",
-          "kind": "S",
-          "claim": "a mismatch is caught before send with a suggested fix",
-          "does_not_prove": "nothing until this scenario is driven"
-        },
-        {
-          "id": "38.18",
-          "kind": "L",
-          "claim": "printer, tray and settings are chosen from documented constraints",
-          "does_not_prove": "nothing until this scenario is driven"
-        }
-      ]
+    {
+     "id": "0.3",
+     "kind": "S",
+     "step": "healthy",
+     "image": "04-setup.png",
+     "claim": "the setup screen shows the device's own attributes, including its ink and paper",
+     "does_not_prove": "that a real printer reports what this simulator reports"
     },
-    "jobs-held": {
-      "steps_recorded": false,
-      "needs": "a steps file that queues, pauses, resumes and cancels and captures each state",
-      "rows": [
-        {
-          "id": "33.3",
-          "kind": "S",
-          "claim": "priority, scheduling, pause and cancel appear only where the path confirms them",
-          "does_not_prove": "nothing until this scenario is driven"
-        }
-      ]
+    {
+     "id": "0.5",
+     "kind": "S",
+     "step": "healthy",
+     "image": "05-paper-size.png",
+     "claim": "the paper size control offers the device's own A4 and is enabled",
+     "does_not_prove": "that the app hides every option a printer does not report; this shows one printer's supported set, not the refusal path"
     },
-    "printing-state": {
-      "steps_recorded": false,
-      "needs": "a steps file that watches the job state screen through processing to completed",
-      "rows": [
-        {
-          "id": "38.16",
-          "kind": "L",
-          "claim": "one job identity and one state history across Flutter, Kotlin and Rust",
-          "does_not_prove": "nothing until this scenario is driven"
-        }
-      ]
+    {
+     "id": "3.2",
+     "kind": "S",
+     "step": "healthy",
+     "image": "00-add-form.png",
+     "claim": "the manual add form takes host, protocol and port",
+     "does_not_prove": "that discovery by every other protocol works"
     },
-    "power-cut-mid-job": {
-      "steps_recorded": false,
-      "needs": "a steps file that kills the printer mid-job and captures what the app says is certain",
-      "rows": [
-        {
-          "id": "38.13",
-          "kind": "S",
-          "claim": "crash recovery",
-          "does_not_prove": "nothing until this scenario is driven"
-        },
-        {
-          "id": "38.19",
-          "kind": "S",
-          "claim": "on failure the app separates certain from uncertain and does not reprint what is certain",
-          "does_not_prove": "nothing until this scenario is driven"
-        }
-      ]
+    {
+     "id": "19.3",
+     "kind": "S",
+     "step": "healthy",
+     "image": "01-printer-saved.png",
+     "claim": "the screen is drawn in the app's own Material 3 theme",
+     "does_not_prove": "that every screen uses it, or that the colours match the spec exactly"
     },
-    "lpd-drops-final-ack": {
-      "steps_recorded": false,
-      "needs": "a steps file that shows the protocol limit to the user as a real constraint",
-      "rows": [
-        {
-          "id": "38.22",
-          "kind": "S",
-          "claim": "a protocol limit that prevents confirming output is shown to the user",
-          "does_not_prove": "nothing until this scenario is driven"
-        }
-      ]
+    {
+     "id": "24.33",
+     "kind": "L",
+     "step": "healthy",
+     "image": "06-job-completed.png",
+     "claim": "the journey runs detect, model, capabilities, device image, ink and paper, document, preview, pages, setup, send, completed",
+     "does_not_prove": "that a real printer completes it; the record beside this row is the drive's own steps file"
     },
-    "self-signed-tls": {
-      "steps_recorded": false,
-      "needs": "a steps file that adds the self-signed device and captures how the certificate is handled",
-      "rows": [
-        {
-          "id": "42.1",
-          "kind": "S",
-          "claim": "a self-signed office printer can still be added",
-          "does_not_prove": "nothing until this scenario is driven"
-        }
-      ]
+    {
+     "id": "52.27",
+     "kind": "L",
+     "step": "healthy",
+     "image": "06-job-completed.png",
+     "claim": "the job reaches the printer through the app's ordinary send path, as the simulated printer's own wire log shows",
+     "does_not_prove": "that a real printer's engine behaves the same"
     },
-    "camera": {
-      "steps_recorded": false,
-      "needs": "a steps file that feeds a still image to the camera flow; the emulator has a virtual scene camera, not a photo",
-      "rows": [
-        {
-          "id": "52.3",
-          "kind": "S",
-          "claim": "a photo of a printer screen is cropped and read",
-          "does_not_prove": "nothing until this scenario is driven"
-        },
-        {
-          "id": "52.16",
-          "kind": "S",
-          "claim": "a photographed device resolves to the right model",
-          "does_not_prove": "nothing until this scenario is driven"
-        }
-      ]
+    {
+     "id": "8.37",
+     "kind": "S",
+     "closable": false,
+     "claim": "slide preview",
+     "why": "needs a slide deck fed through the intake; the healthy drive shares a PDF, so this screen is never shown"
     },
-    "smoke": {
-      "steps_recorded": true,
-      "driven_by": "tools/sim/emulator-shots.sh (already in printer-sim.yml's emulator-smoke job)",
-      "note": "No steps.jsonl: this job takes six screenshots and reads nothing back. Rows here can only claim what a rendered screen shows.",
-      "rows": [
-        {
-          "id": "0.1",
-          "kind": "L",
-          "image": "02-printers.png",
-          "claim": "the build in this tree shows a Printers surface and a four-door app bar",
-          "does_not_prove": "that it is the codebase the spec describes, or that a print flow runs"
-        },
-        {
-          "id": "0.2",
-          "kind": "L",
-          "image": "03-jobs.png",
-          "claim": "the app has a jobs surface and a printers surface, not only a file send",
-          "does_not_prove": "that either surface does anything: this job never adds a printer or sends a job"
-        },
-        {
-          "id": "19.3",
-          "kind": "S",
-          "image": "01-home.png",
-          "claim": "the home screen is drawn in the app's own Material 3 theme",
-          "does_not_prove": "that every screen uses it, or that the colours match the spec exactly"
-        }
-      ]
+    {
+     "id": "8.14",
+     "kind": "S",
+     "closable": false,
+     "claim": "JPEG handling",
+     "why": "a decode/convert claim about produced bytes, not a screen; the evidence is the output file, and no run produces one yet"
     },
-    "slides": {
-      "steps_recorded": true,
-      "driven_by": "tools/sim/steps/slides.sh, plus the simulator's --capture-dir",
-      "note": "The screenshots cover the preview. The claims about produced bytes are closed by check-capture.py's report on the captured document, and stay open without it.",
-      "rows": [
-        {
-          "id": "8.14",
-          "kind": "F",
-          "closable": false,
-          "claim": "JPEG handling",
-          "why": "the capture holds the document that reached the printer, and an intermediate JPEG inside the app's own conversion never reaches the wire. Closing this from the capture would be closing a row about the inside of the pipeline with evidence about its output"
-        },
-        {
-          "id": "8.55",
-          "kind": "F",
-          "step": "slides",
-          "image": "02-preview.png",
-          "file_glob": "capture/ipp/*.document",
-          "fact": {
-            "key": "pdf_pages",
-            "equals": 3
-          },
-          "claim": "three slides in, three pages in the document the printer received",
-          "does_not_prove": "that each page is one rendered image, or that it looks like its slide: a page count is consistent with one image per slide and is not a proof of it"
-        },
-        {
-          "id": "8.30",
-          "kind": "F",
-          "closable": false,
-          "claim": "conversion preserves formatting",
-          "why": "half-closable and half not: the capture proves a conversion happened and how many pages it made, but 'preserves formatting' is a comparison against the source. A tolerance chosen here would close the row on a number nobody had looked at"
-        }
-      ]
+    {
+     "id": "8.25",
+     "kind": "S",
+     "closable": false,
+     "claim": "fonts preserved",
+     "why": "needs a printed page compared against the preview; a simulated printer prints nothing"
+    },
+    {
+     "id": "8.30",
+     "kind": "F",
+     "closable": false,
+     "claim": "conversion preserves formatting",
+     "why": "the fixture PDF comes from the repo and the drive writes no converted file into the artifacts, so there is nothing to compare"
+    },
+    {
+     "id": "8.55",
+     "kind": "S",
+     "closable": false,
+     "claim": "the host renders one image per slide",
+     "why": "a claim about the rendered output, not the screen; needs the produced images"
+    },
+    {
+     "id": "21.2",
+     "kind": "S",
+     "closable": false,
+     "claim": "notifications fire",
+     "why": "the healthy drive triggers no notifiable event and never reads the notification shade; a screenshot of a screen is not a notification"
+    },
+    {
+     "id": "24.1",
+     "kind": "S",
+     "closable": false,
+     "claim": "tests exist for every layer",
+     "why": "the evidence is the test runs in CI, not a screen; a screenshot cannot show that a test exists"
+    },
+    {
+     "id": "24.2",
+     "kind": "S",
+     "closable": false,
+     "claim": "protocol parsing tests",
+     "why": "same: evidence is a test run"
+    },
+    {
+     "id": "24.13",
+     "kind": "S",
+     "closable": false,
+     "claim": "MethodChannel tests",
+     "why": "same: evidence is a test run"
+    },
+    {
+     "id": "24.20",
+     "kind": "S",
+     "closable": false,
+     "claim": "widget tests",
+     "why": "same: evidence is a test run"
+    },
+    {
+     "id": "24.32",
+     "kind": "S",
+     "closable": false,
+     "claim": "the full journey is covered by a test",
+     "why": "same: the drive is not a test suite and its screenshots are not a test result"
+    },
+    {
+     "id": "45.4",
+     "kind": "S",
+     "closable": false,
+     "claim": "Arabic print matches the preview; every screen passes TalkBack",
+     "why": "needs a printed page, and a TalkBack pass is a spoken traversal of every screen that no run performs"
+    },
+    {
+     "id": "50.7",
+     "kind": "S",
+     "closable": false,
+     "claim": "share to send in two steps under five seconds",
+     "why": "the steps are countable from the drive's record, the five seconds are not: emulator timings are not representative of a device, which is the same reason the launch rig refuses to publish them"
+    },
+    {
+     "id": "50.79",
+     "kind": "S",
+     "closable": false,
+     "claim": "follow-system theme persists for the session",
+     "why": "needs a toggle and a restart to show persistence; one screenshot shows one theme"
+    },
+    {
+     "id": "52.9",
+     "kind": "S",
+     "closable": false,
+     "claim": "a jam message is read and turned into steps",
+     "why": "needs a photograph of a printer screen and the OCR path; no steps file drives the camera flow"
     }
+   ]
+  },
+  "unsupported-attributes-soft": {
+   "steps_recorded": true,
+   "needs": "a steps file that asks the app for an option the device does not report and captures the refusal",
+   "rows": []
+  },
+  "media-mismatch": {
+   "steps_recorded": true,
+   "needs": "a steps file that sends a document the loaded media cannot take and captures the warning",
+   "rows": [
+    {
+     "id": "31.5",
+     "kind": "S",
+     "claim": "changing the paper source re-reads the device's settings before send",
+     "does_not_prove": "that the re-read used the device's own attributes: this row is about the control existing and being usable, and the printed document is not photographed here",
+     "step": "media-mismatch-tray-reread",
+     "image": "21-paper-source.png"
+    },
+    {
+     "id": "32.5",
+     "kind": "S",
+     "claim": "a mismatch between the request and the ready media is caught before send and the app says so in its own words",
+     "does_not_prove": "that the suggested fix is the right one: the row closes on the warning appearing with the app's wording recorded, and the wording still needs a person to read it",
+     "step": "media-mismatch-warning-wording",
+     "image": "22-warning.png"
+    },
+    {
+     "id": "38.18",
+     "kind": "L",
+     "claim": "printer, tray and settings are chosen from documented constraints: the sheet is populated from what the device reports",
+     "does_not_prove": "that every option offered is one the device supports; it shows the sheet loaded from this device's attributes, not that no unsupported option is listed",
+     "step": "media-mismatch",
+     "image": "20-setup.png"
+    }
+   ]
+  },
+  "jobs-held": {
+   "steps_recorded": true,
+   "needs": "a steps file that queues, pauses, resumes and cancels and captures each state",
+   "rows": [
+    {
+     "id": "33.3",
+     "kind": "S",
+     "claim": "a held job's row offers the controls its path confirms, and a held job does not read as completed",
+     "does_not_prove": "that priority and scheduling work when used: the row is about which controls appear and about a held job not being called done",
+     "step": "jobs-held-controls",
+     "image": "30-jobs-held.png"
+    }
+   ]
+  },
+  "printing-state": {
+   "steps_recorded": true,
+   "needs": "a steps file that watches the job state screen through processing to completed",
+   "rows": [
+    {
+     "id": "38.16",
+     "kind": "L",
+     "claim": "one job identity and one state history across the three layers",
+     "does_not_prove": "that the states agree in every transition: the layers are read at one moment mid-job, so a state that diverges later is not covered",
+     "step": "printing-state-verdict",
+     "assertion_only": true
+    }
+   ]
+  },
+  "power-cut-mid-job": {
+   "steps_recorded": true,
+   "needs": "a steps file that kills the printer mid-job and captures what the app says is certain",
+   "rows": [
+    {
+     "id": "38.13",
+     "kind": "S",
+     "claim": "the job survives a force-stop and relaunch in the state it had",
+     "does_not_prove": "that the state is right, only that the job is still listed after the restart; whether it is the correct state is 38.19's question",
+     "step": "shot-51-job-after-restart",
+     "image": "51-job-after-restart.png"
+    },
+    {
+     "id": "38.19",
+     "kind": "S",
+     "claim": "the app does not reprint a job whose fate it could not know: the printer's Print-Job count does not rise across the restart",
+     "does_not_prove": "that the app told the user which part was uncertain; this closes the no-reprint half on the printer's own count, and the wording half needs a run to read",
+     "step": "power-cut-mid-job",
+     "assertion_only": true
+    }
+   ]
+  },
+  "lpd-drops-final-ack": {
+   "steps_recorded": true,
+   "needs": "a steps file that shows the protocol limit to the user as a real constraint",
+   "rows": [
+    {
+     "id": "38.22",
+     "kind": "S",
+     "claim": "a protocol limit that prevents confirming output is shown to the user rather than reported as success",
+     "does_not_prove": "that the app told the user the truth about the job: the printer's accepted count and the app's account are separate records and are meant to be compared by a reader",
+     "step": "lpd-drops-final-ack-app",
+     "image": "60-after-lpd.png"
+    }
+   ]
+  },
+  "self-signed-tls": {
+   "steps_recorded": true,
+   "needs": "a steps file that adds the self-signed device and captures how the certificate is handled",
+   "rows": [
+    {
+     "id": "42.1",
+     "kind": "S",
+     "claim": "a self-signed office printer is handled deliberately: either added with a visible trust step, or refused with a reason",
+     "does_not_prove": "which of the two is the right product answer; this row closes on the app doing one of them on purpose, with the app's wording recorded",
+     "step": "self-signed-tls-verdict",
+     "assertion_only": true
+    }
+   ]
+  },
+  "camera": {
+   "steps_recorded": true,
+   "needs": "a steps file that feeds a still image to the camera flow; the emulator has a virtual scene camera, not a photo",
+   "rows": [
+    {
+     "id": "52.3",
+     "kind": "S",
+     "claim": "the capture flow reaches the camera and takes a picture",
+     "does_not_prove": "that the picture is of a printer: the emulator's camera produces a virtual scene, so the flow is proven and the content of the photograph is not",
+     "step": "camera-shot",
+     "image": "81-camera-shot.png"
+    },
+    {
+     "id": "52.16",
+     "kind": "S",
+     "claim": "a photographed device resolves to the right model",
+     "closable": false,
+     "why": "no emulator run can settle this: the AVD's camera produces a virtual scene, so a photograph of a printer cannot be supplied and no identification result would mean anything. Needs a virtual-scene poster set on the AVD, then a run"
+    }
+   ]
+  },
+  "smoke": {
+   "steps_recorded": true,
+   "driven_by": "tools/sim/emulator-shots.sh (already in printer-sim.yml's emulator-smoke job)",
+   "note": "tools/sim/emulator-shots.sh writes a steps.jsonl of its own: one record per picture, PASS when an exact marker from the app's arb proved the screen, BLOCKED when it did not. A row here closes only on a PASS record, so an unverified picture cannot close anything.",
+   "rows": [
+    {
+     "id": "0.1",
+     "kind": "L",
+     "image": "02-printers.png",
+     "claim": "the build shows a Printers destination that carries the saved-printers screen",
+     "does_not_prove": "that it is the codebase the spec describes, or that a print flow runs",
+     "step": "shot-02-printers"
+    },
+    {
+     "id": "0.2",
+     "kind": "L",
+     "image": "03-jobs.png",
+     "claim": "the build has a Jobs destination whose own screen renders",
+     "does_not_prove": "that either surface does anything: this job never adds a printer or sends a job",
+     "step": "shot-03-jobs"
+    },
+    {
+     "id": "19.3",
+     "kind": "S",
+     "image": "01-home.png",
+     "claim": "the home screen is drawn in the app's own Material 3 theme",
+     "does_not_prove": "that every screen uses it, or that the colours match the spec exactly",
+     "step": "shot-01-home"
+    }
+   ]
+  },
+  "slides": {
+   "steps_recorded": true,
+   "driven_by": "tools/sim/steps/slides.sh, plus the simulator's --capture-dir",
+   "note": "The screenshots cover the preview. The claims about produced bytes are closed by check-capture.py's report on the captured document, and stay open without it.",
+   "rows": [
+    {
+     "id": "8.14",
+     "kind": "F",
+     "closable": false,
+     "claim": "JPEG handling",
+     "why": "the capture holds the document that reached the printer, and an intermediate JPEG inside the app's own conversion never reaches the wire. Closing this from the capture would be closing a row about the inside of the pipeline with evidence about its output"
+    },
+    {
+     "id": "8.55",
+     "kind": "F",
+     "step": "slides",
+     "image": "02-preview.png",
+     "file_glob": "capture/ipp/*.document",
+     "fact": {
+      "key": "pdf_pages",
+      "equals": 3
+     },
+     "claim": "three slides in, three pages in the document the printer received",
+     "does_not_prove": "that each page is one rendered image, or that it looks like its slide: a page count is consistent with one image per slide and is not a proof of it"
+    },
+    {
+     "id": "8.30",
+     "kind": "F",
+     "closable": false,
+     "claim": "conversion preserves formatting",
+     "why": "half-closable and half not: the capture proves a conversion happened and how many pages it made, but 'preserves formatting' is a comparison against the source. A tolerance chosen here would close the row on a number nobody had looked at"
+    }
+   ]
   }
+ }
 }

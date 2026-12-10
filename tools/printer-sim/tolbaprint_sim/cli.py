@@ -86,6 +86,7 @@ def cmd_serve(args):
                                   log_path=log_path, echo=not args.quiet,
                                   mdns_enabled=not args.no_mdns,
                                   capture_dir=args.capture_dir,
+                                  control_port=args.control_port,
                                   escl_port=args.escl_port)
         run.start()
     except PermissionError as exc:
@@ -169,6 +170,11 @@ def main(argv=None):
                        help="write every request body and payload here, with index.jsonl")
     serve.add_argument("--escl-port", type=int,
                        help="serve the eSCL scanner half on this port")
+    serve.add_argument("--control-port", type=int,
+                       help="serve the loopback control surface on this port: it moves the "
+                            "simulated device's state and reports the Print-Job count, so a "
+                            "scenario can check what the printer accepted rather than what a "
+                            "screen says")
     serve.set_defaults(func=cmd_serve)
 
     expectations = sub.add_parser("expectations", help="write the expectations document")

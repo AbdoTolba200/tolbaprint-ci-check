@@ -194,6 +194,15 @@ def build(manifest, steps, artifacts, sim_lines=None, only=None, report=None):
                                        "so the drive did not reach that screen" % row["image"])
                     open_rows.append(entry)
                     continue
+            elif row.get("assertion_only"):
+                # The claim is about what a step asserted, and a picture cannot carry it: no
+                # photograph of a screen shows that the printer received one Print-Job. The
+                # step record is the evidence, and the row still needs it.
+                if not row.get("step"):
+                    entry["reason"] = ("this row is assertion-only and names no step, so it "
+                                       "has no evidence at all")
+                    open_rows.append(entry)
+                    continue
             elif row.get("step"):
                 entry["shots"] = shots_for(artifacts, row["step"])
                 if not entry["shots"]:
@@ -202,20 +211,14 @@ def build(manifest, steps, artifacts, sim_lines=None, only=None, report=None):
                     open_rows.append(entry)
                     continue
             else:
-                if first_bad is not None:
-                    early = steps[first_bad]
-                    entry["reason"] = ("the scenario recorded %d step(s) that did not pass, "
-                                       "starting with %r: %s" % (
-                                           len(steps) - 1, early["name"],
-                                           early["detail"][:140]))
-                    open_rows.append(entry)
-                    continue
-                for record in steps:
-                    entry["shots"].extend(shots_for(artifacts, record["name"]))
-                if not entry["shots"]:
-                    entry["reason"] = "the scenario passed but left no screenshot files"
-                    open_rows.append(entry)
-                    continue
+                # A row that names no step and no capture would close on whatever pictures
+                # the scenario happened to take. That is how a row about a warning got closed
+                # by a picture of the home screen: the pictures were incidental to the claim.
+                entry["reason"] = ("this row names neither a step nor a capture, so it would "
+                                   "close on whichever pictures the scenario happened to take. "
+                                   "Name the step and the capture that prove it")
+                open_rows.append(entry)
+                continue
             if row.get("fact"):
                 # A row about produced bytes is closed by what the bytes are, not by the
                 # file being there. The report is check-capture.py's, and a missing report
@@ -302,8 +305,10 @@ def render(closed, open_rows, header, excluded=()):
 # ---------------------------------------------------------------------------
 def selftest():
     failures = []
+    ran = []
 
     def check(name, condition, detail=""):
+        ran.append(name)
         print("  %s  %s%s" % ("PASS" if condition else "FAIL", name,
                               "" if condition else "  " + str(detail)))
         if not condition:
@@ -370,6 +375,46 @@ def selftest():
          "does_not_prove": "y"}]}}}, steps, empty)
     check("a step that passed with no screenshot file is not closed",
           closed == [] and "screenshot" in open_rows[0]["reason"], open_rows)
+
+    # A row that names no evidence would close on whichever pictures the scenario took.
+    # That is the shape that closed a warning row on a picture of the home screen.
+    bare = {"scenarios": {"media-mismatch": {"steps_recorded": True, "rows": [
+        {"id": "32.5", "kind": "S", "claim": "the mismatch warning appeared",
+         "does_not_prove": "the wording"}]}}}
+    closed, open_rows, _ = build(bare, steps, artifacts)
+    check("a row naming neither a step nor a capture is not closed by the scenario's pictures",
+          closed == [] and "neither a step nor a capture" in open_rows[0]["reason"],
+          (closed, open_rows))
+
+    # ... and the same row with its own evidence is closed, so the refusal is about the
+    # missing evidence and not about the row.
+    named = {"scenarios": {"media-mismatch": {"steps_recorded": True, "rows": [
+        {"id": "32.5", "kind": "S", "step": "share_pdf", "image": "step-share_pdf-after.png",
+         "claim": "the mismatch warning appeared", "does_not_prove": "the wording"}]}}}
+    closed, open_rows, _ = build(named, steps, artifacts)
+    check("the same row with its own step and capture is closed", len(closed) == 1, open_rows)
+
+    # An assertion-only row is settled by the step record, and a picture cannot stand in
+    # for it; it still must name the step.
+    asserted = {"scenarios": {"power-cut-mid-job": {"steps_recorded": True, "rows": [
+        {"id": "38.19", "kind": "S", "step": "share_pdf", "assertion_only": True,
+         "claim": "no reprint", "does_not_prove": "the wording"}]}}}
+    closed, open_rows, _ = build(asserted, steps, artifacts)
+    check("an assertion-only row closes on its step record with no picture",
+          len(closed) == 1 and closed[0]["shots"] == [], (closed, open_rows))
+
+    asserted_bad = {"scenarios": {"power-cut-mid-job": {"steps_recorded": True, "rows": [
+        {"id": "38.19", "kind": "S", "assertion_only": True,
+         "claim": "no reprint", "does_not_prove": "the wording"}]}}}
+    closed, open_rows, _ = build(asserted_bad, steps, artifacts)
+    check("an assertion-only row that names no step is not closed",
+          closed == [] and "no evidence at all" in open_rows[0]["reason"], (closed, open_rows))
+
+    asserted_failed = {"scenarios": {"power-cut-mid-job": {"steps_recorded": True, "rows": [
+        {"id": "38.19", "kind": "S", "step": "goto_setup", "assertion_only": True,
+         "claim": "no reprint", "does_not_prove": "the wording"}]}}}
+    closed, open_rows, _ = build(asserted_failed, blocked, artifacts)
+    check("an assertion-only row whose step was BLOCKED is not closed", closed == [], closed)
 
     page = render(closed if closed else [], open_rows,
                   {"run": "42", "commit": "abc123", "device": "API 34 emulator"})
@@ -448,7 +493,9 @@ def selftest():
     check("a line the drive wrote badly is kept as UNREADABLE, not dropped",
           [record["status"] for record in records] == ["PASS", "UNREADABLE"], records)
 
-    print("\n%d checks, %d failed" % (len(failures) + 25, len(failures)))
+    # The count is the checks that ran. A hardcoded base made the total drift away from
+    # the work: the suite grew and the line still said 25.
+    print("\n%d checks, %d failed" % (len(ran), len(failures)))
     return 0 if not failures else 1
 
 

@@ -506,12 +506,29 @@ as text and as content description)"
 }
 
 tap_label() {
-  # tap_label <step> <ar> <en> <what it is>: waits for the control, then taps it.
+  # tap_label <step> <ar> <en> <what it is>: brings the control into view, then taps it.
+  #
+  # The scroll is the point. The Manual add form at 320x640 runs Friendly name, IP, Protocol,
+  # Port and Notes before Test connection, so the button sits below the fold, and a step that
+  # only looked reported "neither \"اختبار الاتصال\" nor \"Test connection\" is on screen" about a
+  # control the app draws perfectly well. Two facts, one message, and the message was the
+  # wrong one: a person reading it goes looking for a missing button.
+  #
+  # The wait comes first and keeps its old bound, so a screen that has not laid out yet still
+  # gets its ten seconds. Only then does the page get scrolled, because a scroll on a screen
+  # that is still rendering can move a control that was about to appear.
   local step="$1" ar="$2" en="$3" what="$4"
   if tap_any "$ar"; then pass "$step" "tapped $what"; return 0; fi
   if [ -n "$en" ] && tap_any "$en"; then pass "$step" "tapped $what"; return 0; fi
-  fail "$step" "could not tap $what within ${TAP_WAIT_SECONDS:-10}s each: neither \"$ar\" nor \"$en\" \
-is on screen, as text or as a content description"
+  if tap_scrolling "$ar" "$en"; then
+    pass "$step" "tapped $what after scrolling it into view (it was below the fold)"
+    return 0
+  fi
+  fail "$step" "could not bring $what into view: neither \"$ar\" nor \"$en\" was on screen as \
+text or as a content description within ${TAP_WAIT_SECONDS:-10}s, and the page was then scrolled \
+to its end ${SCROLL_LOOKS:-8} times looking for it. This is not the same as the control being \
+absent: it is either below the fold where this scroll cannot reach, or the app does not draw it. \
+The screen's own nodes are in ${ARTIFACTS:-$PWD}/ui-scrolltap.selectors.txt"
 }
 
 open_printers() {
@@ -1237,6 +1254,12 @@ enter_print_flow() {
   # scenario would have stopped here one step after the walk stopped there.
   local step="$1"
   local name="${PDF_REMOTE##*/}"
+  # Assigned here, not only inside _scroll_preview. Run 68 died on this name: the message
+  # below mentions it whenever the forward control is tapped on the first look, and on that
+  # path no scroll has run, so under set -u the variable did not exist and the scenario
+  # exited at the line that was trying to report success. A diagnostic must never be able
+  # to end the run it is describing.
+  PREVIEW_SCROLL_HOW="no scroll needed"
   if wait_text "معاينة المستند" 20 > /dev/null 2>&1 || wait_text "Document preview" 20 > /dev/null 2>&1; then
     pass "$step" "the shared PDF landed on the preview screen"
   elif wait_text "$name" 60 > /dev/null 2>&1; then
