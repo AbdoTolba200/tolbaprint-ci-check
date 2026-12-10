@@ -155,6 +155,11 @@ const Map<String, Map<String, String>> kRefusalWording = {
     'ar': 'لا يوجد إعداد مخصص محفوظ لهذه الطابعة.',
     'en': 'There is no saved custom preset for this printer.',
   },
+  // 50.95: the host used to throw this refusal as an Arabic sentence, so it could only ever speak Arabic.
+  'PRESET_NAME_EMPTY': {
+    'ar': 'لا يمكن حفظ إعداد باسم فارغ.',
+    'en': 'A preset cannot be saved with an empty name.',
+  },
   'PRESET_CAPABILITIES_CHANGED': {
     'ar': 'تغيرت إمكانيات الطابعة منذ حفظ هذا الإعداد.',
     'en': 'The printer\'s capabilities changed since this preset was saved.',

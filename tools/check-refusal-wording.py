@@ -45,6 +45,7 @@ SOURCES = {
     MAIN / "printing/NamedPresets.kt": ["violation"],
     MAIN / "printing/SubmitRefusalVocabulary.kt": ["vocabpair"],
     MAIN / "repo/PrinterRepository.kt": ["refused"],
+    MAIN / "data/PrinterPresetStore.kt": ["requiremsg"],
 }
 
 # Constructors whose second argument is the reason, and whose first is the field. PageRangeProblem is
@@ -79,6 +80,8 @@ SCANS = {
     "listadd": re.compile(r'\badd\(\s*(' + KEY + r')\s*\)'),
     "constant": re.compile(r'\bCHANGED_REASON\s*=\s*([^\n]+)'),
     "vocabpair": re.compile(r'"([A-Z][A-Z0-9_]*)"\s+to\s+(?:listOf|emptyList)'),
+    # 50.95: `require(...) { "KEY" }` - a precondition whose message is the refusal a caller sees.
+    "requiremsg": re.compile(r'require\([^\n]*\)\s*\{\s*("[A-Z][A-Z0-9_]*(?:_[A-Z0-9]+)*")'),
 }
 
 

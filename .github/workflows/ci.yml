@@ -844,7 +844,9 @@ jobs:
       # and a test that greps the Kotlin source for the key cannot fail on that. This reads the keys out
       # of the Kotlin validators and the wording out of the Dart table, before any compile, and fails by
       # key name. It reads key literals only: a key built by concatenation is invisible to it, which is
-      # why it also fails on a reason argument that is not a literal or a named forward.
+      # why it also fails on a reason argument that is not a literal or a named forward. Since 50.95 it
+      # also reads a `require(...) { "KEY" }` precondition message in the preset store, so a sentence
+      # written back into that message fails here instead of reaching a screen that cannot word it.
       - name: Every refusal key has Arabic and English wording
         run: |
           echo "This job proves every refusal key the host can emit has an ar and an en entry in flutter_ui/lib/src/models/refusal_vocabulary.dart."

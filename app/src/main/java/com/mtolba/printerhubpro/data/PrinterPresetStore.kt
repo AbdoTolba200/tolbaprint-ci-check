@@ -60,7 +60,9 @@ class PrinterPresetStore(private val context: Context) {
      */
     suspend fun savePreset(printerId: String, preset: PrinterPreset): List<PrinterPreset> {
         val cleaned = preset.copy(name = preset.name.trim())
-        require(cleaned.name.isNotBlank()) { "اسم الإعداد لا يمكن أن يكون فارغًا" }
+        // 50.95: a key, never a sentence. Every other refusal in this app leaves as a key and the screen words it in the
+        // language on screen; a sentence written here could only ever speak Arabic.
+        require(cleaned.name.isNotBlank()) { "PRESET_NAME_EMPTY" }
         var result: List<PrinterPreset> = emptyList()
         context.printerPresetDataStore.edit { prefs ->
             val existing = presetsFromJson(prefs[keyFor(printerId)])
