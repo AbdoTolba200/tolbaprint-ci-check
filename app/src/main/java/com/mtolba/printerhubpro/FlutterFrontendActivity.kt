@@ -2303,7 +2303,10 @@ class FlutterFrontendActivity : FlutterActivity() {
                     "valid" to revalidation.valid,
                     "mustReaskUser" to revalidation.mustReaskUser,
                     "changes" to revalidation.changes.map {
-                        mapOf("code" to it.code, "text" to it.textAr, "source" to it.source)
+                        // 50.97: both sentences travel, so an English screen shows the engine's English
+                        // instead of its Arabic. The code names the cause; the sentence stays the
+                        // engine's own.
+                        mapOf("code" to it.code, "text" to it.textAr, "textEn" to it.textEn, "source" to it.source)
                     }
                 )
             }

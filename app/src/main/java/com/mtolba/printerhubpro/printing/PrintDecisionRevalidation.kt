@@ -244,24 +244,29 @@ object PrintDecisionRevalidation {
 
         if (fresh.chosenPrinterId != previousId) {
             val blockers = fresh.rejected.firstOrNull { it.printerId == previousId }?.blockers
-            val why = if (blockers.isNullOrEmpty()) {
-                "لم تعد مؤهلة لهذه المهمة."
+            if (blockers.isNullOrEmpty()) {
+                changes += Reason(
+                    "PRINTER_CHANGED",
+                    "الطابعة المختارة سابقًا تغيّرت حالتها: لم تعد مؤهلة لهذه المهمة.",
+                    null,
+                    textEn = "The printer chosen earlier changed state: it is no longer eligible for this job."
+                )
             } else {
-                blockers.joinToString("؛ ") { it.textAr }
+                // 30.2 / 34.11: when the engine ruled the printer out, each blocker becomes its own
+                // change, carrying the engine's own code and both of its sentences. One PRINTER_CHANGED
+                // with the sentences pasted into it read as "the printer's state changed" over a
+                // refusal about a finishing, a size or a jam, and the code that names the cause was
+                // thrown away on the way to the dialog.
+                blockers.forEach { blocker ->
+                    changes += Reason(
+                        blocker.code,
+                        blocker.textAr,
+                        blocker.source,
+                        params = blocker.params,
+                        textEn = blocker.textEn
+                    )
+                }
             }
-            // The English sentence carries the blockers' English, not their Arabic: a sentence that
-            // starts in one language and ends in another is the defect this row is about.
-            val whyEn = if (blockers.isNullOrEmpty()) {
-                "it is no longer eligible for this job."
-            } else {
-                blockers.joinToString("; ") { it.textEn }
-            }
-            changes += Reason(
-                "PRINTER_CHANGED",
-                "الطابعة المختارة سابقًا تغيّرت حالتها: $why",
-                null,
-                textEn = "The printer chosen earlier changed state: $whyEn"
-            )
         }
         if (fresh.tray.trayId != previous.tray.trayId) {
             changes += Reason(

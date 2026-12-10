@@ -50,7 +50,9 @@ class PrintDecisionRevalidationTest {
         val result = PrintDecisionRevalidation.compare(decision(), fresh)
         assertFalse(result.valid)
         assertTrue(result.mustReaskUser)
-        assertEquals("PRINTER_CHANGED", result.changes.first().code)
+        // The change carries the blocker's own code rather than PRINTER_CHANGED: a dialog that says
+        // "the printer changed" over a media jam is the wrong sentence. Both original assertions hold.
+        assertEquals("STATE_MEDIA-JAM", result.changes.first().code)
         assertTrue(result.changes.first().textAr.contains("media-jam"))
     }
 
@@ -112,5 +114,42 @@ class PrintDecisionRevalidationTest {
         assertFalse(result.valid)
         assertTrue(result.mustReaskUser)
         assertEquals("NO_PREVIOUS_DECISION", result.changes.single().code)
+    }
+    @Test
+    fun `a finishing the printer stopped reporting is named, not folded into a changed printer`() {
+        // 34.11 / 30.2: the fresh decision rules the printer out because it reported finishings and did
+        // not list the staple. The change has to carry the engine's own code, both of its sentences and
+        // its source, so the person is told which setting stopped the job. Before this, the blocker was
+        // pasted into a PRINTER_CHANGED sentence, which made a finishing refusal read as "the printer's
+        // state changed".
+        val blocker = Reason(
+            "FINISHING_UNSUPPORTED",
+            "التشطيب staple مطلوب والطابعة لا تعلنه.",
+            "IPP",
+            params = mapOf("finishing" to "staple"),
+            textEn = "Staple is required and the printer does not declare it."
+        )
+        val fresh = decision(
+            printerId = null,
+            rejected = listOf(PrinterEvaluation("p1", "p1", false, 0.0, listOf(blocker), emptyList()))
+        )
+        val result = PrintDecisionRevalidation.compare(decision(), fresh)
+        assertTrue(result.mustReaskUser)
+        val change = result.changes.first()
+        assertEquals("FINISHING_UNSUPPORTED", change.code)
+        assertEquals("التشطيب staple مطلوب والطابعة لا تعلنه.", change.textAr)
+        assertEquals("Staple is required and the printer does not declare it.", change.textEn)
+        assertEquals("IPP", change.source)
+        assertEquals("staple", change.params?.get("finishing"))
+    }
+
+    @Test
+    fun `a rejection with no blocker still reads as a changed printer`() {
+        // The no-blocker branch keeps the old code and the old sentence: with nothing named, "the
+        // printer changed" is the only true thing to say.
+        val result = PrintDecisionRevalidation.compare(decision(), decision(printerId = null))
+        assertTrue(result.mustReaskUser)
+        assertEquals("PRINTER_CHANGED", result.changes.single().code)
+        assertTrue(result.changes.single().textAr.contains("لم تعد مؤهلة"))
     }
 }

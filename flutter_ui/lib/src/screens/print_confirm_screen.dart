@@ -596,6 +596,9 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
       mediaSize: _payloadValue(draft, 'paperSize'),
       mediaType: _draftValue(draft, 'mediaType', 'Auto'),
       quality: _payloadValue(draft, 'quality'),
+      // 34.11: the finishing the sheet holds, through the same expression the two submit paths use,
+      // so the plan shown, the plan re-checked and the payload sent cannot disagree about it.
+      finishing: _draftValue(draft, 'finishing', ''),
     );
   }
 
@@ -639,6 +642,7 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
         mediaSize: _payloadValue(draft, 'paperSize'),
         mediaType: _draftValue(draft, 'mediaType', 'Auto'),
         quality: _payloadValue(draft, 'quality'),
+        finishing: _draftValue(draft, 'finishing', ''),
         // What this user has already been shown for this plan, so an
         // acknowledged low tray does not re-ask on every Print, and whether it
         // needed confirmation then. Both are absent when the plan was shown for a

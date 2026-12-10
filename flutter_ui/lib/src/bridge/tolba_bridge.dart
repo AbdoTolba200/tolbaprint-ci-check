@@ -3512,6 +3512,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     String? mediaSize,
     String? mediaType,
     String? quality,
+    String? finishing,
     List<String>? printerIds,
   }) async {
     if (kIsWeb) return null;
@@ -3523,6 +3524,11 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       if (mediaSize != null && mediaSize.isNotEmpty) 'mediaSize': mediaSize,
       if (mediaType != null && mediaType.isNotEmpty) 'mediaType': mediaType,
       if (quality != null && quality.isNotEmpty) 'quality': quality,
+      // 34.11: the finishing the job asks for, on the same rule submitPrintPlan uses. Absent is
+      // nobody asked; it is never "no finishing allowed". Without it the engine cannot see that the
+      // job asks for a finishing at all, so its refusal for a printer that listed other finishings
+      // can never fire on the screen that sends the job.
+      if (finishing != null && finishing.trim().isNotEmpty) 'finishing': finishing.trim(),
       if (printerIds != null && printerIds.isNotEmpty) 'printerIds': printerIds,
     });
     if (!outcome.available) return null;
@@ -3546,6 +3552,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     String? mediaSize,
     String? mediaType,
     String? quality,
+    String? finishing,
     List<Map<String, String>>? shownWarnings,
     bool? previouslyNeedsConfirmation,
   }) async {
@@ -3563,6 +3570,8 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       if (mediaSize != null && mediaSize.isNotEmpty) 'mediaSize': mediaSize,
       if (mediaType != null && mediaType.isNotEmpty) 'mediaType': mediaType,
       if (quality != null && quality.isNotEmpty) 'quality': quality,
+      // 34.11: the same finishing the plan was shown with, so the re-check judges the same job.
+      if (finishing != null && finishing.trim().isNotEmpty) 'finishing': finishing.trim(),
       // The engine's own parameter names: already-seen warnings, each carrying the
       // printer it was shown for, and whether the plan needed confirmation when
       // the user saw it.
