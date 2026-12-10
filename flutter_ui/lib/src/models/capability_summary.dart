@@ -96,6 +96,13 @@ List<String> _values(Object? v) => v
 
 final _paper = RegExp(r'\b(A[0-9]|B[0-9]|Letter|Legal|Tabloid)\b', caseSensitive: false);
 
+/// A source that names no drawer: the device's own "pick anything" entry. Counting it as a tray
+/// invents a drawer the printer never mentioned.
+bool _isAutoSource(String s) {
+  final t = s.trim().toLowerCase();
+  return t.isEmpty || t.startsWith('auto') || t == 'any' || t == 'default';
+}
+
 /// Builds the summary. [now] is injectable for the staleness check.
 CapabilitySummary buildCapabilitySummary(Map<String, dynamic>? capabilities, {DateTime? now}) {
   final raw = (capabilities?['attributes'] as List?) ?? const [];
@@ -152,9 +159,18 @@ CapabilitySummary buildCapabilitySummary(Map<String, dynamic>? capabilities, {Da
 
   final tray = byFact[CapabilityFact.tray];
   if (tray != null && _confirmedYes(_state(tray))) {
-    final n = int.tryParse(RegExp(r'\d+').firstMatch('${tray['value'] ?? ''}')?.group(0) ?? '');
-    if (n != null && n > 0) {
-      parts.add(part(CapabilityFact.tray, tray, n == 1 ? 'tray1' : 'trays', {'n': '$n'}));
+    // The host sends the sources as a list of names (AUTO,tray-1), not as a count, so the number in
+    // the string is the tray's own number, not how many there are: reading the first digit said "one
+    // tray" for a printer that listed two sources, and said it again for a printer whose only entry
+    // was the device's own "auto" - a drawer it never named. Count the named sources instead, and
+    // keep reading a bare number as a count for payloads stored by an older build.
+    final raw = '${tray['value'] ?? ''}'.trim();
+    final bare = int.tryParse(raw);
+    final int count = bare ?? _values(raw).where((s) => !_isAutoSource(s)).length;
+    if (count == 1) {
+      parts.add(part(CapabilityFact.tray, tray, 'tray1'));
+    } else if (count > 1) {
+      parts.add(part(CapabilityFact.tray, tray, 'trays', {'n': '$count'}));
     }
   }
 

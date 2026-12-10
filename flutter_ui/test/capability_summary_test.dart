@@ -421,4 +421,22 @@ void main() {
       expect(find.byKey(const Key('capsum-line')), findsNothing);
     });
   });
+
+  test('the tray count follows the sources the host sends, not the first digit', () {
+    String sentenceFor(String value) => summarySentence(
+        'ar',
+        buildCapabilitySummary({
+          'attributes': [a('supportedPaperSources', 'supported', value)]
+        }, now: now));
+
+    // The host's shape is a list of source names. AUTO is the device's own "pick anything" entry
+    // and names no drawer, so it is not one of the trays the sentence counts.
+    expect(sentenceFor('AUTO,tray-1'), 'درج واحد');
+    expect(sentenceFor('Tray 1,Tray 2,Tray 3'), '3 أدراج');
+    // Only AUTO: the printer named no drawer at all, so the sentence says nothing about trays
+    // instead of inventing the one the old first-digit read reported.
+    expect(sentenceFor('AUTO'), '');
+    // A payload stored by an older build that sent the number itself still reads as a count.
+    expect(sentenceFor('2'), '2 أدراج');
+  });
 }
