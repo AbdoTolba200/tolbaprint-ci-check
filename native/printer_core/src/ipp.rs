@@ -4637,6 +4637,23 @@ fn ipp_status_text(status: u16) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    /// 34.26, restated: the quality a person picks reaches the printer as the IPP print-quality enum, and
+    /// nothing in this encoder sends a resolution.
+    ///
+    /// RFC 8011 5.2.7: 3 = draft, 4 = normal, 5 = high. Zero is outside the registry range on purpose: the
+    /// encoder writes print-quality only inside 3..=5, so an unmapped quality sends no attribute at all rather
+    /// than inventing a resolution or a default. The dpi table that used to sit on the deleted framework path
+    /// had no counterpart here, and this is the test that says so.
+    #[test]
+    fn plan_quality_number_is_the_rfc_enum_and_zero_outside_it() {
+        assert_eq!(super::plan_quality_number("DRAFT"), 3);
+        assert_eq!(super::plan_quality_number("NORMAL"), 4);
+        assert_eq!(super::plan_quality_number("HIGH"), 5);
+        assert_eq!(super::plan_quality_number(""), 0);
+        assert_eq!(super::plan_quality_number("UNKNOWN"), 0);
+        assert_eq!(super::plan_quality_number("600"), 0);
+    }
+
     /// A Print-Job with no document is refused before anything is built or sent, and the refusal is
     /// typed: its own reason, outcome failed, no request id, no POST.
     #[test]
