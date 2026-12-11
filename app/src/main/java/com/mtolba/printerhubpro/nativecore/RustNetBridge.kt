@@ -2512,6 +2512,14 @@ object RustNetBridge {
         val refusalCode: String = "",
         /** The notice the user must have seen before a sweep (Arabic text from the engine). */
         val notice: String = "",
+        /**
+         * 51.57: the same notice named by a key, so the app can word it in the phone's language
+         * instead of printing the engine's Arabic. Empty when the engine did not send one (an
+         * engine older than the key), which reads as "word the text you were given" and never as a
+         * notice the user did not see. Nothing on the screen changes yet: the Arabic sentence stays
+         * until the Dart side translates the key.
+         */
+        val noticeKey: String = "",
         /** Spec 42.4/H9: true when the sweep's deadline stopped it before every host in range was
          *  checked. "Nothing is there" and "we stopped looking" must never read the same. */
         val truncated: Boolean = false,
@@ -2951,6 +2959,7 @@ object RustNetBridge {
                 hosts = hosts,
                 refusalCode = if (json.optBoolean("refused", false)) json.optString("code", "") else "",
                 notice = json.optString("notice", ""),
+                noticeKey = json.optString("noticeKey", ""),
                 truncated = json.optBoolean("truncated", false),
                 hostsInRange = json.optInt("hostsInRange", 0),
                 hostsNotReached = json.optInt("hostsNotReached", 0),
