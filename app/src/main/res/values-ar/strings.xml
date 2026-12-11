@@ -833,4 +833,14 @@
     <string name="a60_ps_send_failed">فشل إرسال المهمة إلى الطابعة: %1$s</string>
     <string name="a60_ps_job_failed">فشلت المهمة</string>
 
+    <!-- 50.53: the home-screen widget's job line. Four states had no word anywhere before this. -->
+    <string name="job_status_submitted">تم الإرسال</string>
+    <string name="job_status_spooling">جارٍ التجهيز</string>
+    <string name="job_status_printing">جارٍ الطباعة</string>
+    <string name="job_status_completed">اكتملت</string>
+    <!-- UNKNOWN is not a result: the app does not know whether the job printed, and says so. -->
+    <string name="job_status_unknown">لا نعرف هل طُبعت أم لا</string>
+    <string name="widget_no_recent_jobs">لا توجد مهام بعد</string>
+    <string name="widget_jobs_unreadable">تعذّرت قراءة سجل المهام</string>
+    <string name="widget_job_line">%1$s: %2$s</string>
 </resources>
