@@ -1150,6 +1150,24 @@ fn ipps_probe_then_pin_then_print_puts_the_document_on_the_wire() {
         wire.contains("Print-Job request-id="),
         "the device never saw the Print-Job. Its log:\n{wire}"
     );
+    // The order, on the device's own record, not just the outcome. Both requests arriving is a
+    // weaker claim than this: a probe that ran after the document would still leave the two
+    // assertions above green, because the print's own handshake records the fingerprint and the
+    // pin was computed from the PEM rather than read back from the probe. What this case is named
+    // for - probe, then pin, then print - is the position of the two lines in the device's log.
+    let probe_at = wire.find("Get-Printer-Attributes request-id=").unwrap_or_else(|| {
+        panic!("the device never logged the probe, so nothing establishes it ran first. Its log:\n{wire}")
+    });
+    let print_at = wire.find("Print-Job request-id=").expect("checked above");
+    assert!(
+        probe_at < print_at,
+        "the device logged the document before the probe, so the probe did not run first. Its log:\n{wire}"
+    );
+    assert_eq!(
+        1,
+        wire.matches("Get-Printer-Attributes request-id=").count(),
+        "the probe must reach the device once, not once per attempt. Its log:\n{wire}"
+    );
     ipp::set_tls_pin("127.0.0.1", sim.ipps_port as i32, "");
 }
 
