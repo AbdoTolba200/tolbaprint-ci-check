@@ -1,5 +1,6 @@
 package com.mtolba.printerhubpro
 
+import com.mtolba.printerhubpro.brain.cloud.AiKeyRefusal
 import com.mtolba.printerhubpro.printing.isAppRefusal
 import android.app.PendingIntent
 import android.content.ClipData
@@ -1154,7 +1155,11 @@ class MainActivity : ComponentActivity() {
                                         aiKeyPreview = repo.aiMaskedKeyPreview(providerId.ifBlank { "deepseek" })
                                         toast("تم حفظ مفتاح الذكاء الاصطناعي بأمان")
                                     } else {
-                                        toast("فشل حفظ مفتاح الذكاء الاصطناعي: ${result.exceptionOrNull()?.message}")
+                                        // The sentence comes from the refusal's own code, so the person reads
+                                        // Arabic and reads what to do. Joining the exception's message here is
+                                        // what put an English reason inside an Arabic frame before.
+                                        val refusal = result.exceptionOrNull() as? AiKeyRefusal
+                                        toast(AiKeyRefusal.sentence(refusal?.code))
                                     }
                                 },
                                 onClearAiApiKey = { providerId ->
@@ -1164,7 +1169,8 @@ class MainActivity : ComponentActivity() {
                                         aiAvailabilityState = null
                                         toast("تم مسح مفتاح الذكاء الاصطناعي")
                                     } else {
-                                        toast("فشل مسح مفتاح الذكاء الاصطناعي: ${result.exceptionOrNull()?.message}")
+                                        val refusal = result.exceptionOrNull() as? AiKeyRefusal
+                                        toast(AiKeyRefusal.sentence(refusal?.code))
                                     }
                                 },
                                 onRunAiHealthCheck = { settingsCandidate ->

@@ -61,8 +61,27 @@ class DocumentUnreadable : IllegalStateException(KEY) {
 }
 
 /**
+ * The submit door was handed a plan with no prepared document, so there was nothing to send.
+ *
+ * It was an IllegalStateException with an English sentence, and the sentence reached the confirm screen under
+ * the bridge's GENERIC code - which is the code that screen words as "the job may have printed". So a job that
+ * never existed was described to the person as one that might have printed. A refusal has to arrive as a code
+ * the screen knows, which is why this is a type and why BridgeErrors maps it.
+ *
+ * [KEY] is the stable name the log line and the bridge use; the sentence a person reads is worded by the
+ * screen from that key, as with every refusal on this road.
+ */
+class NoDocumentToSendRefused : IllegalStateException(KEY) {
+    companion object {
+        /** Nothing was prepared, so nothing was sent: the code the confirm screen words as nothing-sent. */
+        const val KEY = "NO_DOCUMENT_TO_SEND"
+    }
+}
+
+/**
  * 11.8: true when the app itself stopped this job and no printer was asked anything - a refusal, or a
  * document it could not read. Callers use it to choose the sentence the person reads, never to decide
  * whether a FAILED row is written: that is decided by type at the submit path's catches, at the site.
  */
-fun Throwable?.isAppRefusal(): Boolean = this is PrintRefused || this is DocumentUnreadable
+fun Throwable?.isAppRefusal(): Boolean =
+    this is PrintRefused || this is DocumentUnreadable || this is NoDocumentToSendRefused
