@@ -513,7 +513,8 @@ object RustNetBridge {
         val traceRequestId: String,
         val host: String,
         val community: String,
-        val reachable: Boolean,
+        /** 51.78: true the endpoint answered, null nothing answered or the request never left. */
+        val reachable: Boolean? = null,
         val requestCount: Int,
         val sysDescr: String,
         val sysName: String,
@@ -2305,7 +2306,13 @@ object RustNetBridge {
             traceRequestId = obj.optString("traceRequestId", traceId),
             host = obj.optString("host", fallbackHost),
             community = obj.optString("community", fallbackCommunity),
-            reachable = obj.optBoolean("reachable", false),
+            // 51.78: null is the engine saying it never got an answer, and it must not be read as
+            // a device that is not there.
+            reachable = if (obj.has("reachable") && !obj.isNull("reachable")) {
+                obj.optBoolean("reachable")
+            } else {
+                null
+            },
             requestCount = obj.optInt("requestCount", 0),
             sysDescr = obj.optString("sysDescr"),
             sysName = obj.optString("sysName"),
@@ -2491,8 +2498,15 @@ object RustNetBridge {
     data class NetworkHost(
         val ip: String,
         val hostname: String?,
-        val reachable: Boolean,
-        val responseTimeMs: Long
+        /**
+         * 51.78: three answers. True a print port answered, false the host answered and no print
+         * port is open, null nothing answered or the phone could not send - [reason] says which.
+         * A Boolean here drew a host the phone never reached exactly like a host that said no.
+         */
+        val reachable: Boolean? = null,
+        val responseTimeMs: Long = 0,
+        /** Why [reachable] is null, or why it is false. Empty when a port answered. */
+        val reason: String = ""
     )
 
     data class PortProbeResult(
@@ -2968,7 +2982,12 @@ object RustNetBridge {
                             NetworkHost(
                                 ip = h.optString("ip", ""),
                                 hostname = h.optString("hostname", "").ifBlank { null },
-                                reachable = h.optBoolean("reachable", false),
+                                reachable = if (h.has("reachable") && !h.isNull("reachable")) {
+                                    h.optBoolean("reachable")
+                                } else {
+                                    null
+                                },
+                                reason = h.optString("reason", ""),
                                 responseTimeMs = h.optLong("responseTimeMs", 0)
                             )
                         )
