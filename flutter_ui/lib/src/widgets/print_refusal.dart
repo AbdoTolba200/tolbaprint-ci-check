@@ -296,9 +296,17 @@ String notSentText(
   final base = _notSent[code]?[l] ?? '';
   final msg = hostMessage.trim();
   final key = code == 'JOB_SETTINGS_REFUSED' ? vocab.refusalKeyIn(msg) : null;
-  final detail = key != null
-      ? vocab.refusalText(l, key, params: params)
-      : (msg.isNotEmpty && !msg.startsWith(code) ? msg : base);
+  final String detail;
+  if (key != null) {
+    detail = vocab.refusalText(l, key, params: params);
+  } else if (code == 'DOCUMENT_PAGES_MISSING') {
+    // The one not-sent code whose sentence is not in this file's own table: it belongs to the
+    // document-identity family, and printFailureWords words it from that table too. Without this branch the
+    // line was the prefix and nothing else, which is a person told that nothing was sent and not why.
+    detail = documentIdentityWarning(l, code, params: params) ?? base;
+  } else {
+    detail = (msg.isNotEmpty && !msg.startsWith(code)) ? msg : base;
+  }
   return '${_notSent['prefix']![l]}${detail.isEmpty ? base : detail}'.trim();
 }
 
@@ -442,7 +450,7 @@ String _failureCode(Object? errorOrResult) {
   if (errorOrResult is PlatformException) {
     raw = errorOrResult.code;
     final message = errorOrResult.message ?? '';
-    if (message.isNotEmpty) raw = '$raw ${message}';
+    if (message.isNotEmpty) raw = '$raw $message';
   } else if (errorOrResult is Map) {
     raw = '${errorOrResult['errorCode'] ?? errorOrResult['code'] ?? errorOrResult['error'] ?? ''} '
         '${errorOrResult['message'] ?? ''}';

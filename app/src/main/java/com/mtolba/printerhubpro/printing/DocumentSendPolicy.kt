@@ -32,6 +32,15 @@ object DocumentSendPolicy {
     const val CODE_BYTES_CHANGED = "DOCUMENT_BYTES_CHANGED"
     const val CODE_UNREADABLE = "DOCUMENT_UNREADABLE"
 
+    /**
+     * Recorded, never refused: this road had no page claim to compare against, so nothing was checked. It is
+     * published here, beside the four codes a check can produce, because the app's own wording table carries a
+     * sentence for it and a test reads this file for the codes the host can send. A code the table words and
+     * this list omits is a sentence that can never be reached, and a code this list publishes and the table
+     * omits is a token on a row.
+     */
+    const val CODE_NOT_CHECKED = "DOCUMENT_NOT_CHECKED"
+
     fun decide(check: DocumentIdentity.Check): Decision = when (check) {
         is DocumentIdentity.Check.Match -> Decision.Proceed
         is DocumentIdentity.Check.PagesMissing -> Decision.Refuse(CODE_PAGES_MISSING)

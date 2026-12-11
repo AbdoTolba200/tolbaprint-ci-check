@@ -7,8 +7,8 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../lib/src/widgets/print_refusal.dart';
-import '../lib/src/widgets/undo_hold_strings.dart';
+import 'package:tolbaprint_flutter_ui/src/widgets/print_refusal.dart';
+import 'package:tolbaprint_flutter_ui/src/widgets/undo_hold_strings.dart';
 
 void main() {
   test('an app refusal reaches the screen with its own sentence, not a print claim', () {
@@ -37,8 +37,17 @@ void main() {
       'error': 'DOCUMENT_PAGES_MISSING',
       'params': <String, String>{'found': '3', 'expected': '5'},
     });
-    expect(words.text, contains('3 of 5 pages'));
+    // The numbers go in as isolated runs (U+2068 ... U+2069) so an Arabic line keeps them on the right side,
+    // which is why the plain literal "3 of 5 pages" never appears in this sentence. Assert the structure
+    // instead, and assert the two numbers are separate runs, so this cannot pass by accident in either
+    // direction: not with the numbers fused into the surrounding text, and not with the sentence reworded.
+    expect(words.text, contains('\u20683\u2069 of \u20685\u2069 pages were rendered.'));
+    expect(
+      RegExp(r'\u2068\d+\u2069').allMatches(words.text).map((m) => m.group(0)).toList(),
+      <String>['\u20683\u2069', '\u20685\u2069'],
+    );
     expect(words.text, contains('did not print'));
+    expect(words.text, isNot(contains('3 of 5 pages')));
     expect(words.mayHavePrinted, isFalse);
   });
 

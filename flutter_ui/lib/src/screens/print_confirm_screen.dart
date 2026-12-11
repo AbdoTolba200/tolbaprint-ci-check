@@ -3,7 +3,6 @@ import 'dart:async';
 import 'seed_draft.dart';
 import '../widgets/printer_location_widgets.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../widgets/waste_check_section.dart';
