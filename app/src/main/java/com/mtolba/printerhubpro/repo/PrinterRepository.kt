@@ -9,6 +9,7 @@ import com.mtolba.printerhubpro.printing.DocumentSendPolicy
 import com.mtolba.printerhubpro.printing.isAppRefusal
 import com.mtolba.printerhubpro.printing.OfficeRefused
 import com.mtolba.printerhubpro.printing.PrintRefused
+import com.mtolba.printerhubpro.printing.NoDocumentToSendRefused
 import com.mtolba.printerhubpro.printing.IppLayoutCapabilities
 import com.mtolba.printerhubpro.printing.HeldJobsView
 import com.mtolba.printerhubpro.printing.JobSettingsRequest
@@ -213,6 +214,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
+import com.mtolba.printerhubpro.brain.cloud.AiKeyRefusal
 
 internal const val CONFIRMED_RESEND_TTL_MS = 60_000L
 
@@ -4356,14 +4358,14 @@ class PrinterRepository(
 
     fun saveAiApiKey(providerId: String, apiKey: String): Result<Unit> {
         val id = providerId.trim()
-        if (id.isEmpty()) return Result.failure(IllegalStateException("Choose a provider first."))
+        if (id.isEmpty()) return Result.failure(AiKeyRefusal(AiKeyRefusal.NO_PROVIDER))
         // A key is stored only after the user has agreed for this provider (consent first, key second).
         // The key is for the assistant as well as the brain path, so the full set is required.
         val consented = cloudConsentStore.isCloudAllowedFor(
             id,
             com.mtolba.printerhubpro.brain.cloud.CloudSchemas.assistantClasses
         )
-        if (!consented) return Result.failure(IllegalStateException("Consent is required before a key is saved."))
+        if (!consented) return Result.failure(AiKeyRefusal(AiKeyRefusal.CONSENT_REQUIRED))
         return aiSettingsRepository.saveApiKey(id, apiKey)
     }
 
@@ -4373,14 +4375,14 @@ class PrinterRepository(
         // back to a state where the user can type a key again. Nothing in it can be decrypted.
         val cleared = if (aiSettingsRepository.keyState(providerId) is AiKeyState.Unreadable) {
             if (aiSettingsRepository.resetUnreadable()) Result.success(Unit)
-            else Result.failure(IllegalStateException("Secure storage could not be reset."))
+            else Result.failure(AiKeyRefusal(AiKeyRefusal.STORE_RESET_FAILED))
         } else {
             aiSettingsRepository.clearApiKey(providerId)
         }
         val revoked = cloudConsentStore.revoke()
         return when {
             cleared.isFailure -> cleared
-            !revoked -> Result.failure(IllegalStateException("Consent could not be withdrawn."))
+            !revoked -> Result.failure(AiKeyRefusal(AiKeyRefusal.CONSENT_WITHDRAW_FAILED))
             else -> cleared
         }
     }
@@ -4618,7 +4620,12 @@ class PrinterRepository(
                         if (!willFallback) break
                     }
                 }
-                val finalProtocol = used ?: throw (lastError ?: IllegalStateException("No protocol succeeded"))
+                // Unreachable as written - an empty sequence throws NO_PROTOCOL_KNOWN above, and a sequence
+                // that ran leaves either `used` or `lastError`. The fallback says a refusal rather than a
+                // sentence all the same, so if it ever becomes reachable the person reads a code the screens
+                // know. The same line in printPreparedFiles is left alone: that function is not this patch's.
+                val finalProtocol = used
+                    ?: throw (lastError ?: PrintRefused(PrintRefused.NO_PROTOCOL_KNOWN, NO_PROTOCOL_KNOWN_MESSAGE))
                 registerSuccess(
                     printer,
                     "Text",
@@ -4755,7 +4762,10 @@ class PrinterRepository(
         }
         val preparedFiles = plan.preparedFilesForSubmit()
         if (preparedFiles.isEmpty()) {
-            return Result.failure(IllegalStateException("Canonical plan has no prepared files to submit."))
+            // Nothing left the app, so the screen must say nothing was sent rather than "may have printed".
+            // The sentence is gone on purpose: it reached the confirm screen as GENERIC, and a code the screen
+            // has never seen is worded by its default branch - the one that says the job may have printed.
+            return Result.failure(NoDocumentToSendRefused())
         }
         val resolvedProtocol = printer.resolveRequestedProtocol(plan.selectedProtocol)
         // Page-range dedup (single-owner rule): when the prepared documents were

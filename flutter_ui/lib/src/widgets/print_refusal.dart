@@ -238,6 +238,9 @@ const Set<String> notSentCodes = {
   // to count its pages, and the job printed anyway. One string for both would let the screen say a job
   // printed when nothing had left the app.
   'DOCUMENT_UNREADABLE_BEFORE_SEND',
+  // C4: the submit door was handed a plan with no prepared document. Nothing was sent, so this is the other
+  // code that must never fall through to the "may have printed" line.
+  'NO_DOCUMENT_TO_SEND',
 };
 
 const Map<String, Map<String, String>> _notSent = {
@@ -277,6 +280,10 @@ const Map<String, Map<String, String>> _notSent = {
   'DOCUMENT_UNREADABLE_BEFORE_SEND': {
     'ar': 'لم يستطع التطبيق قراءة الملف، فلم تُرسل المهمة.',
     'en': 'The app could not read the document, so the job was not sent.',
+  },
+  'NO_DOCUMENT_TO_SEND': {
+    'ar': 'لم يكن هناك مستند جاهز للإرسال، فلم تُرسل المهمة.',
+    'en': 'No document was ready to send, so the job was not sent.',
   },
 };
 
@@ -528,6 +535,7 @@ const List<String> _knownCodes = [
   'PRINT_SETTINGS_INCOMPATIBLE',
   'DOCUMENT_UNREADABLE_BEFORE_SEND',
   'DOCUMENT_PAGES_MISSING',
+  'NO_DOCUMENT_TO_SEND',
   'DOCUMENT_NOT_CHECKED',
   'INVALID_REQUEST_TRACE_ID',
   'PRINT_DECISION_CHANGED',
