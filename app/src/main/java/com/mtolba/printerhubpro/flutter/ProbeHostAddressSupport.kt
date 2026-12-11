@@ -64,7 +64,8 @@ object ProbeHostAddressSupport {
      *
      * Response keys: ok, host, requestedPort, probedPorts, reachable,
      * isPrinterRelated, confidence, protocols, classification, evidence,
-     * openPorts, probeErrors. Probe infrastructure failures (e.g. missing Rust
+     * openPorts, probeErrors, interfaceOutcome, interfaceName, localAddress.
+     * Probe infrastructure failures (e.g. missing Rust
      * runtime) are reported in `probeErrors` and never silently swallowed;
      * evidence strings are passed through from Rust verbatim.
      *
@@ -134,7 +135,14 @@ object ProbeHostAddressSupport {
                     "serviceHint" to (port.serviceHint ?: "")
                 )
             } ?: emptyList<Map<String, Any?>>()),
-            "probeErrors" to probeErrors.toList()
+            "probeErrors" to probeErrors.toList(),
+            // 51.49: how the probe was routed, in the engine's own words. Without this a person
+            // who gets "nothing answered" cannot tell a subnet no interface sits on from a port
+            // that is simply closed, and the only difference left is the wording of an error.
+            // A reply without the block carries an empty outcome and a null address, never a claim.
+            "interfaceOutcome" to (hostResult?.interfaceOutcome ?: ""),
+            "interfaceName" to (hostResult?.interfaceName ?: ""),
+            "localAddress" to hostResult?.localAddress
         )
     }
 }

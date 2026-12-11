@@ -278,6 +278,65 @@ class ProbeHostAddressSupportTest {
         )
     }
 
+    // ---- 51.49: the routing fact reaches the response ----
+
+    @Test
+    fun theInterfaceTheProbeLeftByIsCarriedIntoTheResponse() {
+        val hostResult = hostProbeResult(
+            ok = true,
+            openPorts = listOf(portResult(631, open = true)),
+            interfaceOutcome = "bound",
+            interfaceName = "wlan0",
+            localAddress = "192.168.1.24"
+        )
+        val response = ProbeHostAddressSupport.buildResponse(
+            host = "192.168.1.42",
+            requestedPort = 0,
+            probeHost = { hostResult },
+            probePorts = { emptyList() }
+        )
+
+        assertEquals("bound", response["interfaceOutcome"])
+        assertEquals("wlan0", response["interfaceName"])
+        assertEquals("192.168.1.24", response["localAddress"])
+        // Carrying the routing fact does not touch the verdict it explains.
+        assertEquals(true, response["reachable"])
+    }
+
+    @Test
+    fun aProbeThatCouldNotNameAnInterfaceSaysWhyRatherThanReadingAsBound() {
+        val hostResult = hostProbeResult(
+            ok = true,
+            openPorts = emptyList(),
+            interfaceOutcome = "unboundNoInterfaces"
+        )
+        val response = ProbeHostAddressSupport.buildResponse(
+            host = "10.1.2.3",
+            requestedPort = 0,
+            probeHost = { hostResult },
+            probePorts = { listOf(adaptiveReport(port = 631, protocol = "closed")) }
+        )
+
+        assertEquals("unboundNoInterfaces", response["interfaceOutcome"])
+        assertEquals("", response["interfaceName"])
+        assertNull(response["localAddress"])
+        assertEquals(false, response["reachable"])
+    }
+
+    @Test
+    fun aReplyWithNoInterfaceBlockCarriesEmptyFieldsRatherThanAClaim() {
+        val response = ProbeHostAddressSupport.buildResponse(
+            host = "10.1.2.3",
+            requestedPort = 0,
+            probeHost = { hostProbeResult(ok = true, openPorts = emptyList()) },
+            probePorts = { emptyList() }
+        )
+
+        assertEquals("", response["interfaceOutcome"])
+        assertEquals("", response["interfaceName"])
+        assertNull(response["localAddress"])
+    }
+
     // ---- helpers: fake Rust results (plain data classes, no native calls) ----
 
     private fun adaptiveReport(
@@ -309,7 +368,10 @@ class ProbeHostAddressSupportTest {
         classification: String = "Unknown",
         confidenceScore: Int = 0,
         isLikelyPrinter: Boolean = false,
-        whyClassified: List<String> = emptyList()
+        whyClassified: List<String> = emptyList(),
+        interfaceOutcome: String = "",
+        interfaceName: String = "",
+        localAddress: String? = null
     ): RustNetBridge.HostProbeResult = RustNetBridge.HostProbeResult(
         ok = ok,
         host = "fake-host",
@@ -318,7 +380,10 @@ class ProbeHostAddressSupportTest {
         classification = classification,
         confidenceScore = confidenceScore,
         isLikelyPrinter = isLikelyPrinter,
-        whyClassified = whyClassified
+        whyClassified = whyClassified,
+        interfaceOutcome = interfaceOutcome,
+        interfaceName = interfaceName,
+        localAddress = localAddress
     )
 
     private fun portResult(

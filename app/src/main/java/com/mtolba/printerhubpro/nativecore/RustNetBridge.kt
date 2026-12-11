@@ -2532,7 +2532,20 @@ object RustNetBridge {
         val isLikelyPrinter: Boolean = false,
         val whyClassified: List<String> = emptyList(),
         val rejectedReasons: List<String> = emptyList(),
-        val detectedEndpoints: List<DetectedEndpoint> = emptyList()
+        val detectedEndpoints: List<DetectedEndpoint> = emptyList(),
+        /**
+         * 51.49: how the probe was routed, in the engine's own vocabulary, decided once per
+         * request: "bound", "unboundNoInterfaceOnSubnet" or "unboundNoInterfaces". Empty when the
+         * reply carried no interface block, which reads as unknown and never as "bound".
+         */
+        val interfaceOutcome: String = "",
+        val interfaceName: String = "",
+        /**
+         * The local address the probe's connections were bound to, or null when the route table
+         * chose. A bound address is what makes "this probe left by that interface" a fact rather
+         * than an inference from the port result.
+         */
+        val localAddress: String? = null
     )
 
     /**
@@ -3024,6 +3037,10 @@ object RustNetBridge {
                 }
             }
 
+            // 51.49: the engine names the interface this probe left by and says which of the two
+            // reasons it did not. Read here, because a field the bridge drops is a field nobody
+            // can act on; the three empty defaults keep a reply without the block honest.
+            val interfaceJson = json.optJSONObject("interface")
             HostProbeResult(
                 ok = json.optBoolean("ok", false),
                 host = host,
@@ -3034,7 +3051,10 @@ object RustNetBridge {
                 isLikelyPrinter = json.optBoolean("isLikelyPrinter", false),
                 whyClassified = json.optJSONArray("whyClassified").jsonStringList(),
                 rejectedReasons = json.optJSONArray("rejectedReasons").jsonStringList(),
-                detectedEndpoints = endpoints
+                detectedEndpoints = endpoints,
+                interfaceOutcome = interfaceJson?.optString("outcome").orEmpty(),
+                interfaceName = interfaceJson?.optString("name").orEmpty(),
+                localAddress = interfaceJson?.optString("localAddress").orEmpty().ifBlank { null }
             )
         }.getOrElse {
             HostProbeResult(
