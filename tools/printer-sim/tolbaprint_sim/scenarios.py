@@ -1234,6 +1234,50 @@ scenario(
 )
 
 
+# ---------------------------------------------------------------------------
+# 28. A printer that advertises itself over SSDP/UPnP (row 51.56)
+# ---------------------------------------------------------------------------
+scenario(
+    "ssdp-advertised-device",
+    title="A printer that announces itself over SSDP/UPnP as well as mDNS",
+    intent="UPnP discovery: the device answers an M-SEARCH on 1900 for its own device "
+           "type and for ssdp:all, and serves the description document the answer's "
+           "LOCATION names, so a control point can read deviceType, manufacturer and "
+           "modelName without opening a print protocol. Until this scenario existed the "
+           "simulator had no SSDP listener at all, so nothing could witness the app's "
+           "SSDP path.",
+    device=_base_device(),
+    policy={"complete_after": 1.5, "complete_jobs": True, "impressions": 1, "sheets": 1},
+    ipp={"mode": "answer"},
+    snmp={"mode": "answer", "communities": (DEFAULT_COMMUNITY,), "users": ()},
+    lpd={"mode": "answer"},
+    raw={"mode": "answer", "pjl": "answer"},
+    mdns={"hostname": "tolbaprint-lab"},
+    ssdp={"device_type": "urn:schemas-upnp-org:device:Printer:1",
+          "manufacturer": "HP",
+          "model_name": "LaserJet M404dn",
+          "model_number": "M404dn",
+          "friendly_name": "HP LaserJet M404dn"},
+    credentials={"ipp": None, "snmp_community": DEFAULT_COMMUNITY, "snmp_v3": None,
+                 "lpd_queue": "lp"},
+    expected=[
+        "An M-SEARCH for the printer device type gets a 200 OK carrying ST, USN and a "
+        "LOCATION, and the LOCATION resolves to a description document.",
+        "The description names the device type, the manufacturer and the model, which is "
+        "what the SSDP evidence line is built from.",
+        "ssdp:all is answered once per target, not once per search.",
+        "A search target this device is not gets no answer at all.",
+    ],
+    must_not=[
+        "must not answer a target the device is not",
+        "must not answer an M-SEARCH that carries no MAN: \"ssdp:discover\"",
+        "must not advertise a LOCATION that does not resolve",
+    ],
+    proves=["SSDP search and response", "the UPnP description document",
+            "row 51.56's missing listener"],
+)
+
+
 def get(key):
     if key not in SCENARIOS:
         raise KeyError("unknown scenario %r (known: %s)"
