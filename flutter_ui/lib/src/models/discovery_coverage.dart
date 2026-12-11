@@ -184,6 +184,15 @@ class DiscoveryCoverageText {
     // Mobile data is not a refused range and not a device fault: there is no local network to
     // search. It gets its own sentence rather than the "range was refused" one, which would tell
     // the person to correct a range they never typed.
+    // A network that hands out no IPv4 address at all is a network the phone is on, and the sweep
+    // cannot use it. Its own sentence: the "no attempt was made" one tells the person to check that
+    // they are on a network they are already on.
+    if (c.kind == 'none' && c.reason == 'activeInterfaceIsIpv6Only') {
+      return DiscoveryCoverageText(
+        title: l.discoveryCovIpv6OnlyTitle,
+        message: l.discoveryCovIpv6OnlyBody,
+      );
+    }
     if (c.kind == 'none' && c.reason == 'mobileData') {
       return DiscoveryCoverageText(
         title: l.discoveryCovMobileDataTitle,

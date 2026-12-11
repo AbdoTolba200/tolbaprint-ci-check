@@ -4348,26 +4348,38 @@ abstract class AppLocalizations {
 
   /// No description provided for @discoveryCovMobileDataTitle.
   ///
-  /// In en, this message translates to:
-  /// **"No local network to search"**
+  /// In ar, this message translates to:
+  /// **'لا توجد شبكة محلية للبحث فيها'**
   String get discoveryCovMobileDataTitle;
 
   /// No description provided for @discoveryCovMobileDataBody.
   ///
-  /// In en, this message translates to:
-  /// **"The phone is on mobile data, so there is no local network to search. Connect to Wi-Fi, then try again."**
+  /// In ar, this message translates to:
+  /// **'الهاتف على بيانات الجوال، فلا توجد شبكة محلية تُفحص. اتصل بشبكة واي فاي ثم أعد المحاولة.'**
   String get discoveryCovMobileDataBody;
+
+  /// No description provided for @discoveryCovIpv6OnlyTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'هذه الشبكة لا تعطي عنوان IPv4 للبحث فيه'**
+  String get discoveryCovIpv6OnlyTitle;
+
+  /// No description provided for @discoveryCovIpv6OnlyBody.
+  ///
+  /// In ar, this message translates to:
+  /// **'هذه الشبكة تعطي الهاتف عنوان IPv6 فقط، والبحث يعمل بعنوان IPv4. اتصل بشبكة تمنح عنوان IPv4 ثم أعد المحاولة.'**
+  String get discoveryCovIpv6OnlyBody;
 
   /// No description provided for @discoveryCovVpnOnlySuffix.
   ///
-  /// In en, this message translates to:
-  /// **"This is the VPN's network, not the local one."**
+  /// In ar, this message translates to:
+  /// **'هذه شبكة الـ VPN، وليست الشبكة المحلية.'**
   String get discoveryCovVpnOnlySuffix;
 
   /// No description provided for @discoveryCovHotspotSuffix.
   ///
-  /// In en, this message translates to:
-  /// **"This network is the hotspot this phone is providing."**
+  /// In ar, this message translates to:
+  /// **'هذه الشبكة هي نقطة الاتصال التي يوفّرها هذا الهاتف.'**
   String get discoveryCovHotspotSuffix;
 
   /// No description provided for @discoveryCovSrcOverride.

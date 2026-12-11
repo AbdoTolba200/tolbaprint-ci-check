@@ -1,4 +1,6 @@
+import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tolbaprint_flutter_ui/l10n/app_localizations.dart';
 import 'package:tolbaprint_flutter_ui/l10n/app_localizations_en.dart';
 import 'package:tolbaprint_flutter_ui/src/models/discovery_coverage.dart';
 
@@ -36,6 +38,22 @@ void main() {
         ],
     })!;
   }
+
+  test('an IPv6-only network is not told to check that it is on a network', () {
+    // The engine sends this reason when no interface has an IPv4 address at all. The old wording
+    // told the person to check that the device is on a network, which they are.
+    final text = DiscoveryCoverageText.of(
+      lookupAppLocalizations(const Locale('en')),
+      DiscoveryCoverageVm.fromMap(const {
+        'kind': 'none',
+        'reason': 'activeInterfaceIsIpv6Only',
+        'reasonFamily': 'unavailable',
+      })!,
+    );
+    expect(text.title, contains('IPv4'));
+    expect(text.message, contains('IPv4'));
+    expect(text.message, isNot(contains('Check that the device is on a network')));
+  });
 
   test('mobile data says there is no local network, not that a range was refused', () {
     final text = DiscoveryCoverageText.of(
