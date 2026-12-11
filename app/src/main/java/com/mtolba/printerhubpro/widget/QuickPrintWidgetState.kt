@@ -1,5 +1,7 @@
 package com.mtolba.printerhubpro.widget
 
+import com.mtolba.printerhubpro.model.JobStatus
+import com.mtolba.printerhubpro.model.PrintJob
 import com.mtolba.printerhubpro.model.PrinterDevice
 import com.mtolba.printerhubpro.tile.QuickPrintTile
 import com.mtolba.printerhubpro.tile.QuickPrintTileReason
@@ -51,4 +53,28 @@ object QuickPrintWidget {
         printerName = snapshot.printerName,
         condition = snapshot.condition,
     )
+}
+
+/**
+ * Row 50.53: the last jobs, as the widget shows them - the printer each went to, and what happened.
+ *
+ * One line per job, newest first, at most [WidgetRefresh.RECENT_JOB_COUNT] of them. The status is the
+ * app's own [JobStatus], never the raw stored string: a row whose status this build cannot name reads
+ * [JobStatus.UNKNOWN], which says the result is not known rather than borrowing a word that sounds
+ * like one. The words themselves are resources, so the line is in the language on the device.
+ */
+data class QuickPrintWidgetJob(val printerName: String, val status: JobStatus)
+
+object QuickPrintWidgetJobs {
+
+    /** The newest [limit] jobs from the app's own rows, in the order the history screen shows them. */
+    fun recent(jobs: List<PrintJob>, limit: Int = WidgetRefresh.RECENT_JOB_COUNT): List<QuickPrintWidgetJob> =
+        jobs.take(limit).map { job ->
+            QuickPrintWidgetJob(
+                // A row with no name still has to say which printer it was, so the address stands in.
+                printerName = job.printerName.ifBlank { job.printerIp },
+                status = JobStatus.entries.firstOrNull { it.name.equals(job.status.trim(), ignoreCase = true) }
+                    ?: JobStatus.UNKNOWN
+            )
+        }
 }

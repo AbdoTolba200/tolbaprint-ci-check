@@ -53,4 +53,21 @@
     <string name="a60_ps_sent">Job sent to the printer</string>
     <string name="a60_ps_send_failed">Sending the job to the printer failed: %1$s</string>
     <string name="a60_ps_job_failed">Job failed</string>
+    <!-- 50.53: the widget's job line. These are the ten words for the ten JobStatus members - the five
+         that had no English at all and the five new ones. Other job_status_* keys exist in values/ for
+         the Compose screens and are not read by the widget; they are left as they were. -->
+    <string name="job_status_queued">Queued</string>
+    <string name="job_status_failed">Failed</string>
+    <string name="job_status_canceled">Canceled</string>
+    <string name="job_status_pending">Pending</string>
+    <string name="job_status_success">Succeeded</string>
+    <string name="job_status_submitted">Sent</string>
+    <string name="job_status_spooling">Preparing</string>
+    <string name="job_status_printing">Printing</string>
+    <string name="job_status_completed">Completed</string>
+    <!-- UNKNOWN is not a result: the app does not know whether the job printed, and says so. -->
+    <string name="job_status_unknown">We do not know whether it printed</string>
+    <string name="widget_no_recent_jobs">No jobs yet</string>
+    <string name="widget_jobs_unreadable">Could not read the job history</string>
+    <string name="widget_job_line">%1$s: %2$s</string>
 </resources>
