@@ -15,7 +15,9 @@ import org.junit.Test
  * Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
  */
 class Row43ReleaseModelTest {
-    private fun d(vararg a: Pair<String, String>) = ReleaseCapabilities.from(a.toList())
+    // 51.66/51.72: the job-password answer is the engine's, so these rows go in with a stated answer. null is the
+    // answer a printer that never said gives, and it is the one these tests default to.
+    private fun d(vararg a: Pair<String, String>) = ReleaseCapabilities.from(a.toList(), passwordAnswer = { null })
 
     @Test fun nothingDeclaredMeansNothingAssumed() {
         val x = d()
@@ -23,13 +25,18 @@ class Row43ReleaseModelTest {
         assertFalse(x.accounting)
     }
 
-    @Test fun releaseIsDeclaredByAHoldingValueOrAJobPassword() {
+    @Test fun releaseIsDeclaredByAHoldingValueOrByTheEnginesPasswordAnswer() {
         assertTrue(d("job-hold-until-supported" to "no-hold,indefinite").release)
         assertFalse(d("job-hold-until-supported" to "no-hold").release)
         assertFalse(d("job-hold-until-supported" to "no-hold-never").release)
-        assertTrue(d("job-password-supported" to "255").release)
-        assertTrue(d("job-password-length-supported" to "4-1020").release)
-        assertFalse(d("job-password-supported" to "0").release)
+        // 51.66/51.72: a row that names job-password-supported no longer decides release here. The answer is the
+        // engine's, and a printer that never gave one declares no release on the strength of its own row text.
+        assertFalse(d("job-password-supported" to "255").release)
+        assertFalse(d("job-password-length-supported" to "4-1020").release)
+        val rows = listOf("job-password-supported" to "255")
+        assertTrue(ReleaseCapabilities.from(rows, passwordAnswer = { true }).release)
+        assertFalse(ReleaseCapabilities.from(rows, passwordAnswer = { false }).release)
+        assertFalse(ReleaseCapabilities.from(rows, passwordAnswer = { null }).release)
     }
 
     @Test fun accountingNeedsBothFieldsDeclared() {
@@ -43,14 +50,15 @@ class Row43ReleaseModelTest {
     @Test fun aHeldJobOnAPrinterThatDoesNotDeclareReleaseIsNotHeld() {
         val o = ReleaseModel.describe(true, false, false, false, true, false, false)
         assertFalse(o.waitsForRelease)
-        assertTrue(o.message.contains("not sent as a secure job"))
+        // 51.72: the host answers with a key and the screen words it, so this asserts the key, not a sentence.
+        assertEquals(ReleaseModel.Reason.NO_HELD_RELEASE_SUPPORT, o.message)
     }
 
     @Test fun aHeldJobNeedsAPinAndSaysSo() {
         val o = ReleaseModel.describe(true, true, false, false, false, false, false)
         assertEquals(listOf(Field.PIN), o.missing)
         assertFalse(o.waitsForRelease)
-        assertEquals("Needs: PIN", o.message)
+        assertEquals(ReleaseModel.Reason.NEEDS_FIELDS, o.message)
         // 43.2: a PIN alone only waits on a printer that said it takes one. Before this the rule
         // was "the printer declares release", which never said which mechanism would hold the job.
         val ok = ReleaseModel.describe(
@@ -58,7 +66,7 @@ class Row43ReleaseModelTest {
         )
         assertTrue(ok.waitsForRelease)
         assertEquals("indefinite", ok.holdUntil)
-        assertEquals("Will wait at the printer until released with the PIN.", ok.message)
+        assertEquals(ReleaseModel.Reason.WILL_HOLD, ok.message)
     }
 
     @Test fun accountingFieldsAreRequiredOnlyWhenTheyAreRequiredAndDeclared() {
@@ -67,7 +75,7 @@ class Row43ReleaseModelTest {
         val notDeclared = ReleaseModel.describe(false, false, false, true, false, false, false)
         assertTrue(notDeclared.missing.isEmpty())
         val full = ReleaseModel.describe(false, false, true, true, false, true, true)
-        assertEquals("Not held at the printer: it prints when the send is accepted.", full.message)
+        assertEquals(ReleaseModel.Reason.NOT_HELD, full.message)
         assertFalse(full.waitsForRelease)
     }
 

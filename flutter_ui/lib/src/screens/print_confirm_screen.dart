@@ -8,6 +8,7 @@ import '../../l10n/app_localizations.dart';
 import '../widgets/waste_check_section.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
+import '../models/release_words.dart';
 import '../models/printer_print_gate.dart';
 import '../models/margin_policy.dart';
 import '../models/engine_flags.dart';
@@ -2058,12 +2059,17 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                     else
                       const SecurePrintNeedsIppNote(),
                   ],
-                  // The engine's own sentence about the hold belongs to the job, not to the PIN card,
-                  // so it stays on the screen when that card goes.
+                  // The engine's own answer about the hold belongs to the job, not to the PIN card,
+                  // so it stays on the screen when that card goes. The host sends a reason key and this
+                  // screen words it, because the host does not know which language the screen speaks.
                   if (_flags.securePrintPin && (_release?.message ?? '').isNotEmpty) ...[
                     const SizedBox(height: 8),
                     Text(
-                      _release!.message,
+                      releaseText(
+                        l10n.localeName,
+                        _release!.message,
+                        fields: _release!.missing,
+                      ),
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ],

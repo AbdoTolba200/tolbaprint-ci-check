@@ -2920,7 +2920,8 @@ class PrinterRepository(
             // 43.2: which mechanism the printer actually offers. The screen sends "indefinite" only
             // to a printer that listed it, so a job is never described as waiting when it would print.
             holdValues = declared.holdValues,
-            passwordSupported = declared.password
+            // 51.72: the tri-state, not its narrowing. describe() is where "never said" gets its own sentence.
+            passwordSupported = declared.passwordSupported
         )
     }
 

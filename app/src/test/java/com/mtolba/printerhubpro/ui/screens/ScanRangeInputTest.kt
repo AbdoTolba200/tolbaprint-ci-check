@@ -4,6 +4,7 @@ import com.mtolba.printerhubpro.data.repairedScanEnd
 import com.mtolba.printerhubpro.data.repairedScanStart
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -105,6 +106,46 @@ class ScanRangeInputTest {
                 "alone (prepare-environment and the deep scan)",
             2,
             gated
+        )
+    }
+
+    /**
+     * Row 51.64, second screen: the settings screen carried the same silent clamp the scan screen
+     * did, so a typed 300 was stored and swept as 300 while the engine refused it by name, and an
+     * inverted range was stored too. It reads the same rule now - one object, not a second copy.
+     *
+     * This is a source check, not a behaviour test: SettingsScreen builds its settings inside a
+     * composable and there is no JVM harness for it. What it holds is that the copy is gone and
+     * that the field renders the rule's own reason, which is the part that was wrong.
+     */
+    @Test
+    fun theSettingsScreenReadsTheSameRuleInsteadOfItsOwnClamp() {
+        val screen = File(
+            repoRoot,
+            "app/src/main/java/com/mtolba/printerhubpro/ui/screens/SettingsScreen.kt"
+        )
+        assertTrue("the settings screen must exist: ${screen.path}", screen.isFile)
+        val text = screen.readText()
+        assertFalse(
+            "the silent default must be gone: SettingsScreen still reads the end field through toIntOrNull()",
+            text.contains("end.value.toIntOrNull() ?: 254")
+        )
+        assertFalse(
+            "the silent default must be gone: SettingsScreen still reads the start field through toIntOrNull()",
+            text.contains("start.value.toIntOrNull() ?: 1")
+        )
+        assertTrue(
+            "the saved range must come from the rule",
+            text.contains("ScanRangeInput.value(end.value)") && text.contains("ScanRangeInput.value(start.value)")
+        )
+        assertTrue(
+            "both fields must render the rule's reason as their error",
+            text.contains("isError = ScanRangeInput.error(end.value) != null") &&
+                text.contains("isError = ScanRangeInput.startError(start.value) != null")
+        )
+        assertTrue(
+            "an inverted range must be said out loud under the two fields",
+            text.contains("ScanRangeInput.errorPair(start.value, end.value)")
         )
     }
 

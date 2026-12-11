@@ -114,8 +114,11 @@ fun SettingsScreen(
         return settings.copy(
             darkMode = dark.value,
             defaultSubnet = subnet.value,
-            scanStart = start.value.toIntOrNull() ?: 1,
-            scanEnd = end.value.toIntOrNull() ?: 254,
+            // 51.64: the same rule ScanScreen uses, read from the same object rather than copied.
+            // A value the engine would refuse is not stored under another name: the stored range
+            // stays as it was and the field says why, instead of a typed 300 becoming a sweep to 254.
+            scanStart = ScanRangeInput.value(start.value) ?: settings.scanStart,
+            scanEnd = ScanRangeInput.value(end.value) ?: settings.scanEnd,
             timeoutMs = timeout.value.toIntOrNull() ?: 350,
             lanDiscoveryEnabled = lanDiscovery.value,
             mdnsEnabled = mdns.value,
@@ -225,6 +228,10 @@ fun SettingsScreen(
                             value = start.value,
                             onValueChange = { start.value = it },
                             label = { Text("بداية النطاق") },
+                            isError = ScanRangeInput.startError(start.value) != null,
+                            supportingText = {
+                                ScanRangeInput.startError(start.value)?.let { Text(it) }
+                            },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(16.dp)
                         )
@@ -232,8 +239,21 @@ fun SettingsScreen(
                             value = end.value,
                             onValueChange = { end.value = it },
                             label = { Text("نهاية النطاق") },
+                            isError = ScanRangeInput.error(end.value) != null,
+                            supportingText = {
+                                ScanRangeInput.error(end.value)?.let { Text(it) }
+                            },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(16.dp)
+                        )
+                    }
+                    // 51.64: an inverted range is refused in the engine's own words, not swapped
+                    // into another range. Null when a field already carries its own message.
+                    ScanRangeInput.errorPair(start.value, end.value)?.let { reason ->
+                        Text(
+                            reason,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
                         )
                     }
                     Spacer(modifier = Modifier.height(8.dp))
