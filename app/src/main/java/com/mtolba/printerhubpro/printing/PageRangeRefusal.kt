@@ -67,25 +67,27 @@ object PageRangeRefusal {
      * source at the construction site, and a named constant there would be invisible to it.
      */
     fun throwIfRefused(result: PrintDocumentHelper.PageRangeParseResult, pageCount: Int) {
+        // Decided by the parse's own code, BEFORE the sentence fallback below. The parse attaches a sentence to
+        // the empty-range case as well ("لم يتم اختيار أي صفحات"), because the preview door shows that sentence -
+        // so a check that waited until after `result.error` never ran, and the two refusals here could not fire
+        // on the road that throws. The sentence stays where it is for the door that shows it; this door decides
+        // first. "pageRange" is the job setting the validators name, spelled here rather than held in a
+        // constant: a lint reads every `const val = "..."` in this file as a refusal key.
         when (result.code) {
-            // "pageRange" is the job setting the validators name, spelled here rather than held in a
-            // constant: a lint reads every `const val = "..."` in this file as a refusal key.
-            OUT_OF_DOCUMENT -> throw JobSettingsRefused("pageRange", "PAGE_RANGE_OUT_OF_DOCUMENT", result.params)
+            OUT_OF_DOCUMENT ->
+                throw JobSettingsRefused("pageRange", "PAGE_RANGE_OUT_OF_DOCUMENT", result.params)
+            // The count was never read, so nothing can be said about the range the person typed.
+            DOCUMENT_PAGES_UNKNOWN ->
+                throw JobSettingsRefused("pageRange", "PAGE_RANGE_DOCUMENT_PAGES_UNKNOWN")
+            // The document was counted and the range named none of its pages.
+            NAMES_NO_PAGE -> throw JobSettingsRefused(
+                "pageRange",
+                "PAGE_RANGE_NAMES_NO_PAGE",
+                mapOf("pages" to pageCount.toString())
+            )
         }
+        // Everything else the parse can say is a sentence about the range itself: malformed, or a page that is
+        // not a number. Those stay sentences, and this is the fallback it was always meant to be.
         result.error?.let { throw IllegalArgumentException(it) }
-        // No sentence and no pages: the parse never got as far as a range. Which refusal this is depends on
-        // whether the document's page count was known at all, and saying the wrong one would put the fault on
-        // the person for a count the app never read.
-        if (result.pages.isEmpty()) {
-            throw if (pageCount <= 0) {
-                JobSettingsRefused("pageRange", "PAGE_RANGE_DOCUMENT_PAGES_UNKNOWN")
-            } else {
-                JobSettingsRefused(
-                    "pageRange",
-                    "PAGE_RANGE_NAMES_NO_PAGE",
-                    mapOf("pages" to pageCount.toString())
-                )
-            }
-        }
     }
 }

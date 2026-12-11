@@ -256,7 +256,9 @@ object PrintDocumentHelper {
     }
 
     fun parsePageRange(rangeText: String, pageCount: Int): PageRangeParseResult {
-        if (pageCount <= 0) return PageRangeParseResult(emptySet())
+        if (pageCount <= 0) {
+            return PageRangeParseResult(emptySet(), code = PageRangeRefusal.DOCUMENT_PAGES_UNKNOWN)
+        }
         val cleaned = rangeText.trim()
         if (cleaned.isBlank() || cleaned.equals("all", true) || cleaned.equals("الكل", true) || cleaned == "*") {
             return PageRangeParseResult((1..pageCount).toSet())
@@ -294,7 +296,17 @@ object PrintDocumentHelper {
             }
         }
 
-        if (pages.isEmpty()) return PageRangeParseResult(emptySet(), "لم يتم اختيار أي صفحات")
+        // The sentence stays: the preview door shows it, and it is the only sentence that door has for this case.
+        // The code is added for the submit door, which refuses with a key instead - without it the four
+        // empty-set returns in this function are indistinguishable, and the branch that refuses this one could
+        // never fire.
+        if (pages.isEmpty()) {
+            return PageRangeParseResult(
+                emptySet(),
+                "لم يتم اختيار أي صفحات",
+                PageRangeRefusal.NAMES_NO_PAGE
+            )
+        }
         return PageRangeParseResult(pages)
     }
 
