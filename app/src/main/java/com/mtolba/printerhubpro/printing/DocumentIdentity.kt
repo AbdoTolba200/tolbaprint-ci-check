@@ -95,6 +95,48 @@ object DocumentIdentity {
     }
 
     /**
+     * The same question [verify] asks, for a file the app is about to send as it is.
+     *
+     * On the direct path nothing sits between the source and the bytes, so two of verify's answers cannot happen
+     * there and are not asked: the bytes are trivially the bytes the claim was made about, and there is no
+     * produced paper to compare against the source's. What is left is the question that costs a person something
+     * if it goes unanswered - does this file hold the pages the app says it holds - and it is answered from the
+     * file's own page objects, the same reading [verify] does.
+     *
+     * The one deliberate difference: a file holding MORE page objects than the claim is a warning here, not a
+     * refusal. [verify] answers PagesMissing for any disagreement because it compares a render it commissioned
+     * against the count it asked for, and it sees a file it wrote itself. Here the bytes are the person's own
+     * document: an embedded document's page objects are not pages this job prints, and a check that refuses a
+     * file the app printed before this check existed would be a new way to lose a job, not a protection. Fewer
+     * pages than claimed is the loss [DocumentSendPolicy] refuses on, and it is the only answer given that way.
+     *
+     * Unreadable is a warning and not a pass, exactly as in [verify]: a file this reader cannot count is not a
+     * file it has confirmed.
+     */
+    fun verifyPageCount(bytes: ByteArray, expectedPages: Int): Check {
+        if (expectedPages < 1) return Check.Unreadable(UNREADABLE_CLAIM_HAS_NO_PAGES)
+        val text = String(bytes, Charsets.ISO_8859_1)
+        if (text.indexOf("%PDF-") < 0) return Check.Unreadable(UNREADABLE_NOT_A_PDF)
+        val found = countPages(bytes) ?: return Check.Unreadable(UNREADABLE_NO_PAGE_OBJECTS)
+        return when {
+            found == expectedPages -> Check.Match
+            found < expectedPages -> {
+                // A file that keeps its dictionaries in object streams is one this reader may not see all of, so
+                // a short count there is our blindness and not a missing page. Refusing on it would take away a
+                // job the app printed before this check existed, which is the one thing this gate may not do.
+                if (text.contains("/ObjStm")) {
+                    Check.Unreadable(UNREADABLE_CLAIM_PAGE_COUNT_DISAGREES)
+                } else {
+                    Check.PagesMissing(found, expectedPages)
+                }
+            }
+            // More page objects than the claim: this reader sees something the count does not describe, which is
+            // not a missing page and not a confirmation either.
+            else -> Check.Unreadable(UNREADABLE_CLAIM_PAGE_COUNT_DISAGREES)
+        }
+    }
+
+    /**
      * How many pages the file's own bytes describe, or null when they cannot be counted.
      *
      * The print service has the spooled file and no source model, so the only question it can ask is whether

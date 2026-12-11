@@ -215,35 +215,10 @@ class TolbaPrintDocumentAdapter(
      *
      * MARKED FOR NATIVE REVIEW, like the app's other Arabic: it is not final copy.
      */
-    private fun refusalMessage(check: DocumentIdentity.Check): String {
-        val arabic = java.util.Locale.getDefault().language == "ar"
-        val missing = check as? DocumentIdentity.Check.PagesMissing
-        if (missing == null) {
-            return if (arabic) {
-                "لم يُطبع شيء: تعذّر على التطبيق التحقق من المستند الذي جُهّز."
-            } else {
-                "Nothing was printed: the app could not check the document it prepared."
-            }
-        }
-        val found = "\u2068${missing.found}\u2069"
-        val expected = "\u2068${missing.expected}\u2069"
-        return if (arabic) {
-            "لم يُطبع شيء: جُهّزت $found من $expected صفحات من هذا المستند."
-        } else {
-            "Nothing was printed: the app prepared $found of $expected pages of this document."
-        }
-    }
+    private fun refusalMessage(check: DocumentIdentity.Check): String = DocumentSendPolicy.sentence(check)
 
     /** A log sentence for an identity outcome. Logs only: a screen words the code, never this. */
-    private fun describeIdentity(check: DocumentIdentity.Check): String = when (check) {
-        is DocumentIdentity.Check.Match -> "the file holds the document"
-        is DocumentIdentity.Check.PagesMissing -> "the file holds ${check.found} of ${check.expected} pages"
-        is DocumentIdentity.Check.PageSizeChanged ->
-            "page ${check.page} is ${check.found.widthPt}x${check.found.heightPt}pt, the source asked for " +
-                "${check.expected.widthPt}x${check.expected.heightPt}pt"
-        is DocumentIdentity.Check.BytesChanged -> "the bytes are not the ones produced"
-        is DocumentIdentity.Check.Unreadable -> "the file could not be read: ${check.reason}"
-    }
+    private fun describeIdentity(check: DocumentIdentity.Check): String = DocumentSendPolicy.describe(check)
 
     /**
      * What this adapter knows about the document it just wrote, gathered by the writer as it goes.

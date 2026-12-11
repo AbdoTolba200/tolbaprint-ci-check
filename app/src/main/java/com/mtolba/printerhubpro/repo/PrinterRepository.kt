@@ -4,6 +4,8 @@ import com.mtolba.printerhubpro.printing.withStoredVerdictIfMissing
 import com.mtolba.printerhubpro.printing.JobSettingLimits
 import com.mtolba.printerhubpro.printing.JobSettingsRefused
 import com.mtolba.printerhubpro.printing.DocumentUnreadable
+import com.mtolba.printerhubpro.printing.DocumentIdentity
+import com.mtolba.printerhubpro.printing.DocumentSendPolicy
 import com.mtolba.printerhubpro.printing.isAppRefusal
 import com.mtolba.printerhubpro.printing.OfficeRefused
 import com.mtolba.printerhubpro.printing.PrintRefused
@@ -4983,6 +4985,32 @@ class PrinterRepository(
                         file.sourceUri != null -> context.contentResolver.openInputStream(file.sourceUri)?.use { it.readFully() }
                         else -> null
                     } ?: throw DocumentUnreadable()
+                    // Document identity, on the road a job actually takes. Until this line existed the only caller
+                    // of DocumentIdentity was the framework adapter's onWrite, which nothing reaches, so the app
+                    // checked for a document that lost its pages and never refused one: the code read as a
+                    // protection and protected nothing. The claim is the count this app itself reports for the
+                    // file (pageCountOf, the number the job row and the plan carry), and the answer is read from
+                    // the file's own page objects before any byte is framed, rotated or pushed.
+                    //
+                    // A refusal here is a PrintRefused, so it lands where every other pre-send refusal lands:
+                    // no history row, no FAILED record, and the sentence travels back to the screen.
+                    run {
+                        val identity = DocumentIdentity.verifyPageCount(bytes, pageCountOf(file))
+                        when (val identityDecision = DocumentSendPolicy.decide(identity)) {
+                            is DocumentSendPolicy.Decision.Refuse -> {
+                                logPipeline(
+                                    submissionId,
+                                    "document identity refused ${identityDecision.code}: ${DocumentSendPolicy.describe(identity)}"
+                                )
+                                throw PrintRefused(identityDecision.code, DocumentSendPolicy.sentence(identity))
+                            }
+                            is DocumentSendPolicy.Decision.Warn -> logPipeline(
+                                submissionId,
+                                "document identity ${identityDecision.code}: ${DocumentSendPolicy.describe(identity)}"
+                            )
+                            is DocumentSendPolicy.Decision.Proceed -> Unit
+                        }
+                    }
                     // 8.11 / 8.20: rotation for the protocols that ship the user's own bytes. A PDF
                     // carries its own /Rotate, so the page attribute is rewritten and the text layer
                     // survives. A format that cannot express rotation is refused here rather than
