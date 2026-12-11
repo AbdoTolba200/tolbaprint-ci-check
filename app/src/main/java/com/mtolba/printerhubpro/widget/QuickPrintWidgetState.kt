@@ -30,6 +30,8 @@ data class QuickPrintWidgetState(
     val line: QuickPrintWidgetLine,
     val reason: QuickPrintTileReason,
     val printerName: String = "",
+    /** Which condition [QuickPrintTileReason.NEEDS_ATTENTION] is about. Empty for every other reason. */
+    val condition: String = "",
 ) {
     /** The line as the user reads it, once the provider has the fact in words. */
     fun text(fact: String): String = if (printerName.isEmpty()) fact else "$printerName · $fact"
@@ -47,5 +49,6 @@ object QuickPrintWidget {
         line = if (snapshot.printerName.isEmpty()) QuickPrintWidgetLine.FACT_ONLY else QuickPrintWidgetLine.PRINTER_AND_FACT,
         reason = snapshot.reason,
         printerName = snapshot.printerName,
+        condition = snapshot.condition,
     )
 }

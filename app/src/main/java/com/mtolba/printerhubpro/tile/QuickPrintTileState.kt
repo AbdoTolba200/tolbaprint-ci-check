@@ -1,9 +1,13 @@
 package com.mtolba.printerhubpro.tile
 
 import android.service.quicksettings.Tile
+import com.mtolba.printerhubpro.model.ErrorTelemetryState
+import com.mtolba.printerhubpro.model.PaperTelemetryState
 import com.mtolba.printerhubpro.model.PrinterDevice
 import com.mtolba.printerhubpro.model.PrinterOnlineState
+import com.mtolba.printerhubpro.model.errorState
 import com.mtolba.printerhubpro.model.onlineState
+import com.mtolba.printerhubpro.model.paperState
 
 /**
  * Spec row 50.54: what the Quick Settings tile says about the default printer.
@@ -38,6 +42,13 @@ enum class QuickPrintTileReason {
     NO_DEFAULT_PRINTER,
     NO_PRINTERS,
     STATE_UNREADABLE,
+
+    /**
+     * The printer answered and the answer was "not now": it reported a paper jam, an empty tray, or an error.
+     * Different from every STATE_* above, which mean the app could not check - this one means it checked and was
+     * told, so a door may refuse on it and a surface may say why. [QuickPrintTileSnapshot.condition] carries which.
+     */
+    NEEDS_ATTENTION,
 }
 
 /**
@@ -48,6 +59,13 @@ data class QuickPrintTileSnapshot(
     val status: QuickPrintTileStatus,
     val reason: QuickPrintTileReason,
     val printerName: String = "",
+    /**
+     * Which condition [QuickPrintTileReason.NEEDS_ATTENTION] is about: [CONDITION_JAMMED], [CONDITION_PAPER_EMPTY]
+     * or [CONDITION_ERROR]. The name, never the sentence, so the tile, the widget and the door word the same fact
+     * in their own language instead of one of them carrying a sentence the others cannot translate. Empty for
+     * every other reason.
+     */
+    val condition: String = "",
 )
 
 object QuickPrintTile {
@@ -62,6 +80,21 @@ object QuickPrintTile {
                 QuickPrintTileStatus.INACTIVE,
                 QuickPrintTileReason.NO_DEFAULT_PRINTER
             )
+        // Precedence, and the order is the point: a printer that is offline is asked nothing, so a condition stored
+        // from an earlier probe is stale news and the honest answer is OFFLINE. Only a printer we could reach has a
+        // condition worth believing over its online state.
+        if (default.onlineState() == PrinterOnlineState.OFFLINE) {
+            return QuickPrintTileSnapshot(QuickPrintTileStatus.INACTIVE, QuickPrintTileReason.OFFLINE, default.tileName())
+        }
+        val condition = default.attentionCondition()
+        if (condition.isNotEmpty()) {
+            return QuickPrintTileSnapshot(
+                QuickPrintTileStatus.INACTIVE,
+                QuickPrintTileReason.NEEDS_ATTENTION,
+                default.tileName(),
+                condition,
+            )
+        }
         val reason = when (default.onlineState()) {
             PrinterOnlineState.ONLINE -> QuickPrintTileReason.ONLINE
             PrinterOnlineState.BUSY -> QuickPrintTileReason.BUSY
@@ -90,6 +123,25 @@ object QuickPrintTile {
         QuickPrintTileStatus.INACTIVE -> Tile.STATE_INACTIVE
         QuickPrintTileStatus.UNAVAILABLE -> Tile.STATE_UNAVAILABLE
     }
+}
+
+/**
+ * The condition the printer itself reported, or empty when it reported none worth refusing on.
+ *
+ * The parse and the words already existed - [PrinterDevice.paperState] and [PrinterDevice.errorState] read the
+ * same stored telemetry the app shows on the printer card - and no door surface asked them, so a printer that said
+ * "paper jam" reached the tile as STATE_UNKNOWN, which reads as "the app could not check". LOW paper and a WARNING
+ * are a word, not a block, and are deliberately not conditions here.
+ */
+const val CONDITION_JAMMED = "JAMMED"
+const val CONDITION_PAPER_EMPTY = "PAPER_EMPTY"
+const val CONDITION_ERROR = "ERROR"
+
+internal fun PrinterDevice.attentionCondition(): String = when {
+    paperState() == PaperTelemetryState.JAMMED -> CONDITION_JAMMED
+    paperState() == PaperTelemetryState.EMPTY -> CONDITION_PAPER_EMPTY
+    errorState() == ErrorTelemetryState.ERROR -> CONDITION_ERROR
+    else -> ""
 }
 
 /** The name the user gave the printer, else the one discovery found, else the address it answers on. */

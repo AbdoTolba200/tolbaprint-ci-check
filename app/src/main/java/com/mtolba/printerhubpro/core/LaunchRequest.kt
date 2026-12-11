@@ -29,6 +29,23 @@ data class LaunchRequest(
     val taggedPrinter: TaggedPrinter? = null,
     /** The saved printer's id, set by the host once [taggedPrinter] is stored. */
     val printerId: String = "",
+    /**
+     * 51.61: this launch came from the quick-print door (the home-screen widget, the tile, the shortcut), which
+     * is the one door whose first question is "can this printer take a job at all". Read from the action here so
+     * the host knows which launches to ask about, and so the rule stays a JVM test.
+     */
+    val quickPrintDoor: Boolean = false,
+    /**
+     * 51.61: what the door decided, filled by the host after asking [com.mtolba.printerhubpro.tile.QuickPrintDoor]
+     * - PROCEED, DEFER or REFUSE. Empty until then, and empty for every other door.
+     */
+    val quickPrintAnswer: String = "",
+    /** The tile's own reason name for that answer, so the surface words it in the vocabulary it already uses. */
+    val quickPrintReason: String = "",
+    /** The printer the answer is about, named the way the widget names it. Empty when there is none to name. */
+    val quickPrintPrinterName: String = "",
+    /** The condition a refusal is about, when the printer told us: JAMMED, PAPER_EMPTY or ERROR. */
+    val quickPrintCondition: String = "",
 ) {
     /** Nothing to act on: an ordinary launch, or a door whose action this app does not serve. */
     val asksForNothing: Boolean
@@ -70,6 +87,7 @@ data class LaunchRequest(
                 section = section,
                 printLastDocument = printsLast,
                 taggedPrinter = tagged,
+                quickPrintDoor = quickPrint,
             )
         }
 

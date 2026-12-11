@@ -18,6 +18,7 @@ import 'screens/live_job_screen.dart';
 import 'screens/manual_add_printer_screen.dart';
 import 'models/first_run.dart';
 import 'models/launch_request.dart';
+import 'screens/quick_print_door_words.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/preview_screen.dart';
 import 'screens/printer_details_screen.dart';
@@ -130,6 +131,15 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
       _bridge.selectPrinter(request.printerId);
     }
     if (request.printLastDocument) _autoUseLastPending = true;
+    // 51.61: the quick-print door's refusal, kept for the flow's first screen. A proceed or a deferral clears it:
+    // neither of them has anything to say, and a line left over from an earlier launch would be a stale claim.
+    quickPrintDoorRefusal.value = request.quickPrintAnswer == kQuickPrintDoorAnswerRefuse
+        ? QuickPrintDoorRefusal(
+            reason: request.quickPrintReason,
+            printerName: request.quickPrintPrinterName,
+            condition: request.quickPrintCondition,
+          )
+        : null;
     return landingSectionFor(
       request: request,
       hasSource: _bridge.preview.hasSource,

@@ -19,6 +19,7 @@ import '../widgets/section_card.dart';
 import '../widgets/section_header.dart';
 import 'print_flow_shared.dart';
 import 'print_readiness.dart';
+import 'quick_print_door_words.dart';
 
 /// Step 1 of the print journey: pick a document.
 ///
@@ -176,6 +177,7 @@ class _PrintSourceScreenState extends State<PrintSourceScreen> {
           const PrintFlowStepper(current: PrintFlowStep.source),
           const SizedBox(height: 12),
           _TargetPrinterRow(bridge: widget.bridge, setSection: widget.setSection),
+          const _QuickPrintDoorLine(),
           const SizedBox(height: 20),
           SectionHeader(
             title: l10n.sourceTitle,
@@ -578,6 +580,45 @@ class _SupportRow extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// 51.61: the quick-print door's refusal, said on the flow's first screen.
+///
+/// The door decides (the host asks QuickPrintDoor, which reads the tile's own answer) and this only words it, in
+/// the language on screen. It is a line and not a dialog: the person arrived by pressing the widget, so the screen
+/// they land on is where the answer belongs. It clears itself when a launch arrives without a refusal, so a stale
+/// line cannot outlive the door that made it.
+class _QuickPrintDoorLine extends StatelessWidget {
+  const _QuickPrintDoorLine();
+
+  @override
+  Widget build(BuildContext context) {
+    final lang = Localizations.localeOf(context).languageCode;
+    return ValueListenableBuilder<QuickPrintDoorRefusal?>(
+      valueListenable: quickPrintDoorRefusal,
+      builder: (context, refusal, _) {
+        final text = quickPrintDoorRefusalText(lang, refusal);
+        if (text == null) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(Icons.info_outline_rounded, size: 18, color: TolbaColors.warning),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  text,
+                  key: const ValueKey('quick-print-door-line'),
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
