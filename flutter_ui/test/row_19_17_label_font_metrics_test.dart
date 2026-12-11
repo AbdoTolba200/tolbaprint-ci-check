@@ -181,8 +181,8 @@ Widget _host(Widget screen, double textScale) => MaterialApp(
   for (final element in find.byType(InputDecorator).evaluate()) {
     final decoration = (element.widget as InputDecorator).decoration;
     final labelWidget = decoration.label;
-    // The app's field labels are widgets (fieldLabel), so decoration.labelText is null for them
-    // and reading it here would measure nothing. field_label_ratchet_test forbids the read outright.
+    // The app's field labels are widgets (fieldLabel), so the decoration's own label text is null
+    // for them and reading it would measure nothing. field_label_ratchet_test forbids that read.
     final String? labelText = labelWidget is Text ? labelWidget.data : null;
     if (labelText == null || labelText.trim().isEmpty) continue;
     final box = find.byWidget(element.widget);
