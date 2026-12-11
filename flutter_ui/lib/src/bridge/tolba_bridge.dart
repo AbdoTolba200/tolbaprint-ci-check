@@ -4830,13 +4830,16 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       if (raw == null) {
         return const HostProbeResult(
           available: true,
-          reachable: false,
+          // Nothing came back at all, so nothing is known: not a host that said no.
+          reachable: null,
           message: 'لم تُرجع النواة أي نتيجة لفحص الاتصال.',
         );
       }
-      final reachable = raw['reachable'] == true ||
-          raw['ok'] == true ||
-          raw['success'] == true;
+      // 51.78: three answers, not two. The host sends `reachable: null` with a reason when nothing
+      // answered or the phone could not send, and that must not be flattened into "not reachable".
+      // `ok` only says the probe ran: a host that answered nothing still ran.
+      final reachable = raw['reachable'] is bool ? raw['reachable'] as bool : null;
+      final reachableReason = raw['reachableReason']?.toString() ?? '';
       final classification =
           (raw['classification'] ?? raw['endpointClassification'] ?? '')
               .toString();
@@ -4866,6 +4869,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       return HostProbeResult(
         available: true,
         reachable: reachable,
+        reachableReason: reachableReason,
         classification: classification,
         protocol: protocol,
         confidence: confidence,
@@ -4888,19 +4892,21 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       // Host app predates the probe method — report honestly.
       return const HostProbeResult(
         available: false,
-        reachable: false,
+        // The method is not in this build: nothing was asked, so nothing is known.
+        reachable: null,
         reasonKey: 'probeUnavailableInBuild',
       );
     } on PlatformException {
       return const HostProbeResult(
         available: true,
-        reachable: false,
+        // The call failed before an answer came back: unknown, not a host that said no.
+        reachable: null,
         reasonKey: 'probeFailed',
       );
     } catch (_) {
       return const HostProbeResult(
         available: true,
-        reachable: false,
+        reachable: null,
         reasonKey: 'probeFailed',
       );
     }
@@ -5432,12 +5438,15 @@ class ProbePortVm {
 class HostProbeResult {
   const HostProbeResult({
     required this.available,
+    /// 51.78: true a port answered, false the host answered and refused, null nothing answered or
+    /// the phone could not send - [reachableReason] says which.
     required this.reachable,
     this.classification = '',
     this.protocol = '',
     this.confidence = '',
     this.message = '',
     this.reasonKey = '',
+    this.reachableReason = '',
     this.probedPorts = const <int>[],
     this.openPorts = const <ProbePortVm>[],
     this.evidence = const <String>[],
@@ -5445,7 +5454,9 @@ class HostProbeResult {
   });
 
   final bool available;
-  final bool reachable;
+  final bool? reachable;
+  /// Why [reachable] is null, in the host's words. Empty when the state is known.
+  final String reachableReason;
   final String classification;
   final String protocol;
   final String confidence;

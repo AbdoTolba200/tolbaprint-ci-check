@@ -99,7 +99,9 @@ void main() {
     final bridge = TolbaBridge();
     final result = await bridge.probeHostAddress('braille.local', null);
     expect(result.available, isFalse);
-    expect(result.reachable, isFalse);
+    // 51.78: the method is not in this build, so nothing was asked. null says that; false would
+    // claim the host answered and refused, which is a fact this path never learned.
+    expect(result.reachable, isNull);
     expect(result.reasonKey, 'probeUnavailableInBuild');
     expect(result.message, isEmpty);
   });
@@ -113,7 +115,9 @@ void main() {
     final bridge = TolbaBridge();
     final result = await bridge.probeHostAddress('10.0.0.9', 9100);
     expect(result.available, isTrue);
-    expect(result.reachable, isFalse);
+    // 51.78: the call threw before any answer came back, so the reachability is unknown. The row's
+    // claim is that this field can say "I could not ask" - a false here was the bug.
+    expect(result.reachable, isNull);
     expect(result.classification, isEmpty);
     // A transport error is not host-authored verdict text.
     expect(result.reasonKey, 'probeFailed');
