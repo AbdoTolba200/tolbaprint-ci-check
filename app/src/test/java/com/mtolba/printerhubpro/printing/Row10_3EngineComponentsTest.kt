@@ -49,6 +49,24 @@ class Row10_3EngineComponentsTest {
         assertTrue(components.none { it.toString().isBlank() })
     }
 
+    /**
+     * 10.3's list names a job-submission component this build no longer has. PrintFlowController went with
+     * the framework print path (0068), and the list above is the thirteen that survive. The loss is an
+     * assertion rather than a comment on purpose: the day a class of that name is back on the classpath,
+     * the row has to be restated instead of quietly over-counting thirteen as the whole engine.
+     *
+     * What this does not prove: that the repository is a good submission component, only that the one the
+     * row named is gone and the count still describes what is there.
+     */
+    @Test
+    fun theSubmissionComponentTheRowNamesIsGoneWithTheFrameworkPath() {
+        val looked = runCatching { Class.forName("com.mtolba.printerhubpro.printing.PrintFlowController") }
+        assertTrue(
+            "PrintFlowController is on the classpath again - restate 10.3's list against it",
+            looked.exceptionOrNull() is ClassNotFoundException
+        )
+    }
+
     @Test
     fun theJobStateModelCarriesTheTenStatesTheRowLists() {
         assertEquals(
