@@ -6,6 +6,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class PrintDecisionEngineTest {
 
@@ -78,7 +79,9 @@ class PrintDecisionEngineTest {
             listOf(printer("jammed", "Jammed", reasons = listOf("media-jam")), printer("ok", "Ok"))
         )
         assertEquals("ok", decision.chosenPrinterId)
-        assertTrue(decision.rejected.single().blockers.any { it.code == "STATE_MEDIA-JAM" })
+        val stop = decision.rejected.single().blockers.firstOrNull { it.code == "STATE_BLOCKS_PRINTING" }
+        assertNotNull(stop)
+        assertEquals("media-jam", stop!!.params?.get("state"))
     }
 
     @Test
@@ -183,18 +186,20 @@ class PrintDecisionEngineTest {
             supplies = listOf(ReportedSupply("K", SupplyKind.TONER, 4, "SNMP prtMarkerSupplies", 3))
         )
         val decision = PrintDecisionEngine.decide(JobNeeds(pages = 40, colorContent = false), listOf(p))
-        val warning = decision.warnings.firstOrNull { it.code == "SUPPLY_LOW_K" }
+        val warning = decision.warnings.firstOrNull { it.code == "SUPPLY_LOW" }
         assertNotNull(warning)
         assertTrue(warning!!.textAr.contains("4%"))
         assertEquals("SNMP prtMarkerSupplies", warning.source)
+        assertEquals("K", warning.params?.get("channel"))
+        assertEquals("4", warning.params?.get("level"))
     }
 
     @Test
     fun `unreported supply stays unknown instead of zero`() {
         val p = printer("p1", "P1", supplies = listOf(ReportedSupply("C", SupplyKind.TONER, null, "SNMP", 3)))
         val decision = PrintDecisionEngine.decide(JobNeeds(pages = 2, colorContent = true), listOf(p))
-        assertTrue(decision.warnings.any { it.code == "SUPPLY_UNKNOWN_C" })
-        assertFalse(decision.warnings.any { it.code == "SUPPLY_LOW_C" })
+        assertTrue(decision.warnings.any { it.code == "SUPPLY_UNKNOWN" && it.params?.get("channel") == "C" })
+        assertFalse(decision.warnings.any { it.code == "SUPPLY_LOW" && it.params?.get("channel") == "C" })
     }
 
     @Test
@@ -274,4 +279,64 @@ class PrintDecisionEngineTest {
         )
     }
 
+    /// Row 50.97, first half: shape is not composition. The regex below catches a hyphenated key, but
+    /// SUPPLY_LOW_K and CAPABILITY_CATALOG_MODEL pass it - which is why nine tests went on asserting
+    /// composed keys and none of them looked wrong. So: every reason the engine emits must be one of the
+    /// literals the engine declares.
+    @Test
+    fun `every reason carries a declared literal key and the values its sentence needs`() {
+        val allJammed = PrintDecisionEngine.decide(
+            JobNeeds(pages = 1),
+            listOf(printer("jammed", "Jammed", reasons = listOf("media-jam")))
+        )
+        val lowSupply = PrintDecisionEngine.decide(
+            JobNeeds(pages = 40, colorContent = false),
+            listOf(printer("p1", "P1", supplies = listOf(ReportedSupply("K", SupplyKind.TONER, 4, "SNMP", 3))))
+        )
+        val unknownSupply = PrintDecisionEngine.decide(
+            JobNeeds(pages = 2, colorContent = true),
+            listOf(printer("p2", "P2", supplies = listOf(ReportedSupply("C", SupplyKind.TONER, null, "SNMP", 3))))
+        )
+        val reasons = listOf(allJammed, lowSupply, unknownSupply).flatMap { decision ->
+            decision.rejected.flatMap { it.blockers } + decision.warnings
+        }
+        assertTrue(reasons.isNotEmpty())
+        val literal = Regex("^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$")
+        reasons.forEach { reason ->
+            assertTrue("a code built at its call site cannot be worded: ${reason.code}", literal.matches(reason.code))
+            assertTrue("${reason.code} is not declared in REASON_CODES", reason.code in PrintDecisionEngine.REASON_CODES)
+        }
+        assertTrue(reasons.any { it.code == "STATE_BLOCKS_PRINTING" && it.params?.get("state") == "media-jam" })
+        assertTrue(reasons.any { it.code == "PRINTER_REJECTED" && it.params?.get("printer") == "Jammed" })
+        assertTrue(reasons.any { it.code == "SUPPLY_LOW" && it.params?.get("channel") == "K" })
+        assertTrue(reasons.any { it.code == "SUPPLY_UNKNOWN" && it.params?.get("channel") == "C" })
+    }
+
+    /// Row 50.97, second half: a call site that goes back to interpolation fails here, because the literal
+    /// it builds contains a `$` and is not a declared member. This is the ratchet that would have caught the
+    /// whole family a week ago.
+    @Test
+    fun `no Reason call site composes its code`() {
+        val codes = Regex("Reason\\(\\s*\"([^\"]*)\"")
+            .findAll(engineSource())
+            .map { it.groupValues[1] }
+            .toList()
+        assertTrue("no Reason call sites found - the scan is wrong, not the code", codes.size > 20)
+        codes.forEach { code ->
+            assertFalse("a Reason call site composes its code: $code", code.contains('$'))
+            assertTrue("$code is not declared in REASON_CODES", code in PrintDecisionEngine.REASON_CODES)
+        }
+    }
+
+    /// The engine's own source, found from wherever the test runs rather than assumed.
+    private fun engineSource(): String {
+        val relative = "src/main/java/com/mtolba/printerhubpro/printing/PrintDecisionEngine.kt"
+        var dir: File? = File("").absoluteFile
+        while (dir != null) {
+            val candidate = File(dir, relative)
+            if (candidate.isFile) return candidate.readText()
+            dir = dir.parentFile
+        }
+        throw AssertionError("PrintDecisionEngine.kt not found from ${File("").absolutePath}")
+    }
 }

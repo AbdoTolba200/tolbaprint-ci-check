@@ -51,7 +51,10 @@ object PrintDecisionRevalidation {
     }
 
     /** Warning codes that make a previously fine plan worth re-confirming. */
-    private val MATERIAL_WARNING_PREFIXES = listOf("STATE_", "SUPPLY_LOW_", "TRAY_LOW", "NO_MATCHING_TRAY")
+    // Row 50.97: "SUPPLY_LOW_" matched a composed key. The code is literal now and the channel is a param,
+    // so the prefix must be the code itself or a low-supply warning silently stops being material - no test
+    // asserts a prefix list, which is how this one would have gone quiet.
+    private val MATERIAL_WARNING_PREFIXES = listOf("STATE_", "SUPPLY_LOW", "TRAY_LOW", "NO_MATCHING_TRAY")
     private val MATERIAL_WARNING_CODES = setOf(
         "STALE_STATE",
         "TRAY_LEVEL_UNKNOWN",
@@ -293,9 +296,15 @@ object PrintDecisionRevalidation {
             )
         }
 
-        val knownCodes = previous.warnings.map { it.code }.toSet()
+        // Row 50.97: a code no longer names the whole warning - SUPPLY_LOW carries its channel as a param -
+        // so "known" is the code plus the values it speaks. A previous warning that carries no params (the
+        // record of what the user saw is code-only today) still counts as known for its code, so nothing
+        // that used to be silenced starts re-asking on every send.
+        fun alreadyShown(fresh: Reason): Boolean = previous.warnings.any { seen ->
+            seen.code == fresh.code && (seen.params.isNullOrEmpty() || seen.params == fresh.params)
+        }
         fresh.warnings
-            .filter { it.code !in knownCodes && isMaterial(it.code) }
+            .filter { !alreadyShown(it) && isMaterial(it.code) }
             .forEach { changes += it }
 
         val valid = changes.isEmpty() && fresh.chosenPrinterId == previousId

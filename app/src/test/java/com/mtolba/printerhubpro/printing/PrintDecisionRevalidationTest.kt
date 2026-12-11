@@ -42,7 +42,10 @@ class PrintDecisionRevalidationTest {
 
     @Test
     fun `printer that became invalid asks the user with the blocker`() {
-        val blocker = Reason("STATE_MEDIA-JAM", "حالة تمنع الطباعة الآن: media-jam.", "IPP")
+        val blocker = Reason(
+            "STATE_BLOCKS_PRINTING", "حالة تمنع الطباعة الآن: media-jam.", "IPP",
+            params = mapOf("state" to "media-jam")
+        )
         val fresh = decision(
             printerId = null,
             rejected = listOf(PrinterEvaluation("p1", "p1", false, 0.0, listOf(blocker), emptyList()))
@@ -52,7 +55,8 @@ class PrintDecisionRevalidationTest {
         assertTrue(result.mustReaskUser)
         // The change carries the blocker's own code rather than PRINTER_CHANGED: a dialog that says
         // "the printer changed" over a media jam is the wrong sentence. Both original assertions hold.
-        assertEquals("STATE_MEDIA-JAM", result.changes.first().code)
+        assertEquals("STATE_BLOCKS_PRINTING", result.changes.first().code)
+        assertEquals("media-jam", result.changes.first().params?.get("state"))
         assertTrue(result.changes.first().textAr.contains("media-jam"))
     }
 
@@ -74,7 +78,7 @@ class PrintDecisionRevalidationTest {
     fun `a new material warning re-asks but a cosmetic one does not`() {
         val material = PrintDecisionRevalidation.compare(
             decision(),
-            decision(warnings = listOf(Reason("SUPPLY_LOW_K", "K: 4% فقط.", "SNMP")))
+            decision(warnings = listOf(Reason("SUPPLY_LOW", "K: 4% فقط.", "SNMP", params = mapOf("channel" to "K"))))
         )
         assertTrue(material.mustReaskUser)
 
