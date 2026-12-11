@@ -55,10 +55,19 @@ object PrinterWebInterface {
         }
     }
 
-    fun isPrivate(h: String): Boolean {
-        if (h.endsWith(".local")) return true
-        val o = h.split('.').mapNotNull { it.toIntOrNull() }
-        if (o.size != 4) return false
-        return o[0] == 10 || (o[0] == 192 && o[1] == 168) || (o[0] == 172 && o[1] in 16..31) || (o[0] == 169 && o[1] == 254)
-    }
+    /**
+     * 51.65: the private-range rule has one owner, and it is the engine's is_private_lan_host. This used to be a
+     * second copy - 10/8, 192.168/16, 172.16-31, 169.254/16 and .local, with no loopback and no IPv6 - which
+     * disagreed with the repository's copy on loopback and on IPv6 without anything failing.
+     *
+     * The engine's rule is the considered one: the union of the two copies plus .lan, .home.arpa and single-label
+     * names, and loopback refused on purpose, so a stored address can never point the web interface at the device
+     * itself. The call is synchronous; it needs the native runtime, which every caller has outside a JVM test, and a
+     * JVM test points RustNetBridge.privateLanHostOverrideForTest at the same corpus the engine's own test uses.
+     *
+     * What this changes for the one caller: a stored URL on 127.0.0.1 stops counting as private and the interface
+     * falls back to the address built from the printer's IP, while a stored URL on a single-label name or .lan now
+     * counts where it did not before.
+     */
+    fun isPrivate(h: String): Boolean = com.mtolba.printerhubpro.nativecore.RustNetBridge.isPrivateLanHost(h)
 }
