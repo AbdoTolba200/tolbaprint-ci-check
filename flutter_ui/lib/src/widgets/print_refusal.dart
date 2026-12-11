@@ -401,6 +401,24 @@ PrintFailureWords printFailureWords(String lang, Object? errorOrResult) {
     }
   }
 
+  // 2b. 51.69: a plan the host refused before it sent anything. The response is error
+  //     PRINT_SETTINGS_INCOMPATIBLE with the refusal itself carried under review.refusal - a reason key
+  //     plus a flat param map - so the sentence is worded here from that key and the codes it names, never
+  //     from the host's message, which is Arabic whichever language the screen is speaking. Nothing was
+  //     sent: the host answers this before the plan is built, which is why it must not reach the "may have
+  //     printed" line at the bottom of this function. It is deliberately not a member of notSentCodes: its
+  //     sentence carries the finding codes, and notSentText substitutes nothing.
+  if (code == 'PRINT_SETTINGS_INCOMPATIBLE') {
+    final refusal = _planRefusalOf(errorOrResult);
+    final reason = '${refusal?['reason'] ?? ''}'.trim();
+    final codes = _planRefusalCodes(refusal?['params']);
+    // A reason this build has no words for falls back to the one key it does know, rather than to the
+    // vocabulary's "a setting was not accepted" line: the refusal is about the plan, not about one setting.
+    final key = reason.isNotEmpty && vocab.hasRefusalWording(reason) ? reason : 'PLAN_INCOMPATIBLE';
+    final sentence = vocab.refusalText(l, key, params: <String, String>{'codes': codes.join(', ')});
+    return PrintFailureWords('${_notSent['prefix']![l]}$sentence');
+  }
+
   // 3. A code in the not-sent family: provably nothing left the app.
   if (notSentCodes.contains(code)) {
     return PrintFailureWords(
@@ -437,6 +455,33 @@ PrintFailureWords printFailureWords(String lang, Object? errorOrResult) {
   //    code and the host message stay in the log for a bug report and are never put on screen.
   return PrintFailureWords(undoHoldText(l, 'submitUnconfirmed'),
       mayHavePrinted: true, needsPrinterAck: true);
+}
+
+/// The refusal a submit response carries under review.refusal, or null when it carries none.
+///
+/// 51.69: the host hands the whole review back with a refused submit, so the key and its params are already
+/// on this side. Reading them here is what lets the refusal be worded instead of quoted.
+Map<dynamic, dynamic>? _planRefusalOf(Object? errorOrResult) {
+  if (errorOrResult is! Map) return null;
+  final review = errorOrResult['review'];
+  if (review is! Map) return null;
+  final refusal = review['refusal'];
+  return refusal is Map ? refusal : null;
+}
+
+/// The finding codes a refusal's params name, in the order the host wrote them.
+///
+/// The same shape SubmitRefusalVocabulary.codesIn reads on the host side: a count, then finding<i>Code from
+/// 0. An empty list is a real answer - a refusal that names no code still says the plan cannot be printed.
+List<String> _planRefusalCodes(Object? params) {
+  if (params is! Map) return const <String>[];
+  final count = int.tryParse('${params['findingCount'] ?? ''}') ?? 0;
+  final codes = <String>[];
+  for (var i = 0; i < count; i++) {
+    final code = '${params['finding${i}Code'] ?? ''}'.trim();
+    if (code.isNotEmpty) codes.add(code);
+  }
+  return codes;
 }
 
 /// The refusal code in a response map or a thrown error, or '' when there is none.
@@ -480,6 +525,7 @@ const Set<String> _hostMessageNeverShown = {
 
 /// Every code this file can word. Longest first, so DOCUMENT_PAGES_MISSING is not shadowed by a prefix.
 const List<String> _knownCodes = [
+  'PRINT_SETTINGS_INCOMPATIBLE',
   'DOCUMENT_UNREADABLE_BEFORE_SEND',
   'DOCUMENT_PAGES_MISSING',
   'DOCUMENT_NOT_CHECKED',

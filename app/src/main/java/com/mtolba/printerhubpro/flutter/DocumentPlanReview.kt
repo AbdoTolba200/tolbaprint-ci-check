@@ -13,10 +13,10 @@ object DocumentPlanReview {
         // flat param map (findingCount, then finding<i>Code and the values that code carries), so the message
         // layer reads machine values instead of splitting a string.
         val refusal = SubmitRefusalVocabulary.refusal(settings, caps, facts)
-        // The sentence the person reads, still the gate's own words until Dart reads reason+params. It is
-        // derived here from the same findings list, so the map and the sentence cannot disagree about whether
-        // this plan is refused.
-        val refusalMessage = if (refusal == null) null else PrintSubmitGuard.refusal(findings)
+        // 51.69: the sentence that used to sit beside this key is gone. Dart reads reason+params now and words
+        // the refusal from its own table, so a second Arabic sentence on the wire was a copy that could only
+        // drift - and on an English screen it was the copy a person actually read. The send keeps a fallback:
+        // FlutterFrontendActivity names the reason and every code when this map has no sentence to read.
         return mapOf(
             "lines" to plan.lines.map { mapOf("label" to it.label, "value" to it.value, "chosen" to it.chosen) },
             "missing" to plan.missing,
@@ -26,9 +26,6 @@ object DocumentPlanReview {
             // The refusal the send answers with, or null when nothing blocking was found. A warning rides
             // in "findings" for the sheet and never reaches this line.
             "refusal" to refusal,
-            // The same refusal as a sentence, for the send's message while the Dart side does not yet read
-            // reason+params. Null exactly when "refusal" is null.
-            "refusalMessage" to refusalMessage,
             // Missing settings are explicit in the sheet. Existing canonical
             // capability rules decide whether a printer-default choice is legal.
             "compatible" to (refusal == null)
