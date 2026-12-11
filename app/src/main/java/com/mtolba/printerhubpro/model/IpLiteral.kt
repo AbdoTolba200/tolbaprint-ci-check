@@ -76,6 +76,47 @@ object IpLiteral {
         }
     }
 
+    /**
+     * 51.73: which token a probe may be aimed at, or null when none may be.
+     *
+     * The callers used to take the first literal and fall back to the first token of any kind, so a
+     * token that is neither a literal nor a name was aimed at as if it were an address and this
+     * parser's answer never reached the decision. A literal still wins; a well-formed host name is
+     * still allowed, because a printer known only by its mDNS name is probed by that name; anything
+     * else - a mistyped IPv6 such as `1::2::3`, a bare `::::`, a token with a space or a scheme in it -
+     * returns null, and the caller does not probe rather than guessing a host.
+     */
+    fun probeHost(tokens: Collection<String>): String? {
+        val clean = tokens.map { it.trim() }.filter { it.isNotEmpty() }
+        // 51.73: isHostLiteral, not isLiteral. A literal this object has already refused as a host -
+        // loopback, the unspecified address - must not be aimed at, and picking with isLiteral here
+        // handed back exactly the addresses isHostLiteral rules out one function up: the object
+        // contradicting itself.
+        clean.firstOrNull { isHostLiteral(it) }?.let { return it }
+        // And a token that parses as a literal but was refused is not offered to the name branch
+        // either. "0.0.0.0" and "127.0.0.1" pass isHostName - dot-separated labels of digits are
+        // well-formed names by that rule - so without this they would come back as names after the
+        // literal branch correctly declined them. A token that parses as an address IS an address,
+        // and this object has ruled it out as a host.
+        return clean.firstOrNull { !isLiteral(it) && isHostName(it) }
+    }
+
+    /**
+     * A host name a probe may be sent to: dot-separated labels of letters, digits and hyphens, each
+     * 1 to 63 characters and not starting or ending with a hyphen, 253 characters at most, with an
+     * optional trailing dot. Not a parser for every name the DNS allows; a filter that refuses what
+     * is obviously not a host, which is what the callers need before aiming a request.
+     */
+    private fun isHostName(raw: String): Boolean {
+        val token = raw.trim().removeSuffix(".")
+        if (token.isEmpty() || token.length > 253) return false
+        return token.split('.').all { label ->
+            label.isNotEmpty() && label.length <= 63 &&
+                label.first() != '-' && label.last() != '-' &&
+                label.all { it.isLetterOrDigit() || it == '-' }
+        }
+    }
+
     private fun parse(raw: String): Pair<String, String>? {
         val token = raw.trim().removeSurrounding("[", "]").trim()
         if (token.isEmpty() || token.length > 253) return null

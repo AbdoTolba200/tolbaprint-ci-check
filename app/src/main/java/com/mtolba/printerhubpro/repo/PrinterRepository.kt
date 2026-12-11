@@ -8671,7 +8671,9 @@ class PrinterRepository(
             val host = normalizeHostToken(uri.host.orEmpty()).lowercase(Locale.US)
             return host.isNotBlank() && (host in hostTokens || isPrivateNetworkLiteral(host))
         }
-        val host = hostTokens.firstOrNull { isLiteralIpAddress(it) } ?: hostTokens.first()
+        // 51.73: the parser's answer decides this, not a fallback to whichever token came first. A
+        // literal wins, a well-formed name is allowed, and a token that is neither is not aimed at.
+        val host = IpLiteral.probeHost(hostTokens) ?: return emptyList()
         val budget = timeoutMs.coerceIn(800, 2500)
         val images = mutableListOf<String>()
 
