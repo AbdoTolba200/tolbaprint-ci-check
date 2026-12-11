@@ -115,10 +115,10 @@ class Row2_1To2_4ArchitectureSentenceTest {
 
     @Test
     fun row2_4_kotlinOwnsTheAndroidPartsItIsListedFor() {
-        // Print framework: a PrintService, a PrintDocumentAdapter and PrintManager use.
+        // Print framework: the app is a PrintService, which is the receiving half of the framework's print path.
+        // It used to be a PrintDocumentAdapter and a PrintManager caller as well; that half of the path left the
+        // tree (nothing could reach it), so this row names the half that runs.
         assertTrue(read("$kt/service/TolbaPrintPrintService.kt").contains("class TolbaPrintPrintService : PrintService()"))
-        assertTrue(read("$kt/printing/TolbaPrintDocumentAdapter.kt").contains("PrintDocumentAdapter"))
-        assertTrue(read("$kt/printing/AndroidPrintDispatcher.kt").contains("PrintManager"))
         // Receiving files, content provider, document URIs.
         assertTrue(elements("provider").any { it.getAttribute("android:name") == "androidx.core.content.FileProvider" })
         assertTrue(read("$kt/util/PrintDocumentHelper.kt").contains("OpenableColumns.DISPLAY_NAME"))

@@ -24,7 +24,7 @@ import org.robolectric.RobolectricTestRunner
  * compiled, not run.
  */
 @RunWith(RobolectricTestRunner::class)
-class TolbaPrintDocumentAdapterPageCountTest {
+class SourcePreviewLayoutPageCountTest {
 
     @get:Rule
     val tmp = TemporaryFolder()
@@ -32,7 +32,7 @@ class TolbaPrintDocumentAdapterPageCountTest {
     // LayoutResultCallback's constructor is package-private in the SDK stub, so a subclass in this
     // package could never call it and this file never compiled. mockito-inline mocks the abstract
     // class without touching the constructor, and the subject stays the adapter's own onLayout answer.
-    private fun layoutPageCount(adapter: TolbaPrintDocumentAdapter): Int {
+    private fun layoutPageCount(adapter: SourcePreviewLayout): Int {
         val capture = mock<PrintDocumentAdapter.LayoutResultCallback>()
         adapter.onLayout(null, null, null, capture, null)
         val info = argumentCaptor<PrintDocumentInfo>()
@@ -46,7 +46,7 @@ class TolbaPrintDocumentAdapterPageCountTest {
     fun `a 130 line text file reports the page count the write produces`() {
         val text = (1..130).joinToString("\n") { "line $it" }
         val file = File(tmp.root, "long.txt").apply { writeText(text) }
-        val adapter = TolbaPrintDocumentAdapter(file)
+        val adapter = SourcePreviewLayout(file)
 
         val reported = layoutPageCount(adapter)
         val write = adapter.previewLayout()
@@ -59,6 +59,6 @@ class TolbaPrintDocumentAdapterPageCountTest {
     @Test
     fun `a short text file reports one page and an image stays one page`() {
         val text = File(tmp.root, "note.txt").apply { writeText("hello") }
-        assertEquals(1, layoutPageCount(TolbaPrintDocumentAdapter(text)))
+        assertEquals(1, layoutPageCount(SourcePreviewLayout(text)))
     }
 }

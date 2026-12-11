@@ -236,17 +236,9 @@ const Map<String, Map<String, String>> kRefusalWording = {
     'ar': 'زاوية التدوير يجب أن تكون ربع دورة كاملة.',
     'en': 'The page rotation must be a quarter turn.',
   },
-  'SOURCE_DOCUMENT_UNREADABLE': {
-    'ar': 'تعذّر فتح المستند المصدر.',
-    'en': 'The source document could not be opened.',
-  },
   'SOURCE_FORMAT_NOT_CONVERTIBLE': {
     'ar': 'تعذّر تحويل هذا الملف على هذا الجهاز.',
     'en': 'This file could not be converted on this device.',
-  },
-  'SELECT_AT_LEAST_ONE_PAGE': {
-    'ar': 'اختر صفحة واحدة على الأقل.',
-    'en': 'Select at least one page.',
   },
   'SCAN_RESULTS_NOT_SHOWN': {
     'ar': 'تعذّر عرض نتائج الفحص.',

@@ -31,8 +31,7 @@ class Row10_3EngineComponentsTest {
             DocxTextExtractor::class,
             ArticlePdfRenderer::class,
             HeicToJpegConverter::class,
-            // Job Submission
-            PrintFlowController::class,
+            // Job Submission: the repository and the bridge are the submit path; there is no controller class.
             // Retry Policy
             RetryGatePolicy::class,
             // Duplicate Submission Protection (the Rust gate is the enforcement; this is its journal)
@@ -46,7 +45,7 @@ class Row10_3EngineComponentsTest {
             // Job State Model
             JobStateModel::class
         )
-        assertEquals(14, components.size)
+        assertEquals(13, components.size)
         assertTrue(components.none { it.toString().isBlank() })
     }
 

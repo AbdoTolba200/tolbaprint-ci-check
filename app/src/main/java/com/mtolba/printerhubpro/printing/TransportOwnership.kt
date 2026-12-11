@@ -27,9 +27,6 @@ import org.json.JSONObject
  * | LPD                         | one LPD job per copy          | pre-filtered PDF only             |
  * | USB / BT (SPP)              | framing repetition with       | pre-filtered PDF only             |
  * |                             | @PJL SET COPIES=1 inside      |                                   |
- * | Android framework dialog    | framework spooler (plan       | TolbaPrintDocumentAdapter onWrite |
- * | (ANDROID_FRAMEWORK)         | payload.copies normalized 1)  | PageRange[] (payload range is     |
- * |                             |                               | never re-applied)                 |
  * | Android PrintService        | TolbaPrint transport          | framework spool PDF is already    |
  * | (ANDROID_PRINT_SERVICE)     | (IPP attribute / framing)     | laid out; plan carries "All"      |
  *
@@ -78,9 +75,6 @@ enum class PageRangeOwnership {
 
     /** IPP `page-ranges` attribute on the unfiltered document. */
     IPP_PAGE_RANGES_ATTRIBUTE,
-
-    /** Android framework PrintDocumentAdapter.onWrite(PageRange[]) filtering. */
-    FRAMEWORK_ADAPTER,
 
     /** No range owner: the whole document is sent. */
     NONE

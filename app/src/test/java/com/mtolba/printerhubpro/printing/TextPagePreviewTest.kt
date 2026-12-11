@@ -58,10 +58,10 @@ class TextPagePreviewTest {
         val m = metricsHere()
         val expectedPages = TextPageSplitter.split(lines.joinToString("\n"), m.linesPerPage)
 
-        val layout = TolbaPrintDocumentAdapter(file).previewLayout()
+        val layout = SourcePreviewLayout(file).previewLayout()
 
         assertEquals(
-            TolbaPrintDocumentAdapter.PreviewLayout(
+            SourcePreviewLayout.PreviewLayout(
                 ok = true,
                 reason = "",
                 pageCount = expectedPages.size,
@@ -80,7 +80,7 @@ class TextPagePreviewTest {
     @Test
     fun `a spreadsheet previews through the extractor and keeps its text`() {
         val file = fileOf("book.xlsx", xlsx())
-        val layout = TolbaPrintDocumentAdapter(file).previewLayout()
+        val layout = SourcePreviewLayout(file).previewLayout()
         assertTrue(layout.reason, layout.ok)
         assertEquals(layout.pages.size, layout.pageCount)
         assertTrue(layout.pages.flatten().joinToString("\n").contains("علي"))
@@ -88,7 +88,7 @@ class TextPagePreviewTest {
 
     @Test
     fun `an unreadable file answers a failed layout with its reason and no pages`() {
-        val layout = TolbaPrintDocumentAdapter(File(tmp.root, "missing.docx")).previewLayout()
+        val layout = SourcePreviewLayout(File(tmp.root, "missing.docx")).previewLayout()
         assertFalse(layout.ok)
         assertEquals(0, layout.pageCount)
         assertTrue(layout.pages.isEmpty())
@@ -99,8 +99,8 @@ class TextPagePreviewTest {
 
     @Test
     fun `an image is not a text route`() {
-        val layout = TolbaPrintDocumentAdapter(fileOf("pic.png", byteArrayOf(1, 2, 3))).previewLayout()
-        assertEquals(TolbaPrintDocumentAdapter.PreviewLayout.failed(TolbaPrintDocumentAdapter.PreviewLayout.NOT_A_TEXT_ROUTE), layout)
+        val layout = SourcePreviewLayout(fileOf("pic.png", byteArrayOf(1, 2, 3))).previewLayout()
+        assertEquals(SourcePreviewLayout.PreviewLayout.failed(SourcePreviewLayout.PreviewLayout.NOT_A_TEXT_ROUTE), layout)
     }
 
     @Test
@@ -108,7 +108,7 @@ class TextPagePreviewTest {
         // 400 * 842 / 595 = 566.05, and the integer division truncates, so A4 at 400 wide is 566 tall.
         assertEquals(400 to 566, TextPagePreview.sizeFor(595, 842, 400))
         val file = fileOf("two.txt", (1..80).joinToString("\n") { "x$it" }.toByteArray())
-        val layout = TolbaPrintDocumentAdapter(file).previewLayout()
+        val layout = SourcePreviewLayout(file).previewLayout()
         val bitmap = TextPagePreview.render(layout, 1, 400)
         assertEquals(400, bitmap.width)
         // The render allocates through the same sizeFor arithmetic, so the bitmap is 566 tall too:

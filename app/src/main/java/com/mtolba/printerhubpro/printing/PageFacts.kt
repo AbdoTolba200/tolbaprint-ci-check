@@ -221,7 +221,7 @@ object TextDocumentFacts {
     /**
      * Spec §8.2/§8.43: facts for a document that will print as laid-out text.
      *
-     * [metrics] is the layout the print write really uses (TolbaPrintDocumentAdapter.previewLayout), so
+     * [metrics] is the layout the preview really uses (SourcePreviewLayout.previewLayout), so
      * the page count here is the count the paper receives. This object keeps no second opinion: the
      * 36 pt margins and 12/115% spacing of TextPageMetrics are the print *options* model, and using
      * them here produced a page count the adapter did not agree with.

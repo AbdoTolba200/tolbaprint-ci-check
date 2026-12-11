@@ -8,15 +8,24 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Why this file exists: useFrameworkPath is set by one Compose switch, ui/screens/PrintSetupScreen.kt:151,
- * and no Flutter path can ever reach it. The app that ships is the Flutter front end, and it prints
- * DIRECT_BACKEND raw bytes; the framework path hands the job to PrintManager.print instead, which prints
- * through the platform and knows nothing about the direct payload the screen filled in (scaling, fit/fill,
- * quality). So the day someone wires a Flutter route to the framework path without giving the Flutter user
- * a control for it, these tests fail and say so, rather than the change landing quietly and the options on
- * the screen meaning something else than what gets printed.
+ * Why this file exists, and what it guards now.
  *
- * Written, compiled and run by CI's Kotlin unit-test job (run 47797868579, green).
+ * It used to guard a live hazard: the app could print through the platform's print dialog instead of its own
+ * transport, from one expert switch on a Compose screen, and that path printed through the framework with none of
+ * the options the screen had filled in. The guard then said "there is exactly one door into that path, and no
+ * screen can open it".
+ *
+ * The path has since left the tree. It was reachable by nothing: the only caller of the framework's print entry
+ * was a dispatcher object that no code constructed, and the repository refused a framework plan outright. Deleting
+ * it was the honest move, and this file is the guard that keeps it deleted. Its subject is now an absence, which is
+ * a weaker thing to test than a behaviour, so it is written to fail loudly if the absence stops being true: the
+ * framework print API may not appear anywhere in this app's sources, and the three classes that made up the path
+ * may not come back under their old names.
+ *
+ * What it does not prove: that no future path could hand a document to the platform by another route (a share
+ * intent, a content provider, PrintHelper). Those would not name these tokens. The behaviour guard for printing is
+ * elsewhere - the transport tests and the document-identity gate on the live road - and this one only keeps this
+ * particular door from reopening quietly.
  */
 class FrameworkPrintPathReachTest {
 
@@ -34,83 +43,93 @@ class FrameworkPrintPathReachTest {
         return found!!
     }
 
-    private val frameworkTokens =
-        listOf("useFrameworkPath", "setUseFramework", "AndroidPrintDispatcher", "PrintManager")
+    /**
+     * The names the deleted path used. A comment may not carry them either: the next reader would follow it.
+     *
+     * PrintManager itself is not on this list, and that is deliberate: PrintServiceDirectory asks the platform
+     * which print services are installed, which is intake, not printing. What is forbidden is the call that hands
+     * a document to the dialog, the class that made that call, and the switch that chose it.
+     */
+    private val frameworkTokens = listOf(
+        "PrintManager.print",
+        "PrintDocumentAdapter",
+        "PrintDocumentInfo",
+        "AndroidPrintDispatcher",
+        "PrintFlowController",
+        "ANDROID_FRAMEWORK",
+        "useFrameworkPath",
+        "setUseFramework",
+    )
 
     @Test
-    fun `no Flutter route can select the framework print path`() {
-        val bridge = source("src/main/java/com/mtolba/printerhubpro/FlutterFrontendActivity.kt").readText()
-        val dart = source(
-            "../flutter_ui/lib/src/bridge/tolba_bridge.dart",
-            "flutter_ui/lib/src/bridge/tolba_bridge.dart"
-        ).readText()
+    fun `the framework print api is not in this app's sources`() {
+        val main = sourceDir("src/main")
+        val offenders = main.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .mapNotNull { file ->
+                val text = file.readText()
+                val hit = frameworkTokens.firstOrNull { text.contains(it) }
+                if (hit == null) null else "${file.name} names $hit"
+            }
+            .toList()
+        assertEquals(
+            "The framework print path was deleted because nothing could reach it. A file that names one of its " +
+                "classes is either rebuilding it or explaining it: rebuild means this guard has to be rewritten " +
+                "around the new path, and an explanation belongs in a commit message, not in the sources.",
+            emptyList<String>(),
+            offenders,
+        )
+    }
 
-        // This case is a name check on two files: the four tokens below are the names the framework path
-        // used. A framework path reached through PrintDocumentAdapter directly, or PrintHelper for images,
-        // or the same flag under a new name, would pass it. The case after this one is the guard - it
-        // enumerates the printing directory and asserts the exact set of files that know PrintManager.
-        frameworkTokens.forEach { token ->
+    @Test
+    fun `the three classes that made up the path are gone`() {
+        val printing = sourceDir("src/main/java/com/mtolba/printerhubpro/printing")
+        val names = printing.listFiles { f -> f.isFile }?.map { it.name }.orEmpty().toSet()
+        listOf("AndroidPrintDispatcher.kt", "PrintFlowController.kt", "TolbaPrintDocumentAdapter.kt").forEach { gone ->
             assertFalse(
-                "FlutterFrontendActivity.kt names $token. The Flutter app prints DIRECT_BACKEND raw bytes; a " +
-                    "Flutter route into the framework path would print through PrintManager with none of the " +
-                    "options the screen offered. Give the Flutter user a control for it first, then this guard.",
-                bridge.contains(token)
-            )
-            assertFalse(
-                "tolba_bridge.dart names $token, so the Flutter side can ask for the framework path. Same trap " +
-                    "as above: the options the Flutter screen filled in are not what PrintManager would print.",
-                dart.contains(token)
+                "$gone is back in printing/. If a framework print path is wanted again, the row that asks for it " +
+                    "comes first and this guard is rewritten around it, not deleted.",
+                names.contains(gone),
             )
         }
     }
 
     @Test
-    fun `the framework print path has exactly one door`() {
-        val dir = sourceDir("src/main/java/com/mtolba/printerhubpro/printing")
-        val files = dir.listFiles { f -> f.isFile && f.extension == "kt" }?.toList().orEmpty()
-        assertTrue("guard must see the printing sources under ${dir.absolutePath}", files.size > 20)
-
-        assertEquals(
-            "PrintManager.print must be called from AndroidPrintDispatcher.printFile alone. A second call site " +
-                "is a second door into the framework path that no screen controls and no other test would see.",
-            listOf("AndroidPrintDispatcher.kt"),
-            files.filter { it.readText().contains("manager.print(") }.map { it.name }
-        )
-        assertEquals(
-            "Only AndroidPrintDispatcher may know PrintManager at all: anything else reaching for it is building " +
-                "the framework path somewhere the expert switch does not govern.",
-            listOf("AndroidPrintDispatcher.kt"),
-            files.filter { it.readText().contains("PrintManager") }.map { it.name }
-        )
+    fun `no Flutter route can select a framework print path`() {
+        val bridge = source("src/main/java/com/mtolba/printerhubpro/FlutterFrontendActivity.kt").readText()
+        val dart = source(
+            "../flutter_ui/lib/src/bridge/tolba_bridge.dart",
+            "flutter_ui/lib/src/bridge/tolba_bridge.dart"
+        ).readText()
+        // The switch that used to select the path is named here too: it was a boolean on the print setup state,
+        // and a boolean is what a future author would reach for first.
+        listOf("useFrameworkPath", "setUseFramework").forEach { token ->
+            assertFalse(
+                "FlutterFrontendActivity.kt names $token. The Flutter app prints over this app's own transports; a " +
+                    "Flutter route into the platform's print dialog would print with none of the options the screen " +
+                    "offered. Give the Flutter user a control for it first, then this guard.",
+                bridge.contains(token),
+            )
+            assertFalse(
+                "tolba_bridge.dart names $token, so the Flutter side can ask for the platform print path.",
+                dart.contains(token),
+            )
+        }
     }
 
     @Test
-    fun `nothing turns the framework path on`() {
-        // The one control that could switch printing to PrintManager was the expert switch in
-        // ui/screens/PrintSetupScreen.kt. That screen is gone with the rest of the Compose print journey, and the
-        // framework path now has no door at all - which is the strongest form of the rule this guard exists for:
-        // no screen can move printing away from the direct path without the user knowing what it changes.
-        val setupScreen = listOf(
-            "app/src/main/java/com/mtolba/printerhubpro/ui/screens/PrintSetupScreen.kt",
-            "src/main/java/com/mtolba/printerhubpro/ui/screens/PrintSetupScreen.kt",
-        ).map(::File)
+    fun `the receiving half of the framework is still the print service`() {
+        // The one framework door the app keeps: another app's print dialog hands this app a spooled document.
+        // Deleting the outbound half must not take this with it.
+        val service = source("src/main/java/com/mtolba/printerhubpro/service/TolbaPrintPrintService.kt").readText()
         assertTrue(
-            "PrintSetupScreen.kt is back. If a screen offers the framework path again, this guard has to be " +
-                "rewritten around it, not deleted.",
-            setupScreen.none { it.exists() },
+            "TolbaPrintPrintService is no longer a PrintService: the app stopped being a printer to other apps.",
+            service.contains("class TolbaPrintPrintService : PrintService()"),
         )
-        val ui = sourceDir("src/main/java/com/mtolba/printerhubpro/ui")
-        val offenders = ui.walkTopDown().filter { it.isFile && it.extension == "kt" }
-            .filter { it.readText().let { t -> t.contains("setUseFramework(") || t.contains("useFrameworkPath") } }
-            .map { it.name }.toList()
-        assertEquals(
-            "no Compose screen may turn the framework print path on: it prints through PrintManager with none of " +
-                "the options the screen offers.",
-            emptyList<String>(),
-            offenders,
+        val manifest = source("src/main/AndroidManifest.xml").readText()
+        assertTrue(
+            "the print service is no longer declared with the print-service action, so no other app can reach it.",
+            manifest.contains("android.printservice.PrintService"),
         )
-        val activity = source("src/main/java/com/mtolba/printerhubpro/MainActivity.kt").readText()
-        assertFalse("MainActivity sets the framework path itself.", activity.contains("setUseFramework("))
     }
-
 }

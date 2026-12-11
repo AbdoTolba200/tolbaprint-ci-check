@@ -204,26 +204,9 @@ class PrintOwnershipMatrixTest {
         assertEquals(1, framingRepetitionCount(-5))
     }
 
-    // ---- Mandatory 1 (framework + print service paths) ----
-
-    @Test
-    fun `android framework path normalizes copies to one and leaves range to the framework`() {
-        val canonical = buildCanonicalPrintPlan(
-            printer = printer(PrinterProtocol.RAW),
-            selectedProtocol = PrinterProtocol.RAW,
-            requestedPayload = payload(copies = 4, pageRange = "2-3"),
-            executionPath = PrintExecutionPath.ANDROID_FRAMEWORK,
-            sourceUris = emptyList(),
-            selectedPages = setOf(2, 3),
-            totalPages = 10,
-            pageRangeText = "2-3"
-        )
-        // The framework spooler is the copies owner: the plan payload is normalized to 1
-        // so no transport repeats pages underneath it.
-        assertEquals(1, canonical.effectivePayload.copies)
-        assertTrue(canonical.limitations.isNotEmpty())
-        assertFalse(canonical.honoring.copies)
-    }
+    // ---- Mandatory 1 (the print service path) ----
+    // The framework dialog path used to sit here: its spooler owned copies, so the plan normalized them to one.
+    // That path left the tree, and with it the branch this case pinned.
 
     @Test
     fun `print service path keeps transport copies and all-pages spool contract`() {

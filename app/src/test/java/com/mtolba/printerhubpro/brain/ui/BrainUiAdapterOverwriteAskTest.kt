@@ -289,7 +289,7 @@ class BrainUiAdapterOverwriteAskTest {
             TextRequestReader.draftOf(draft(), BASE),
             text
         )
-        val gated = printFlowGate(support, PrintExecutionPath.DIRECT_BACKEND).validate(
+        val gated = printFlowGate(support).validate(
             probe.structuredRequest(),
             BrainResult.Settings(
                 probe.current.copy(colorMode = ColorMode.COLOR),

@@ -143,7 +143,7 @@ class FlutterFrontendActivity : FlutterActivity() {
          * PDF, an image, or a file whose text could not be read. [totalPages] stays 0 for these sources,
          * so the job, the cost estimate and the page-range tools never see an estimated count.
          */
-        val textLayout: com.mtolba.printerhubpro.printing.TolbaPrintDocumentAdapter.PreviewLayout? = null,
+        val textLayout: com.mtolba.printerhubpro.printing.SourcePreviewLayout.PreviewLayout? = null,
         /** Spec 8.47: what this format needs from the system, named before the job starts. */
         val formatRequirements: List<String> = emptyList(),
         /** Spec 8.47: the requirements this phone does not meet, ready to show; empty when all are met. */
@@ -4245,8 +4245,8 @@ class FlutterFrontendActivity : FlutterActivity() {
                 userMessage
             }) + unmetSuffix,
             technicalMessage = if (textLayout != null) {
-                "Text pages: ${textLayout.pageCount} (TolbaPrintDocumentAdapter.previewLayout, 595x842 pt, no margins, estimate)"
-            } else if (textPreview != null && textPreview.reason != com.mtolba.printerhubpro.printing.TolbaPrintDocumentAdapter.PreviewLayout.NOT_A_TEXT_ROUTE) {
+                "Text pages: ${textLayout.pageCount} (SourcePreviewLayout.previewLayout, 595x842 pt, no margins)"
+            } else if (textPreview != null && textPreview.reason != com.mtolba.printerhubpro.printing.SourcePreviewLayout.PreviewLayout.NOT_A_TEXT_ROUTE) {
                 "$technicalMessage; text preview unavailable: ${textPreview.reason}"
             } else {
                 technicalMessage
@@ -4266,9 +4266,9 @@ class FlutterFrontendActivity : FlutterActivity() {
     private fun buildTextPreviewLayout(
         uri: Uri,
         meta: PrintDocumentHelper.FileMeta
-    ): com.mtolba.printerhubpro.printing.TolbaPrintDocumentAdapter.PreviewLayout {
+    ): com.mtolba.printerhubpro.printing.SourcePreviewLayout.PreviewLayout {
         fun failed(reason: String) =
-            com.mtolba.printerhubpro.printing.TolbaPrintDocumentAdapter.PreviewLayout.failed(reason)
+            com.mtolba.printerhubpro.printing.SourcePreviewLayout.PreviewLayout.failed(reason)
         if (meta.sizeBytes > TEXT_PREVIEW_MAX_BYTES) {
             return failed("الملف أكبر من ${TEXT_PREVIEW_MAX_BYTES / (1024 * 1024)} ميغابايت، ولا يمكن قراءة نصه على الهاتف.")
         }
@@ -4284,7 +4284,7 @@ class FlutterFrontendActivity : FlutterActivity() {
             if (copied > TEXT_PREVIEW_MAX_BYTES) {
                 failed(com.mtolba.printerhubpro.printing.ExtractFailureCodes.SOURCE_TOO_LARGE_FOR_TEXT)
             } else {
-                com.mtolba.printerhubpro.printing.TolbaPrintDocumentAdapter(copy, meta.displayName).previewLayout()
+                com.mtolba.printerhubpro.printing.SourcePreviewLayout(copy).previewLayout()
             }
         } catch (error: Exception) {
             android.util.Log.w(

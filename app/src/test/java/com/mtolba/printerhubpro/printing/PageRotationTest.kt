@@ -119,9 +119,9 @@ class Row9_1PreviewRotationTest {
             listOf(0 to 0, 90 to 1, 180 to 2, 270 to 3, 360 to 0, -90 to 3)) {
             val payloadDegrees = PageRotation.payloadDegrees(previewDegrees)
             for (page in 1..4) {
-                // TolbaPrintDocumentAdapter's rule for a page with no override of its own:
-                // PageRotation.normalize(rotationDegrees / 90). The direct path's PdfPageRotator
-                // is fed PageRotation.degrees of the same turn.
+                // The rule for a page with no override of its own: PageRotation.normalize(rotationDegrees / 90),
+                // which is what the framework write path used before it left the tree. The direct path's
+                // PdfPageRotator is fed PageRotation.degrees of the same turn.
                 assertEquals(
                     "preview $previewDegrees page $page",
                     expectedTurns,

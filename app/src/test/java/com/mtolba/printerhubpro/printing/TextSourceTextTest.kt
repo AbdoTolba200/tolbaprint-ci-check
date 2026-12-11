@@ -35,7 +35,7 @@ class TextSourceTextTest {
     @Test
     fun `the printed pages carry the decoded text`() {
         val file = File(tmp.root, "arabic.txt").apply { writeBytes(arabic.toByteArray(charset("windows-1256"))) }
-        val pages = TolbaPrintDocumentAdapter(file).previewLayout().pages.flatten()
+        val pages = SourcePreviewLayout(file).previewLayout().pages.flatten()
         assertEquals(listOf(arabic), pages)
     }
 

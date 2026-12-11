@@ -8,7 +8,7 @@ import com.mtolba.printerhubpro.brain.cloud.ConsentAwareMemoryStore
 import com.mtolba.printerhubpro.brain.memory.BrainMemoryFactory
 import com.mtolba.printerhubpro.repo.PrinterRepository
 
-/** What the print flow needs: the router, and the history source for [com.mtolba.printerhubpro.printing.PrintFlowController.suggestSettings]. */
+/** What the print flow needs: the router, and the history source the router reads its suggestions from. */
 class BrainHandles(val router: BrainRouter, val history: PrintHistorySource)
 
 /**
@@ -17,7 +17,7 @@ class BrainHandles(val router: BrainRouter, val history: PrintHistorySource)
  * and [localText] are null and the router goes rules, then cloud, and silently falls back to rules.
  *
  * The router-level gate below is a placeholder that rejects everything. Every real call passes its
- * own gate built from the live printer state (see PrintFlowController.suggestSettings), so nothing
+ * own gate built from the live printer state, so nothing
  * can reach the UI through the default.
  */
 object BrainWiring {

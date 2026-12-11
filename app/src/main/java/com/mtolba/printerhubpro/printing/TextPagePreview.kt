@@ -10,7 +10,7 @@ import kotlin.math.roundToInt
 /**
  * Spec §8.2/§8.3: a thumbnail of one laid-out text page.
  *
- * It draws what [TolbaPrintDocumentAdapter] draws: the same lines, the same left margin, the same
+ * It draws what [SourcePreviewLayout] lays out: the same lines, the same left margin, the same
  * line height, 12 pt black text on white. It shows the document's text only; the original file's fonts,
  * tables and images are not drawn, and the caller says so.
  */
@@ -30,7 +30,7 @@ object TextPagePreview {
     }
 
     /** Page numbers are 1-based. A page outside the layout is an error, never a blank bitmap. */
-    fun render(layout: TolbaPrintDocumentAdapter.PreviewLayout, page: Int, maxWidthPx: Int): Bitmap {
+    fun render(layout: SourcePreviewLayout.PreviewLayout, page: Int, maxWidthPx: Int): Bitmap {
         require(layout.ok) { "No text pages to draw." }
         require(page in 1..layout.pages.size) { "Page $page is outside 1..${layout.pages.size}" }
         val (width, height) = sizeFor(layout.pageWidth, layout.pageHeight, maxWidthPx)

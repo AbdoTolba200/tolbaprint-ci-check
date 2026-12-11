@@ -7,7 +7,7 @@ import com.mtolba.printerhubpro.brain.memory.room.RoomMemoryRepository
 /** Everything the app needs from the memory module, built once on top of the Room database. */
 class BrainMemoryHandles(
     val store: LearningStore,
-    /** Give this to BrainRouter as `memory`, and to PrintFlowController as the history source. */
+    /** Give this to BrainRouter as `memory`: it is the history the router reads its suggestions from. */
     val memory: BrainMemory,
     /** Call from the Flutter bridge for the memory* methods (see MemoryDataApi.handles). */
     val dataApi: MemoryDataApi,

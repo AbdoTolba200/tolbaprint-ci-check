@@ -88,8 +88,7 @@ class Row6_13PaperSourceWireTest {
     fun `a choice this path cannot carry is cleared and said out loud`() {
         val plan = enforceCanonicalPayload(
             requestedPayload = payload(wire = "manual"),
-            support = support(OptionAvailability.UNSUPPORTED),
-            executionPath = PrintExecutionPath.DIRECT_BACKEND
+            support = support(OptionAvailability.UNSUPPORTED)
         )
         assertEquals("", plan.payload.paperSourceWire)
         assertEquals(PaperSource.AUTO, plan.payload.paperSource)
@@ -100,22 +99,10 @@ class Row6_13PaperSourceWireTest {
     }
 
     @Test
-    fun `the framework path does not claim a tray the framework dialog owns`() {
-        val plan = enforceCanonicalPayload(
-            requestedPayload = payload(wire = "tray-2"),
-            support = support(OptionAvailability.AVAILABLE),
-            executionPath = PrintExecutionPath.ANDROID_FRAMEWORK
-        )
-        assertEquals("", plan.payload.paperSourceWire)
-        assertTrue(plan.limitations.any { it.contains("الدرج") })
-    }
-
-    @Test
     fun `a choice the path can carry is kept untouched`() {
         val plan = enforceCanonicalPayload(
             requestedPayload = payload(wire = "tray-3"),
-            support = support(OptionAvailability.LIMITED),
-            executionPath = PrintExecutionPath.DIRECT_BACKEND
+            support = support(OptionAvailability.LIMITED)
         )
         assertEquals("tray-3", plan.payload.paperSourceWire)
     }

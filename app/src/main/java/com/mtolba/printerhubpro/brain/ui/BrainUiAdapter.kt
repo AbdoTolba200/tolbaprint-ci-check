@@ -134,7 +134,7 @@ class BrainUiAdapter private constructor(
             protocol = printer.resolveRequestedProtocol(safeProtocol(printer.defaultProtocol)),
             hasPdfPageSelection = false
         )
-        val gate = printFlowGate(capability.support, PrintExecutionPath.DIRECT_BACKEND)
+        val gate = printFlowGate(capability.support)
         val facts = BrainFacts.printer(printer)
         return withContext(Dispatchers.Default) {
             val past = try {
@@ -216,7 +216,7 @@ class BrainUiAdapter private constructor(
             protocol = printer.resolveRequestedProtocol(safeProtocol(printer.defaultProtocol)),
             hasPdfPageSelection = false
         )
-        val gate = printFlowGate(capability.support, PrintExecutionPath.DIRECT_BACKEND)
+        val gate = printFlowGate(capability.support)
         val result = withContext(Dispatchers.Default) {
             handles.router.route(BrainRequest.ExplainFault(code, BrainFacts.printer(printer)), gate)
         } as? BrainResult.Fault ?: return null
@@ -327,7 +327,7 @@ class BrainUiAdapter private constructor(
             protocol = printer.resolveRequestedProtocol(safeProtocol(printer.defaultProtocol)),
             hasPdfPageSelection = false
         )
-        val gate = printFlowGate(capability.support, PrintExecutionPath.DIRECT_BACKEND)
+        val gate = printFlowGate(capability.support)
         val draft = TextRequestReader.draftOf(current, DEFAULT_DRAFT)
         val hint = if (fileFormat == null && pageCount == null && kind == null) null else DocHint(fileFormat, pageCount, kind)
         return withContext(Dispatchers.Default) {

@@ -99,8 +99,7 @@ class UnknownMediaQualityTest {
     fun printer_that_reported_nothing_keeps_unknown_and_an_unrequested_value_is_not_invented() {
         val plan = enforceCanonicalPayload(
             payload(PaperSize.UNKNOWN, PrintQuality.UNKNOWN),
-            support(OptionAvailability.UNKNOWN, OptionAvailability.UNKNOWN),
-            PrintExecutionPath.DIRECT_BACKEND
+            support(OptionAvailability.UNKNOWN, OptionAvailability.UNKNOWN)
         )
         assertEquals(PaperSize.UNKNOWN, plan.payload.paperSize)
         assertEquals(PrintQuality.UNKNOWN, plan.payload.quality)
@@ -111,8 +110,7 @@ class UnknownMediaQualityTest {
     fun an_explicit_pick_on_a_printer_that_reported_nothing_is_sent_as_a_labelled_request() {
         val plan = enforceCanonicalPayload(
             payload(PaperSize.LETTER, PrintQuality.HIGH),
-            support(OptionAvailability.UNKNOWN, OptionAvailability.UNKNOWN),
-            PrintExecutionPath.DIRECT_BACKEND
+            support(OptionAvailability.UNKNOWN, OptionAvailability.UNKNOWN)
         )
         assertEquals(PaperSize.LETTER, plan.payload.paperSize)
         assertEquals(PrintQuality.HIGH, plan.payload.quality)

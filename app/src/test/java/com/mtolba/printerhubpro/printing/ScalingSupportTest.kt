@@ -72,8 +72,12 @@ class ScalingNotInventedTest {
         scaling = scaling, margins = OptionAvailability.UNKNOWN, pageRange = OptionAvailability.UNSUPPORTED
     )
 
-    private fun enforce(scalingMode: String, scaling: OptionAvailability, path: PrintExecutionPath = PrintExecutionPath.DIRECT_BACKEND) =
-        enforceCanonicalPayload(PrintSetupState().payload().copy(scalingMode = scalingMode), support(scaling), path)
+    private fun enforce(scalingMode: String, scaling: OptionAvailability) =
+        enforceCanonicalPayload(
+            PrintSetupState().payload().copy(scalingMode = scalingMode),
+            support(scaling),
+            PrintExecutionPath.DIRECT_BACKEND
+        )
 
     @Test fun unsetDraftSendsNoScaling() {
         assertEquals("", PrintSetupState().scalingMode)
@@ -88,12 +92,10 @@ class ScalingNotInventedTest {
         for (a in OptionAvailability.entries) {
             assertEquals("blank on $a", "", enforce("", a).payload.scalingMode)
         }
-        assertEquals("", enforce("", OptionAvailability.LIMITED, PrintExecutionPath.ANDROID_FRAMEWORK).payload.scalingMode)
     }
 
     @Test fun selectedValueIsKeptOnlyWhereSelectable() {
         assertEquals("Actual size", enforce("Actual size", OptionAvailability.LIMITED).payload.scalingMode)
-        assertEquals("Actual size", enforce("Actual size", OptionAvailability.LIMITED, PrintExecutionPath.ANDROID_FRAMEWORK).payload.scalingMode)
     }
 
     @Test fun notSelectableSendsNothingAndNeverFit() {

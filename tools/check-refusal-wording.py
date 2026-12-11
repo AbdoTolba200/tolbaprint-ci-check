@@ -74,10 +74,9 @@ SOURCES = {
     MAIN / "repo/PrinterRepository.kt": ["refused"],
     MAIN / "data/PrinterPresetStore.kt": ["requiremsg"],
     # 50.85: the rest of the host's own refusals, one reader per shape they are written in.
-    MAIN / "printing/TolbaPrintDocumentAdapter.kt": ["requiremsg", "errormsg"],
+    # The document adapter, the dispatcher and the print flow controller are not here: they left the tree
+    # with the framework print path, and a source this script reads must be a source that exists.
     MAIN / "printing/PageRotation.kt": ["requiremsg"],
-    MAIN / "printing/AndroidPrintDispatcher.kt": ["errormsg"],
-    MAIN / "printing/PrintFlowController.kt": ["fieldmsg"],
     MAIN / "FlutterFrontendActivity.kt": ["errormsg"],
     MAIN / "MainActivity.kt": ["errormsg", "fieldmsg"],
     MAIN / "printing/ExtractFailureCodes.kt": ["constval"],

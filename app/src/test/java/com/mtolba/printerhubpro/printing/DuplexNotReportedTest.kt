@@ -47,7 +47,7 @@ class DuplexNotReportedTest {
     @Test
     fun duplex_never_reported_is_sent_as_auto_not_simplex() {
         val plan = enforceCanonicalPayload(
-            payload(DuplexMode.AUTO), support(OptionAvailability.UNKNOWN), PrintExecutionPath.DIRECT_BACKEND
+            payload(DuplexMode.AUTO), support(OptionAvailability.UNKNOWN)
         )
         assertEquals(DuplexMode.AUTO, plan.payload.duplexMode)
         assertTrue("asking for nothing needs no limitation text", plan.limitations.isEmpty())

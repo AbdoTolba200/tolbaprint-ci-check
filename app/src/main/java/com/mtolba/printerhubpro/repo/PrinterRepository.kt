@@ -25,6 +25,7 @@ import android.hardware.usb.UsbManager
 import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import androidx.annotation.VisibleForTesting
 import androidx.core.content.ContextCompat
 import com.mtolba.printerhubpro.ai.*
 import com.mtolba.printerhubpro.core.DiagnosticsEngine
@@ -4750,13 +4751,6 @@ class PrinterRepository(
                 )
             )
         }
-        if (plan.executionPath == PrintExecutionPath.ANDROID_FRAMEWORK) {
-            return Result.failure(
-                IllegalStateException(
-                    "Canonical Android framework plans must be dispatched from Activity context, not repository transport."
-                )
-            )
-        }
         val preparedFiles = plan.preparedFilesForSubmit()
         if (preparedFiles.isEmpty()) {
             return Result.failure(IllegalStateException("Canonical plan has no prepared files to submit."))
@@ -5220,7 +5214,16 @@ class PrinterRepository(
          * between begin and markSending so a recovery can plan from it. Null means the caller did
          * not know; nothing is then recorded and nothing is defaulted.
          */
-        needs: RecordedJobNeeds? = null
+        needs: RecordedJobNeeds? = null,
+        /**
+         * The page count to hold each file to, when the caller has one. A caller that passes something is
+         * supplying a claim, not a count: nothing here reads the file to check it. app/src/main passes
+         * nothing, so production reads that number from the platform's PDF reader for the uri - the same
+         * number the job row carries - and only a test supplies it, because that reader is a device class
+         * and a JVM has no PdfRenderer to ask.
+         */
+        @VisibleForTesting
+        pageCountFor: ((Uri, String) -> Int)? = null
     ): Result<Unit> {
         val safePayload = payload.withSafeCopies()
         val docsIdentity = uris.joinToString("|") { it.toString() }
@@ -5269,6 +5272,38 @@ class PrinterRepository(
                     val bytes = resolver.openInputStream(uri)?.use { it.readFully() } ?: throw DocumentUnreadable()
                     val name = guessFileName(uri, index)
                     val fileType = resolver.getType(uri).orEmpty()
+                    // The same document-identity gate printPreparedFiles runs, on the door that reads its own
+                    // bytes. A path that prints without the page-count check is the same hole in another place,
+                    // and "only the favourites door reaches it" is the reasoning that left the first one open.
+                    //
+                    // The claim is the count this app reports for that uri, which is the number the job row
+                    // would carry for it; the answer is read from the file's own page objects. Two readers on
+                    // purpose: asking the same one twice would be a gate that cannot refuse.
+                    val claimedPages = pageCountFor?.invoke(uri, fileType) ?: pageCountOf(uri, fileType)
+                    // No claim, no question. An image is one sheet with no page to lose, and every other
+                    // uncounted file claims 0; a file that is not a PDF at all is not something this reader
+                    // can answer, so it is not asked rather than warned about on every image job.
+                    if (claimedPages > 0) {
+                        val identity = DocumentIdentity.verifyPageCount(bytes, claimedPages)
+                        val answerable = !(identity is DocumentIdentity.Check.Unreadable &&
+                            identity.reason == DocumentIdentity.UNREADABLE_NOT_A_PDF)
+                        if (answerable) {
+                            when (val identityDecision = DocumentSendPolicy.decide(identity)) {
+                                is DocumentSendPolicy.Decision.Refuse -> {
+                                    logPipeline(
+                                        submissionId,
+                                        "document identity refused ${identityDecision.code}: ${DocumentSendPolicy.describe(identity)}"
+                                    )
+                                    throw PrintRefused(identityDecision.code, DocumentSendPolicy.sentence(identity))
+                                }
+                                is DocumentSendPolicy.Decision.Warn -> logPipeline(
+                                    submissionId,
+                                    "document identity ${identityDecision.code}: ${DocumentSendPolicy.describe(identity)}"
+                                )
+                                is DocumentSendPolicy.Decision.Proceed -> Unit
+                            }
+                        }
+                    }
                     var used: PrinterProtocol? = null
                     var lastError: Throwable? = null
                     var retried = false

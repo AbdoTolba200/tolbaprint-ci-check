@@ -17,7 +17,6 @@ class JobOriginTest {
     fun `only the print service path is not this app`() {
         assertEquals(JobOrigin.PRINT_SERVICE, JobOrigin.of(PrintExecutionPath.ANDROID_PRINT_SERVICE))
         assertEquals(JobOrigin.APP, JobOrigin.of(PrintExecutionPath.DIRECT_BACKEND))
-        assertEquals(JobOrigin.APP, JobOrigin.of(PrintExecutionPath.ANDROID_FRAMEWORK))
     }
 
     @Test

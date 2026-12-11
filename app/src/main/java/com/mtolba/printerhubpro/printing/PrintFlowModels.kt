@@ -164,8 +164,10 @@ data class SubmissionState(
 )
 
 enum class PrintExecutionPath {
+    /** This app's own send: the plan's bytes go to the printer over IPP, RAW, LPD, USB or Bluetooth. */
     DIRECT_BACKEND,
-    ANDROID_FRAMEWORK,
+
+    /** Another app's print dialog spooled the document; the plan carries what the framework laid out. */
     ANDROID_PRINT_SERVICE
 }
 
@@ -334,7 +336,6 @@ data class PrintSetupState(
     // 34.11 / 813: the finishing the user chose, in the printer's vocabulary. Blank until they choose:
     // no finishing is asked for, and a job that never asked is not recorded as one that did.
     val finishing: String = "",
-    val useFrameworkPath: Boolean = false,
     val submission: SubmissionState = SubmissionState()
 ) {
     fun payload(traceId: String = ""): PrintPayload {
@@ -749,26 +750,15 @@ private fun resolvedMediaTypes(printer: PrinterDevice): List<String> {
         .distinct()
 }
 
-private fun optionCanBeClaimedHonored(availability: OptionAvailability, executionPath: PrintExecutionPath): Boolean {
-    if (executionPath == PrintExecutionPath.ANDROID_FRAMEWORK) return false
-    return availability.isSelectable()
-}
+private fun optionCanBeClaimedHonored(availability: OptionAvailability): Boolean = availability.isSelectable()
 
 fun enforceCanonicalPayload(
     requestedPayload: PrintPayload,
-    support: PrintOptionSupport,
-    executionPath: PrintExecutionPath
+    support: PrintOptionSupport
 ): CanonicalPayloadPlan {
     val limitations = mutableListOf<String>()
-    val frameworkManaged = executionPath == PrintExecutionPath.ANDROID_FRAMEWORK
 
     val normalizedCopies = when {
-        frameworkManaged -> {
-            if (requestedPayload.copies != 1) {
-                limitations += "عدد النسخ يُدار من نافذة طباعة أندرويد في وضع النظام."
-            }
-            1
-        }
         support.copies.isSelectable() -> requestedPayload.copies.coerceIn(1, 999)
         else -> {
             if (requestedPayload.copies != 1) {
@@ -779,12 +769,6 @@ fun enforceCanonicalPayload(
     }
 
     val normalizedPaperSource = when {
-        frameworkManaged -> {
-            if (requestedPayload.paperSource != PaperSource.AUTO) {
-                limitations += "اختيار الدرج يُدار من نافذة طباعة أندرويد في وضع النظام."
-            }
-            PaperSource.AUTO
-        }
         support.tray.isSelectable() -> requestedPayload.paperSource
         else -> {
             if (requestedPayload.paperSource != PaperSource.AUTO) {
@@ -798,12 +782,6 @@ fun enforceCanonicalPayload(
     // cannot carry is cleared and said out loud; leaving it in the payload while the enum says AUTO
     // is how a manual feed used to be replaced by the automatic source without a word.
     val normalizedPaperSourceWire = when {
-        frameworkManaged -> {
-            if (requestedPayload.paperSourceWire.isNotBlank()) {
-                limitations += "اختيار الدرج يُدار من نافذة طباعة أندرويد في وضع النظام."
-            }
-            ""
-        }
         support.tray.isSelectable() -> requestedPayload.paperSourceWire
         else -> {
             if (requestedPayload.paperSourceWire.isNotBlank()) {
@@ -817,7 +795,6 @@ fun enforceCanonicalPayload(
     // what the user asked for, sent as a labelled request; UNKNOWN stays UNKNOWN and is omitted.
     // UNSUPPORTED (this path cannot carry it) sends nothing. A4 / NORMAL are never filled in.
     val normalizedPaperSize = when {
-        frameworkManaged -> requestedPayload.paperSize
         support.paperSize.isSelectable() -> requestedPayload.paperSize
         support.paperSize == OptionAvailability.UNKNOWN -> {
             if (requestedPayload.paperSize != PaperSize.UNKNOWN) {
@@ -834,7 +811,6 @@ fun enforceCanonicalPayload(
     }
 
     val normalizedQuality = when {
-        frameworkManaged -> requestedPayload.quality
         support.quality.isSelectable() -> requestedPayload.quality
         support.quality == OptionAvailability.UNKNOWN -> {
             if (requestedPayload.quality != PrintQuality.UNKNOWN) {
@@ -851,7 +827,6 @@ fun enforceCanonicalPayload(
     }
 
     val normalizedColor = when {
-        frameworkManaged -> requestedPayload.colorMode
         support.color.isSelectable() -> requestedPayload.colorMode
         else -> {
             if (requestedPayload.colorMode != ColorMode.AUTO) {
@@ -862,7 +837,6 @@ fun enforceCanonicalPayload(
     }
 
     val normalizedDuplex = when {
-        frameworkManaged -> requestedPayload.duplexMode
         support.duplex.isSelectable() -> requestedPayload.duplexMode
         else -> {
             // The printer never reported duplex, so the app does not pick one-sided for it: AUTO
@@ -882,7 +856,6 @@ fun enforceCanonicalPayload(
     // (UNKNOWN, UNSUPPORTED, RAW/LPD, where print-scaling is never sent) nothing is sent either, and the
     // user is told when they had picked something.
     val normalizedScaling = when {
-        frameworkManaged -> requestedPayload.scalingMode
         support.scaling.isSelectable() -> requestedPayload.scalingMode
         else -> {
             if (requestedPayload.scalingMode.isNotBlank()) {
@@ -917,13 +890,13 @@ fun enforceCanonicalPayload(
     return CanonicalPayloadPlan(
         payload = normalized,
         honoring = CanonicalOptionHonoring(
-            copies = optionCanBeClaimedHonored(support.copies, executionPath),
-            paperSize = optionCanBeClaimedHonored(support.paperSize, executionPath),
-            tray = optionCanBeClaimedHonored(support.tray, executionPath),
-            duplex = optionCanBeClaimedHonored(support.duplex, executionPath),
-            color = optionCanBeClaimedHonored(support.color, executionPath),
-            quality = optionCanBeClaimedHonored(support.quality, executionPath),
-            scaling = optionCanBeClaimedHonored(support.scaling, executionPath),
+            copies = optionCanBeClaimedHonored(support.copies),
+            paperSize = optionCanBeClaimedHonored(support.paperSize),
+            tray = optionCanBeClaimedHonored(support.tray),
+            duplex = optionCanBeClaimedHonored(support.duplex),
+            color = optionCanBeClaimedHonored(support.color),
+            quality = optionCanBeClaimedHonored(support.quality),
+            scaling = optionCanBeClaimedHonored(support.scaling),
             pageRange = support.pageRange.isSelectable()
         ),
         limitations = limitations.distinct()
@@ -965,9 +938,9 @@ fun buildCanonicalPrintPlan(
         pageRange = pageRangeText.ifBlank { requestedPayload.pageRange.ifBlank { "All" } },
         requestTraceId = requestId
     )
-    val effective = enforceCanonicalPayload(normalizedRequested, resolvedSupport, executionPath)
+    val effective = enforceCanonicalPayload(normalizedRequested, resolvedSupport)
     val warnings = mutableListOf<String>()
-    if (resolvedSupport.copies == OptionAvailability.LIMITED && executionPath != PrintExecutionPath.ANDROID_FRAMEWORK) {
+    if (resolvedSupport.copies == OptionAvailability.LIMITED) {
         warnings += "عدد النسخ سيُنفذ بإرسال متكرر مضبوط في هذا المسار."
     }
     if (resolvedSupport.tray == OptionAvailability.UNKNOWN) {

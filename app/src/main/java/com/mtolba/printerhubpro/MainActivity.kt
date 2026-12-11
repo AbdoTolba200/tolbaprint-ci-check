@@ -87,7 +87,6 @@ import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.net.toUri
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
-import com.mtolba.printerhubpro.printing.AndroidPrintDispatcher
 import com.mtolba.printerhubpro.printing.CanonicalPreparedDocument
 import com.mtolba.printerhubpro.printing.CanonicalPrintPlan
 import com.mtolba.printerhubpro.printing.PrintExecutionPath
