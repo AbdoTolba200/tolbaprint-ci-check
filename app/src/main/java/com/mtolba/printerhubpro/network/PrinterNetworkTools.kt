@@ -440,13 +440,37 @@ object PrinterNetworkTools {
     fun pingAnswer(host: String, timeoutMs: Int = 700): PortAnswer {
         if (host.isBlank()) return PortAnswer.Closed
         if (!RustNetBridge.isRuntimeLoaded()) return PortAnswer.EngineFailed("ENGINE_UNAVAILABLE")
+        return pingAnswerWith(host, timeoutMs) { probeHost, probePort, probeTimeout ->
+            RustNetBridge.tcpProbe(host = probeHost, port = probePort, timeoutMs = probeTimeout)
+        }
+    }
+
+    /**
+     * 51.49: the loop with the probe injected, so a JVM test can drive a real engine reply through
+     * the same branches the app takes. The runtime check stays in [pingAnswer], because a test has
+     * no runtime and the injected probe is what replaces it.
+     */
+    internal fun pingAnswerWith(
+        host: String,
+        timeoutMs: Int,
+        probe: (String, Int, Int) -> RustNetBridge.TcpProbeResult
+    ): PortAnswer {
         val safeTimeout = timeoutMs.coerceAtLeast(200)
         var failure = ""
         for (port in candidatePrinterPorts()) {
             val answer = runCatching {
-                RustNetBridge.tcpProbe(host = host, port = port, timeoutMs = safeTimeout).reachable
+                probe(host, port, safeTimeout).reachable
             }.fold(
-                onSuccess = { reachable -> if (reachable) PortAnswer.Open else PortAnswer.Closed },
+                onSuccess = { reachable ->
+                    when (reachable) {
+                        true -> PortAnswer.Open
+                        false -> PortAnswer.Closed
+                        // The engine could not ask: a local address that is not an IP address, or
+                        // a reply it could not read. That is the engine failing, never a closed
+                        // port, and PortAnswer.EngineFailed is the state that says so.
+                        null -> PortAnswer.EngineFailed("PROBE_NOT_SENT")
+                    }
+                },
                 onFailure = { error -> PortAnswer.EngineFailed(error.message.orEmpty().ifBlank { error.javaClass.simpleName }) }
             )
             when (answer) {
