@@ -1,8 +1,10 @@
 package com.mtolba.printerhubpro.flutter
 
+import com.mtolba.printerhubpro.printing.DocumentUnreadable
 import com.mtolba.printerhubpro.printing.JobSettingsRefused
 import com.mtolba.printerhubpro.printing.OfficeRefused
 import com.mtolba.printerhubpro.printing.PrintDecisionChangedException
+import com.mtolba.printerhubpro.printing.PrintRefused
 import com.mtolba.printerhubpro.printing.PrintOutcomeUncertainException
 import com.mtolba.printerhubpro.printing.InterruptedSendException
 import com.mtolba.printerhubpro.repo.UnidentifiedPrinterRefused
@@ -31,13 +33,38 @@ object BridgeErrors {
     const val OFFICE_TEXT_NOT_APPROVED = "TEXT_ROUTE_NOT_APPROVED"
     const val OFFICE_NO_TEXT_IN_FILE = "NO_TEXT_IN"
 
+    /**
+     * 51.69: the document-identity codes (DocumentIdentity.kt). The host checks the file it rendered
+     * against the document it was asked for and reports one of these. DOCUMENT_PAGES_MISSING is the one
+     * refusal in the family - the send does not happen - and until it reached the screen with its code,
+     * the screen could only fall through to "the job may have printed", which is false for it.
+     */
+    const val DOCUMENT_PAGES_MISSING = "DOCUMENT_PAGES_MISSING"
+    const val DOCUMENT_UNREADABLE = "DOCUMENT_UNREADABLE"
+    const val DOCUMENT_NOT_CHECKED = "DOCUMENT_NOT_CHECKED"
+
+    /**
+     * The document never became bytes: nothing was planned, sent or recorded. Published under its own code
+     * rather than DocumentUnreadable.KEY, because that string means the opposite in the identity family - the
+     * PDF could not be read well enough to count its pages and the job printed anyway. A screen given one
+     * string for both would tell a person a job printed when nothing had left the app.
+     */
+    const val DOCUMENT_UNREADABLE_BEFORE_SEND = "DOCUMENT_UNREADABLE_BEFORE_SEND"
+
     /** Codes a lower layer may put at the start or inside of a message. */
     val CODES_IN_MESSAGES = listOf(
         "PLAINTEXT_DOCUMENT_BLOCKED",
         "NETWORK_NOT_CONFIRMED",
         "PRINTER_SENDS_FROZEN",
         "PRINT_DECISION_CHANGED",
-        "CAPABILITIES_UNKNOWN"
+        "CAPABILITIES_UNKNOWN",
+        // 51.69: the identity refusal travels as a code in the message until it has its own type, and
+        // the longest-first order matters: DOCUMENT_PAGES_MISSING must not be shadowed by a shorter code.
+        "DOCUMENT_PAGES_MISSING",
+        "DOCUMENT_NOT_CHECKED",
+        "DOCUMENT_PAGE_SIZE_CHANGED",
+        "DOCUMENT_BYTES_CHANGED",
+        "DOCUMENT_UNREADABLE"
     )
 
     fun codeOf(error: Throwable): String {
@@ -49,6 +76,13 @@ object BridgeErrors {
             is UnidentifiedPrinterRefused -> return PRINTER_UNIDENTIFIED
             is PrintOutcomeUncertainException -> return FlutterUiBridgeContract.ErrorCodes.OUTCOME_UNCERTAIN
             is InterruptedSendException -> return FlutterUiBridgeContract.ErrorCodes.INTERRUPTED_SEND_DECISION_REQUIRED
+            // 51.71: the app's own refusals (PrintRefusal.kt) now publish their code. Without this branch
+            // the six of them arrived as flutter_bridge_error with the host's Arabic sentence in the
+            // message, so the screen had no key to word and said "may have printed" about a job the app
+            // had refused before opening a connection. The code is the sentence's key on the Dart side;
+            // the message stays for the log and is never put on screen.
+            is PrintRefused -> return error.code
+            is DocumentUnreadable -> return DOCUMENT_UNREADABLE_BEFORE_SEND
         }
         val msg = error.message.orEmpty()
         CODES_IN_MESSAGES.firstOrNull { msg.contains(it) }?.let { return it }

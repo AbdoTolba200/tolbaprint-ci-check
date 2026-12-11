@@ -10,10 +10,13 @@ package com.mtolba.printerhubpro.printing
  * no way to tell them from a real failure, because every one of them was thrown as a bare
  * IllegalStateException or IllegalArgumentException.
  *
- * [code] is the stable name the log line and the retry gate use. It is deliberately not published to the
- * bridge: BridgeErrors.codeOf maps only the types the screens already know, and a code arriving at a screen
- * that has never seen it is a worse defect than the sentence it would replace. The sentence still travels
- * in the message, exactly as before, so what the person reads does not change.
+ * [code] is the stable name the log line, the retry gate and the screen all use. It used to be kept off the
+ * bridge, on the argument that a code arriving at a screen that had never seen it was worse than the sentence
+ * it would replace. That argument was wrong in practice: the screen kept a hand-written list of the codes it
+ * knew, every code missing from that list was worded as "the job may have printed", and a refusal the app had
+ * made before opening a connection was reported to the person as a possible print. BridgeErrors.codeOf now
+ * publishes the code, and print_refusal.dart words every code in this family; a code with no sentence there
+ * is a defect that shows up as its own code on screen, not as a wrong claim about the printer.
  */
 open class PrintRefused(val code: String, message: String) : IllegalStateException(message) {
     companion object {
@@ -47,8 +50,8 @@ open class PrintRefused(val code: String, message: String) : IllegalStateExcepti
  * a FAILED row for a job that was never sent and read an IPP error code out of the app's own sentence.
  *
  * [KEY] is the stable name; the sentence a person reads is worded by the screen, as with every refusal key.
- * Deliberately not added to BridgeErrors.codeOf, for the reason on [PrintRefused]: a code arriving at a
- * screen that has never seen it is worse than the sentence it would replace.
+ * Published to the bridge for the same reason [PrintRefused] is: the screen has a sentence for this key, and
+ * a key it never receives cannot be worded.
  */
 class DocumentUnreadable : IllegalStateException(KEY) {
     companion object {

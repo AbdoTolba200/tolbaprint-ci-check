@@ -30,6 +30,15 @@ const Map<String, Map<String, String>> kDocumentIdentityWording = {
     'ar': 'الملف الذي أُرسل إلى الطابعة ليس الملف الذي جُهّز، وطُبعت المهمة على أي حال.',
     'en': 'The file that was sent is not the file that was rendered, and the job printed anyway.',
   },
+  // Recorded by the inbound print-service gate when the framework did not say which pages the person
+  // chose, so the app could not compare the file to the document at all. It had only the fallback
+  // sentence; this says the same true thing as a sentence for a known code - the job printed, and the
+  // app could not verify what was in it.
+  'DOCUMENT_NOT_CHECKED': {
+    'ar': 'لم يعرف التطبيق أي صفحات اختارها المستخدم، فلم يستطع التحقق مما طبعته هذه المهمة، وقد طُبعت.',
+    'en': 'The app could not tell which pages were chosen, so it could not check what this job printed, '
+        'and the job printed.',
+  },
   // The one sentence that must never read as an all-clear. "It printed anyway" is the point: the app did
   // not confirm the document, and the paper is already spent.
   'DOCUMENT_UNREADABLE': {

@@ -1502,63 +1502,24 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
           });
           return;
         }
-        final unsent = notSentCodeOf(response);
-        if (unsent != null) {
-          setState(() {
-            _submitError = notSentText(l10n.localeName, unsent,
-                hostMessage: '${response['message'] ?? ''}', params: notSentParamsOf(response));
-            _submitting = false;
-          });
+        // One resolution for every failed submit, in print_refusal.dart: it decides the sentence and
+        // whether the job may have printed. The five lists this used to keep here are gone, because a
+        // code missing from a list on this screen was a refusal worded as the wrong sentence (an
+        // Office refusal arriving as a response fell all the way through to "may have printed").
+        final words = printFailureWords(l10n.localeName, response);
+        if (words.refusalDialogCode.isNotEmpty) {
+          // B4 refusals (plaintext document, network not confirmed, printer sends frozen) carry a
+          // choice, so they are answered by the dialog that offers it.
+          await _showPrintRefusal(words.refusalDialogCode, printerId);
           return;
         }
-        // B4 refusals (plaintext document, network not confirmed): provably nothing was sent.
-        final refusal = printRefusalCodeOf(response);
-        if (refusal != null) {
-          await _showPrintRefusal(refusal, printerId);
-          return;
-        }
-        if (kSecurePrintRefusalCodes.contains('${response['error'] ?? ''}')) {
-          // The engine refused the secure print before dispatch: provably not
-          // sent, so a plain message and no printer acknowledgement.
-          setState(() {
-            _submitError = securePrintErrorText(l10n.localeName, '${response['error']}');
-            _submitting = false;
-          });
-          return;
-        }
-        if (response['error'] == 'OUTCOME_UNCERTAIN') {
-          // The one failure code known to mean "the job may have printed and the
-          // engine does not know". Said exactly that, with no retry offered.
-          setState(() {
-            _submitError = undoHoldText(l10n.localeName, 'outcomeUncertain');
-            _submitting = false;
-            _needsPrinterAck = true;
-          });
-          return;
-        }
-        // The code and the host message stay in the log for a bug report; the
-        // screen shows a line the user can act on instead.
+        // The code and the host message stay in the log for a bug report; the screen shows the sentence.
         debugPrint('[print_confirm] submit failed: code=${response['error']} '
             'message=${response['message'] ?? ''}');
-        if (response['error'] == 'INVALID_REQUEST_TRACE_ID') {
-          // The engine refused the request before it did anything with it: the
-          // one failure this screen can prove sent nothing. Said plainly, with no
-          // acknowledgement in the way of a retry.
-          setState(() {
-            _submitError = undoHoldText(l10n.localeName, 'submitNotSent');
-            _submitting = false;
-          });
-          return;
-        }
-        // Anything else arrives as flutter_bridge_error with a host message and
-        // no stable code: a printer not found or an offline printer cannot be
-        // told apart from a failure after dispatch. Treated as unconfirmed, so
-        // the next Print asks about the printer first, and neither the code nor
-        // the host message is put on screen.
         setState(() {
-          _submitError = undoHoldText(l10n.localeName, 'submitUnconfirmed');
+          _submitError = words.text;
           _submitting = false;
-          _needsPrinterAck = true;
+          _needsPrinterAck = words.needsPrinterAck;
         });
         return;
       }
@@ -1594,34 +1555,21 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
       // speaking; without this the card showed the host's own Arabic paragraph to a reader of English.
       // The refusal is worded here, not the claim about printing: "nothing was sent" is a statement
       // about the printer and it stays behind notSentCodes, which this does not touch.
-      final officeKeyed = officeRefusalTextFromError(l10n.localeName, e);
-      if (officeKeyed != null) {
-        setState(() {
-          _submitError = officeKeyed;
-          _submitting = false;
-        });
-        return;
-      }
-      final thrownUnsent = notSentCodeOf(e);
-      if (thrownUnsent != null) {
-        setState(() {
-          _submitError = notSentText(l10n.localeName, thrownUnsent,
-              hostMessage: e is PlatformException ? (e.message ?? '') : '', params: notSentParamsOf(e));
-          _submitting = false;
-        });
-        return;
-      }
-      final thrownRefusal = printRefusalCodeOf(e);
-      if (thrownRefusal != null) {
-        await _showPrintRefusal(thrownRefusal, printerId);
+      // Same resolution as the response path, on the exception: an Office refusal that arrived as a
+      // throw was the only shape that got its key worded, and it was worded here. Now both shapes are
+      // worded by the same function, so the two paths cannot disagree about the same failure.
+      final words = printFailureWords(l10n.localeName, e);
+      if (words.refusalDialogCode.isNotEmpty) {
+        await _showPrintRefusal(words.refusalDialogCode, printerId);
         return;
       }
       setState(() {
-        _submitError = undoHoldText(l10n.localeName, 'submitUnconfirmed');
+        _submitError = words.text;
         _submitting = false;
-        _needsPrinterAck = true;
+        _needsPrinterAck = words.needsPrinterAck;
       });
-      await _offerInterruptedChoice(setup, printerId);
+      // A call that threw proves nothing about the printer, so the next Print asks about it first.
+      if (words.needsPrinterAck) await _offerInterruptedChoice(setup, printerId);
     } finally {
       widget.bridge.endSubmit();
       if (traceId != null) {

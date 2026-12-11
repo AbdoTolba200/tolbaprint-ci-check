@@ -1,0 +1,98 @@
+// 51.71 / 51.69 / 51.70 / 19.18: one witness per family of failed submit, driven the way the screen drives
+// it - a response map or a thrown PlatformException in, the sentence the person reads out. The last test is
+// the one that matters most: it fails if the screen goes back to keeping its own list, which is how a code
+// with no list entry became "the job may have printed".
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../lib/src/widgets/print_refusal.dart';
+import '../lib/src/widgets/undo_hold_strings.dart';
+
+void main() {
+  test('an app refusal reaches the screen with its own sentence, not a print claim', () {
+    final words = printFailureWords('en', <String, dynamic>{
+      'error': 'NO_PROTOCOL_KNOWN',
+      'message': 'لم تُعرف طريقة اتصال تعمل مع هذه الطابعة.',
+    });
+    expect(words.text, contains('No working connection method'));
+    expect(words.mayHavePrinted, isFalse);
+    expect(words.needsPrinterAck, isFalse);
+  });
+
+  test('an Office refusal arriving as a response is worded, not called unconfirmed', () {
+    final words = printFailureWords('en', <String, dynamic>{
+      'error': 'flutter_bridge_error',
+      'noteKey': 'OFFICE_NOTE_NO_EXTRACTOR',
+      'message': 'host sentence',
+    });
+    expect(words.mayHavePrinted, isFalse);
+    expect(words.text, isNot(undoHoldText('en', 'submitUnconfirmed')));
+    expect(words.text.length, greaterThan('Nothing was sent to the printer. '.length));
+  });
+
+  test('the document-identity refusal says the job did not print', () {
+    final words = printFailureWords('en', <String, dynamic>{
+      'error': 'DOCUMENT_PAGES_MISSING',
+      'params': <String, String>{'found': '3', 'expected': '5'},
+    });
+    expect(words.text, contains('3 of 5 pages'));
+    expect(words.text, contains('did not print'));
+    expect(words.mayHavePrinted, isFalse);
+  });
+
+  test('a document-identity warning keeps its own sentence and does not claim nothing was sent', () {
+    final words = printFailureWords('en', <String, dynamic>{'error': 'DOCUMENT_NOT_CHECKED'});
+    expect(words.text, contains('could not tell which pages'));
+    expect(words.text, isNot(contains('Nothing was sent')));
+    expect(words.mayHavePrinted, isTrue);
+  });
+
+  test('a document that never became bytes says nothing was sent, under its own code', () {
+    final words = printFailureWords('en', <String, dynamic>{
+      'error': 'DOCUMENT_UNREADABLE_BEFORE_SEND',
+    });
+    expect(words.text, contains('Nothing was sent to the printer'));
+    expect(words.text, contains('could not read the document'));
+    expect(words.mayHavePrinted, isFalse);
+  });
+
+  test('the same refusal as a thrown PlatformException gets the same words', () {
+    final words = printFailureWords(
+      'ar',
+      PlatformException(code: 'flutter_bridge_error', message: 'DOCUMENT_PAGES_MISSING'),
+    );
+    expect(words.text, contains('لم تُطبع هذه المهمة'));
+    expect(words.mayHavePrinted, isFalse);
+  });
+
+  test('a code this build does not know says it may have printed and does not guess why', () {
+    final words = printFailureWords('en', <String, dynamic>{'error': 'SOMETHING_NEW'});
+    expect(words.text, undoHoldText('en', 'submitUnconfirmed'));
+    expect(words.mayHavePrinted, isTrue);
+    expect(words.needsPrinterAck, isTrue);
+  });
+
+  test('every not-sent code has a sentence of its own in both languages', () {
+    for (final code in notSentCodes) {
+      for (final lang in <String>['en', 'ar']) {
+        final text = notSentText(lang, code);
+        final prefix = lang == 'en'
+            ? 'Nothing was sent to the printer. '
+            : 'لم يُرسل شيء إلى الطابعة. ';
+        expect(text, startsWith(prefix), reason: code);
+        expect(text.trim(), isNot(prefix.trim()), reason: '$code has a prefix and no sentence ($lang)');
+      }
+    }
+  });
+
+  test('the screen has no list of its own: it asks this file', () {
+    final src = File('lib/src/screens/print_confirm_screen.dart').readAsStringSync();
+    expect(src, contains('printFailureWords('));
+    expect(src.contains('notSentCodeOf('), isFalse,
+        reason: 'the screen is keeping a not-sent list again; it shadows printFailureWords');
+    expect(src.contains('printRefusalCodeOf('), isFalse,
+        reason: 'the screen is keeping a refusal list again; it shadows printFailureWords');
+  });
+}

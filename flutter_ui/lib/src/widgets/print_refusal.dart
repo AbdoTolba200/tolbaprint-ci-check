@@ -3,7 +3,10 @@ import 'package:flutter/services.dart';
 
 import '../bridge/tolba_bridge.dart';
 import '../models/network_trust.dart';
+import '../models/document_identity_words.dart';
 import '../models/office_note_text.dart';
+import 'secure_print_strings.dart';
+import 'undo_hold_strings.dart';
 // Prefixed: this file has its own refusalText for its own dialog table, and the job-settings wording
 // is a different table for a different job.
 import '../models/refusal_vocabulary.dart' as vocab;
@@ -216,6 +219,25 @@ const Set<String> notSentCodes = {
   'PRINTER_NOT_FOUND',
   'NO_SOURCE_SELECTED',
   'CAPABILITIES_UNKNOWN',
+  // 51.71 / 19.18: the app's own refusals (PrintRefusal.kt). Each is a decision the app made before a
+  // connection was opened, so each belongs in the not-sent family - and each needs a sentence here,
+  // because a code in this set with no row in _notSent below is a refusal that renders as a prefix and
+  // nothing after it.
+  'NO_PROTOCOL_KNOWN',
+  'PAPER_PREFLIGHT',
+  'SECURE_PRINT',
+  'PAYLOAD_EMPTY',
+  'PAYLOAD_TOO_LARGE',
+  'ROTATION',
+  // 51.69 / 51.70: the document-identity refusal. Nothing was sent: the host refused the job because
+  // the file it rendered is not the document it was asked for. Its sentence lives in
+  // document_identity_words.dart, worded there for the job row, and is reused here rather than copied.
+  'DOCUMENT_PAGES_MISSING',
+  // The document never became bytes: nothing was planned, sent or recorded. Its own wire code, because
+  // DOCUMENT_UNREADABLE in the identity family means the opposite - that PDF could not be read well enough
+  // to count its pages, and the job printed anyway. One string for both would let the screen say a job
+  // printed when nothing had left the app.
+  'DOCUMENT_UNREADABLE_BEFORE_SEND',
 };
 
 const Map<String, Map<String, String>> _notSent = {
@@ -226,6 +248,36 @@ const Map<String, Map<String, String>> _notSent = {
   'CAPABILITIES_UNKNOWN': {'ar': 'لم تُقرأ إمكانيات الطابعة بعد. حدّث الطابعة ثم أعد المحاولة.', 'en': 'The printer capabilities have not been read yet. Refresh the printer and try again.'},
   'PRINT_DECISION_CHANGED': {'ar': 'تغيّر شيء في الطابعة منذ آخر شاشة.', 'en': 'Something about the printer changed since the last screen.'},
   'JOB_SETTINGS_REFUSED': {'ar': 'إعدادات المهمة غير مقبولة.', 'en': 'The job settings were refused.'},
+  // 19.18: one sentence per code the app can refuse with, in both languages. Arabic follows the
+  // convention of the rest of the file (Egyptian-friendly MSA, marked for native review, not final copy).
+  'NO_PROTOCOL_KNOWN': {
+    'ar': 'لم تُعرف طريقة اتصال تعمل مع هذه الطابعة، فلم تُرسل المهمة.',
+    'en': 'No working connection method was found for this printer, so the job was not sent.',
+  },
+  'PAPER_PREFLIGHT': {
+    'ar': 'الطابعة تُبلغ عن مشكلة في الورق أو أن الدرج المختار فارغ، فلم تُرسل المهمة.',
+    'en': 'The printer reports a paper problem, or the chosen tray is empty, so the job was not sent.',
+  },
+  'SECURE_PRINT': {
+    'ar': 'الطباعة الآمنة مطلوبة والطابعة لا تستطيعها عبر هذه الطريقة، فلم تُرسل المهمة.',
+    'en': 'Secure print was required and this printer cannot do it over this connection, so the job was not sent.',
+  },
+  'PAYLOAD_EMPTY': {
+    'ar': 'لم يكن هناك ما يُرسل.',
+    'en': 'There was nothing to send.',
+  },
+  'PAYLOAD_TOO_LARGE': {
+    'ar': 'المستند أكبر من الحد الذي تحمله طريقة الاتصال هذه، فلم تُرسل المهمة.',
+    'en': 'The document is larger than this connection can carry, so the job was not sent.',
+  },
+  'ROTATION': {
+    'ar': 'هذا النوع من الملفات لا يستطيع تدوير الصفحات كما طُلب، فلم تُرسل المهمة.',
+    'en': 'This file format cannot rotate the pages as asked, so the job was not sent.',
+  },
+  'DOCUMENT_UNREADABLE_BEFORE_SEND': {
+    'ar': 'لم يستطع التطبيق قراءة الملف، فلم تُرسل المهمة.',
+    'en': 'The app could not read the document, so the job was not sent.',
+  },
 };
 
 /// A visible line for a refusal that provably sent nothing. The host message is added when there is one,
@@ -270,6 +322,192 @@ String? notSentCodeOf(Object? errorOrResult) {
     c = '${errorOrResult['error'] ?? errorOrResult['code'] ?? ''}';
   }
   return (c != null && notSentCodes.contains(c)) ? c : null;
+}
+
+/// What a failed submit says, and the only place that decides whether it may have printed.
+///
+/// 51.71 / 51.69 / 51.70 / 19.18 are this one function. Before it, the confirm screen kept five
+/// hand-written lists and answered anything not on them with one generic line: an Office refusal that
+/// arrived as a submit response (key and params, no throw) fell through all five and was worded as
+/// "may have printed, ask the printer" - a wrong sentence, not a missing one. A code added to the host
+/// after those lists were written had no way to reach the screen at all.
+///
+/// The order below is the contract: a code this build has words for always gets them, and the
+/// "may have printed" line is only ever reached by a code nothing here knows. Adding a code means
+/// adding it here, not adding a sixth list on the screen that shadows this one.
+class PrintFailureWords {
+  const PrintFailureWords(
+    this.text, {
+    this.mayHavePrinted = false,
+    this.needsPrinterAck = false,
+    this.refusalDialogCode = '',
+  });
+
+  /// The sentence the person reads. Empty only when [refusalDialogCode] is set: that failure is
+  /// answered by the screen's own dialog, which words itself.
+  final String text;
+
+  /// True only when nothing proves the job did not print. The screen asks about the printer before the
+  /// next Print when this is true.
+  final bool mayHavePrinted;
+
+  final bool needsPrinterAck;
+
+  /// A B4 refusal (plaintext document, network not confirmed, printer sends frozen) that the screen
+  /// answers with its own dialog, because it carries a choice rather than only a sentence.
+  final String refusalDialogCode;
+}
+
+/// The one resolution. [errorOrResult] is a submit response map or the exception a call threw.
+PrintFailureWords printFailureWords(String lang, Object? errorOrResult) {
+  final l = lang == 'en' ? 'en' : 'ar';
+  final code = _failureCode(errorOrResult);
+  final params = notSentParamsOf(errorOrResult);
+  final hostMessage = _hostMessageOf(errorOrResult);
+
+  // 1. A document-identity refusal. Only DOCUMENT_PAGES_MISSING is a refusal - the other three codes in
+  //    that table are warnings about a job that printed - so only it is worded here, and with the
+  //    not-sent prefix, because the host refused before anything left.
+  if (code == 'DOCUMENT_PAGES_MISSING') {
+    final sentence =
+        documentIdentityWarning(l, code, params: params) ?? documentIdentityFallback(l);
+    return PrintFailureWords('${_notSent['prefix']![l]}$sentence');
+  }
+  // 1b. The rest of that family are warnings about a job that printed (a page on other paper, bytes that
+  //     changed, a PDF nobody could count, a framework that never said which pages were chosen). They get
+  //     their sentence and NO not-sent prefix: "nothing was sent" would be false for every one of them, and
+  //     the sentence already says what happened. The same table, not a second set of words.
+  if (hasDocumentIdentityWording(code) && code != 'DOCUMENT_UNREADABLE_BEFORE_SEND') {
+    final sentence =
+        documentIdentityWarning(l, code, params: params) ?? documentIdentityFallback(l);
+    return PrintFailureWords(sentence, mayHavePrinted: true, needsPrinterAck: true);
+  }
+
+  // 2. An Office refusal that names its key: worded from the app's own table, never from the host's
+  //    Arabic sentence. 51.70: it also says what was not sent, which it did not before.
+  final officeKey = _officeKeyOf(errorOrResult);
+  if (officeKey.isNotEmpty) {
+    final sentence = (OfficeNoteText.forNote(l, officeKey, params) ?? '').trim();
+    if (sentence.isNotEmpty) {
+      return PrintFailureWords('${_notSent['prefix']![l]}$sentence');
+    }
+  }
+
+  // 3. A code in the not-sent family: provably nothing left the app.
+  if (notSentCodes.contains(code)) {
+    return PrintFailureWords(
+      notSentText(l, code,
+          hostMessage: _hostMessageNeverShown.contains(code) ? '' : hostMessage,
+          params: params),
+    );
+  }
+
+  // 4. The B4 refusals: the screen's dialog carries their choice, so it is named here rather than worded.
+  if (code == plaintextBlockedCode ||
+      code == networkNotConfirmedCode ||
+      code == printerSendsFrozenCode) {
+    return PrintFailureWords('', refusalDialogCode: code);
+  }
+
+  // 5. Secure print refused before dispatch: nothing was sent.
+  if (kSecurePrintRefusalCodes.contains(code)) {
+    return PrintFailureWords(securePrintErrorText(l, code));
+  }
+
+  // 6. The one failure known to mean the job may have printed and the engine does not know.
+  if (code == 'OUTCOME_UNCERTAIN') {
+    return PrintFailureWords(undoHoldText(l, 'outcomeUncertain'),
+        mayHavePrinted: true, needsPrinterAck: true);
+  }
+
+  // 7. Refused before the engine did anything with the request: nothing was sent.
+  if (code == 'INVALID_REQUEST_TRACE_ID') {
+    return PrintFailureWords(undoHoldText(l, 'submitNotSent'));
+  }
+
+  // 8. Nothing here knows this code. Said plainly: it may have printed, and the app cannot say why. The
+  //    code and the host message stay in the log for a bug report and are never put on screen.
+  return PrintFailureWords(undoHoldText(l, 'submitUnconfirmed'),
+      mayHavePrinted: true, needsPrinterAck: true);
+}
+
+/// The refusal code in a response map or a thrown error, or '' when there is none.
+///
+/// A code can arrive three ways: as the PlatformException's own code, as `error`/`errorCode`/`code` in a
+/// response map, or inside the host's message when the host chose not to publish it. The last one is why
+/// CODES_IN_MESSAGES-style scanning exists on this side: a code the host withholds still has to be
+/// worded, and a refusal the app cannot word is the same to the person as no refusal at all.
+String _failureCode(Object? errorOrResult) {
+  String raw = '';
+  if (errorOrResult is PlatformException) {
+    raw = errorOrResult.code;
+    final message = errorOrResult.message ?? '';
+    if (message.isNotEmpty) raw = '$raw ${message}';
+  } else if (errorOrResult is Map) {
+    raw = '${errorOrResult['errorCode'] ?? errorOrResult['code'] ?? errorOrResult['error'] ?? ''} '
+        '${errorOrResult['message'] ?? ''}';
+  } else {
+    raw = '$errorOrResult';
+  }
+  for (final known in _knownCodes) {
+    if (raw.contains(known)) return known;
+  }
+  return raw.trim();
+}
+
+/// Codes whose sentence this file owns outright. The host sends its own sentence with these, in the host's
+/// own language (Arabic), and notSentText would otherwise prefer that sentence over the one in this file -
+/// which is how an English reader was shown an Arabic paragraph about a refusal. The host message stays in
+/// the log; it is not put on screen for these codes.
+const Set<String> _hostMessageNeverShown = {
+  'NO_PROTOCOL_KNOWN',
+  'PAPER_PREFLIGHT',
+  'SECURE_PRINT',
+  'PAYLOAD_EMPTY',
+  'PAYLOAD_TOO_LARGE',
+  'ROTATION',
+  'DOCUMENT_PAGES_MISSING',
+  'DOCUMENT_UNREADABLE_BEFORE_SEND',
+};
+
+/// Every code this file can word. Longest first, so DOCUMENT_PAGES_MISSING is not shadowed by a prefix.
+const List<String> _knownCodes = [
+  'DOCUMENT_UNREADABLE_BEFORE_SEND',
+  'DOCUMENT_PAGES_MISSING',
+  'DOCUMENT_NOT_CHECKED',
+  'INVALID_REQUEST_TRACE_ID',
+  'PRINT_DECISION_CHANGED',
+  'JOB_SETTINGS_REFUSED',
+  'PRINTER_UNIDENTIFIED',
+  'PRINTER_NOT_FOUND',
+  'NO_SOURCE_SELECTED',
+  'CAPABILITIES_UNKNOWN',
+  'NO_PROTOCOL_KNOWN',
+  'PAPER_PREFLIGHT',
+  'PAYLOAD_TOO_LARGE',
+  'PAYLOAD_EMPTY',
+  'SECURE_PRINT',
+  'ROTATION',
+  'OUTCOME_UNCERTAIN',
+  'PLAINTEXT_DOCUMENT_BLOCKED',
+  'NETWORK_NOT_CONFIRMED',
+  'PRINTER_SENDS_FROZEN',
+];
+
+String _hostMessageOf(Object? errorOrResult) {
+  if (errorOrResult is PlatformException) return errorOrResult.message ?? '';
+  if (errorOrResult is Map) return '${errorOrResult['message'] ?? ''}';
+  return '';
+}
+
+/// The Office note key the host sent with this failure, or ''. Both shapes carry it: details on the
+/// exception, and the same two names in a response map.
+String _officeKeyOf(Object? errorOrResult) {
+  Object? details;
+  if (errorOrResult is PlatformException) details = errorOrResult.details;
+  if (errorOrResult is Map) details = errorOrResult;
+  if (details is! Map) return '';
+  return '${details['noteKey'] ?? ''}'.trim();
 }
 
 /// Said when the engine sent over a different protocol than the one the user chose.
