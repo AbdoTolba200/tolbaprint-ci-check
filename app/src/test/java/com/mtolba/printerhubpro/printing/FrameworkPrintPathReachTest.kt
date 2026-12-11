@@ -117,6 +117,66 @@ class FrameworkPrintPathReachTest {
         }
     }
 
+    /**
+     * Row 51.62 asked a question rather than stating a defect: which of our classes does the framework load, and
+     * who loads them - app code or the system? The two tests below are the answer, written so the answer cannot
+     * drift: the system instantiates exactly one class of ours in this area, and it is the print service, which
+     * receives other apps' spooled jobs. It does not instantiate a document adapter: a PrintDocumentAdapter is
+     * only ever the object an app hands to PrintManager.print, and this app no longer has one to hand over.
+     */
+    @Test
+    fun `the framework binds one class of ours, and only the print service`() {
+        val manifest = source("src/main/AndroidManifest.xml").readText()
+        // The framework's own permission is what makes this class system-instantiated: the system binds the
+        // service, app code never constructs it. Exactly one of our services may carry it.
+        assertEquals(
+            "exactly one of this app's classes may be bound by the framework as a print service. A second one " +
+                "would be a second inbound door nobody reviewed.",
+            1,
+            Regex("android\\.permission\\.BIND_PRINT_SERVICE").findAll(manifest).count(),
+        )
+        assertTrue(
+            "TolbaPrintPrintService is no longer declared as the framework's print service.",
+            manifest.contains("android:name=\".service.TolbaPrintPrintService\""),
+        )
+        // The action string appears twice on purpose: once inside <queries> so the app can list installed print
+        // services (row 3.1), and once in the service's own filter. A third would mean another service declared.
+        assertEquals(
+            "the print-service action should appear in <queries> for intake and in the service's filter, and " +
+                "nowhere else. More than two means another class of ours answers to the framework.",
+            2,
+            Regex("android\\.printservice\\.PrintService").findAll(manifest).count(),
+        )
+        assertFalse(
+            "the manifest names a PrintDocumentAdapter, so something of ours is being handed to the platform's " +
+                "print dialog again.",
+            manifest.contains("PrintDocumentAdapter"),
+        )
+    }
+
+    @Test
+    fun `the print service receives jobs and hands nothing out`() {
+        val service = source("src/main/java/com/mtolba/printerhubpro/service/TolbaPrintPrintService.kt").readText()
+        // The receiving contract, named so the direction is asserted and not assumed: the framework calls these
+        // with a job another app spooled, and the app reads it. Nothing here writes back into the platform.
+        listOf(
+            ": PrintService()",
+            "override fun onPrintJobQueued(",
+            "override fun onRequestCancelPrintJob(",
+            "spoolToTempFile(",
+        ).forEach { token ->
+            assertTrue(
+                "TolbaPrintPrintService no longer carries \"$token\": the inbound half of the framework changed " +
+                    "shape, and this guard is what says so before a person finds out by printing.",
+                service.contains(token),
+            )
+        }
+        assertFalse(
+            "the print service names a document adapter, so the inbound door has grown an outbound one.",
+            service.contains("PrintDocumentAdapter"),
+        )
+    }
+
     @Test
     fun `the receiving half of the framework is still the print service`() {
         // The one framework door the app keeps: another app's print dialog hands this app a spooled document.
