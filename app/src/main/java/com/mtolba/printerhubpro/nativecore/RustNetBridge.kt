@@ -2620,7 +2620,8 @@ object RustNetBridge {
         /** "private" | "untrusted" | "public", the label nativeStartDiscovery takes. */
         val sweepNetworkKind: String,
         val networkConfirmed: Boolean,
-        val scanNotice: String,
+        /** 51.57: the notice KEY the UI words in its own language. Never a sentence. */
+        val scanNoticeKey: String,
         val maxHosts: Int,
         val minProbeGapMs: Long
     )
@@ -2653,7 +2654,7 @@ object RustNetBridge {
             mayConnectAutomatically = reply.optBoolean("mayConnectAutomatically", false),
             sweepNetworkKind = reply.optString("sweepNetworkKind", "untrusted"),
             networkConfirmed = reply.optBoolean("networkConfirmed", false),
-            scanNotice = reply.optString("scanNotice", ""),
+            scanNoticeKey = reply.optString("scanNoticeKey", ""),
             maxHosts = reply.optInt("maxHosts", 254),
             minProbeGapMs = reply.optLong("minProbeGapMs", 5)
         )

@@ -2197,7 +2197,7 @@ fn evaluate_network_trust_json(facts_json: &str) -> Value {
         "mayConnectAutomatically": decision.may_connect_automatically(),
         "sweepNetworkKind": decision.sweep_network_kind(),
         "networkConfirmed": decision.may_connect_automatically(),
-        "scanNotice": discovery::scan_policy::SCAN_NOTICE_TEXT,
+        "scanNoticeKey": discovery::scan_policy::SCAN_NOTICE_KEY,
         "maxHosts": discovery::scan_policy::MAX_HOSTS_PER_SWEEP,
         "minProbeGapMs": ScanLimits::for_profile(&ScanProfile::Balanced).min_connect_gap_ms,
     })
@@ -2273,7 +2273,7 @@ fn start_discovery_json(
             let detail = match &refusal {
                 ScanRefusal::NetworkNeedsConfirmation { kind } => json!({ "networkKind": kind }),
                 ScanRefusal::NoticeNotAcknowledged => {
-                    json!({ "notice": discovery::scan_policy::SCAN_NOTICE_TEXT })
+                    json!({ "noticeKey": discovery::scan_policy::SCAN_NOTICE_KEY })
                 }
                 ScanRefusal::PrefixNotPrivate { prefix } => json!({ "prefix": prefix }),
                 // Never produced by the gate: the bridge refuses an unknown label before consent
@@ -2313,7 +2313,7 @@ fn start_discovery_json(
             Some(_) => String::new(),
             None => "the sweep left by an unnamed interface, so an empty result cannot say which network was looked at".to_string(),
         },
-        "notice": sweep.notice,
+        "noticeKey": sweep.notice_key,
         "hosts": outcome.hosts.iter().map(|h| {
             json!({
                 "ip": h.ip,
@@ -3554,7 +3554,8 @@ mod network_trust_bridge_tests {
     #[test]
     fn the_notice_and_the_bounds_come_from_the_module_that_enforces_them() {
         let v = evaluate_network_trust_json(r#"{"hasIpv4Lan":false}"#);
-        assert!(v["scanNotice"].as_str().unwrap().len() > 10);
+        // 51.57: a key, not a sentence. The UI words it; this only proves it arrives.
+        assert_eq!(v["scanNoticeKey"], "SCAN_NOTICE");
         assert_eq!(v["maxHosts"], 254);
         assert!(v["minProbeGapMs"].as_u64().unwrap() >= 1);
     }
@@ -3698,11 +3699,20 @@ mod sweep_gate_tests {
         assert_eq!(code(&v), "UNKNOWN_NETWORK_KIND");
     }
 
+    /// 42.4 / 51.57: a sweep without the acknowledgement is refused, and the refusal hands the caller the notice it
+    /// is about. That notice is a KEY now, so the assertion is equality with the key rather than a length: a length
+    /// check passes for any sentence, including one in the wrong language, which is what 51.57 removed. Equality also
+    /// catches the drift a length check cannot - the key the refusal names and the key the UI words have to be the
+    /// same string, and this is the test that says so on the refusal path.
     #[test]
     fn row42_4_a_sweep_without_the_notice_acknowledged_is_refused() {
         let v = start_discovery_json("192.168.1", 1, 254, 50, "balanced", "private", false, false, "");
         assert_eq!(code(&v), "NOTICE_NOT_ACKNOWLEDGED");
-        assert!(v["detail"]["notice"].as_str().unwrap().len() > 10, "the caller gets the notice text to show");
+        assert_eq!(
+            v["detail"]["noticeKey"],
+            crate::discovery::scan_policy::SCAN_NOTICE_KEY,
+            "the caller gets the notice key to word: {v}"
+        );
     }
 
     #[test]
@@ -3717,13 +3727,20 @@ mod sweep_gate_tests {
         assert_eq!(code(&v), "HOST_OUT_OF_RANGE");
     }
 
+    /// 42.4 / 51.57: the authorized path runs, and it returns the notice the caller must show before the sweep.
+    /// Same change of assertion as the refusal above, and for the same reason: the caller is handed a key, and the
+    /// claim worth pinning is that the key it is handed is the one the UI knows how to word.
     #[test]
     fn row42_4_an_authorized_sweep_runs_and_returns_its_notice() {
         // One private address, short timeout: proves the authorized path reaches the scanner.
         let v = start_discovery_json("192.168.213", 7, 7, 50, "fast", "private", true, true, "");
         assert_eq!(v["ok"], true, "{v}");
         assert!(v["hosts"].is_array());
-        assert!(v["notice"].as_str().unwrap().len() > 10);
+        assert_eq!(
+            v["noticeKey"],
+            crate::discovery::scan_policy::SCAN_NOTICE_KEY,
+            "the caller gets the notice key to word: {v}"
+        );
     }
 
     #[test]
