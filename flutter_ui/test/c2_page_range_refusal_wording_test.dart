@@ -83,4 +83,15 @@ void main() {
     expect(withHostSentence, isNot(contains('جُهّزت')));
     expect(withHostSentence, contains('did not print'));
   });
+
+  test('the two refusals the parse could not word before are worded, and neither shows a token', () {
+    final format = vocab.refusalText('en', 'PAGE_RANGE_FORMAT_INVALID');
+    expect(format, isNot(contains('{')));
+    expect(format, contains('1-3'));
+    final notANumber = vocab.refusalText('en', 'PAGE_RANGE_PAGE_NOT_A_NUMBER', params: const {'value': 'foo'});
+    expect(notANumber, contains('\u2068foo\u2069'));
+    expect(notANumber, isNot(contains('{')));
+    final ar = vocab.refusalText('ar', 'PAGE_RANGE_PAGE_NOT_A_NUMBER', params: const {'value': 'foo'});
+    expect(ar, contains('\u2068foo\u2069'));
+  });
 }

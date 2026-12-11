@@ -256,6 +256,8 @@ object PrintDocumentHelper {
     }
 
     fun parsePageRange(rangeText: String, pageCount: Int): PageRangeParseResult {
+        // The page count is not known, so no range can be checked against it. This one has no sentence of its
+        // own: nothing was typed wrongly, and the door that shows a sentence has nothing true to show here.
         if (pageCount <= 0) {
             return PageRangeParseResult(emptySet(), code = PageRangeRefusal.DOCUMENT_PAGES_UNKNOWN)
         }
@@ -271,7 +273,11 @@ object PrintDocumentHelper {
                 val start = tokens.getOrNull(0)?.toIntOrNull()
                 val end = tokens.getOrNull(1)?.toIntOrNull()
                 if (start == null || end == null) {
-                    return PageRangeParseResult(emptySet(), "تنسيق نطاق الصفحات غير صحيح")
+                    return PageRangeParseResult(
+                        emptySet(),
+                        "تنسيق نطاق الصفحات غير صحيح",
+                        PageRangeRefusal.FORMAT_INVALID
+                    )
                 }
                 if (start < 1 || end < 1 || start > end || end > pageCount) {
                     return PageRangeParseResult(
@@ -283,7 +289,12 @@ object PrintDocumentHelper {
                 }
                 (start..end).forEach { pages += it }
             } else {
-                val page = part.toIntOrNull() ?: return PageRangeParseResult(emptySet(), "رقم الصفحة غير صحيح")
+                val page = part.toIntOrNull() ?: return PageRangeParseResult(
+                    emptySet(),
+                    "رقم الصفحة غير صحيح",
+                    PageRangeRefusal.PAGE_NOT_A_NUMBER,
+                    PageRangeRefusal.paramsForPart(part)
+                )
                 if (page !in 1..pageCount) {
                     return PageRangeParseResult(
                         emptySet(),
@@ -296,15 +307,12 @@ object PrintDocumentHelper {
             }
         }
 
-        // The sentence stays: the preview door shows it, and it is the only sentence that door has for this case.
-        // The code is added for the submit door, which refuses with a key instead - without it the four
-        // empty-set returns in this function are indistinguishable, and the branch that refuses this one could
-        // never fire.
         if (pages.isEmpty()) {
             return PageRangeParseResult(
                 emptySet(),
                 "لم يتم اختيار أي صفحات",
-                PageRangeRefusal.NAMES_NO_PAGE
+                PageRangeRefusal.NAMES_NO_PAGE,
+                mapOf("pages" to pageCount.toString())
             )
         }
         return PageRangeParseResult(pages)
