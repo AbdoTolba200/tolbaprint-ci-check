@@ -2,6 +2,7 @@ package com.mtolba.printerhubpro.flutter
 
 import com.mtolba.printerhubpro.printing.DocumentUnreadable
 import com.mtolba.printerhubpro.printing.JobSettingsRefused
+import com.mtolba.printerhubpro.printing.NoDocumentToSendRefused
 import com.mtolba.printerhubpro.printing.OfficeRefused
 import com.mtolba.printerhubpro.printing.PrintDecisionChangedException
 import com.mtolba.printerhubpro.printing.PrintRefused
@@ -23,6 +24,9 @@ object BridgeErrors {
     const val PRINTER_NOT_FOUND = "PRINTER_NOT_FOUND"
     const val NO_SOURCE_SELECTED = "NO_SOURCE_SELECTED"
     const val CAPABILITIES_UNKNOWN = "CAPABILITIES_UNKNOWN"
+
+    /** C4: the plan carried no prepared document, so the door refused and nothing was sent. */
+    const val NO_DOCUMENT_TO_SEND = "NO_DOCUMENT_TO_SEND"
 
     /**
      * 38.21: the four Office refusals, one code each, so a screen can name a next step instead of only
@@ -73,6 +77,7 @@ object BridgeErrors {
             is OfficeRefused -> return error.code
             is PrintDecisionChangedException -> return PRINT_DECISION_CHANGED
             is JobSettingsRefused -> return JOB_SETTINGS_REFUSED
+            is NoDocumentToSendRefused -> return NO_DOCUMENT_TO_SEND
             is UnidentifiedPrinterRefused -> return PRINTER_UNIDENTIFIED
             is PrintOutcomeUncertainException -> return FlutterUiBridgeContract.ErrorCodes.OUTCOME_UNCERTAIN
             is InterruptedSendException -> return FlutterUiBridgeContract.ErrorCodes.INTERRUPTED_SEND_DECISION_REQUIRED
