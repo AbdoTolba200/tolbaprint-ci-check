@@ -2736,7 +2736,10 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
                 .leaving_by(local_address)
                 // The detector cannot name `net` itself (it is compiled by #[path] into test crates
                 // that have no such module), so the connector that ships is installed here.
-                .connect_with(crate::net::connect_tcp_from);
+                .connect_with(crate::net::connect_tcp_from)
+                // The five names live in net.rs; this file is where the detector is composed, so
+                // this is where the shipping classifier is installed.
+                .classifying_with(|error| crate::net::connect_state_of(error).as_str());
         let detected_protocols = protocol_detector
             .detect_protocols(&open_ports.iter().map(|p| p.port as i32).collect::<Vec<_>>());
         let host_classification = protocol_detector.classify_host(
@@ -2776,6 +2779,12 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
                     "responseTimeMs": p.response_time_ms,
                     "serviceHint": p.service_hint
                 })
+            }).collect::<Vec<_>>(),
+            // Every port the detector asked, with what its connect said. A stage's silence for a
+            // port in this list with state "open" means the port was asked and its reply did not
+            // match; for any other state the detector never got to ask.
+            "detectionStates": protocol_detector.port_states().iter().map(|(port, state)| {
+                json!({ "port": port, "state": state })
             }).collect::<Vec<_>>(),
             // Every port this request asked, with the state its connect reached. `openPorts` stays
             // the open ones for the readers that want only those; this is the list that lets the

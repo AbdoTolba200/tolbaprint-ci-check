@@ -136,6 +136,28 @@ fn connect_bounded_default(
     Ok(socket.into())
 }
 
+/// What one connect said, in the five names the reply carries: "open", "refused", "timedOut",
+/// "unreachable", "couldNotSend". A classifier function rather than a call into `net`, for the same
+/// reason [`Connector`] is: this file is compiled by `#[path]` into test crates that have no `net`
+/// module. `net::connect_state_of` is the implementation that ships; lib.rs installs it.
+pub type StateClassifier = fn(&std::io::Error) -> &'static str;
+
+/// The fallback classifier, so the included test crates have a working one. It answers with the
+/// same five names as `net::connect_state_of`, and a test in lib.rs holds the two against each
+/// other error kind by error kind, so the two cannot drift apart in silence.
+pub fn classify_state_default(error: &std::io::Error) -> &'static str {
+    match error.kind() {
+        std::io::ErrorKind::ConnectionRefused => "refused",
+        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock => "timedOut",
+        std::io::ErrorKind::HostUnreachable | std::io::ErrorKind::NetworkUnreachable => "unreachable",
+        std::io::ErrorKind::AddrNotAvailable
+        | std::io::ErrorKind::AddrInUse
+        | std::io::ErrorKind::PermissionDenied
+        | std::io::ErrorKind::NetworkDown => "couldNotSend",
+        _ => "timedOut",
+    }
+}
+
 pub struct ProtocolDetector {
     host: String,
     timeout_ms: u32,
@@ -143,6 +165,11 @@ pub struct ProtocolDetector {
     /// them. A refusal is not a detection, so it is kept here and reported as a rejected reason
     /// rather than as a protocol the device speaks.
     refusals: std::cell::RefCell<Vec<String>>,
+    /// Every port this detector asked and what the connect to it said, once per port. This is the
+    /// difference a stage's `None` could not carry: "asked and the reply did not match" against
+    /// "could not ask at all".
+    port_states: std::cell::RefCell<Vec<(u16, String)>>,
+    classify_state: StateClassifier,
     /// Where this detector's connections leave from, chosen once for the whole request. `None`
     /// means the caller had no interface fact and the route table decides, exactly as before.
     local_address: Option<std::net::IpAddr>,
@@ -207,6 +234,8 @@ impl ProtocolDetector {
             host,
             timeout_ms,
             refusals: std::cell::RefCell::new(Vec::new()),
+            port_states: std::cell::RefCell::new(Vec::new()),
+            classify_state: classify_state_default,
             local_address: None,
             connect: connect_bounded_default,
         }
@@ -221,6 +250,13 @@ impl ProtocolDetector {
     /// Install the connector the caller owns. The lib passes `net::connect_tcp_from`, so the
     /// implementation that ships is the one in `net`; the fallback stays for the included test
     /// crates, which cannot see that module.
+    /// The classifier that names a connect failure. lib.rs installs `net::connect_state_of`; the
+    /// included test crates keep the fallback.
+    pub fn classifying_with(mut self, classify: StateClassifier) -> Self {
+        self.classify_state = classify;
+        self
+    }
+
     pub fn connect_with(mut self, connect: Connector) -> Self {
         self.connect = connect;
         self
@@ -459,15 +495,24 @@ impl ProtocolDetector {
         let addr = format!("{}:{}", self.host, port);
         let socket_addr = match addr.parse::<std::net::SocketAddr>() {
             Ok(addr) => addr,
-            Err(_) => return (Vec::new(), None),
+            Err(_) => {
+                self.record_port_state(port, "couldNotSend");
+                return (Vec::new(), None);
+            }
         };
         let mut stream = match (self.connect)(
             socket_addr,
             self.timeout_ms as i32,
             self.local_address,
         ) {
-            Ok(stream) => stream,
-            Err(_) => return (Vec::new(), None),
+            Ok(stream) => {
+                self.record_port_state(port, "open");
+                stream
+            }
+            Err(error) => {
+                self.record_port_state(port, (self.classify_state)(&error));
+                return (Vec::new(), None);
+            }
         };
         let _ = stream.set_read_timeout(Some(Duration::from_millis(self.timeout_ms as u64)));
         let _ = stream.set_write_timeout(Some(Duration::from_millis(self.timeout_ms as u64)));
@@ -675,11 +720,46 @@ impl ProtocolDetector {
         self.refusals.borrow().clone()
     }
 
+    /// Every port this detector asked and what the connect to it said, in the order asked, one
+    /// entry per port. A stage that returns `None` for a port whose state is "open" asked and got
+    /// no matching reply; for any other state it never got to ask. That difference used to be
+    /// destroyed at the connect.
+    pub fn port_states(&self) -> Vec<(u16, String)> {
+        self.port_states.borrow().clone()
+    }
+
+    /// Records what the connect to `port` said. The first answer for a port stands, so a port that
+    /// refused stays refused whatever a later stage does with it.
+    fn record_port_state(&self, port: u16, state: &'static str) {
+        let mut states = self.port_states.borrow_mut();
+        if !states.iter().any(|(asked, _)| *asked == port) {
+            states.push((port, state.to_string()));
+        }
+    }
+
     fn send_and_receive(&self, kind: ProbeKind, port: u16, payload: &[u8]) -> Option<Vec<u8>> {
         let addr = format!("{}:{}", self.host, port);
-        let socket_addr = addr.parse::<std::net::SocketAddr>().ok()?;
+        let socket_addr = match addr.parse::<std::net::SocketAddr>() {
+            Ok(addr) => addr,
+            Err(_) => {
+                // The address itself would not parse, so nothing was asked.
+                self.record_port_state(port, "couldNotSend");
+                return None;
+            }
+        };
         let mut stream =
-            (self.connect)(socket_addr, self.timeout_ms as i32, self.local_address).ok()?;
+            match (self.connect)(socket_addr, self.timeout_ms as i32, self.local_address) {
+                Ok(stream) => {
+                    self.record_port_state(port, "open");
+                    stream
+                }
+                Err(error) => {
+                    // The connect error is kept instead of dropped: "no answer" and "no protocol"
+                    // are different findings, and this was the only place the difference existed.
+                    self.record_port_state(port, (self.classify_state)(&error));
+                    return None;
+                }
+            };
         let _ = stream.set_read_timeout(Some(Duration::from_millis(self.timeout_ms as u64)));
         let _ = stream.set_write_timeout(Some(Duration::from_millis(self.timeout_ms as u64)));
 
@@ -813,6 +893,53 @@ fn next_request_id() -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The row this exists for: a port that could not be asked must not read as a port that
+    /// answered nothing. The detector keeps the connect's answer per port now, so a stage's `None`
+    /// can be read for what it is.
+    #[test]
+    fn a_port_that_could_not_be_asked_is_not_a_port_that_answered_nothing() {
+        let detector = ProtocolDetector::new("127.0.0.1".to_string(), 200);
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let closed_port = listener.local_addr().expect("addr").port();
+        drop(listener);
+        let _ = detector.detect_lpd(closed_port);
+        assert!(
+            detector
+                .port_states()
+                .iter()
+                .any(|(port, state)| *port == closed_port && state == "refused"),
+            "a closed port is a refusal, and it is recorded: {:?}",
+            detector.port_states()
+        );
+
+        // A port that accepts but says nothing: the connect succeeded, so the port WAS asked and
+        // the stage's None means "no matching reply", not "no answer".
+        let live = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let open_port = live.local_addr().expect("addr").port();
+        let _ = detector.detect_lpd(open_port);
+        assert!(
+            detector
+                .port_states()
+                .iter()
+                .any(|(port, state)| *port == open_port && state == "open"),
+            "an open port that stayed silent was still asked: {:?}",
+            detector.port_states()
+        );
+    }
+
+    /// The fallback classifier answers with the five names and nothing else.
+    #[test]
+    fn the_fallback_classifier_speaks_the_five_names() {
+        let refused = std::io::Error::from(std::io::ErrorKind::ConnectionRefused);
+        let unreachable = std::io::Error::from(std::io::ErrorKind::HostUnreachable);
+        let bind = std::io::Error::from(std::io::ErrorKind::AddrNotAvailable);
+        assert_eq!(classify_state_default(&refused), "refused");
+        assert_eq!(classify_state_default(&unreachable), "unreachable");
+        assert_eq!(classify_state_default(&bind), "couldNotSend");
+        assert_ne!(classify_state_default(&refused), classify_state_default(&unreachable));
+    }
 
     /// Spec 51.4 (row 51.18): the bytes this detector really sends are on the read-only list.
     /// Catches a guard so strict that it blinds discovery - a refused GET or Get-Printer-Attributes
