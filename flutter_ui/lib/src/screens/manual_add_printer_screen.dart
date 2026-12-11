@@ -189,7 +189,8 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
       if (!mounted) return;
       result = HostProbeResult(
         available: true,
-        reachable: false,
+        // The probe timed out: nothing answered inside the budget, which is unknown, not a no.
+        reachable: null,
         message: s1(l10n.localeName, 'opTimeout'),
       );
     }
@@ -383,8 +384,10 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
     final probe = _probeResult;
     // "Add anyway": the probe ran, the host answered the method, but the
     // device did not respond — saving stays available by design.
+    // 51.78: an unknown reachability is not a confirmed one, so it still counts as not confirmed
+    // here - the "Add anyway" path exists for exactly that case.
     final bool probeFailedButOptional =
-        probe != null && probe.available && !probe.reachable;
+        probe != null && probe.available && probe.reachable != true;
 
     return SafeArea(
       child: ListView(
@@ -698,7 +701,7 @@ class ProbeResultCard extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final lang = l10n.localeName;
     final color = result.available
-        ? (result.reachable ? TolbaColors.success : TolbaColors.warning)
+        ? (result.reachable == true ? TolbaColors.success : TolbaColors.warning)
         : Theme.of(context).colorScheme.outline;
 
     return SectionCard(
@@ -710,7 +713,9 @@ class ProbeResultCard extends StatelessWidget {
             children: [
               Icon(
                 result.available
-                    ? (result.reachable ? Icons.check_circle_rounded : Icons.help_outline_rounded)
+                    ? (result.reachable == true
+                        ? Icons.check_circle_rounded
+                        : Icons.help_outline_rounded)
                     : Icons.info_outline_rounded,
                 color: color,
                 size: TolbaSizes.iconMd,
@@ -723,7 +728,11 @@ class ProbeResultCard extends StatelessWidget {
                   _probeMessage(
                     l10n,
                     result,
-                    result.reachable ? l10n.probeReachable : l10n.probeUnreachable,
+                    result.reachable == true
+                        ? l10n.probeReachable
+                        : (result.reachableReason.isNotEmpty
+                            ? result.reachableReason
+                            : l10n.probeUnreachable),
                   ),
                   style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 13),
                 ),
@@ -732,7 +741,7 @@ class ProbeResultCard extends StatelessWidget {
           ),
           // Classification details are shown only when the native side
           // actually returned them — unknown stays unknown.
-          if (result.available && result.reachable) ...[
+          if (result.available && result.reachable == true) ...[
             const SizedBox(height: 8),
             InfoTile(
               label: l10n.probeClassification,

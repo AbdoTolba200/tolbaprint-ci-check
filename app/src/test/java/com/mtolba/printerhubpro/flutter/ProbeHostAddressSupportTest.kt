@@ -369,6 +369,67 @@ class ProbeHostAddressSupportTest {
         assertEquals(false, response["reachable"])
     }
 
+    // ---- 51.78: three answers, not two ----
+
+    @Test
+    fun aRefusedHostIsNotReachableAndASilentOneIsUnknown() {
+        val refused = hostProbeResult(
+            ok = true,
+            openPorts = emptyList(),
+            portStates = listOf(portResult(9100, open = false, state = "refused"))
+        )
+        val answered = ProbeHostAddressSupport.buildResponse(
+            host = "192.168.1.42",
+            requestedPort = 0,
+            probeHost = { refused },
+            probePorts = { emptyList() }
+        )
+        assertEquals(false, answered["reachable"])
+        assertEquals("", answered["reachableReason"])
+
+        val silent = hostProbeResult(
+            ok = true,
+            openPorts = emptyList(),
+            portStates = listOf(portResult(9100, open = false, state = "timedOut"))
+        )
+        val unknown = ProbeHostAddressSupport.buildResponse(
+            host = "192.168.1.42",
+            requestedPort = 0,
+            probeHost = { silent },
+            probePorts = { emptyList() }
+        )
+        assertNull(unknown["reachable"])
+        assertTrue(
+            (unknown["reachableReason"] as String).contains("nothing answered"),
+            "the reply says why it does not know: ${unknown["reachableReason"]}"
+        )
+        assertNotEquals(
+            "a refusal and silence must not read the same",
+            answered["reachable"],
+            unknown["reachable"]
+        )
+    }
+
+    @Test
+    fun aPhoneThatCouldNotSendSaysSoRatherThanBlankingTheHost() {
+        val notSent = hostProbeResult(
+            ok = true,
+            openPorts = emptyList(),
+            portStates = listOf(portResult(9100, open = false, state = "couldNotSend"))
+        )
+        val response = ProbeHostAddressSupport.buildResponse(
+            host = "192.168.1.42",
+            requestedPort = 0,
+            probeHost = { notSent },
+            probePorts = { emptyList() }
+        )
+        assertNull(response["reachable"])
+        assertTrue(
+            (response["reachableReason"] as String).contains("phone could not send"),
+            "${response["reachableReason"]}"
+        )
+    }
+
     // ---- helpers: fake Rust results (plain data classes, no native calls) ----
 
     private fun adaptiveReport(

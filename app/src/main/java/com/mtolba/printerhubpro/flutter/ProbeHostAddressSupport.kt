@@ -64,7 +64,8 @@ object ProbeHostAddressSupport {
      *
      * Response keys: ok, host, requestedPort, probedPorts, reachable,
      * isPrinterRelated, confidence, protocols, classification, evidence,
-     * openPorts, portStates, probeErrors, interfaceOutcome, interfaceName, localAddress.
+     * openPorts, portStates, probeErrors, interfaceOutcome, interfaceName, localAddress,
+     * reachable, reachableReason.
      * Probe infrastructure failures (e.g. missing Rust
      * runtime) are reported in `probeErrors` and never silently swallowed;
      * evidence strings are passed through from Rust verbatim.
@@ -97,8 +98,28 @@ object ProbeHostAddressSupport {
         }.map { it.trim().uppercase(Locale.US) }.filter { it.isNotBlank() }.distinct()
 
         val best = bestPrinterReport(reports)
-        val reachable = (hostResult?.openPorts?.any { it.open } ?: false) ||
+        // 51.78: three answers, not two. True a port answered; false the host answered and refused
+        // every port asked; null nothing answered or the phone could not send, with
+        // reachableReason saying which. The facts are already here: the port reply carries a state
+        // per port since 51.49, and the adaptive probe already labels a refusal "closed" and
+        // silence "unreachable", so the two were distinguishable one line away all along.
+        val portStates = hostResult?.portStates ?: emptyList()
+        val anyOpen = (hostResult?.openPorts?.any { it.open } ?: false) ||
             reports.any { isAdaptivePortOpen(it) }
+        val answeredAndRefused = portStates.any { it.state == "refused" } ||
+            reports.any { it.protocol.trim().lowercase(Locale.US) == "closed" }
+        val reachable: Boolean? = when {
+            anyOpen -> true
+            answeredAndRefused -> false
+            else -> null
+        }
+        val reachableReason = when {
+            reachable != null -> ""
+            portStates.isNotEmpty() && portStates.all { it.state == "couldNotSend" } ->
+                "the phone could not send: no connection left this device"
+            portStates.isEmpty() -> "no port was asked"
+            else -> "nothing answered on any port asked"
+        }
 
         return linkedMapOf(
             // ok = the host-level probe ran and returned a verdict (Rust executed).
@@ -108,6 +129,7 @@ object ProbeHostAddressSupport {
             "requestedPort" to requestedPort,
             "probedPorts" to probedPorts,
             "reachable" to reachable,
+            "reachableReason" to reachableReason,
             // Doc 08 / doc 12 step 4: printer-relatedness is claimed from a verdict, never
             // from the presence of a report. The host-level band is Rust's fingerprint
             // verdict; the per-port side is the adopted report and nothing else. A port that
