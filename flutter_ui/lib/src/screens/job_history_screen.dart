@@ -203,16 +203,16 @@ class _JobHistoryScreenState extends State<JobHistoryScreen> {
       if (decision == null) {
         say = reprintText(locale, 'noDecision');
       } else if (!decision.allowed) {
-        say = decision.reasonAr.isNotEmpty
-            ? decision.reasonAr
-            : reprintText(locale, 'noDecision');
+        // The decision is the host's; the words are this screen's, in the language it is speaking. `reasonAr` is
+        // the host's Arabic sentence and used to be shown verbatim, which put Arabic on an English screen.
+        say = reprintText(locale, 'notAllowed');
       } else {
         var confirmed = false;
         if (decision.needsConfirmation) {
           confirmed = await showConfirmSheet(
             context,
             title: reprintText(locale, 'confirmTitle'),
-            message: decision.reasonAr,
+            message: reprintText(locale, 'confirmBody'),
             confirmLabel: reprintText(locale, 'confirmAction'),
             cancelLabel: AppLocalizations.of(context).genericCancel,
             icon: Icons.print_rounded,

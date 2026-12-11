@@ -11,6 +11,9 @@
 //!   native/printer_core/src/perf_budget.rs   the engine CPU guard
 //!   docs/PERFORMANCE_BUDGET.md               the table a person reads
 
+use std::fs;
+use std::path::{Path, PathBuf};
+
 const FIELD_BUDGET_RS: &str = include_str!("../src/field_budget.rs");
 const PERF_BUDGET_RS: &str = include_str!("../src/perf_budget.rs");
 const BUDGET_DOC: &str = include_str!("../../../docs/PERFORMANCE_BUDGET.md");
@@ -115,5 +118,100 @@ fn row_47_6_the_comparison_word_in_the_doc_matches_the_code() {
             "the doc must use the inclusive word for a limit field_budget.rs judges with \
              Comparison::Inclusive: {limit:?}"
         );
+    }
+}
+
+/// Row 47.6: the 47.3 thresholds, and the rule that a budget number lives in one place.
+///
+/// The five 47.2 targets above are compared against the document, and the Kotlin copy of the budget
+/// was deleted (docs/PERFORMANCE_BUDGET.md:117). What nothing compared was the 47.3 pair: the
+/// discovery and model-identification thresholds could move in field_budget.rs and the document would
+/// go on printing the old number. And nothing stopped a second production copy of any of them coming
+/// back - the third copy that made this row came back once already.
+#[test]
+fn row_47_6_the_reliability_thresholds_are_stated_once_and_the_doc_agrees() {
+    let discovery: u64 = constant(FIELD_BUDGET_RS, "DISCOVERY_SUCCESS_MIN_PERCENT")
+        .parse()
+        .expect("a threshold is a number");
+    let model: u64 = constant(FIELD_BUDGET_RS, "MODEL_ID_ACCURACY_MIN_PERCENT")
+        .parse()
+        .expect("a threshold is a number");
+
+    let expectations = [
+        (
+            format!("Discovery success >= {discovery}%"),
+            "docs/PERFORMANCE_BUDGET.md does not state the discovery threshold field_budget.rs judges by",
+        ),
+        (
+            format!("Model identification >= {model}%"),
+            "docs/PERFORMANCE_BUDGET.md does not state the model threshold field_budget.rs judges by",
+        ),
+    ];
+    for (phrase, why) in &expectations {
+        assert!(BUDGET_DOC.contains(phrase.as_str()), "{why}: {phrase:?} is missing");
+    }
+
+    // One owner, in production code: no file outside field_budget.rs may name a target or a
+    // threshold. Tests are allowed to name them - a test that could not name the constant could not
+    // check it - so this scans the production trees only.
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..");
+    let names = [
+        "DISCOVERY_SUCCESS_MIN_PERCENT",
+        "MODEL_ID_ACCURACY_MIN_PERCENT",
+        "DISCOVERY_MAX_MS",
+        "APP_OPEN_MAX_MS",
+        "FIRST_PREVIEW_PAGE_MAX_MS",
+        "FIRST_PREVIEW_PAGE_COUNT",
+        "MEMORY_MAX_MB",
+        "BUNDLE_MAX_MB_PER_ABI",
+    ];
+    let mut offenders: Vec<String> = Vec::new();
+    for dir in ["native/printer_core/src", "app/src/main", "flutter_ui/lib"] {
+        collect_budget_names(&root.join(dir), &names, &mut offenders);
+    }
+    assert!(
+        offenders.is_empty(),
+        "a second production copy of the budget: {offenders:?}. The budget has one owner, \
+         field_budget.rs; delete the copy rather than teaching this test its name."
+    );
+
+    // The Kotlin copy is deleted and stays deleted: the document says so, and a copy that comes back
+    // is the third copy again.
+    let kotlin_copy = root.join("app/src/main/java/com/mtolba/printerhubpro/data/PerformanceBudget.kt");
+    assert!(
+        !kotlin_copy.exists(),
+        "the Kotlin copy of the budget is back at {}; the budget has one owner",
+        kotlin_copy.display()
+    );
+}
+
+/// Every source file under `dir` that names one of `names`, as "path names NAME".
+fn collect_budget_names(dir: &Path, names: &[&str], out: &mut Vec<String>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_budget_names(&path, names, out);
+            continue;
+        }
+        let source = matches!(
+            path.extension().and_then(|e| e.to_str()),
+            Some("rs") | Some("kt") | Some("dart")
+        );
+        if !source || path.file_name().and_then(|n| n.to_str()) == Some("field_budget.rs") {
+            continue;
+        }
+        let Ok(text) = fs::read_to_string(&path) else {
+            continue;
+        };
+        for name in names {
+            if text.contains(name) {
+                out.push(format!("{} names {name}", path.display()));
+            }
+        }
     }
 }

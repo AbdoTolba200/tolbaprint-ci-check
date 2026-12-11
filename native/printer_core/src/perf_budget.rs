@@ -52,3 +52,42 @@ fn merge_handles_garbage_inputs_without_panicking_quickly() {
     }
     assert!(start.elapsed().as_millis() < 2_000);
 }
+
+/// Row 47.2: this module is a test, not a shipped function. It was compiled into every build behind
+/// an `#[allow(dead_code)]` that existed only to silence the fact that nothing called it, and the
+/// note above the declaration described a field-log schema that has since been deleted. The gate and
+/// the note are what this test holds: drop the gate and a shipping build compiles a module nothing
+/// can call; put the schema back in the note and the note is describing something that is not here.
+#[test]
+fn the_module_is_test_only_and_its_declaration_says_what_it_is() {
+    let lib = include_str!("lib.rs");
+    assert!(
+        lib.contains("#[cfg(test)]\nmod perf_budget;"),
+        "perf_budget holds tests only: lib.rs must declare it `#[cfg(test)] mod perf_budget;`"
+    );
+    assert!(
+        !lib.contains("#[allow(dead_code)]\nmod perf_budget;"),
+        "the allow that hid a module nothing calls is back; gate the module instead"
+    );
+    let declared = lib.find("mod perf_budget;").expect("perf_budget is declared in lib.rs");
+    // The whole comment block above the declaration, not a fixed number of lines: a note that grows
+    // must still be about this module.
+    let mut note_lines: Vec<&str> = Vec::new();
+    for line in lib[..declared].lines().rev() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("#[") {
+            continue; // attributes sit between the note and the declaration
+        }
+        if trimmed.starts_with("//") {
+            note_lines.push(line);
+        } else {
+            break;
+        }
+    }
+    let note = note_lines.join("\n");
+    assert!(
+        !note.contains("Compiled in all builds"),
+        "the note above the declaration claims the module ships, which is the claim the gate makes \
+         false: {note:?}"
+    );
+}

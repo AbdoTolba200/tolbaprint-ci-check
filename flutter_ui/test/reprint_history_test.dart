@@ -115,12 +115,16 @@ void main() {
     b.dispose();
   });
 
-  testWidgets('not allowed: the host reason shows and nothing is sent', (t) async {
+  testWidgets('not allowed: the screen says so in its own words and sends nothing', (t) async {
+    // 50.67 / 11.8: the host's `reasonAr` is an Arabic sentence and this screen speaks two languages, so the line is
+    // the app's. It used to assert the host sentence verbatim, which is the shape this project keeps removing: a
+    // witness for the behaviour rather than against it.
     decision = {'ok': true, 'allowed': false, 'needsConfirmation': false, 'reasonAr': 'هذه ليست آخر مهمة ملف'};
     final b = await pump(t);
     await t.tap(find.byKey(const Key('history-reprint-j1')));
     await t.pumpAndSettle();
-    expect(find.text('هذه ليست آخر مهمة ملف'), findsOneWidget);
+    expect(find.text(reprintText('ar', 'notAllowed')), findsOneWidget);
+    expect(find.text('هذه ليست آخر مهمة ملف'), findsNothing, reason: 'the host sentence reached the screen');
     expect(calls.contains('reprintJob'), isFalse);
     b.dispose();
   });
@@ -140,7 +144,8 @@ void main() {
     final b = await pump(t);
     await t.tap(find.byKey(const Key('history-reprint-j1')));
     await t.pumpAndSettle();
-    expect(find.text('قد تكون طُبعت من قبل'), findsOneWidget);
+    expect(find.text(reprintText('ar', 'confirmBody')), findsOneWidget);
+    expect(find.text('قد تكون طُبعت من قبل'), findsNothing, reason: 'the host sentence reached the sheet');
     await t.tap(find.text('إلغاء'));
     await t.pumpAndSettle();
     expect(calls.contains('reprintJob'), isFalse);
