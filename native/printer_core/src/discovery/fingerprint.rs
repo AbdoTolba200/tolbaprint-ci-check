@@ -2405,6 +2405,225 @@ mod tests {
         assert!(score_evidence(&one_layer, &[]) < CONFIRMED_THRESHOLD);
     }
 
+    /// §51.13: every signal's weight, pinned one at a time.
+    ///
+    /// The row's named gap was that the weights are constants in the code and no test proved
+    /// any particular weight, so one could be retuned and the score would move with nothing red.
+    /// Each case below sets exactly one signal and reads the weight of the single evidence line
+    /// it produces, so changing a weight in `evaluate` fails the case for that signal and names
+    /// the number it used to be. The two conditional weights are both pinned: the port prior at
+    /// 25 against the answered port at 30, and the SNMP identity at 30 when it names a printer
+    /// against 12 when it does not.
+    #[test]
+    fn s51_13_every_signal_carries_its_named_weight() {
+        let base = Signals::default();
+        let cases: Vec<(&str, Signals, &str, Layer, i32)> = vec![
+            (
+                "mac oui",
+                Signals {
+                    mac_vendor: "HP".to_string(),
+                    mac_address: "3C:52:82:AA:BB:CC".to_string(),
+                    ..base.clone()
+                },
+                "MAC OUI ",
+                Layer::MacOui,
+                30,
+            ),
+            (
+                "print port, connection only",
+                Signals { open_ports: vec![9100], ..base.clone() },
+                "TCP connect on ",
+                Layer::Protocol,
+                25,
+            ),
+            (
+                "print port, answered",
+                Signals {
+                    open_ports: vec![631],
+                    responding_ports: vec![631],
+                    ..base.clone()
+                },
+                "TCP connect on ",
+                Layer::Protocol,
+                30,
+            ),
+            (
+                "ipp attributes",
+                Signals { ipp_attributes_answered: true, ..base.clone() },
+                "IPP Get-Printer-Attributes (read-only)",
+                Layer::Protocol,
+                55,
+            ),
+            (
+                "lpd ack",
+                Signals { lpd_acked: true, ..base.clone() },
+                "LPD status probe 0x03",
+                Layer::Protocol,
+                25,
+            ),
+            (
+                "passive banner with pjl",
+                Signals { raw_greeting_has_pjl: true, ..base.clone() },
+                "Passive greeting on the raw channel",
+                Layer::Banner,
+                40,
+            ),
+            (
+                "pjl info id",
+                Signals { pjl_info_id_model: "HP LaserJet M404dn".to_string(), ..base.clone() },
+                "PJL INFO ID (active verification, read-only)",
+                Layer::Banner,
+                40,
+            ),
+            (
+                "http title",
+                Signals { http_title: "HP LaserJet M404dn".to_string(), ..base.clone() },
+                "HTTP page title",
+                Layer::Http,
+                18,
+            ),
+            (
+                "http server header",
+                Signals { http_server: "HP LaserJet".to_string(), ..base.clone() },
+                "HTTP Server header",
+                Layer::Http,
+                12,
+            ),
+            (
+                "http body wording",
+                Signals { http_body_has_printer_keywords: true, ..base.clone() },
+                "HTTP page body",
+                Layer::Http,
+                10,
+            ),
+            (
+                "favicon catalog match",
+                Signals {
+                    favicon_hash: "9f2c41".to_string(),
+                    favicon_vendor: "HP".to_string(),
+                    ..base.clone()
+                },
+                "Favicon hash (catalog match)",
+                Layer::Favicon,
+                6,
+            ),
+            (
+                "tls subject",
+                Signals { tls_common_name: "HP LaserJet".to_string(), ..base.clone() },
+                "TLS certificate subject",
+                Layer::Tls,
+                15,
+            ),
+            (
+                "user typed model",
+                Signals { manual_model: "HP LaserJet M404dn".to_string(), ..base.clone() },
+                AR_MANUAL_SOURCE,
+                Layer::UserCorrection,
+                10,
+            ),
+            (
+                "snmp identity, named",
+                Signals { snmp_printer_name: "HP LaserJet M404dn".to_string(), ..base.clone() },
+                "SNMP sysDescr/hrDeviceDescr/prtGeneralPrinterName",
+                Layer::Snmp,
+                30,
+            ),
+            (
+                "snmp identity, unnamed",
+                Signals { snmp_sys_descr: "Linux 5.4".to_string(), ..base.clone() },
+                "SNMP sysDescr/hrDeviceDescr/prtGeneralPrinterName",
+                Layer::Snmp,
+                12,
+            ),
+            (
+                "snmp model field",
+                Signals { snmp_model: "M404dn".to_string(), ..base.clone() },
+                "SNMP model field",
+                Layer::Snmp,
+                10,
+            ),
+            (
+                "mdns printing service",
+                Signals {
+                    mdns_service_types: vec!["_ipp._tcp.local".to_string()],
+                    ..base.clone()
+                },
+                "mDNS ",
+                Layer::Mdns,
+                25,
+            ),
+            (
+                "mdns txt pdl",
+                Signals {
+                    mdns_txt_pdl: vec!["application/pdf".to_string()],
+                    ..base.clone()
+                },
+                "mDNS TXT record (pdl)",
+                Layer::Mdns,
+                8,
+            ),
+            (
+                "mdns txt model",
+                Signals { mdns_txt_model: "HP LaserJet M404dn".to_string(), ..base.clone() },
+                "mDNS TXT record",
+                Layer::Mdns,
+                8,
+            ),
+            (
+                "ssdp device type",
+                Signals {
+                    ssdp_device_type: "urn:schemas-upnp-org:device:Printer:1".to_string(),
+                    ..base.clone()
+                },
+                "SSDP device description",
+                Layer::Ssdp,
+                50,
+            ),
+            (
+                "ssdp manufacturer",
+                Signals { ssdp_manufacturer: "HP LaserJet".to_string(), ..base.clone() },
+                "SSDP manufacturer/modelName",
+                Layer::Ssdp,
+                10,
+            ),
+            (
+                "reverse dns printer name",
+                Signals { reverse_dns_name: "printer-01.local".to_string(), ..base.clone() },
+                "Reverse DNS / mDNS hostname",
+                Layer::Naming,
+                8,
+            ),
+            (
+                "vendor hostname pattern",
+                Signals { reverse_dns_name: "NPI1234".to_string(), ..base.clone() },
+                "Vendor hostname pattern",
+                Layer::Naming,
+                7,
+            ),
+        ];
+
+        for (label, signals, source, layer, weight) in cases {
+            let verdict = evaluate(&signals);
+            let matching: Vec<&Evidence> = verdict
+                .evidence
+                .iter()
+                .filter(|item| item.source.starts_with(source))
+                .collect();
+            let seen: Vec<(&str, i32)> =
+                verdict.evidence.iter().map(|item| (item.source.as_str(), item.weight)).collect();
+            assert_eq!(
+                1,
+                matching.len(),
+                "{label}: expected one line starting {source:?}, got {seen:?}"
+            );
+            assert_eq!(layer, matching[0].layer, "{label}: layer");
+            assert_eq!(
+                weight, matching[0].weight,
+                "{label}: weight moved. The score arithmetic rests on this number."
+            );
+        }
+    }
+
     #[test]
     fn s51_27_port_prior_with_a_printer_vendor_mac_is_a_candidate() {
         let mut built = signals(&[9100]);
