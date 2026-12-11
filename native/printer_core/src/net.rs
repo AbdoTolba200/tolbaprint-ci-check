@@ -1,9 +1,10 @@
 use serde::Serialize;
 use std::io::{ErrorKind, Read, Write};
-use std::net::{TcpStream, ToSocketAddrs};
+use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::duplicate_suppression::{duplicate_suppression_for, DuplicateSuppression};
+use socket2::{Domain, Protocol, Socket, Type};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -70,7 +71,24 @@ pub struct LpdSendResult {
     pub error: String,
 }
 
+/// A TCP connect that leaves by a named local address.
+///
+/// `local_address` is an `Option` and not a string: `None` means this caller has no interface fact
+/// for the host, and the connection is made exactly as it was before interfaces were named. An empty
+/// string would be a value pretending to be a fact, and there is no address called "".
 pub fn tcp_probe(host: &str, port: i32, timeout_ms: i32) -> TcpProbeResult {
+    tcp_probe_from(host, port, timeout_ms, None)
+}
+
+/// The same probe, leaving by `local_address` when one is named. A bind that fails is reported as a
+/// probe that did not run, never as a closed port: "we could not ask" and "the answer is no" are
+/// different answers, and a caller that reads the second when it was given the first will believe it.
+pub fn tcp_probe_from(
+    host: &str,
+    port: i32,
+    timeout_ms: i32,
+    local_address: Option<IpAddr>,
+) -> TcpProbeResult {
     let safe_host = host.trim().trim_end_matches('.').to_string();
     let safe_port = port.clamp(1, 65535);
     let safe_timeout = timeout_ms.max(100);
@@ -102,7 +120,19 @@ pub fn tcp_probe(host: &str, port: i32, timeout_ms: i32) -> TcpProbeResult {
     };
 
     let started = Instant::now();
-    match TcpStream::connect_timeout(&addr, Duration::from_millis(safe_timeout as u64)) {
+    let attempt = connect_tcp_from(addr, safe_timeout, local_address);
+    if let (Some(local), Err(error)) = (local_address, &attempt) {
+        if error.kind() == ErrorKind::AddrNotAvailable {
+            result.ok = false;
+            result.reachable = false;
+            result.port_open = false;
+            result.latency_ms = started.elapsed().as_millis().min(i32::MAX as u128) as i32;
+            result.reason = format!("Could not leave by {local}, so the probe did not run: {error}");
+            result.error = "BIND_FAILED".to_string();
+            return result;
+        }
+    }
+    match attempt {
         Ok(stream) => {
             result.ok = true;
             result.reachable = true;
@@ -469,6 +499,38 @@ fn read_lpd_ack(stream: &mut TcpStream) -> Result<(), String> {
     }
 }
 
+/// Opens the connection, from `local_address` when one is named. `std` cannot bind a source
+/// address on `TcpStream::connect_timeout`, which is why `socket2` is a dependency of this crate.
+fn connect_tcp_from(
+    target: SocketAddr,
+    timeout_ms: i32,
+    local_address: Option<IpAddr>,
+) -> std::io::Result<TcpStream> {
+    let timeout = Duration::from_millis(timeout_ms.max(100) as u64);
+    let local = match local_address {
+        None => return TcpStream::connect_timeout(&target, timeout),
+        Some(address) => address,
+    };
+    // A local address of the other family cannot reach this target at all; say that here rather
+    // than letting bind() report a family error the caller would have to decode.
+    if local.is_ipv4() != target.is_ipv4() {
+        return Err(std::io::Error::new(
+            ErrorKind::AddrNotAvailable,
+            format!("{local} is not an address this connection could leave from"),
+        ));
+    }
+    let domain = if local.is_ipv4() { Domain::IPV4 } else { Domain::IPV6 };
+    let socket = Socket::new(domain, Type::STREAM, Some(Protocol::TCP))?;
+    socket.bind(&SocketAddr::new(local, 0).into()).map_err(|error| {
+        std::io::Error::new(
+            ErrorKind::AddrNotAvailable,
+            format!("could not bind to {local}: {error}"),
+        )
+    })?;
+    socket.connect_timeout(&target.into(), timeout)?;
+    Ok(socket.into())
+}
+
 fn resolve_socket_addr(host: &str, port: i32) -> Result<std::net::SocketAddr, String> {
     let target = format!("{}:{}", host, port.clamp(1, 65535));
     target
@@ -504,5 +566,66 @@ mod write_outcome_tests {
         assert_eq!(write_outcome(0), "failed");
         assert_eq!(write_outcome(1), "uncertain");
         assert_eq!(write_outcome(1024 * 1024), "uncertain");
+    }
+}
+
+
+#[cfg(test)]
+mod local_bind_tests {
+    use super::*;
+
+    /// The probe leaves by the address it was given: a listener on loopback sees a loopback peer.
+    #[test]
+    fn a_probe_that_names_a_local_address_leaves_by_it() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listener");
+        let port = listener.local_addr().expect("addr").port() as i32;
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+        let seen_writer = seen.clone();
+        let handle = std::thread::spawn(move || {
+            if let Ok((_stream, peer)) = listener.accept() {
+                *seen_writer.lock().unwrap() = peer.ip().to_string();
+            }
+        });
+
+        let result = tcp_probe_from(
+            "127.0.0.1",
+            port,
+            500,
+            Some("127.0.0.1".parse().expect("loopback")),
+        );
+        handle.join().ok();
+
+        assert!(result.ok, "{result:?}");
+        assert!(result.port_open, "{result:?}");
+        assert_eq!(*seen.lock().unwrap(), "127.0.0.1");
+    }
+
+    /// A local address this machine cannot leave from is a probe that did not run. It must not be
+    /// reported as a closed port, which is the answer a caller would act on.
+    #[test]
+    fn a_probe_that_cannot_bind_says_it_did_not_run_instead_of_calling_the_port_closed() {
+        // 192.0.2.0/24 is TEST-NET-1: reserved for documentation, never on this machine.
+        let result = tcp_probe_from(
+            "127.0.0.1",
+            9,
+            300,
+            Some("192.0.2.1".parse().expect("test-net")),
+        );
+        assert!(!result.ok, "{result:?}");
+        assert!(!result.port_open, "{result:?}");
+        assert_eq!(result.error, "BIND_FAILED", "{result:?}");
+        assert!(result.reason.contains("did not run"), "{result:?}");
+    }
+
+    /// No local address is the old behaviour, unchanged: the route table picks, and the answer is
+    /// about the port rather than about us.
+    #[test]
+    fn a_probe_with_no_local_address_is_the_probe_it_always_was() {
+        let unbound = tcp_probe("127.0.0.1", 9, 300);
+        let explicit_none = tcp_probe_from("127.0.0.1", 9, 300, None);
+        assert_eq!(unbound.ok, explicit_none.ok);
+        assert_eq!(unbound.port_open, explicit_none.port_open);
+        assert_eq!(unbound.reachable, explicit_none.reachable);
+        assert_eq!(unbound.reason, explicit_none.reason);
     }
 }

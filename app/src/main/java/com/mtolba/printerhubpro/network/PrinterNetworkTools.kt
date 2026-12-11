@@ -267,10 +267,17 @@ object PrinterNetworkTools {
     internal fun candidatePrinterPorts(hintedPort: Int = 0): List<Int> =
         (adaptivePrinterPorts + listOfNotNull(hintedPort.takeIf { it > 0 })).distinct()
 
-    private fun detectOpenPrinterPorts(host: String, timeoutMs: Int, hintedPort: Int = 0): PortScan {
+    private fun detectOpenPrinterPorts(
+        host: String,
+        timeoutMs: Int,
+        hintedPort: Int = 0,
+        localAddress: String? = null
+    ): PortScan {
         val safeTimeout = timeoutMs.coerceAtLeast(150)
         return PortScan.of(
-            candidatePrinterPorts(hintedPort).map { port -> port to isPortOpenAnswer(host, port, safeTimeout) }
+            candidatePrinterPorts(hintedPort).map { port ->
+                port to isPortOpenAnswer(host, port, safeTimeout, localAddress)
+            }
         )
     }
 
@@ -335,14 +342,20 @@ object PrinterNetworkTools {
     }
 
     /** The three-state form. [isPortOpen] is the lossy wrapper and is not evidence. */
-    fun isPortOpenAnswer(host: String, port: Int, timeoutMs: Int = 350): PortAnswer {
+    fun isPortOpenAnswer(
+        host: String,
+        port: Int,
+        timeoutMs: Int = 350,
+        localAddress: String? = null
+    ): PortAnswer {
         if (host.isBlank() || port !in 1..65535) return PortAnswer.Closed
         if (!RustNetBridge.isRuntimeLoaded()) return PortAnswer.EngineFailed("ENGINE_UNAVAILABLE")
         return runCatching {
             val probe = RustNetBridge.tcpProbe(
                 host = host,
                 port = port,
-                timeoutMs = timeoutMs.coerceAtLeast(150)
+                timeoutMs = timeoutMs.coerceAtLeast(150),
+                localAddress = localAddress
             )
             if (probe.portOpen) PortAnswer.Open else PortAnswer.Closed
         }.getOrElse { error ->
@@ -671,6 +684,16 @@ object PrinterNetworkTools {
         // probe or a PJL greeting is classified on the port connection alone.
         val probed = withinClassificationScan {
             val probeGate = kotlinx.coroutines.sync.Semaphore(PROBE_CONCURRENCY)
+            // Each host's probe leaves by the interface its range was chosen for. When the ranges
+            // name one interface between them, every host uses it. When they name different ones,
+            // this scan cannot say which host belongs to which range without re-deriving the range
+            // arithmetic here, and a probe bound to the wrong interface is a worse answer than an
+            // unbound one: so it passes none, and the engine reports "unbound" rather than a guess.
+            val sweepInterface = ranges.map { it.interfaceAddress }
+                .filter { it.isNotBlank() }
+                .distinct()
+                .singleOrNull()
+                .orEmpty()
             reachable.map { host ->
                 async(Dispatchers.IO) {
                     probeGate.acquire()
@@ -683,7 +706,8 @@ object PrinterNetworkTools {
                                 snmpCommunity = settings.snmpCommunity,
                                 aggressiveWebFingerprint = settings.advancedWebFingerprint,
                                 snmpV3 = snmpV3From(settings),
-                                ssdpByHost = ssdpByHost
+                                ssdpByHost = ssdpByHost,
+                                localAddress = sweepInterface.takeIf { it.isNotBlank() }
                             )
                         }.onFailure { error ->
                             android.util.Log.w("PrinterNetworkTools", "Probe error at ${host.ip}: ${error.message}")
@@ -747,7 +771,14 @@ object PrinterNetworkTools {
         aggressiveWebFingerprint: Boolean,
         snmpV3: SnmpV3Credentials = SnmpV3Credentials(),
         /** This scan's SSDP answers, keyed by host. One search for the scan, made by scanSubnet. */
-        ssdpByHost: Map<String, RustNetBridge.SsdpAnnouncement> = emptyMap()
+        ssdpByHost: Map<String, RustNetBridge.SsdpAnnouncement> = emptyMap(),
+        /**
+         * The address this host's connections should leave from, when the scan knows it. Null means
+         * the scan has no interface fact for this host, and its probes are made exactly as they
+         * were before interfaces were named. Never defaulted to "": an empty string would be a
+         * value pretending to be a fact.
+         */
+        localAddress: String? = null
     ): PrinterDevice? = runCatching {
         val started = System.currentTimeMillis()
         // §51.18-51.20: every read-only check below goes through the guard and is recorded here.
@@ -760,7 +791,7 @@ object PrinterNetworkTools {
         val pingFailure = (pingAnswer as? PortAnswer.EngineFailed)?.reason.orEmpty()
         val pingMs = System.currentTimeMillis() - pingStarted
         val portsStarted = System.currentTimeMillis()
-        val portScan = detectOpenPrinterPorts(ip, timeoutMs)
+        val portScan = detectOpenPrinterPorts(ip, timeoutMs, localAddress = localAddress)
         val discoveredPorts = portScan.open
         val portsMs = System.currentTimeMillis() - portsStarted
         val raw9100 = 9100 in discoveredPorts

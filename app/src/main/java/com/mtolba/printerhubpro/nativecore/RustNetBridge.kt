@@ -774,7 +774,8 @@ object RustNetBridge {
     private external fun nativeTcpProbe(
         host: String,
         port: Int,
-        timeoutMs: Int
+        timeoutMs: Int,
+        localAddress: String
     ): String
     private external fun nativeTcpSend(
         host: String,
@@ -1223,16 +1224,24 @@ object RustNetBridge {
         return parseMergedCapabilityStatus(rawJson, traceId)
     }
 
+    /**
+     * [localAddress] is the address this connection should leave from, when the caller knows it - the
+     * interface the sweep chose the range for. Null means the caller has no interface fact, and the
+     * connection is made exactly as it was before interfaces were named. It is not defaulted to "":
+     * an empty string would be a value pretending to be a fact.
+     */
     fun tcpProbe(
         host: String,
         port: Int,
-        timeoutMs: Int
+        timeoutMs: Int,
+        localAddress: String? = null
     ): TcpProbeResult {
         requireRuntimeActive()
         val rawJson = nativeTcpProbe(
             host = host,
             port = port,
-            timeoutMs = timeoutMs
+            timeoutMs = timeoutMs,
+            localAddress = localAddress.orEmpty()
         )
         val obj = runCatching { JSONObject(rawJson) }.getOrNull()
         if (obj == null) {
