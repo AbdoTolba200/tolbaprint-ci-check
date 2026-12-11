@@ -38,10 +38,19 @@ void expectTapTargets(WidgetTester t) {
   for (final type in [FilledButton, TextButton, OutlinedButton, ChoiceChip, Checkbox, Switch]) {
     for (final e in t.elementList(find.byType(type))) {
       final size = t.getSize(find.byWidget(e.widget));
-      expect(size.height >= 48 || type == Checkbox || type == Switch || type == ChoiceChip, isTrue,
-          reason: '$type is ${size.height} high');
-      expect(size.width >= 48 || type == Checkbox || type == Switch, isTrue,
-          reason: '$type is ${size.width} wide');
+      // Row 50.75: no carve-out by type. A switch or a checkbox inside a tile is aimed at through the
+      // whole tile, so the target measured for those two is the tile's row - the control's own painted
+      // box is 40 high in Material 3 and is not what a finger hits. Everything else is measured on the
+      // control itself.
+      if (type == Switch || type == Checkbox) {
+        final tile = find.ancestor(of: find.byWidget(e.widget), matching: find.byType(ListTile));
+        final target = tile.evaluate().isEmpty ? size : t.getSize(tile.first);
+        expect(target.height >= 48, isTrue, reason: '$type row is ${target.height} high');
+        expect(target.width >= 48, isTrue, reason: '$type row is ${target.width} wide');
+        continue;
+      }
+      expect(size.height >= 48, isTrue, reason: '$type is ${size.height} high');
+      expect(size.width >= 48, isTrue, reason: '$type is ${size.width} wide');
     }
   }
 }
