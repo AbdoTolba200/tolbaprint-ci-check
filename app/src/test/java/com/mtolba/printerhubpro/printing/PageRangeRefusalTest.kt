@@ -86,7 +86,7 @@ class PageRangeRefusalTest {
         // The line this replaces was the English "Select at least one page before submit." A document the app
         // never counted is not a person who forgot to select a page, and the sentence has to say so.
         val parsed = PrintDocumentHelper.parsePageRange("All", 0)
-        assertEquals("", parsed.code)
+        assertEquals(PageRangeRefusal.DOCUMENT_PAGES_UNKNOWN, parsed.code)
         assertNull(parsed.error)
         assertTrue(parsed.pages.isEmpty())
         val thrown = try {
