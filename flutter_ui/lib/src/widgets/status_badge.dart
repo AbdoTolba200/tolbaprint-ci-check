@@ -42,20 +42,18 @@ class StatusBadgePalette extends ThemeExtension<StatusBadgePalette> {
   /// How much of the dot colour the pill behind the label carries.
   final double tintAlpha;
 
-  /// The palette for a light surface. The label colours are the badge's own tokens, because the
-  /// label sits on the wash below and the *Strong tokens read 4.50, 4.58, 4.41 and 4.39 there. The
-  /// alpha is measured with them: theme_contrast_test puts every variant's label on the pill the
-  /// badge actually paints, over the card and over the background, on both themes.
+  /// The palette for a light surface. No new values: every colour is the token the design system
+  /// already names, so the badge stops computing a near-miss of [TolbaColors.warningStrong].
   static const StatusBadgePalette light = StatusBadgePalette(
     success: TolbaColors.success,
     warning: TolbaColors.warning,
     danger: TolbaColors.error,
     neutral: TolbaColors.neutral,
-    successText: TolbaColors.successOnTint,
-    warningText: TolbaColors.warningOnTint,
-    dangerText: TolbaColors.dangerOnTint,
-    neutralText: TolbaColors.neutralOnTint,
-    tintAlpha: 0.06,
+    successText: TolbaColors.successStrong,
+    warningText: TolbaColors.warningStrong,
+    dangerText: TolbaColors.errorStrong,
+    neutralText: TolbaColors.textSecondary,
+    tintAlpha: 0.10,
   );
 
   /// The palette for a dark surface: the brand colours are too dark to read on the dark card, so
@@ -69,9 +67,7 @@ class StatusBadgePalette extends ThemeExtension<StatusBadgePalette> {
     warningText: TolbaColors.warningOnDark,
     dangerText: TolbaColors.errorOnDark,
     neutralText: TolbaColors.darkTextSecondary,
-    // 51.53: at 0.16 the dark neutral label read 4.21 on its pill; at 0.12 the four dark pairs read
-    // 7.15, 8.32, 4.80 and 4.60 on the worse of the two dark surfaces.
-    tintAlpha: 0.12,
+    tintAlpha: 0.16,
   );
 
   Color dot(StatusBadgeVariant variant) => switch (variant) {

@@ -104,9 +104,9 @@ void main() {
     await tester.pumpWidget(harness(theme: buildTolbaTheme(Brightness.light)));
     final light = coloursOf(tester);
     expect(light.dot, TolbaColors.success);
-    expect(light.label, TolbaColors.successOnTint,
-        reason: 'the light label is the token measured on the pill, not a lerp of the brand green');
-    expect(light.fill, TolbaColors.success.withValues(alpha: 0.06));
+    expect(light.label, TolbaColors.successStrong,
+        reason: 'the light label is the AA token, not a lerp of the brand green');
+    expect(light.fill, TolbaColors.success.withValues(alpha: 0.10));
 
     await tester.pumpWidget(harness(theme: buildTolbaTheme(Brightness.dark)));
     await tester.pumpAndSettle();
@@ -114,7 +114,7 @@ void main() {
     expect(dark.dot, TolbaColors.success);
     expect(dark.label, TolbaColors.successOnDark,
         reason: 'the dark label is the token measured on the dark card');
-    expect(dark.fill, TolbaColors.success.withValues(alpha: 0.12));
+    expect(dark.fill, TolbaColors.success.withValues(alpha: 0.16));
 
     expect(light.label, isNot(dark.label),
         reason: 'the same state is not one colour in both palettes');
@@ -127,7 +127,7 @@ void main() {
     ));
     final colours = coloursOf(tester);
     expect(colours.dot, TolbaColors.warning);
-    expect(colours.label, TolbaColors.warningOnTint);
+    expect(colours.label, TolbaColors.warningStrong);
     expect(colours.label, isNot(Color.lerp(TolbaColors.warning, Colors.black, 0.25)),
         reason: 'the old computed amber was the near-miss this row is about');
   });

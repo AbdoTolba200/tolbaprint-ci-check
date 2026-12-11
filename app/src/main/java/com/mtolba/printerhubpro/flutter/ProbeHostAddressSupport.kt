@@ -64,7 +64,7 @@ object ProbeHostAddressSupport {
      *
      * Response keys: ok, host, requestedPort, probedPorts, reachable,
      * isPrinterRelated, confidence, protocols, classification, evidence,
-     * openPorts, probeErrors, interfaceOutcome, interfaceName, localAddress.
+     * openPorts, portStates, probeErrors, interfaceOutcome, interfaceName, localAddress.
      * Probe infrastructure failures (e.g. missing Rust
      * runtime) are reported in `probeErrors` and never silently swallowed;
      * evidence strings are passed through from Rust verbatim.
@@ -136,6 +136,17 @@ object ProbeHostAddressSupport {
                 )
             } ?: emptyList<Map<String, Any?>>()),
             "probeErrors" to probeErrors.toList(),
+            // 51.49: every port asked, with the state its connect reached. A refused port and an
+            // unreachable host were the same absence in `openPorts`; here they are two answers.
+            "portStates" to (hostResult?.portStates ?: emptyList()).map { port ->
+                linkedMapOf(
+                    "port" to port.port,
+                    "state" to port.state,
+                    "open" to port.open,
+                    "responseTimeMs" to port.responseTimeMs,
+                    "serviceHint" to (port.serviceHint ?: "")
+                )
+            },
             // 51.49: how the probe was routed, in the engine's own words. Without this a person
             // who gets "nothing answered" cannot tell a subnet no interface sits on from a port
             // that is simply closed, and the only difference left is the wording of an error.

@@ -2772,6 +2772,20 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
                 json!({
                     "port": p.port,
                     "open": p.open,
+                    "state": p.state,
+                    "responseTimeMs": p.response_time_ms,
+                    "serviceHint": p.service_hint
+                })
+            }).collect::<Vec<_>>(),
+            // Every port this request asked, with the state its connect reached. `openPorts` stays
+            // the open ones for the readers that want only those; this is the list that lets the
+            // app say "this address answered and nothing is listening" instead of "nothing is
+            // there", and name a phone-side send failure as the phone's.
+            "portStates": port_prober.asked().iter().map(|p| {
+                json!({
+                    "port": p.port,
+                    "state": p.state,
+                    "open": p.open,
                     "responseTimeMs": p.response_time_ms,
                     "serviceHint": p.service_hint
                 })

@@ -234,80 +234,7 @@ fun sweepSentenceSuffix(report: LanSweep?): String {
 }
 
 
-/**
- * 3.2: the engine calls one LAN sweep makes, behind one seam.
- *
- * `scanSubnet` called `RustNetBridge.chooseSubnet` and `RustNetBridge.startDiscovery` as static calls,
- * so nothing in a JVM test could stand in for the engine and no test could say what the sweep asks for
- * or what it does with the answer. The row closes with a test that the scan's range is the engine's
- * answer and that each refusal keeps its own code; that test needs this seam, and this seam is the whole
- * of the production change.
- *
- * The default is the real bridge, so the shipped path is unchanged: nothing else in the app sets this,
- * and a test that forgets to restore it fails loudly rather than silently sweeping a fake range.
- */
-interface SweepEngine {
-    fun chooseSubnet(
-        overridePrefix: String,
-        storedPrefix: String,
-        startHost: Int,
-        endHost: Int,
-        interfacesJson: String
-    ): RustNetBridge.SubnetChoice
-
-    fun startDiscovery(
-        subnet: String,
-        startHost: Int,
-        endHost: Int,
-        timeoutMs: Int,
-        profile: String,
-        networkKind: String,
-        networkConfirmed: Boolean,
-        noticeAcknowledged: Boolean,
-        localAddress: String
-    ): RustNetBridge.DiscoverySessionStart
-}
-
-/** The engine as shipped: the JNI bridge, unchanged. */
-private object RustSweepEngine : SweepEngine {
-    override fun chooseSubnet(
-        overridePrefix: String,
-        storedPrefix: String,
-        startHost: Int,
-        endHost: Int,
-        interfacesJson: String
-    ): RustNetBridge.SubnetChoice =
-        RustNetBridge.chooseSubnet(overridePrefix, storedPrefix, startHost, endHost, interfacesJson)
-
-    override fun startDiscovery(
-        subnet: String,
-        startHost: Int,
-        endHost: Int,
-        timeoutMs: Int,
-        profile: String,
-        networkKind: String,
-        networkConfirmed: Boolean,
-        noticeAcknowledged: Boolean,
-        localAddress: String
-    ): RustNetBridge.DiscoverySessionStart =
-        RustNetBridge.startDiscovery(
-            subnet = subnet,
-            startHost = startHost,
-            endHost = endHost,
-            timeoutMs = timeoutMs,
-            profile = profile,
-            networkKind = networkKind,
-            networkConfirmed = networkConfirmed,
-            noticeAcknowledged = noticeAcknowledged,
-            localAddress = localAddress
-        )
-}
-
 object PrinterNetworkTools {
-
-    /** 3.2: the engine this sweep asks. The real bridge unless a test installs another. */
-    @Volatile
-    var sweepEngine: SweepEngine = RustSweepEngine
 
     /**
      * 51.21/6.20: the one sentence for the state "nothing about this device was confirmed".
@@ -622,7 +549,7 @@ object PrinterNetworkTools {
         // enumerates the interfaces and passes them with the settings; it does no range arithmetic of
         // its own, because a second answer here is the defect this replaces.
         val interfacesJson = NetworkInterfaceFacts.toJson(NetworkInterfaceFacts.read(context))
-        val choice = sweepEngine.chooseSubnet(
+        val choice = RustNetBridge.chooseSubnet(
             overridePrefix = "",
             storedPrefix = settings.defaultSubnet,
             startHost = settings.scanStart,
@@ -676,7 +603,7 @@ object PrinterNetworkTools {
         )
         val sweeps = ranges.map { r ->
             async(Dispatchers.IO) {
-                sweepEngine.startDiscovery(
+                RustNetBridge.startDiscovery(
                     subnet = r.prefix,
                     startHost = r.startHost,
                     endHost = r.endHost,

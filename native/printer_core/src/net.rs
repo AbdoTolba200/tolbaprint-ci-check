@@ -531,6 +531,53 @@ pub(crate) fn connect_tcp_from(
     Ok(socket.into())
 }
 
+/// The five answers one TCP connect can give, named as `docs/NETWORK_FAILURE_STATES.md` names
+/// them: `open`, `refused`, `timedOut`, `unreachable`, `couldNotSend`. One vocabulary, because two
+/// spellings of the same five answers is how a reply starts saying "nothing there" for a phone that
+/// could not send.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ConnectState {
+    Open,
+    Refused,
+    TimedOut,
+    Unreachable,
+    CouldNotSend,
+}
+
+impl ConnectState {
+    /// The name that travels to the app.
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            ConnectState::Open => "open",
+            ConnectState::Refused => "refused",
+            ConnectState::TimedOut => "timedOut",
+            ConnectState::Unreachable => "unreachable",
+            ConnectState::CouldNotSend => "couldNotSend",
+        }
+    }
+}
+
+/// What one connect failure said, in that vocabulary.
+///
+/// A local bind failure arrives here as `AddrNotAvailable`, which `connect_tcp_from` also uses for
+/// an address of the wrong family: both mean the phone could not send, so both are `couldNotSend`
+/// and neither is the printer's answer. A timeout stays `timedOut` and is never folded into
+/// `refused`: from here a firewall that DROPs and one that REJECTs look the same, and the state
+/// that says "I do not know" is the one that has to stay sayable. An error kind this list does not
+/// name is reported as `timedOut` for the same reason - it claims the least.
+pub(crate) fn connect_state_of(error: &std::io::Error) -> ConnectState {
+    match error.kind() {
+        ErrorKind::ConnectionRefused => ConnectState::Refused,
+        ErrorKind::TimedOut | ErrorKind::WouldBlock => ConnectState::TimedOut,
+        ErrorKind::HostUnreachable | ErrorKind::NetworkUnreachable => ConnectState::Unreachable,
+        ErrorKind::AddrNotAvailable
+        | ErrorKind::AddrInUse
+        | ErrorKind::PermissionDenied
+        | ErrorKind::NetworkDown => ConnectState::CouldNotSend,
+        _ => ConnectState::TimedOut,
+    }
+}
+
 fn resolve_socket_addr(host: &str, port: i32) -> Result<std::net::SocketAddr, String> {
     let target = format!("{}:{}", host, port.clamp(1, 65535));
     target
@@ -627,5 +674,60 @@ mod local_bind_tests {
         assert_eq!(unbound.port_open, explicit_none.port_open);
         assert_eq!(unbound.reachable, explicit_none.reachable);
         assert_eq!(unbound.reason, explicit_none.reason);
+    }
+}
+
+#[cfg(test)]
+mod connect_state_tests {
+    use super::*;
+
+    /// The row this exists for: a port that refused and a host that cannot be reached must not
+    /// arrive as the same answer. The two OS errors are driven directly, so this does not depend on
+    /// the test host's routing table.
+    #[test]
+    fn a_refusal_and_an_unreachable_host_are_different_states() {
+        let refused = std::io::Error::from(ErrorKind::ConnectionRefused);
+        let no_route = std::io::Error::from(ErrorKind::NetworkUnreachable);
+        let no_host = std::io::Error::from(ErrorKind::HostUnreachable);
+        assert_eq!(connect_state_of(&refused).as_str(), "refused");
+        assert_eq!(connect_state_of(&no_route).as_str(), "unreachable");
+        assert_eq!(connect_state_of(&no_host).as_str(), "unreachable");
+        assert_ne!(
+            connect_state_of(&refused),
+            connect_state_of(&no_host),
+            "the whole point: a refused port is not an unreachable host"
+        );
+    }
+
+    /// A local bind failure is the phone's problem. Reporting it as a refused port is what sends a
+    /// person to reset a printer for a phone fault.
+    #[test]
+    fn a_local_bind_failure_is_could_not_send_and_not_a_refusal() {
+        assert_eq!(
+            connect_state_of(&std::io::Error::from(ErrorKind::AddrNotAvailable)).as_str(),
+            "couldNotSend"
+        );
+        assert_ne!(
+            connect_state_of(&std::io::Error::from(ErrorKind::AddrNotAvailable)),
+            ConnectState::Refused
+        );
+    }
+
+    /// Silence keeps its own state, and an error kind nobody classified claims the least.
+    #[test]
+    fn silence_stays_silence_and_an_unknown_error_claims_the_least() {
+        assert_eq!(
+            connect_state_of(&std::io::Error::from(ErrorKind::TimedOut)).as_str(),
+            "timedOut"
+        );
+        assert_eq!(
+            connect_state_of(&std::io::Error::from(ErrorKind::WouldBlock)).as_str(),
+            "timedOut"
+        );
+        assert_eq!(
+            connect_state_of(&std::io::Error::from(ErrorKind::Other)).as_str(),
+            "timedOut",
+            "an unclassified error is not turned into a refusal"
+        );
     }
 }

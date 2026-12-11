@@ -1490,12 +1490,6 @@ abstract class AppLocalizations {
   /// **'داكن'**
   String get settingsThemeDark;
 
-  /// No description provided for @settingsThemeAutoHint.
-  ///
-  /// In ar, this message translates to:
-  /// **'«تلقائي» يتبع إعداد الجهاز: فاتحًا كان أو داكنًا، ويبقى اختيارك بعد إعادة التشغيل.'**
-  String get settingsThemeAutoHint;
-
   /// No description provided for @settingsGroupPrinting.
   ///
   /// In ar, this message translates to:

@@ -360,7 +360,6 @@
   "settingsThemeAuto": "Automatic",
   "settingsThemeLight": "Light",
   "settingsThemeDark": "Dark",
-  "settingsThemeAutoHint": "Automatic follows your device's light or dark setting, and the choice stays after a restart.",
   "settingsGroupPrinting": "Printing & diagnostics",
   "settingsIppPolling": "IPP job tracking",
   "settingsIppPollingSub": "Track job status directly from the printer via IPP",

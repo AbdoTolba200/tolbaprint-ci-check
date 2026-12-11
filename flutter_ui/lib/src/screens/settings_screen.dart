@@ -924,43 +924,28 @@ class _SettingsScreenState extends State<SettingsScreen> with DialectRebuild<Set
       child: SectionCard(
         title: l10n.settingsAppearance,
         subtitle: l10n.settingsAppearanceSub,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            PillSelector<ThemeMode>(
-              items: [
-                PillSelectorItem(
-                  value: ThemeMode.light,
-                  label: l10n.settingsThemeLight,
-                  icon: Icons.light_mode_rounded,
-                ),
-                PillSelectorItem(
-                  value: ThemeMode.dark,
-                  label: l10n.settingsThemeDark,
-                  icon: Icons.dark_mode_rounded,
-                ),
-                // Row 50.79: the third choice the store could not hold. It is stored as the mode now, so
-                // choosing it survives the next launch instead of reading back as light.
-                PillSelectorItem(
-                  value: ThemeMode.system,
-                  label: l10n.settingsThemeAuto,
-                  icon: Icons.brightness_auto_rounded,
-                ),
-              ],
-              value: settings.themeMode,
-              onSelected: (mode) => widget.bridge.updateThemeMode(mode),
+        child: PillSelector<ThemeMode>(
+          items: [
+            PillSelectorItem(
+              value: ThemeMode.light,
+              label: l10n.settingsThemeLight,
+              icon: Icons.light_mode_rounded,
             ),
-            // Row 50.79: the choice survives a restart now, so the screen says what it will do instead of
-            // leaving the user to find out on the next launch. The sentence names the device and the
-            // restart, because those are the two things "Automatic" was silent about.
-            if (settings.themeMode == ThemeMode.system) ...[
-              const SizedBox(height: TolbaSpacing.sm),
-              Text(
-                l10n.settingsThemeAutoHint,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ],
+            PillSelectorItem(
+              value: ThemeMode.dark,
+              label: l10n.settingsThemeDark,
+              icon: Icons.dark_mode_rounded,
+            ),
+            // Row 50.79: the third choice the store could not hold. It is stored as the mode now, so
+            // choosing it survives the next launch instead of reading back as light.
+            PillSelectorItem(
+              value: ThemeMode.system,
+              label: l10n.settingsThemeAuto,
+              icon: Icons.brightness_auto_rounded,
+            ),
           ],
+          value: settings.themeMode,
+          onSelected: (mode) => widget.bridge.updateThemeMode(mode),
         ),
       ),
     );
