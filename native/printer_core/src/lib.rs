@@ -120,7 +120,7 @@ use ipp::{
 use jni::objects::{JByteArray, JClass, JString};
 use jni::sys::{jboolean, jint, jlong, jstring};
 use jni::JNIEnv;
-use net::{lpd_send, tcp_probe, tcp_probe_from, tcp_send};
+use net::{lpd_send, tcp_probe, tcp_send};
 use serde_json::{json, Value};
 
 /// A Rust panic that unwinds out of an `extern "system"` function aborts the whole
@@ -1315,41 +1315,10 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     host: JString,
     port: jint,
     timeout_ms: jint,
-    local_address: JString,
 ) -> jstring {
     jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
         let host_value = to_rust_string(env, host);
-        // The wire carries "" when the caller has no interface fact; the boundary turns that into
-        // None once, so the probe itself carries an Option and never an empty string that could be
-        // mistaken for an address. A value that is not an IP address is refused rather than dropped.
-        let local_value = to_rust_string(env, local_address);
-        let local_address: Option<std::net::IpAddr> = if local_value.trim().is_empty() {
-            None
-        } else {
-            match local_value.trim().parse() {
-                Ok(address) => Some(address),
-                Err(_) => {
-                    return env
-                        .new_string(safe_json_string(json!({
-                            "ok": false,
-                            "host": host_value,
-                            "port": port,
-                            "timeoutMs": timeout_ms,
-                            "reachable": false,
-                            "portOpen": false,
-                            "latencyMs": 0,
-                            "reason": format!(
-                                "localAddress {:?} is not an IP address, so the probe did not run.",
-                                local_value
-                            ),
-                            "error": "BAD_LOCAL_ADDRESS"
-                        })))
-                        .unwrap()
-                        .into_raw()
-                }
-            }
-        };
-        let result = tcp_probe_from(&host_value, port, timeout_ms, local_address);
+        let result = tcp_probe(&host_value, port, timeout_ms);
         let json = serde_json::to_string(&result).unwrap_or_else(|_| {
             safe_json_string(json!({
                 "ok": false,

@@ -671,15 +671,6 @@ object PrinterNetworkTools {
         // probe or a PJL greeting is classified on the port connection alone.
         val probed = withinClassificationScan {
             val probeGate = kotlinx.coroutines.sync.Semaphore(PROBE_CONCURRENCY)
-            // Each host's own sweep names the interface its range was chosen for. A sweep that named
-            // none contributes nothing here, and that host's probes stay unbound rather than
-            // borrowing another range's interface.
-            val interfaceByHost: Map<String, String> = ran
-                .flatMap { sweep ->
-                    val named = sweep.interfaceAddress.takeIf { it.isNotBlank() }
-                    sweep.hosts.mapNotNull { host -> named?.let { host.ip to it } }
-                }
-                .toMap()
             reachable.map { host ->
                 async(Dispatchers.IO) {
                     probeGate.acquire()
@@ -692,8 +683,7 @@ object PrinterNetworkTools {
                                 snmpCommunity = settings.snmpCommunity,
                                 aggressiveWebFingerprint = settings.advancedWebFingerprint,
                                 snmpV3 = snmpV3From(settings),
-                                ssdpByHost = ssdpByHost,
-                                localAddress = interfaceByHost[host.ip]
+                                ssdpByHost = ssdpByHost
                             )
                         }.onFailure { error ->
                             android.util.Log.w("PrinterNetworkTools", "Probe error at ${host.ip}: ${error.message}")
@@ -770,7 +760,7 @@ object PrinterNetworkTools {
         val pingFailure = (pingAnswer as? PortAnswer.EngineFailed)?.reason.orEmpty()
         val pingMs = System.currentTimeMillis() - pingStarted
         val portsStarted = System.currentTimeMillis()
-        val portScan = detectOpenPrinterPorts(ip, timeoutMs, localAddress = localAddress)
+        val portScan = detectOpenPrinterPorts(ip, timeoutMs)
         val discoveredPorts = portScan.open
         val portsMs = System.currentTimeMillis() - portsStarted
         val raw9100 = 9100 in discoveredPorts

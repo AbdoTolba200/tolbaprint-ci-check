@@ -28,14 +28,9 @@ md-5 = "=0.10.6"
 sha1 = "=0.10.6"
 hmac = "=0.12.1"
 # Binds a TCP connect to a source address. `std` cannot: `TcpStream::connect_timeout` takes only
-# the destination, so a connection leaves by whatever the route table picks. Used in
-# `network_scanner` for the sweep's own connects and in `net::connect_tcp_from` for the per-host
-# probe. Not yet used in `probe.rs`, `discovery/port_prober.rs` or `discovery/protocol_detector.rs`:
-# their connects still leave by whatever the route table picks. They are reachable - the manual
-# add-printer test connection reaches `nativeProbeHost`, which runs the port prober and the protocol
-# detector, and `nativeConnectOutcome` is the export with no Kotlin caller - so those connects are a
-# hole this patch does not close, not a dead path. Pure Rust plus libc, no C, so the Android
-# cross-build is unaffected.
+# the destination, so a sweep leaves by whatever the route table picks. Every probe must leave by
+# the interface its range was chosen for, which is what this crate is used for in
+# `network_scanner` and `probe`. Pure Rust plus libc, no C, so the Android cross-build is unaffected.
 socket2 = "0.6"
 
 [dev-dependencies]
