@@ -286,7 +286,13 @@ object RustNetBridge {
         val host: String,
         val port: Int,
         val timeoutMs: Int,
-        val reachable: Boolean,
+        /**
+         * 51.49: three answers, not two. True the host answered, false it did not, null the probe
+         * never ran (the engine was told to leave by something that is not an IP address, or its
+         * reply could not be read). A Boolean here forced "I could not ask" to be reported as
+         * "not reachable", which the callers turned into "closed".
+         */
+        val reachable: Boolean?,
         val portOpen: Boolean,
         val latencyMs: Int,
         val reason: String,
@@ -1243,26 +1249,44 @@ object RustNetBridge {
             timeoutMs = timeoutMs,
             localAddress = localAddress.orEmpty()
         )
+        return parseTcpProbeReply(rawJson, host, port, timeoutMs)
+    }
+
+    /**
+     * 51.49: the reply, read. Pure and separate from [tcpProbe] so a JVM test can drive the whole
+     * path from an engine reply to the answer a caller branches on without the native library.
+     * `reachable` is null when the reply says null or does not carry the field at all - the same
+     * shape [ReachabilityResult] uses, and for the same reason: a probe that never ran must not
+     * read as a host that did not answer.
+     */
+    internal fun parseTcpProbeReply(
+        rawJson: String,
+        host: String,
+        port: Int,
+        timeoutMs: Int
+    ): TcpProbeResult {
         val obj = runCatching { JSONObject(rawJson) }.getOrNull()
-        if (obj == null) {
-            return TcpProbeResult(
+            ?: return TcpProbeResult(
                 ok = false,
                 host = host,
                 port = port,
                 timeoutMs = timeoutMs,
-                reachable = false,
+                reachable = null,
                 portOpen = false,
                 latencyMs = 0,
                 reason = "Rust TCP probe returned malformed JSON.",
                 error = "Malformed JSON"
             )
-        }
         return TcpProbeResult(
             ok = obj.optBoolean("ok", false),
             host = obj.optString("host", host),
             port = obj.optInt("port", port),
             timeoutMs = obj.optInt("timeoutMs", timeoutMs),
-            reachable = obj.optBoolean("reachable", false),
+            reachable = if (obj.has("reachable") && !obj.isNull("reachable")) {
+                obj.optBoolean("reachable")
+            } else {
+                null
+            },
             portOpen = obj.optBoolean("portOpen", false),
             latencyMs = obj.optInt("latencyMs", 0),
             reason = obj.optString("reason"),
