@@ -75,8 +75,7 @@ class ScalingNotInventedTest {
     private fun enforce(scalingMode: String, scaling: OptionAvailability) =
         enforceCanonicalPayload(
             PrintSetupState().payload().copy(scalingMode = scalingMode),
-            support(scaling),
-            PrintExecutionPath.DIRECT_BACKEND
+            support(scaling)
         )
 
     @Test fun unsetDraftSendsNoScaling() {

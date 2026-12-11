@@ -56,7 +56,7 @@ class DuplexNotReportedTest {
     @Test
     fun the_default_simplex_request_is_not_turned_into_a_warning() {
         val plan = enforceCanonicalPayload(
-            payload(DuplexMode.SIMPLEX), support(OptionAvailability.UNKNOWN), PrintExecutionPath.DIRECT_BACKEND
+            payload(DuplexMode.SIMPLEX), support(OptionAvailability.UNKNOWN)
         )
         assertEquals(DuplexMode.AUTO, plan.payload.duplexMode)
         assertTrue(plan.limitations.isEmpty())
@@ -65,7 +65,7 @@ class DuplexNotReportedTest {
     @Test
     fun a_two_sided_request_that_cannot_be_honoured_is_still_reported() {
         val plan = enforceCanonicalPayload(
-            payload(DuplexMode.DUPLEX_LONG), support(OptionAvailability.UNKNOWN), PrintExecutionPath.DIRECT_BACKEND
+            payload(DuplexMode.DUPLEX_LONG), support(OptionAvailability.UNKNOWN)
         )
         assertEquals(DuplexMode.AUTO, plan.payload.duplexMode)
         assertEquals(1, plan.limitations.size)
@@ -74,7 +74,7 @@ class DuplexNotReportedTest {
     @Test
     fun a_printer_that_reported_duplex_keeps_the_request() {
         val plan = enforceCanonicalPayload(
-            payload(DuplexMode.DUPLEX_SHORT), support(OptionAvailability.AVAILABLE), PrintExecutionPath.DIRECT_BACKEND
+            payload(DuplexMode.DUPLEX_SHORT), support(OptionAvailability.AVAILABLE)
         )
         assertEquals(DuplexMode.DUPLEX_SHORT, plan.payload.duplexMode)
     }

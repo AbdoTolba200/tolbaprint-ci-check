@@ -121,8 +121,7 @@ class UnknownMediaQualityTest {
     fun a_path_that_cannot_carry_the_option_sends_unknown_not_a4() {
         val plan = enforceCanonicalPayload(
             payload(PaperSize.LETTER, PrintQuality.HIGH),
-            support(OptionAvailability.UNSUPPORTED, OptionAvailability.UNSUPPORTED),
-            PrintExecutionPath.DIRECT_BACKEND
+            support(OptionAvailability.UNSUPPORTED, OptionAvailability.UNSUPPORTED)
         )
         assertEquals(PaperSize.UNKNOWN, plan.payload.paperSize)
         assertEquals(PrintQuality.UNKNOWN, plan.payload.quality)
@@ -132,8 +131,7 @@ class UnknownMediaQualityTest {
     fun a_selectable_option_keeps_the_request() {
         val plan = enforceCanonicalPayload(
             payload(PaperSize.LEGAL, PrintQuality.DRAFT),
-            support(OptionAvailability.AVAILABLE, OptionAvailability.AVAILABLE),
-            PrintExecutionPath.DIRECT_BACKEND
+            support(OptionAvailability.AVAILABLE, OptionAvailability.AVAILABLE)
         )
         assertEquals(PaperSize.LEGAL, plan.payload.paperSize)
         assertEquals(PrintQuality.DRAFT, plan.payload.quality)
