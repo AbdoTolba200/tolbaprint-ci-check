@@ -12,8 +12,11 @@ import androidx.core.app.NotificationCompat
 import com.mtolba.printerhubpro.R
 import com.mtolba.printerhubpro.flutter.FlutterUiBridgeContract
 import com.mtolba.printerhubpro.flutter.FlutterUiBridgeMapper
+import com.mtolba.printerhubpro.model.PrintJob
 import com.mtolba.printerhubpro.model.PrinterDevice
 import com.mtolba.printerhubpro.repo.PrinterRepository
+import com.mtolba.printerhubpro.widget.QuickPrintWidgetProvider
+import com.mtolba.printerhubpro.widget.WidgetRefresh
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +33,9 @@ class LiveStatusMonitorService : Service() {
     private val repo by lazy { PrinterRepository(applicationContext) }
 
     private var eventSink: ((Map<String, Any?>) -> Unit)? = null
+
+    /** The job rows the widget was last painted from, so a write that changes nothing visible is skipped. */
+    private var lastJobs: List<PrintJob> = emptyList()
 
     fun setEventSink(sink: ((Map<String, Any?>) -> Unit)?) {
         eventSink = sink
@@ -52,6 +58,14 @@ class LiveStatusMonitorService : Service() {
                 // Monitor DB changes and push to UI
                 launch {
                     repo.jobs.collectLatest { jobs ->
+                        // 50.53: the home-screen widget reads these same rows. Until this call existed nothing
+                        // asked it to repaint, so its line went stale until the launcher happened to update it.
+                        // The widget is asked only when what it shows changed: a job write that moves nothing a
+                        // person can see on the widget is not a reason to repaint it.
+                        if (WidgetRefresh.shouldRefresh(lastJobs, jobs)) {
+                            lastJobs = jobs
+                            QuickPrintWidgetProvider.refreshAll(this@LiveStatusMonitorService)
+                        }
                         broadcastEvent(FlutterUiBridgeContract.EVENT_TYPE_JOBS_UPDATE, mapOf("jobs" to jobs.map { FlutterUiBridgeMapper.jobFullSummary(it) }))
                     }
                 }

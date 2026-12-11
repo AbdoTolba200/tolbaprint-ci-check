@@ -10,6 +10,7 @@ import android.widget.RemoteViews
 import com.mtolba.printerhubpro.FlutterFrontendActivity
 import com.mtolba.printerhubpro.R
 import com.mtolba.printerhubpro.data.AppDatabase
+import com.mtolba.printerhubpro.model.JobStatus
 import com.mtolba.printerhubpro.tile.conditionStringRes
 import com.mtolba.printerhubpro.tile.QuickPrintTileReason
 import kotlinx.coroutines.CoroutineScope
@@ -40,13 +41,24 @@ class QuickPrintWidgetProvider : AppWidgetProvider() {
         val appContext = context.applicationContext
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
+                val db = AppDatabase.get(appContext)
                 val state = try {
-                    QuickPrintWidget.stateFor(AppDatabase.get(appContext).printerDao().getAllOnce())
+                    QuickPrintWidget.stateFor(db.printerDao().getAllOnce())
                 } catch (e: Exception) {
                     QuickPrintWidget.unreadable()
                 }
+                // 50.53: the last jobs come from the same table the history screen reads - printJobDao is
+                // PrinterRepository.jobs, ordered newest first - so the widget cannot show a job the app does
+                // not have. A store that cannot be read says so; it is never shown as "no jobs".
+                val recentJobs: List<QuickPrintWidgetJob>? = try {
+                    QuickPrintWidgetJobs.recent(db.printJobDao().getAllOnce())
+                } catch (e: Exception) {
+                    null
+                }
                 withContext(Dispatchers.Main) {
-                    appWidgetIds.forEach { appWidgetId -> paint(appContext, appWidgetManager, appWidgetId, state) }
+                    appWidgetIds.forEach { appWidgetId ->
+                        paint(appContext, appWidgetManager, appWidgetId, state, recentJobs)
+                    }
                 }
             } finally {
                 pending?.finish()
@@ -58,10 +70,14 @@ class QuickPrintWidgetProvider : AppWidgetProvider() {
         context: Context,
         appWidgetManager: AppWidgetManager,
         appWidgetId: Int,
-        state: QuickPrintWidgetState
+        state: QuickPrintWidgetState,
+        recentJobs: List<QuickPrintWidgetJob>?
     ) {
         val views = RemoteViews(context.packageName, R.layout.widget_quick_print).apply {
             setOnClickPendingIntent(R.id.widget_quick_print_button, quickPrintIntent(context, appWidgetId))
+            // 50.53: the third thing the row asks for - the last three jobs, each with the printer it went to
+            // and what happened. Null is "the store could not be read", which is not the same as "no jobs".
+            setTextViewText(R.id.widget_quick_print_jobs, jobsLine(context, recentJobs))
             setTextViewText(
                 R.id.widget_quick_print_state,
                 // 50.53: when the printer told us why, the line says why - the condition, not the reason's name.
@@ -84,6 +100,43 @@ class QuickPrintWidgetProvider : AppWidgetProvider() {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+    }
+
+    /**
+     * The last jobs as one string, one line per job: the printer, then what happened to it.
+     *
+     * Null is a store that could not be read, and it says so; an empty list is a person who has not
+     * printed anything yet, and it says that instead. Neither is a blank line, which would read as
+     * "there is nothing to say" in both cases.
+     */
+    private fun jobsLine(context: Context, jobs: List<QuickPrintWidgetJob>?): String = when {
+        jobs == null -> context.getString(R.string.widget_jobs_unreadable)
+        jobs.isEmpty() -> context.getString(R.string.widget_no_recent_jobs)
+        else -> jobs.joinToString("\n") { job ->
+            context.getString(
+                R.string.widget_job_line,
+                job.printerName,
+                context.getString(jobStatusStringRes(job.status))
+            )
+        }
+    }
+
+    /**
+     * The word for a job's state. Exhaustive on purpose: a new [JobStatus] does not compile until
+     * someone decides what the widget says about it, and no state borrows another state's word -
+     * COMPLETED is not "success" and UNKNOWN is not a result.
+     */
+    private fun jobStatusStringRes(status: JobStatus): Int = when (status) {
+        JobStatus.QUEUED -> R.string.job_status_queued
+        JobStatus.SUBMITTED -> R.string.job_status_submitted
+        JobStatus.SPOOLING -> R.string.job_status_spooling
+        JobStatus.PRINTING -> R.string.job_status_printing
+        JobStatus.COMPLETED -> R.string.job_status_completed
+        JobStatus.SUCCESS -> R.string.job_status_success
+        JobStatus.FAILED -> R.string.job_status_failed
+        JobStatus.CANCELED -> R.string.job_status_canceled
+        JobStatus.UNKNOWN -> R.string.job_status_unknown
+        JobStatus.PENDING -> R.string.job_status_pending
     }
 
     /**
