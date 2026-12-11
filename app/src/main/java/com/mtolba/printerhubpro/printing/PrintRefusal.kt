@@ -79,6 +79,23 @@ class NoDocumentToSendRefused : IllegalStateException(KEY) {
 }
 
 /**
+ * The send was deferred, not refused: the job is still waiting on its hold, so nothing was attempted.
+ *
+ * This is deliberately not a [PrintRefused] and not any refusal: a refusal is the app saying no to the job, and a
+ * deferral is the app saying not yet. It is thrown before the queue entry is touched, so the job stays PAUSED
+ * where it is, and the person is told it is still waiting - not that something failed and not to try again.
+ *
+ * A failed Result would have been the wrong shape: to the screen a failed Result is a refused claim, and a
+ * refused claim is what deletes an arrival hold. Deferring keeps the record the person made.
+ */
+class SendDeferredWhileHeld(val jobId: String) : IllegalStateException(KEY) {
+    companion object {
+        /** The stable name the bridge answers with; the sentence a person reads is worded by the screen. */
+        const val KEY = "HOLD_STILL_WAITING"
+    }
+}
+
+/**
  * 11.8: true when the app itself stopped this job and no printer was asked anything - a refusal, or a
  * document it could not read. Callers use it to choose the sentence the person reads, never to decide
  * whether a FAILED row is written: that is decided by type at the submit path's catches, at the site.

@@ -424,7 +424,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get probeCouldNotAsk =>
-      'The app could not run the check, so nothing was asked. Check that this phone is on the printer's network.';
+      'The app could not run the check, so nothing was asked. Check that this phone is on the printer\'s network.';
 
   @override
   String get probeClassification => 'Classification';
@@ -2377,8 +2377,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'No address was searched because the range supplied was not accepted. Correct the range, then try again.';
 
   @override
-  String get discoveryCovMobileDataTitle =>
-      'No local network to search';
+  String get discoveryCovMobileDataTitle => 'No local network to search';
 
   @override
   String get discoveryCovMobileDataBody =>

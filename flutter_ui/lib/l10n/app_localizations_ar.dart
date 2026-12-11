@@ -2336,8 +2336,7 @@ class AppLocalizationsAr extends AppLocalizations {
       'لم يُفحص أي عنوان لأن النطاق المُعطى غير مقبول. صحّح النطاق ثم أعد المحاولة.';
 
   @override
-  String get discoveryCovMobileDataTitle =>
-      'لا توجد شبكة محلية للبحث فيها';
+  String get discoveryCovMobileDataTitle => 'لا توجد شبكة محلية للبحث فيها';
 
   @override
   String get discoveryCovMobileDataBody =>

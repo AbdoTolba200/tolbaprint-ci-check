@@ -7194,6 +7194,13 @@ class PrinterRepository(
         // job that cannot start. Either registry counts: the queue's freeze (probe and journal paths) and the
         // send-freeze list the freeze action writes. A resend the user confirmed after being told the first job may
         // have printed is his own decision and passes, as it does at the wire (see the same rule in the IPP send).
+        // The job's own hold, asked of the same queue ArrivalHoldRegistry pauses. Deferred, not refused: nothing is
+        // attempted, nothing fails, and the entry stays PAUSED in line at the position it already had. A failed
+        // Result here would reach the screen as a refused claim, and a refused claim is what deletes a hold.
+        if (!hasConfirmedResend(key) && printJobQueue.isJobHeld(key)) {
+            logRefusal(key, accountingTraceId, "send deferred: job is held")
+            throw com.mtolba.printerhubpro.printing.SendDeferredWhileHeld(key)
+        }
         if (!hasConfirmedResend(key)) {
             val frozenWhy = printJobQueue.freezeReason(printerId)
                 ?: com.mtolba.printerhubpro.network.PrinterSendFreeze.active(printerId)?.reason
