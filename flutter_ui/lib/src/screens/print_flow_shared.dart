@@ -269,6 +269,18 @@ const Map<String, Map<String, String>> _pfs = {
     'ar': 'لا نتائج مطابقة لبحثك — جرّب كلمات أخرى.',
     'en': 'No results match your search — try other words.',
   },
+  'thermalNotRawLabel': {
+    'ar': 'الملف ليس ليبل ZPL أو إيصال EPL، فلا يُرسل إلى طابعة حرارية كنص. افتح ملفًا حرارياً أو اطبع مستندًا عاديًا على طابعة ورقية.',
+    'en': 'This file is not a ZPL label or an EPL receipt, so it is not sent to a thermal printer as text. Open a raw thermal file, or print a normal document on a paper printer.',
+  },
+  'thermalFileTooLarge': {
+    'ar': 'الملف أكبر من الحد الذي تُرسله الطابعة الحرارية (ميغابايت واحد).',
+    'en': 'This file is larger than the thermal printer takes (one megabyte).',
+  },
+  'thermalSendFailed': {
+    'ar': 'لم تُؤكد الطابعة الحرارية استلام المهمة. تحقق من اتصالها ثم أعد المحاولة.',
+    'en': 'The thermal printer did not accept the job. Check its connection and try again.',
+  },
   'historyOpenTooltip': {'ar': 'فتح المراقبة الحية', 'en': 'Open live monitor'},
   'historyDeleteTooltip': {'ar': 'حذف من السجل', 'en': 'Delete from history'},
   'historyClearTooltip': {'ar': 'مسح كل السجل', 'en': 'Clear all history'},

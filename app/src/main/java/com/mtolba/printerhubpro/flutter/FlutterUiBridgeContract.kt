@@ -555,6 +555,13 @@ object FlutterUiBridgeContract {
     const val METHOD_PRINT_THERMAL_FILE = "printThermalFile"
 
     /**
+     * 44.1/44.2: how the app already refers to a print source. The thermal file route hands this back
+     * rather than a path or a URI, so no screen ever has to know what a content:// is - the host
+     * resolves it to the session and the session to its bytes.
+     */
+    const val ARG_SOURCE_ID = "sourceId"
+
+    /**
      * Spec 44.3: the approximate thermal preview. Args: kind, text, rollWidthMm, labelWidthMm,
      * labelHeightMm. Answers {ok, language, lines, overflowLines, widthDots, heightDots, columns,
      * capacity, warning} or {ok:false, code:"UNKNOWN_KIND"|"LABEL_SIZE_REQUIRED", warning}. Every
