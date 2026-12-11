@@ -2249,7 +2249,9 @@ class PrinterRepository(
             "scanBlocked" to scanBlockedByNetworkTrust,
             // 42.4: the notice the UI shows before any sweep and the bounds the sweep really uses, both from
             // the engine that enforces them (scan_policy.rs), never a second copy here.
-            "scanNotice" to e.scanNotice,
+            // 51.57: the engine sends a KEY, and the UI words it in the language it is speaking. A sentence
+            // here is what put Arabic on an English screen.
+            "scanNoticeKey" to e.scanNoticeKey,
             "scanMaxHosts" to e.maxHosts,
             "scanMinIntervalMs" to e.minProbeGapMs
         )

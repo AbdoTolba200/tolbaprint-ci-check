@@ -17,14 +17,6 @@ import java.net.URL
  * Four answers, which are the four things a page can do: be a printer, answer with nothing, be somebody
  * else's login, or never answer at all.
  *
- * Why one case below was rewritten (row 51.43's probe work, 11 December): the "nothing answers" case used
- * to bind a local port, close it and probe the dead port. That port is a number in a shared machine, so a
- * concurrent test that took it turned the case into an answer - Printer(evidence=cartridge) - and reddened
- * the chain. It cost three runs today, one of them with eight rows queued behind it. It now probes
- * 192.0.2.1, which is TEST-NET-1 (RFC 5737): reserved for documentation, so no test and no machine can bind
- * it, and the case cannot be taken over by anything. The Rust side uses the same address for the same
- * assertion, so the two suites say it the same way.
- *
  * The transport here is the test's own, and it lives in this file on purpose. Main has no unguarded
  * transport: the app's one is PrinterNetworkTools.pageProbeTransport(), which sends the GET through
  * ProbeRunner and DiscoveryProbeGuard. A plain GET in main would be a second, unguarded way to send bytes
@@ -123,10 +115,10 @@ class RowPrinterPageProbeTest {
 
     @Test
     fun anAddressNothingListensOnIsNoAnswer() {
-        // 192.0.2.1 is TEST-NET-1 (RFC 5737): an address reserved for documentation, which nothing can bind.
-        // The closed local port this used to probe was a number on a shared machine, and a concurrent test
-        // that took it made this case answer as a printer. This one cannot be taken over by anything.
-        val verdict = probe().probe("http://192.0.2.1:631/printer", timeoutMs = 500)
+        // The port was bound and then closed: nothing is listening, so the request itself fails.
+        val dead = port
+        stop()
+        val verdict = probe().probe("http://127.0.0.1:$dead/printer", timeoutMs = 500)
         assertTrue("expected no answer, got $verdict", verdict is PageVerdict.NoAnswer)
     }
 

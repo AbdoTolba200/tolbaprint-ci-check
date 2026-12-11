@@ -415,7 +415,12 @@ class MainActivity : ComponentActivity() {
             var scanNoticeFailure by remember { mutableStateOf("") }
             fun refreshScanNotice() {
                 runCatching { repo.getNetworkTrust() }.onSuccess { trust ->
-                    val notice = (trust["scanNotice"] as? String).orEmpty()
+                    // 51.57: the engine sends a key and the cap; the words are this app's, in the language
+                    // this screen speaks. A blank result means this build has no words for the key, which is
+                    // a failure to obtain the notice, not permission to scan.
+                    val key = (trust["scanNoticeKey"] as? String).orEmpty()
+                    val maxHosts = (trust["scanMaxHosts"] as? Number)?.toInt() ?: 0
+                    val notice = com.mtolba.printerhubpro.core.ScanNoticeWords.text(key, maxHosts)
                     scanNoticeText = notice
                     scanNoticeFailure = if (notice.isBlank()) "TRUST_FAILED" else ""
                 }.onFailure { error ->
