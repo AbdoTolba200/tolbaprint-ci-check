@@ -1308,6 +1308,37 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     })
 }
 
+/// The reply for a probe that never ran because the address it was told to leave by is not an IP
+/// address. `reachable` is JSON null, not false.
+///
+/// This is the one place the app produced a wrong answer rather than an incomplete one: the probe
+/// was never sent, and the reply said the host was not reachable. `optBoolean` on the Kotlin side
+/// read the false, `PrinterNetworkTools.pingAnswer` turned it into `PortAnswer.Closed`, and the
+/// person was told a printer was closed when the phone had refused to send. Unknown is the honest
+/// answer, and the reply already carries `reason` and `error` to say why - the same shape
+/// `ReachabilityResult` uses when it serialises null for an unknown reachability.
+fn bad_local_address_reply(
+    host: &str,
+    port: i32,
+    timeout_ms: i32,
+    local_value: &str,
+) -> serde_json::Value {
+    json!({
+        "ok": false,
+        "host": host,
+        "port": port,
+        "timeoutMs": timeout_ms,
+        "reachable": serde_json::Value::Null,
+        "portOpen": false,
+        "latencyMs": 0,
+        "reason": format!(
+            "localAddress {:?} is not an IP address, so the probe did not run.",
+            local_value
+        ),
+        "error": "BAD_LOCAL_ADDRESS"
+    })
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeTcpProbe(
     mut env: JNIEnv,
@@ -1330,20 +1361,12 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
                 Ok(address) => Some(address),
                 Err(_) => {
                     return env
-                        .new_string(safe_json_string(json!({
-                            "ok": false,
-                            "host": host_value,
-                            "port": port,
-                            "timeoutMs": timeout_ms,
-                            "reachable": false,
-                            "portOpen": false,
-                            "latencyMs": 0,
-                            "reason": format!(
-                                "localAddress {:?} is not an IP address, so the probe did not run.",
-                                local_value
-                            ),
-                            "error": "BAD_LOCAL_ADDRESS"
-                        })))
+                        .new_string(safe_json_string(bad_local_address_reply(
+                            &host_value,
+                            port,
+                            timeout_ms,
+                            &local_value,
+                        )))
                         .unwrap()
                         .into_raw()
                 }
@@ -3806,5 +3829,34 @@ mod capability_reply_sources_tests {
         assert_eq!(rows[2]["note"], "no answer within the budget");
         assert_eq!(rows[3]["source"], "HTTP");
         assert_eq!(rows[3]["note"], "skipped: nothing else answered");
+    }
+}
+
+#[cfg(test)]
+mod bad_local_address_tests {
+    use super::*;
+
+    /// The row this exists for: a probe that never ran must not report an unreachable host.
+    #[test]
+    fn a_probe_that_never_ran_reports_unknown_not_false() {
+        let reply = bad_local_address_reply("192.168.1.42", 9100, 500, "not-an-ip");
+        assert_eq!(reply["error"], "BAD_LOCAL_ADDRESS");
+        assert!(
+            reply["reachable"].is_null(),
+            "nothing was asked, so the answer is unknown rather than false: {reply}"
+        );
+        assert_ne!(
+            reply["reachable"],
+            json!(false),
+            "false is the value that reads as a closed port downstream: {reply}"
+        );
+        assert_eq!(reply["portOpen"], false);
+        assert!(
+            reply["reason"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("did not run"),
+            "the reply still says why nothing was asked: {reply}"
+        );
     }
 }
