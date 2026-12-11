@@ -17,6 +17,13 @@ import '../widgets/bidi_text.dart';
 const bool kRefusalWordingNeedsNativeReview = true;
 
 const Map<String, Map<String, String>> kRefusalWording = {
+  // 51.69: a plan the host refused before sending. One key for the refusal rather than a table per finding
+  // code: the sentence says the plan cannot be printed and names the codes the refusal already names, and
+  // the per-finding wording is its own row. The [[ ]] clause drops when the refusal named no code.
+  'PLAN_INCOMPATIBLE': {
+    'ar': 'لا يمكن طباعة هذه الخطة[[ بسبب: {codes}]].',
+    'en': 'This plan cannot be printed[[ because of: {codes}].',
+  },
   // Copies.
   'COPIES_AT_LEAST_ONE': {
     'ar': 'يجب أن يكون عدد النسخ نسخة واحدة على الأقل.',

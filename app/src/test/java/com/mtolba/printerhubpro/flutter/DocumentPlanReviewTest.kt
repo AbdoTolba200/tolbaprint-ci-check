@@ -39,7 +39,10 @@ class DocumentPlanReviewTest {
         )
         assertEquals(true, result["compatible"])
         assertNull(result["refusal"])
-        assertNull("a plan that is not refused carries no refusal sentence either", result["refusalMessage"])
+        assertFalse(
+            "51.69: the review carries no sentence of its own",
+            result.containsKey("refusalMessage")
+        )
         // The warning is still shown on the sheet: it is information, not a verdict.
         val finding = (result["findings"] as List<*>).single() as Map<*, *>
         assertEquals("COLOUR_CONTENT_TO_MONO", finding["code"])
@@ -66,18 +69,17 @@ class DocumentPlanReviewTest {
             "a warning must not read as a reason to refuse",
             codes.contains("COLOUR_CONTENT_TO_MONO")
         )
-        // The sentence a person reads still names the blocking finding, and still not the warning.
-        val message = first["refusalMessage"] as String
-        assertTrue(message.startsWith("PLAN_INCOMPATIBLE: "))
-        assertTrue(message.contains("DUPLEX_UNSUPPORTED"))
-        assertFalse(message.contains("COLOUR_CONTENT_TO_MONO"))
+        // 51.69: the map is the whole of what the host hands over now. The sentence left it, because Dart
+        // words the reason key and the codes it names from this map, and a second Arabic sentence beside a
+        // machine key is a copy that can only drift.
+        assertFalse("the review carries no sentence of its own", first.containsKey("refusalMessage"))
         assertEquals("the same plan refuses with the same map", refusal, second["refusal"])
-        assertEquals("the same plan refuses in the same words", message, second["refusalMessage"])
     }
 
-    // 32.5: the invariant that can break today - the sentence exists exactly when the map does, and it is
-    // never blank when the map names findings. A refusal without words is a dead button with a code on it.
-    @Test fun theRefusalSentenceExistsExactlyWhenTheMapDoes() {
+    // 32.5 / 51.69: the invariant that can break - the refusal exists exactly when the plan is refused, and
+    // it always names at least one finding. A refusal that names nothing is a dead button with no reason on
+    // it, and the sentence that used to carry that reason now comes from the screen's own table.
+    @Test fun theRefusalExistsExactlyWhenThePlanIsRefusedAndAlwaysNamesAFinding() {
         val refused = DocumentPlanReview.build(
             PrintSettings(printerName = "Office", colour = PrintColour.MONO, duplex = true, copies = 1),
             PrinterCaps(duplex = false),
@@ -85,18 +87,17 @@ class DocumentPlanReviewTest {
         )
         val map = refused["refusal"] as Map<*, *>
         val count = stringParams(map["params"])["findingCount"]?.toIntOrNull() ?: 0
-        val message = refused["refusalMessage"] as String?
         assertTrue("a refusal must name findings", count > 0)
-        assertNotNull("a refusal must carry a sentence", message)
-        assertTrue("the sentence must not be blank", (message ?: "").isNotBlank())
+        assertEquals("the refusal carries its reason key", SubmitRefusalVocabulary.REASON, map["reason"])
+        assertFalse("and no sentence beside it", refused.containsKey("refusalMessage"))
 
         val allowed = DocumentPlanReview.build(
             PrintSettings(printerName = "Office", colour = PrintColour.MONO),
             PrinterCaps(),
             DocumentFacts(totalPages = 4, colourPages = 2)
         )
-        assertNull("no map, no sentence", allowed["refusal"])
-        assertNull("no map, no sentence", allowed["refusalMessage"])
+        assertNull("no refusal, no map", allowed["refusal"])
+        assertFalse("no map, no sentence", allowed.containsKey("refusalMessage"))
     }
 
     private fun stringParams(value: Any?): Map<String, String> =
@@ -118,8 +119,12 @@ class DocumentPlanReviewTest {
         // 32.5: the map decides, so a cast to String here would read a refusal as absent and send the job.
         assertTrue(submit.contains("review[\"refusal\"] as? Map<*, *>"))
         assertFalse(submit.contains("review[\"refusal\"] as? String"))
-        // And the refusal still reaches the person as words, never as a bare reason key.
-        assertTrue(submit.contains("review[\"refusalMessage\"]"))
+        // 51.69: the review no longer carries a sentence, so the host's own fallback is what keeps its message
+        // from going bare - the reason key plus every code it names. Dart words that key from its own table;
+        // the message stays as the record of what the host refused.
+        assertTrue(submit.contains("SubmitRefusalVocabulary.codesIn(refusalParams)"))
+        assertTrue(submit.contains("refusalCodes.joinToString"))
+        assertTrue(submit.contains("refusalReason"))
         assertFalse(submit.contains("(review[\"findings\"] as? List<*>)?.joinToString"))
         val screen = File(root, "flutter_ui/lib/src/screens/print_confirm_screen.dart").readText()
         assertTrue(screen.contains("widget.bridge.documentPlanReview()"))

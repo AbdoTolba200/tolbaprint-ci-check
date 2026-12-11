@@ -104,4 +104,46 @@ void main() {
     expect(src.contains('printRefusalCodeOf('), isFalse,
         reason: 'the screen is keeping a refusal list again; it shadows printFailureWords');
   });
+
+  // 51.69: the condition is not that a string appears - it is that this code never reaches the generic line.
+  // A test that only looked for a sentence would pass on the old code whenever the sentence happened to be
+  // the fallback itself, and the old code said "may have printed" about a plan the host never sent.
+  test('a plan refused before sending does not claim the job may have printed', () {
+    final words = printFailureWords('en', <String, dynamic>{
+      'submitted': false,
+      'error': 'PRINT_SETTINGS_INCOMPATIBLE',
+      'message': 'PLAN_INCOMPATIBLE: DUPLEX_UNSUPPORTED: the printer cannot print two-sided',
+      'review': <String, dynamic>{
+        'refusal': <String, dynamic>{
+          'reason': 'PLAN_INCOMPATIBLE',
+          'params': <String, String>{
+            'findingCount': '1',
+            'finding0Code': 'DUPLEX_UNSUPPORTED',
+          },
+        },
+      },
+    });
+    expect(words.mayHavePrinted, isFalse, reason: 'nothing left the app for a refused plan');
+    expect(words.needsPrinterAck, isFalse);
+    expect(words.text, isNot(undoHoldText('en', 'submitUnconfirmed')));
+    expect(words.text, startsWith('Nothing was sent to the printer'));
+    expect(words.text, contains('cannot be printed'));
+    expect(words.text, contains('DUPLEX_UNSUPPORTED'));
+    expect(words.text, isNot(contains('PLAN_INCOMPATIBLE:')));
+  });
+
+  test('the same refusal is worded in Arabic from the same key', () {
+    final words = printFailureWords('ar', <String, dynamic>{
+      'error': 'PRINT_SETTINGS_INCOMPATIBLE',
+      'review': <String, dynamic>{
+        'refusal': <String, dynamic>{
+          'reason': 'PLAN_INCOMPATIBLE',
+          'params': <String, String>{'findingCount': '1', 'finding0Code': 'DUPLEX_UNSUPPORTED'},
+        },
+      },
+    });
+    expect(words.mayHavePrinted, isFalse);
+    expect(words.text, contains('لا يمكن طباعة هذه الخطة'));
+    expect(words.text, contains('DUPLEX_UNSUPPORTED'));
+  });
 }
