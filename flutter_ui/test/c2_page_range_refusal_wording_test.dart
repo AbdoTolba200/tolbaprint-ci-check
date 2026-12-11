@@ -54,4 +54,33 @@ void main() {
     expect(ar, startsWith('لم يُرسل شيء إلى الطابعة.'));
     expect(ar, contains('\u20685\u2069'));
   });
+
+  test('the two refusals the parse has no sentence for are worded too, and neither blames the person', () {
+    for (final key in const ['PAGE_RANGE_DOCUMENT_PAGES_UNKNOWN', 'PAGE_RANGE_NAMES_NO_PAGE']) {
+      final row = vocab.kRefusalWording[key];
+      expect(row, isNotNull, reason: key);
+      expect(row!['ar'], isNotEmpty, reason: key);
+      expect(row['en'], isNotEmpty, reason: key);
+    }
+    final unknown = vocab.refusalText('en', 'PAGE_RANGE_DOCUMENT_PAGES_UNKNOWN');
+    expect(unknown, isNot(contains('{')));
+    expect(unknown.toLowerCase(), contains('not known'));
+    expect(unknown.toLowerCase(), isNot(contains('select')));
+    final none = vocab.refusalText('en', 'PAGE_RANGE_NAMES_NO_PAGE', params: const {'pages': '4'});
+    expect(none, contains('\u20684\u2069'));
+    expect(none, isNot(contains('{')));
+  });
+
+  test('a render that wrote fewer pages than it copied is worded as nothing sent, not as may-have-printed', () {
+    expect(pr.notSentCodes, contains('DOCUMENT_PAGES_MISSING'));
+    final en = pr.notSentText('en', 'DOCUMENT_PAGES_MISSING');
+    expect(en, startsWith('Nothing was sent to the printer.'));
+    expect(en, contains('did not print'));
+    // The host writes its own sentence in the device's language; the screen may be speaking the other one,
+    // so the app's own table is what is read, exactly as it is for a job-settings key.
+    final withHostSentence = pr.notSentText('en', 'DOCUMENT_PAGES_MISSING',
+        hostMessage: 'لم يُطبع شيء: جُهّزت صفحتان من أربع صفحات من هذا المستند.');
+    expect(withHostSentence, isNot(contains('جُهّزت')));
+    expect(withHostSentence, contains('did not print'));
+  });
 }

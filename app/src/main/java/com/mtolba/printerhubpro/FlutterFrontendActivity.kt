@@ -5487,10 +5487,7 @@ class FlutterFrontendActivity : FlutterActivity() {
         }
         val candidate = requestedRangeRaw.trim().ifBlank { session.pageRange.ifBlank { "All" } }
         val parsed = PrintDocumentHelper.parsePageRange(candidate, session.totalPages)
-        PageRangeRefusal.throwIfRefused(parsed)
-        if (parsed.pages.isEmpty()) {
-            throw IllegalArgumentException("Select at least one page before submit.")
-        }
+        PageRangeRefusal.throwIfRefused(parsed, session.totalPages)
         val normalized = PrintDocumentHelper.compressPagesToRange(parsed.pages, session.totalPages)
             .ifBlank { "All" }
         return parsed.pages to normalized

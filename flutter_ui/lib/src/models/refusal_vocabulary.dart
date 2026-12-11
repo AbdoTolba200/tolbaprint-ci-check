@@ -242,6 +242,16 @@ const Map<String, Map<String, String>> kRefusalWording = {
     'ar': 'طلب النطاق الصفحة {requested}، والمستند فيه {pages} صفحات.',
     'en': 'The range asks for page {requested}, and the document has {pages} pages.',
   },
+  // C3: the same door, two facts the parse can come back with and no sentence of its own. The first is
+  // not the person's mistake - the app never read the page count - and it must not read as one.
+  'PAGE_RANGE_DOCUMENT_PAGES_UNKNOWN': {
+    'ar': 'عدد صفحات هذا المستند غير معروف، فتعذّر تحديد الصفحات المطلوب طباعتها.',
+    'en': 'The page count of this document is not known, so the pages to print could not be worked out.',
+  },
+  'PAGE_RANGE_NAMES_NO_PAGE': {
+    'ar': 'النطاق لا يسمّي أي صفحة من هذا المستند، وفيه {pages} صفحات.',
+    'en': 'The range names no page of this document, which has {pages} pages.',
+  },
   'SOURCE_FORMAT_NOT_CONVERTIBLE': {
     'ar': 'تعذّر تحويل هذا الملف على هذا الجهاز.',
     'en': 'This file could not be converted on this device.',

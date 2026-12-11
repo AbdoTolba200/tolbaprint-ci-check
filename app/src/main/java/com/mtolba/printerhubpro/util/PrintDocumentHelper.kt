@@ -139,6 +139,23 @@ object PrintDocumentHelper {
                 } finally {
                     document.close()
                 }
+                // The same question the file variant asks, on the road the confirm screen takes: this filter
+                // was told to copy safePages.size pages, and the file it just wrote is read back before anyone
+                // is offered it. One check, two call sites - a uri and a file are the same render, and a check
+                // on the road a job takes is not a check on the road a person takes.
+                val renderedCheck = RenderedDocumentCheck.of(output, safePages.size)
+                when (val renderedDecision = DocumentSendPolicy.decide(renderedCheck)) {
+                    is DocumentSendPolicy.Decision.Refuse -> throw PrintRefused(
+                        renderedDecision.code,
+                        DocumentSendPolicy.sentence(renderedCheck)
+                    )
+                    is DocumentSendPolicy.Decision.Warn -> Log.w(
+                        TAG,
+                        "rendered document check ${renderedDecision.code}: " +
+                            DocumentSendPolicy.describe(renderedCheck)
+                    )
+                    is DocumentSendPolicy.Decision.Proceed -> Unit
+                }
                 return PreparedPrintFile(
                     displayName = meta.displayName.substringBeforeLast('.', meta.displayName) + "_محدد.pdf",
                     mimeType = "application/pdf",
