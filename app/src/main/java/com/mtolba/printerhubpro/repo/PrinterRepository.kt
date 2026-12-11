@@ -251,8 +251,18 @@ sealed class JobSettingsCheck {
     data class Checked(val violations: List<JobSettingViolation>) : JobSettingsCheck()
 }
 
+/**
+ * What a person reads when the app has no protocol it can use for this printer.
+ *
+ * This was an English sentence, and it is thrown on the live road - printPreparedFiles' own empty-sequence
+ * branch, which submitCanonicalPrintPlan reaches and every shared uri goes through - so it was reaching a
+ * person as an English reason inside an Arabic frame. It says what to do rather than only what failed, and it
+ * names the app's own state ("no protocol it can use"), not the printer's, because the network lane's five
+ * states will tell "answered on no port" from "answered and refused every protocol" and this sentence must
+ * not be the thing that has to be rewritten when they do.
+ */
 private const val NO_PROTOCOL_KNOWN_MESSAGE =
-    "No print protocol is known for this printer (it reported none of IPP, RAW or LPD). Refresh the printer or choose a protocol manually."
+    "لا توجد طريقة اتصال يعرفها التطبيق لهذه الطابعة. حدّث الطابعة، أو اختر طريقة اتصال بنفسك من إعداداتها، ثم أعد المحاولة."
 
 /**
  * 34.1: the one identity a submitted job carries.
@@ -5082,7 +5092,14 @@ class PrinterRepository(
                             if (!willFallback) break
                         }
                     }
-                    val finalProtocol = used ?: throw (lastError ?: IllegalStateException("No protocol succeeded"))
+                    // The live road's copy of the fallback printText had: an English sentence for a failure
+                    // nobody can act on. Same shape as printText's - a refusal with a code, worded by the
+                    // message above. Unreachable as written for the same reason (an empty sequence throws
+                    // NO_PROTOCOL_KNOWN above, a sequence that ran leaves `used` or `lastError`), and it is
+                    // still the one of the seven that would have put "No protocol succeeded" in front of a
+                    // person, because this is the road every shared file takes.
+                    val finalProtocol = used
+                        ?: throw (lastError ?: PrintRefused(PrintRefused.NO_PROTOCOL_KNOWN, NO_PROTOCOL_KNOWN_MESSAGE))
                     registerSuccess(
                         submissionKey = submissionKey,
                         origin = origin,
