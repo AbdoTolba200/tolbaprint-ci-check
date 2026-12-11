@@ -27,8 +27,11 @@ object PrinterAddressUsability {
      * True when [address] could be dialled as it stands.
      *
      * Deliberately not [HostShape.isHostShaped] alone, for two reasons it does not cover: `0.0.0.0` is
-     * host-shaped and is nowhere, and a MAC is host-shaped too, because `HostShape.urlHost` reads five colons as
-     * an IPv6 literal candidate. Both are refused here rather than in a second definition of the same rule.
+     * host-shaped and is nowhere, and a MAC is an identifier rather than an address, so it is refused here on
+     * its own terms. (Row 51.73: this used to say a MAC was host-shaped because `HostShape.urlHost` read five
+     * colons as an IPv6 literal candidate. That is no longer true - the parser refuses a MAC - and the MAC
+     * clause stays because the rule should not depend on another function's answer about a token it can
+     * recognise itself.)
      */
     fun isDialable(address: String): Boolean {
         val token = address.trim()
