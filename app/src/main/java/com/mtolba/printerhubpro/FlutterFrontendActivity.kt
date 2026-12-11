@@ -426,8 +426,13 @@ class FlutterFrontendActivity : FlutterActivity() {
             } else {
                 com.mtolba.printerhubpro.tile.QuickPrintDoor.decide(printers)
             }
+            // 51.61: the decision is about one printer - the default one the tile and the widget speak for -
+            // and the gate needs that printer's id to run and say why. The name was enough for the widget's
+            // sentence and not for the shell, which is why this door could refuse with no state reason at all.
+            val quickPrintPrinterId = printers?.firstOrNull { it.isDefault }?.id.orEmpty()
             launchDoor.hold(
                 request.copy(
+                    printerId = quickPrintPrinterId,
                     quickPrintAnswer = decision.answer.name,
                     quickPrintReason = decision.reason.name,
                     quickPrintPrinterName = decision.printerName,
