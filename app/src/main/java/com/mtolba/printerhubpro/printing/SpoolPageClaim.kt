@@ -13,9 +13,10 @@ import android.print.PageRange
  *    not how many, so the spool's own count is the only number there is and there is nothing to disagree with;
  *  - concrete ranges: the count they asked for is the number of pages those ranges name.
  *
- * A range that ends before it starts, or ranges that add up past any plausible document, are not a count this
- * app will invent: the answer is [Unknown] and the road records that it could not check. Guessing here would
- * refuse a real document on the strength of a malformed field.
+ * Ranges that add up past any plausible document are not a count this app will invent: the answer is [Unknown]
+ * and the road records that it could not check. Guessing here would refuse a real document on the strength of a
+ * malformed field. A range that ends before it starts cannot reach this object at all - `PageRange`'s constructor
+ * refuses it - so there is nothing to check for it here.
  *
  * This is pure on purpose - `android.print.PageRange` is a plain value type, not a print-service class - so the
  * decision table can be driven on a JVM, which the framework callback that consumes it cannot be.
@@ -45,13 +46,18 @@ object SpoolPageClaim {
         ) {
             return Claim.Everything
         }
+        // No check on start or end here, and none on the total being at least one: PageRange's own constructor
+        // refuses an end before its start and a start below zero, so a range in this array already satisfies
+        // 0 <= start <= end and names at least one page. A guard re-checking that could never fire, and a line
+        // that reads like protection without being any is worse than no line at all. The type holds the
+        // invariant; SpoolPageClaimTest pins the type, so if the framework ever loosens, that test fails and this
+        // loop has to be given the check back.
         var total = 0L
         for (range in pages) {
-            if (range.start < 0 || range.end < range.start) return Claim.Unknown
             total += range.end.toLong() - range.start.toLong() + 1L
             if (total > MAX_PLAUSIBLE_PAGES) return Claim.Unknown
         }
-        return if (total < 1L) Claim.Unknown else Claim.Named(total.toInt())
+        return Claim.Named(total.toInt())
     }
 }
 

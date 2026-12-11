@@ -3,6 +3,7 @@ package com.mtolba.printerhubpro.printing
 import android.print.PageRange
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -21,7 +22,9 @@ import org.robolectric.annotation.Config
  * What these tests prove: a spool holding fewer pages than the dialog asked for refuses with
  * [DocumentSendPolicy]'s own sentence, an unreadable spool records DOCUMENT_UNREADABLE and still prints, a
  * dialog that set no usable ranges records DOCUMENT_NOT_CHECKED and still prints, and a dialog that asked for
- * the whole document asks no count question at all.
+ * the whole document asks no count question at all. One test here is about the framework type rather than about
+ * this app's code: PageRange's constructor is what refuses a range that ends before it starts, so that is where
+ * the invariant is pinned.
  *
  * What they do not prove: that a device's framework fills PrintJobInfo.getPages() with what the person picked.
  * The platform documents the field as "the included pages or null if not set", so the null and empty shapes are
@@ -61,9 +64,16 @@ class SpoolPageClaimTest {
     }
 
     @Test
-    fun `a range that cannot be a document is not a claim`() {
-        assertTrue(SpoolPageClaim.of(arrayOf(PageRange(3, 1))) is SpoolPageClaim.Claim.Unknown)
-        assertTrue(SpoolPageClaim.of(arrayOf(PageRange(-1, 4))) is SpoolPageClaim.Claim.Unknown)
+    fun `the framework type is what refuses an impossible range, and this is the witness for that`() {
+        // This used to assert that SpoolPageClaim.of turned PageRange(3, 1) and PageRange(-1, 4) into no claim.
+        // It could not: PageRange's own constructor throws for both, so the assertion never ran and the branch
+        // in of() that it was written for could never fire. The guard is gone and the invariant is the type's,
+        // so the test that protects it is a test of the type. If the framework ever loosens, this fails, and the
+        // check has to go back into the loop.
+        assertThrows(IllegalArgumentException::class.java) { PageRange(3, 1) }
+        assertThrows(IllegalArgumentException::class.java) { PageRange(-1, 4) }
+        // The plausible-maximum guard is reachable and stays: a range past any document a person could have
+        // picked is not a claim.
         assertTrue(
             "a range past any plausible document must not become a claim",
             SpoolPageClaim.of(arrayOf(PageRange(1, SpoolPageClaim.MAX_PLAUSIBLE_PAGES + 1))) is
