@@ -4,9 +4,26 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume
 import org.junit.Test
 
+/**
+ * Row 44: thermal printing, one method per claim this file can actually hold in a JVM test.
+ *
+ * Row 44.4 - "a 58 mm receipt over Bluetooth, and a ZPL label over the network, on two real
+ * devices" - is not claimed here, and this file used to pretend it was: Row44_4TwoRealDevicesNeed
+ * Hardware called Assume.assumeTrue(..., false), so it always skipped and could never fail while
+ * reading like the row's witness. A skipped test that reads like a witness is worse than no test,
+ * because the row's evidence line then says "test" and nobody looks again.
+ *
+ * What can be witnessed without hardware is witnessed, where it lives:
+ * - the bytes: zplLabel, eplLabel, receipt, wrap and preview, in the methods above;
+ * - the network leg: native/printer_core/src/net.rs, thermal_wire_tests, which sends a built label
+ *   over a real TCP connection to a listener in the test process and reads it back off the socket.
+ *
+ * What is left for hardware: the Bluetooth leg (PrinterNetworkTools.sendThermalBluetooth opens a
+ * real RFCOMM socket to the paired printer) and the paper itself. Neither is claimed by any method
+ * in this file, and no method here skips to imply otherwise.
+ */
 class Row44_ThermalPrintTest {
     @Test fun Row44_1LanguageIsDetectedFromTheCommandSetAndNeverGuessed() {
         assertEquals(ThermalPrint.Language.ZPL, ThermalPrint.detectLanguage("ZPL"))
@@ -63,10 +80,6 @@ class Row44_ThermalPrintTest {
         assertEquals(ThermalPrint.PREVIEW_WARNING, p.warning)
         assertTrue(p.warning.contains("different"))
         assertEquals(384, p.widthDots)
-    }
-
-    @Test fun Row44_4TwoRealDevicesNeedHardware() {
-        Assume.assumeTrue("needs a real Zebra (ZPL) and a real 58/80 mm ESC/POS printer", false)
     }
 }
 
