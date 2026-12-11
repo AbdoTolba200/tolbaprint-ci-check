@@ -10,8 +10,13 @@ import 'package:tolbaprint_flutter_ui/src/widgets/print_refusal.dart';
 ///
 /// Written, not run here: no Dart toolchain in this lane. The unit test run is what proves it.
 void main() {
+  // 19.18: the code that really crosses is the bare family, not the extended one. OfficeRefused is a
+  // PrintRefused whose reason has had its last segment cut (OfficePrintPlan.kt: reason.substringBeforeLast('_')),
+  // so the host sends NO_EXTRACTOR_FOR and never NO_EXTRACTOR_FOR_DOC. The sentence comes from the key on
+  // the details either way, which is exactly why this example has to be the shape the host sends: an
+  // example built on a code nobody sends is a witness that would pass while the real one broke.
   PlatformException refused(String key, Map<String, String> params) => PlatformException(
-        code: 'NO_EXTRACTOR_FOR_DOC',
+        code: 'NO_EXTRACTOR_FOR',
         message: 'ARABIC-HOST-SENTENCE',
         details: {'noteKey': key, 'noteParams': params},
       );
@@ -35,7 +40,7 @@ void main() {
     expect(officeRefusalTextFromError('en', refused('', {})), isNull);
     expect(
       officeRefusalTextFromError(
-          'en', PlatformException(code: 'NO_EXTRACTOR_FOR_DOC', message: 'x')),
+          'en', PlatformException(code: 'NO_EXTRACTOR_FOR', message: 'x')),
       isNull,
     );
   });
