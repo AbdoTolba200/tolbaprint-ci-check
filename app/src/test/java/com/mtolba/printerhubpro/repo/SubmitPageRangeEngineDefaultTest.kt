@@ -22,6 +22,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.SQLiteMode
+import com.mtolba.printerhubpro.harness.SubmitOutcome
+import com.mtolba.printerhubpro.harness.SubmitRoad
 
 /**
  * The page-range seam in PrinterRepository.submitCanonicalPrintPlan has to stay a seam: the default
@@ -97,14 +99,19 @@ class SubmitPageRangeEngineDefaultTest {
             )
             val repo = PrinterRepository(context)
 
-            var returned: Result<Unit>? = null
-            val thrown = runCatching { returned = repo.submitCanonicalPrintPlan(printer, plan) }
-                .exceptionOrNull()
+            val outcome = SubmitRoad.drive { repo.submitCanonicalPrintPlan(printer, plan) }
 
             assertTrue(
                 "with no seam the page range must come from the engine, so an absent engine is a " +
-                    "failure and not a fallback value: thrown=$thrown returned=$returned",
-                thrown is DiscoveryChannelUnavailable
+                    "failure and not a fallback value: $outcome",
+                outcome is SubmitOutcome.NativeEngineMissing
+            )
+            // And it is a throw rather than a failed Result, which is what this road does when the engine is
+            // absent. That distinction is why the harness carries `thrown`: it is a claim about the shape of
+            // the answer, and a test that needs it can still make it.
+            assertTrue(
+                "expected the call to throw rather than answer a failed Result: $outcome",
+                (outcome as SubmitOutcome.NativeEngineMissing).thrown
             )
         } finally {
             RustNetBridge.runtimeLoadedOverrideForTest = previous

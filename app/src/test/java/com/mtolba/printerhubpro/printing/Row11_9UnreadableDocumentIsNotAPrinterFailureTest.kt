@@ -3,6 +3,8 @@ package com.mtolba.printerhubpro.printing
 import androidx.test.platform.app.InstrumentationRegistry
 import com.mtolba.printerhubpro.core.JobTrackingEngine
 import com.mtolba.printerhubpro.data.AppDatabase
+import com.mtolba.printerhubpro.harness.SubmitOutcome
+import com.mtolba.printerhubpro.harness.SubmitRoad
 import com.mtolba.printerhubpro.model.ColorMode
 import com.mtolba.printerhubpro.model.DuplexMode
 import com.mtolba.printerhubpro.model.JobStatus
@@ -86,29 +88,31 @@ class Row11_9UnreadableDocumentIsNotAPrinterFailureTest {
         val printer = printer()
         val traceId = "TEXT-1700000011900-1109a001"
 
-        val outcome = repo.printPreparedFiles(
-            printer = printer,
-            files = listOf(
-                PrintDocumentHelper.PreparedPrintFile(
-                    displayName = "gone.pdf",
-                    mimeType = "application/pdf",
-                    sizeBytes = 0L,
-                    sourceUri = null,
-                    tempFile = null
-                )
-            ),
-            protocol = PrinterProtocol.RAW,
-            payload = payload(traceId),
-            // The plan is confirmed because this test is about what happens when the file cannot be
-            // read, not about the confirmation gate. Without it the gate refuses first with
-            // PRINT_DECISION_CHANGED and the document is never opened, so the test would assert the
-            // gate's sentence instead of the unreadable-document one.
-            planConfirmed = true
-        )
+        val outcome = SubmitRoad.drive {
+            repo.printPreparedFiles(
+                printer = printer,
+                files = listOf(
+                    PrintDocumentHelper.PreparedPrintFile(
+                        displayName = "gone.pdf",
+                        mimeType = "application/pdf",
+                        sizeBytes = 0L,
+                        sourceUri = null,
+                        tempFile = null
+                    )
+                ),
+                protocol = PrinterProtocol.RAW,
+                payload = payload(traceId),
+                // The plan is confirmed because this test is about what happens when the file cannot be
+                // read, not about the confirmation gate. Without it the gate refuses first with
+                // PRINT_DECISION_CHANGED and the document is never opened, so the test would assert the
+                // gate's sentence instead of the unreadable-document one.
+                planConfirmed = true
+            )
+        }
 
-        val error = outcome.exceptionOrNull()
+        val error = (outcome as? SubmitOutcome.Refused)?.error
         assertTrue(
-            "expected the unreadable-document type, got ${error?.javaClass?.simpleName}: ${error?.message}",
+            "expected the unreadable-document type, got $outcome",
             error is DocumentUnreadable
         )
         assertEquals(

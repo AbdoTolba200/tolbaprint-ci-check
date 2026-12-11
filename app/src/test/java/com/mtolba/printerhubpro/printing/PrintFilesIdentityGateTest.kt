@@ -4,6 +4,8 @@ import android.net.Uri
 import androidx.test.platform.app.InstrumentationRegistry
 import com.mtolba.printerhubpro.core.JobTrackingEngine
 import com.mtolba.printerhubpro.data.AppDatabase
+import com.mtolba.printerhubpro.harness.SubmitOutcome
+import com.mtolba.printerhubpro.harness.SubmitRoad
 import com.mtolba.printerhubpro.model.ColorMode
 import com.mtolba.printerhubpro.model.DuplexMode
 import com.mtolba.printerhubpro.model.JobStatus
@@ -51,6 +53,15 @@ import java.io.File
  * The mutation that must make the first test red: deleting the document-identity block from printFiles. The send
  * then reaches the transport, which in this JVM process fails with the Rust runtime missing - a failure, not this
  * refusal.
+ *
+ * The two negatives are not end-to-end and must not be read as if they were. Each proves one thing: the identity
+ * gate does not refuse its file. It is proved twice. The decision half calls DocumentIdentity.verifyPageCount and
+ * DocumentSendPolicy.decide - the same two calls the gate makes, with the same arguments - so it holds whatever
+ * the road past the gate does next. The road half goes through [SubmitRoad] and reports what actually happened
+ * there: past the gate the submit reaches the native discovery engine, which is not loaded in a JVM, so it ends
+ * with com.mtolba.printerhubpro.nativecore.DiscoveryChannelUnavailable. That is the evidence the file was let
+ * through and the submit failed for a reason that has nothing to do with pages. It is not evidence that a job was
+ * submitted, and no test here may be quoted as one.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -108,10 +119,25 @@ class PrintFilesIdentityGateTest {
         return out.toString().toByteArray(Charsets.ISO_8859_1)
     }
 
-    private fun pdfFile(name: String, vararg sizesPt: String): Uri {
+    private fun fileOf(name: String, bytes: ByteArray): Uri {
         val temp = File.createTempFile("files_identity_", "_$name")
-        temp.writeBytes(pdf(*sizesPt))
+        temp.writeBytes(bytes)
         return Uri.fromFile(temp)
+    }
+
+    private fun pdfFile(name: String, vararg sizesPt: String): Uri = fileOf(name, pdf(*sizesPt))
+
+    /**
+     * The decision, asserted directly: the two calls printFiles makes at the gate, with the same arguments. This
+     * is the half that holds if the road past the gate changes again.
+     */
+    private fun assertIdentityDoesNotRefuse(bytes: ByteArray, claimedPages: Int) {
+        val check = DocumentIdentity.verifyPageCount(bytes, claimedPages)
+        val decision = DocumentSendPolicy.decide(check)
+        assertFalse(
+            "the identity gate refuses this file ($check), and this witness exists to prove it does not",
+            decision is DocumentSendPolicy.Decision.Refuse
+        )
     }
 
     private fun usageFile() = File(context.filesDir, "print-usage-outcomes.tsv")
@@ -125,18 +151,20 @@ class PrintFilesIdentityGateTest {
         // Two pages in the file, three claimed: the page that went missing is the loss the policy refuses on.
         val uri = pdfFile("two-of-three.pdf", "595 842", "595 842")
 
-        val outcome = repo.printFiles(
-            printer,
-            context.contentResolver,
-            listOf(uri),
-            PrinterProtocol.RAW,
-            payload("FILES-1700000009200-identity1"),
-            pageCountFor = { _, _ -> 3 }
-        )
+        val outcome = SubmitRoad.drive {
+            repo.printFiles(
+                printer,
+                context.contentResolver,
+                listOf(uri),
+                PrinterProtocol.RAW,
+                payload("FILES-1700000009200-identity1"),
+                pageCountFor = { _, _ -> 3 }
+            )
+        }
 
-        val error = outcome.exceptionOrNull()
+        val error = (outcome as? SubmitOutcome.Refused)?.error
         assertTrue(
-            "expected the identity refusal, got ${error?.javaClass?.simpleName}: ${error?.message}",
+            "expected the identity refusal, got $outcome",
             error is PrintRefused
         )
         val refused = error as PrintRefused
@@ -168,21 +196,29 @@ class PrintFilesIdentityGateTest {
         AppDatabase.get(context).printJobDao().clearAll()
         usageFile().delete()
         val printer = printer()
-        val uri = pdfFile("two-of-two.pdf", "595 842", "595 842")
+        val bytes = pdf("595 842", "595 842")
+        assertIdentityDoesNotRefuse(bytes, claimedPages = 2)
+        val uri = fileOf("two-of-two.pdf", bytes)
 
-        val outcome = repo.printFiles(
-            printer,
-            context.contentResolver,
-            listOf(uri),
-            PrinterProtocol.RAW,
-            payload("FILES-1700000009201-identity2"),
-            pageCountFor = { _, _ -> 2 }
-        )
+        val outcome = SubmitRoad.drive {
+            repo.printFiles(
+                printer,
+                context.contentResolver,
+                listOf(uri),
+                PrinterProtocol.RAW,
+                payload("FILES-1700000009201-identity2"),
+                pageCountFor = { _, _ -> 2 }
+            )
+        }
 
-        val error = outcome.exceptionOrNull()
         assertFalse(
-            "the identity check refused a document that holds the pages the app claims: ${error?.message}",
-            error is PrintRefused && error.code == DocumentSendPolicy.CODE_PAGES_MISSING
+            "the identity check refused a document that holds the pages the app claims: $outcome",
+            outcome is SubmitOutcome.Refused
+        )
+        assertTrue(
+            "expected the road to die past the gate in the native discovery engine this JVM does not have, " +
+                "and got $outcome",
+            outcome is SubmitOutcome.NativeEngineMissing
         )
     }
 
@@ -192,24 +228,34 @@ class PrintFilesIdentityGateTest {
         AppDatabase.get(context).printJobDao().clearAll()
         usageFile().delete()
         val printer = printer()
-        val uri = pdfFile("unclaimed.pdf", "595 842", "595 842")
+        val bytes = pdf("595 842", "595 842")
+        val uri = fileOf("unclaimed.pdf", bytes)
 
         // 0 is the app's word for "not known", which is what a file this JVM cannot count reports. Nothing is
         // compared against nothing: a gate that turned a missing claim into a refusal would refuse every file
-        // whose count could not be read, which is a new way to lose a job rather than a protection.
-        val outcome = repo.printFiles(
-            printer,
-            context.contentResolver,
-            listOf(uri),
-            PrinterProtocol.RAW,
-            payload("FILES-1700000009202-identity3"),
-            pageCountFor = { _, _ -> 0 }
-        )
+        // whose count could not be read, which is a new way to lose a job rather than a protection. The claim the
+        // decision half asks is the same one: a claim of 0 must not be read as "this file has no pages".
+        assertIdentityDoesNotRefuse(bytes, claimedPages = 0)
 
-        val error = outcome.exceptionOrNull()
+        val outcome = SubmitRoad.drive {
+            repo.printFiles(
+                printer,
+                context.contentResolver,
+                listOf(uri),
+                PrinterProtocol.RAW,
+                payload("FILES-1700000009202-identity3"),
+                pageCountFor = { _, _ -> 0 }
+            )
+        }
+
         assertFalse(
-            "a file with no claim was refused on a page count: ${error?.message}",
-            error is PrintRefused && error.code == DocumentSendPolicy.CODE_PAGES_MISSING
+            "a file with no claim was refused on a page count: $outcome",
+            outcome is SubmitOutcome.Refused
+        )
+        assertTrue(
+            "expected the road to die past the gate in the native discovery engine this JVM does not have, " +
+                "and got $outcome",
+            outcome is SubmitOutcome.NativeEngineMissing
         )
     }
 }

@@ -3,6 +3,8 @@ package com.mtolba.printerhubpro.printing
 import androidx.test.platform.app.InstrumentationRegistry
 import com.mtolba.printerhubpro.core.JobTrackingEngine
 import com.mtolba.printerhubpro.data.AppDatabase
+import com.mtolba.printerhubpro.harness.SubmitOutcome
+import com.mtolba.printerhubpro.harness.SubmitRoad
 import com.mtolba.printerhubpro.model.ColorMode
 import com.mtolba.printerhubpro.model.DuplexMode
 import com.mtolba.printerhubpro.model.JobStatus
@@ -175,19 +177,17 @@ class DocumentIdentityLivePathTest {
      * subject. What must never happen is the gate refusing the file.
      */
     private suspend fun assertSubmitDiedPastTheGate(printer: PrinterDevice, plan: CanonicalPrintPlan) {
-        val outcome = runCatching {
+        val outcome = SubmitRoad.drive {
             PrinterRepository(context).submitCanonicalPrintPlan(printer, plan, pageRangeFor = { "All" })
         }
-        val error = outcome.fold({ it.exceptionOrNull() }, { it })
         assertFalse(
-            "the identity gate refused a file it must let through: " +
-                "${error?.javaClass?.simpleName}: ${error?.message}",
-            error is PrintRefused && error.code == DocumentSendPolicy.CODE_PAGES_MISSING
+            "the identity gate refused a file it must let through: $outcome",
+            outcome is SubmitOutcome.Refused
         )
         assertTrue(
             "expected the submit to die past the gate, in the native discovery engine this JVM does not have, " +
-                "and got ${error?.javaClass?.simpleName}: ${error?.message}",
-            error is DiscoveryChannelUnavailable
+                "and got $outcome",
+            outcome is SubmitOutcome.NativeEngineMissing
         )
     }
 
@@ -207,11 +207,13 @@ class DocumentIdentityLivePathTest {
             requestId = "UI_PRINT-1700000009100-docidentity1"
         )
 
-        val outcome = repo.submitCanonicalPrintPlan(printer, plan, pageRangeFor = { "All" })
+        val outcome = SubmitRoad.drive {
+            repo.submitCanonicalPrintPlan(printer, plan, pageRangeFor = { "All" })
+        }
 
-        val error = outcome.exceptionOrNull()
+        val error = (outcome as? SubmitOutcome.Refused)?.error
         assertTrue(
-            "expected the identity refusal, got ${error?.javaClass?.simpleName}: ${error?.message}",
+            "expected the identity refusal, got $outcome",
             error is PrintRefused
         )
         val refused = error as PrintRefused

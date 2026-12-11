@@ -4,6 +4,8 @@ import android.net.Uri
 import androidx.test.platform.app.InstrumentationRegistry
 import com.mtolba.printerhubpro.core.JobTrackingEngine
 import com.mtolba.printerhubpro.data.AppDatabase
+import com.mtolba.printerhubpro.harness.SubmitOutcome
+import com.mtolba.printerhubpro.harness.SubmitRoad
 import com.mtolba.printerhubpro.model.ColorMode
 import com.mtolba.printerhubpro.model.DuplexMode
 import com.mtolba.printerhubpro.model.JobStatus
@@ -128,12 +130,12 @@ class Row50_89OfficeRefusalNotAFailureTest {
      * row, and the request was never marked FAILED.
      */
     private suspend fun assertRefusalNotFailure(
-        outcome: Result<Unit>,
+        outcome: SubmitOutcome<Unit>,
         printerId: String,
         traceId: String,
         label: String
     ) {
-        val error = outcome.exceptionOrNull()
+        val error = (outcome as? SubmitOutcome.Refused)?.error
         assertTrue(
             "$label: expected the office refusal, got ${error?.javaClass?.simpleName}: ${error?.message}",
             error is OfficeRefused
@@ -175,7 +177,9 @@ class Row50_89OfficeRefusalNotAFailureTest {
         val printer = printer()
         val plan = planFile(printer, "refused.docx", "UI_PRINT-1700000008900-50a08901")
 
-        val outcome = repo.submitCanonicalPrintPlan(printer, plan, pageRangeFor = { "All" })
+        val outcome = SubmitRoad.drive {
+            repo.submitCanonicalPrintPlan(printer, plan, pageRangeFor = { "All" })
+        }
 
         assertRefusalNotFailure(outcome, printer.id, plan.requestId, "prepared files")
     }
@@ -188,13 +192,15 @@ class Row50_89OfficeRefusalNotAFailureTest {
         val printer = printer()
         val temp = docxFile()
 
-        val outcome = repo.printFiles(
-            printer,
-            context.contentResolver,
-            listOf(Uri.fromFile(temp)),
-            PrinterProtocol.RAW,
-            payload().copy(requestTraceId = "FILES-1700000008901-50a08902")
-        )
+        val outcome = SubmitRoad.drive {
+            repo.printFiles(
+                printer,
+                context.contentResolver,
+                listOf(Uri.fromFile(temp)),
+                PrinterProtocol.RAW,
+                payload().copy(requestTraceId = "FILES-1700000008901-50a08902")
+            )
+        }
 
         assertRefusalNotFailure(outcome, printer.id, "FILES-1700000008901-50a08902", "printFiles")
     }

@@ -147,19 +147,21 @@ class Row50_91UnansweredTextRouteTest {
         val printer = printer()
         val requestId = "UI_PRINT-1700000009100-50b09101"
         val plan = planFile(printer, "q3.docx", requestId)
-        val outcome = PrinterRepository(context).submitCanonicalPrintPlan(
-            printer,
-            plan,
-            pageRangeFor = { "All" }
-        )
-        assertTrue("the submit was expected to fail", outcome.isFailure)
+        val outcome = SubmitRoad.drive {
+            PrinterRepository(context).submitCanonicalPrintPlan(
+                printer,
+                plan,
+                pageRangeFor = { "All" }
+            )
+        }
+        assertTrue("the submit was expected to fail", outcome !is SubmitOutcome.Ok)
 
         // The refusal the repository returns is the office gate's own, and it arrives typed. Without the type
         // this call used to die on the failure path's IPP probe, so this assertion is also the witness that a
         // refusal never enters that path.
-        val error = outcome.exceptionOrNull()
+        val error = (outcome as? SubmitOutcome.Refused)?.error
         assertTrue(
-            "expected the office refusal from the repository, got ${error?.javaClass?.simpleName}: ${error?.message}",
+            "expected the office refusal from the repository, got $outcome",
             error is PrintRefused
         )
         assertEquals("the refusal lost its code", "TEXT_ROUTE_NOT_APPROVED", (error as PrintRefused).code)
@@ -206,17 +208,22 @@ class Row50_91UnansweredTextRouteTest {
     fun `the same submit carrying the answer is not refused by the office gate`() = runBlocking {
         val printer = printer()
         val plan = planFile(printer, "q3.docx", "UI_PRINT-1700000009101-50b09102")
-        val failure = runCatching {
+        val outcome = SubmitRoad.drive {
             PrinterRepository(context).submitCanonicalPrintPlan(
                 printer,
                 plan,
                 pageRangeFor = { "All" },
                 officeTextApproved = true
-            ).exceptionOrNull()
-        }.getOrElse { it }
+            )
+        }
         assertFalse(
-            "the office gate refused a submit that carried the answer: ${failure?.message}",
-            failure is PrintRefused
+            "the office gate refused a submit that carried the answer: $outcome",
+            outcome is SubmitOutcome.Refused
+        )
+        assertTrue(
+            "expected the road to die past the gate in the native discovery engine this JVM does not have, " +
+                "and got $outcome",
+            outcome is SubmitOutcome.NativeEngineMissing
         )
     }
 

@@ -2,6 +2,8 @@ package com.mtolba.printerhubpro.printing
 
 import androidx.test.platform.app.InstrumentationRegistry
 import com.mtolba.printerhubpro.data.AppDatabase
+import com.mtolba.printerhubpro.harness.SubmitOutcome
+import com.mtolba.printerhubpro.harness.SubmitRoad
 import com.mtolba.printerhubpro.model.ColorMode
 import com.mtolba.printerhubpro.model.DuplexMode
 import com.mtolba.printerhubpro.model.PageOrientation
@@ -78,29 +80,31 @@ class Row11_9UnreadableDocumentLeavesNoQueueFailureTest {
         PrintJobQueueHolder.queue.purgeFinished()
         val before = PrintJobQueueHolder.queue.snapshot().map { it.id }.toSet()
 
-        val outcome = repo.printPreparedFiles(
-            printer = printer(),
-            files = listOf(
-                PrintDocumentHelper.PreparedPrintFile(
-                    displayName = "gone.pdf",
-                    mimeType = "application/pdf",
-                    sizeBytes = 0L,
-                    sourceUri = null,
-                    tempFile = null
-                )
-            ),
-            protocol = PrinterProtocol.RAW,
-            payload = payload("TEXT-1700000011900-1109a002"),
-            // The plan is confirmed so the confirmation gate does not refuse first; this test is about
-            // what the queue is left holding after the read fails, not about the gate.
-            planConfirmed = true
-        )
+        val outcome = SubmitRoad.drive {
+            repo.printPreparedFiles(
+                printer = printer(),
+                files = listOf(
+                    PrintDocumentHelper.PreparedPrintFile(
+                        displayName = "gone.pdf",
+                        mimeType = "application/pdf",
+                        sizeBytes = 0L,
+                        sourceUri = null,
+                        tempFile = null
+                    )
+                ),
+                protocol = PrinterProtocol.RAW,
+                payload = payload("TEXT-1700000011900-1109a002"),
+                // The plan is confirmed so the confirmation gate does not refuse first; this test is about
+                // what the queue is left holding after the read fails, not about the gate.
+                planConfirmed = true
+            )
+        }
 
         // Reaching this type is what proves the lane ran and therefore that the entry was enqueued:
         // the submit path enqueues before the lane and the read happens inside it.
         assertTrue(
-            "expected the unreadable-document refusal, got ${outcome.exceptionOrNull()}",
-            outcome.exceptionOrNull() is DocumentUnreadable
+            "expected the unreadable-document refusal, got $outcome",
+            (outcome as? SubmitOutcome.Refused)?.error is DocumentUnreadable
         )
 
         val added = PrintJobQueueHolder.queue.snapshot().filter { it.id !in before }
