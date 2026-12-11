@@ -89,4 +89,114 @@ void main() {
 
     bridge.dispose();
   });
+
+  // ---- 51.78: the third answer has its own sentence, and it is not the refusal sentence ----
+
+  /// The engine can answer "I never asked" - nothing answered, or the phone could not send. That
+  /// reply carries `reachable: null` and, when it can, a reason. Before this the card drew it as a
+  /// refusal: the warning colour and the sentence that says the device did not respond. Both were
+  /// the screen asserting something the app had not learned.
+  testWidgets('an unknown answer is worded as "could not ask", never as a refusal',
+      (tester) async {
+    tester.view.physicalSize = const Size(800, 2800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'probeHostAddress') {
+        // A real reply from the engine for a probe it never sent: no answer, no reason.
+        return <String, dynamic>{
+          'ok': true,
+          'host': '192.168.1.77',
+          'reachable': null,
+          'portOpen': false,
+        };
+      }
+      return null;
+    });
+    final bridge = TolbaBridge();
+    await bridge.bootstrap();
+
+    await tester.pumpWidget(harness(bridge));
+    await tester.pumpAndSettle();
+    await fillForm(tester);
+
+    final testConnection = find.text('اختبار الاتصال');
+    await tester.ensureVisible(testConnection);
+    await tester.pumpAndSettle();
+    await tester.tap(testConnection);
+    await tester.pumpAndSettle();
+
+    const couldNotAsk =
+        'لم يستطع التطبيق إجراء الفحص، فلم يُسأل الجهاز. تأكد من أن الهاتف على شبكة الطابعة.';
+    const refused = 'لم يستجب الجهاز للفحص — تأكد من العنوان والمنفذ.';
+
+    final card = find.byType(ProbeResultCard);
+    expect(card, findsOneWidget);
+    expect(
+      find.descendant(of: card, matching: find.text(couldNotAsk)),
+      findsOneWidget,
+      reason: 'an unknown answer gets the sentence that says the app could not ask',
+    );
+    expect(
+      find.descendant(of: card, matching: find.text(refused)),
+      findsNothing,
+      reason: 'the refusal sentence claims the device did not respond, which is not what happened',
+    );
+
+    bridge.dispose();
+  });
+
+  testWidgets('when the engine names the reason, the card prints the engine\'s sentence',
+      (tester) async {
+    tester.view.physicalSize = const Size(800, 2800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    const hostReason = 'لا يمكن الإرسال: لا يملك الهاتف عنواناً على هذه الشبكة.';
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'probeHostAddress') {
+        return <String, dynamic>{
+          'ok': true,
+          'host': '192.168.1.77',
+          'reachable': null,
+          'reachableReason': hostReason,
+          'portOpen': false,
+        };
+      }
+      return null;
+    });
+    final bridge = TolbaBridge();
+    await bridge.bootstrap();
+
+    await tester.pumpWidget(harness(bridge));
+    await tester.pumpAndSettle();
+    await fillForm(tester);
+
+    final testConnection = find.text('اختبار الاتصال');
+    await tester.ensureVisible(testConnection);
+    await tester.pumpAndSettle();
+    await tester.tap(testConnection);
+    await tester.pumpAndSettle();
+
+    final card = find.byType(ProbeResultCard);
+    expect(
+      find.descendant(of: card, matching: find.text(hostReason)),
+      findsOneWidget,
+      reason: 'the host said which unknown it was, so its sentence wins over the generic one',
+    );
+    expect(
+      find.descendant(
+        of: card,
+        matching: find.text(
+          'لم يستطع التطبيق إجراء الفحص، فلم يُسأل الجهاز. تأكد من أن الهاتف على شبكة الطابعة.',
+        ),
+      ),
+      findsNothing,
+    );
+
+    bridge.dispose();
+  });
 }

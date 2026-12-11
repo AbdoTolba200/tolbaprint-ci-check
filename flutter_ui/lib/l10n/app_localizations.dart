@@ -842,6 +842,12 @@ abstract class AppLocalizations {
   /// **'لم يستجب الجهاز للفحص — تأكد من العنوان والمنفذ.'**
   String get probeUnreachable;
 
+  /// No description provided for @probeCouldNotAsk.
+  ///
+  /// In ar, this message translates to:
+  /// **'لم يستطع التطبيق إجراء الفحص، فلم يُسأل الجهاز. تأكد من أن الهاتف على شبكة الطابعة.'**
+  String get probeCouldNotAsk;
+
   /// No description provided for @probeClassification.
   ///
   /// In ar, this message translates to:
