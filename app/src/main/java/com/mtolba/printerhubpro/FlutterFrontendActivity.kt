@@ -30,6 +30,7 @@ import com.mtolba.printerhubpro.flutter.ModelProfilesCatalog
 import com.mtolba.printerhubpro.flutter.PrintSubmitResults
 import com.mtolba.printerhubpro.flutter.PrinterVisualProfileBuilder
 import com.mtolba.printerhubpro.flutter.ProbeHostAddressSupport
+import com.mtolba.printerhubpro.printing.PageRangeRefusal
 import com.mtolba.printerhubpro.printing.BusyNoticePayload
 import com.mtolba.printerhubpro.printing.CostEstimationSwitch
 import com.mtolba.printerhubpro.printing.RescanCapabilityRefresh
@@ -5486,7 +5487,7 @@ class FlutterFrontendActivity : FlutterActivity() {
         }
         val candidate = requestedRangeRaw.trim().ifBlank { session.pageRange.ifBlank { "All" } }
         val parsed = PrintDocumentHelper.parsePageRange(candidate, session.totalPages)
-        parsed.error?.let { throw IllegalArgumentException(it) }
+        PageRangeRefusal.throwIfRefused(parsed)
         if (parsed.pages.isEmpty()) {
             throw IllegalArgumentException("Select at least one page before submit.")
         }

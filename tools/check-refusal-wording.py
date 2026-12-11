@@ -80,6 +80,8 @@ SOURCES = {
     MAIN / "FlutterFrontendActivity.kt": ["errormsg"],
     MAIN / "MainActivity.kt": ["errormsg", "fieldmsg"],
     MAIN / "printing/ExtractFailureCodes.kt": ["constval"],
+    # C2: the page-range refusal that reaches the submit door as a code, not a sentence.
+    MAIN / "printing/PageRangeRefusal.kt": ["constval", "refused"],
 }
 
 # Constructors whose second argument is the reason, and whose first is the field. PageRangeProblem is

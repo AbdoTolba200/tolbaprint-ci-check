@@ -236,6 +236,12 @@ const Map<String, Map<String, String>> kRefusalWording = {
     'ar': 'زاوية التدوير يجب أن تكون ربع دورة كاملة.',
     'en': 'The page rotation must be a quarter turn.',
   },
+  // C2: the submit door's page-range refusal. It names the page that was asked for and the pages the
+  // document has, so the person reads why rather than that the app could not confirm the job was sent.
+  'PAGE_RANGE_OUT_OF_DOCUMENT': {
+    'ar': 'طلب النطاق الصفحة {requested}، والمستند فيه {pages} صفحات.',
+    'en': 'The range asks for page {requested}, and the document has {pages} pages.',
+  },
   'SOURCE_FORMAT_NOT_CONVERTIBLE': {
     'ar': 'تعذّر تحويل هذا الملف على هذا الجهاز.',
     'en': 'This file could not be converted on this device.',

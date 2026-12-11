@@ -99,6 +99,9 @@ void main() {
       // The job-settings refusal carries its values from the repository, not from a validator:
       // PrinterRepository.kt:9932 sends SCALING_UNSUPPORTED with {"mode": ...}.
       '../app/src/main/java/com/mtolba/printerhubpro/repo/PrinterRepository.kt',
+      // C2: the page-range refusal the submit door words. It sends {"pages": ..., "requested": ...} from
+      // PageRangeRefusal.paramsFor, so the placeholders in PAGE_RANGE_OUT_OF_DOCUMENT have a sender.
+      '../app/src/main/java/com/mtolba/printerhubpro/printing/PageRangeRefusal.kt',
     ];
     final names = <String>{};
     for (final path in sources) {

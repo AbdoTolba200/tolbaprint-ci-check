@@ -3,6 +3,7 @@
 import android.content.Context
 import android.util.Log
 import com.mtolba.printerhubpro.printing.DocumentSendPolicy
+import com.mtolba.printerhubpro.printing.PageRangeRefusal
 import com.mtolba.printerhubpro.printing.PrintRefused
 import com.mtolba.printerhubpro.printing.RenderedDocumentCheck
 import android.graphics.Bitmap
@@ -35,7 +36,14 @@ object PrintDocumentHelper {
 
     data class PageRangeParseResult(
         val pages: Set<Int>,
-        val error: String? = null
+        val error: String? = null,
+        /**
+         * The refusal as a key the screens can word, and the facts its sentence needs. Blank for the
+         * refusals that still speak only [error]: those reach a person as a sentence written here, which is
+         * the shape this row is moving away from one refusal at a time.
+         */
+        val code: String = "",
+        val params: Map<String, String> = emptyMap()
     )
 
     fun readFileMeta(context: Context, uri: Uri): FileMeta {
@@ -247,13 +255,23 @@ object PrintDocumentHelper {
                     return PageRangeParseResult(emptySet(), "تنسيق نطاق الصفحات غير صحيح")
                 }
                 if (start < 1 || end < 1 || start > end || end > pageCount) {
-                    return PageRangeParseResult(emptySet(), "نطاق الصفحات خارج الصفحات المتاحة")
+                    return PageRangeParseResult(
+                        emptySet(),
+                        "نطاق الصفحات خارج الصفحات المتاحة",
+                        PageRangeRefusal.OUT_OF_DOCUMENT,
+                        PageRangeRefusal.paramsFor(pageCount, start, end)
+                    )
                 }
                 (start..end).forEach { pages += it }
             } else {
                 val page = part.toIntOrNull() ?: return PageRangeParseResult(emptySet(), "رقم الصفحة غير صحيح")
                 if (page !in 1..pageCount) {
-                    return PageRangeParseResult(emptySet(), "نطاق الصفحات خارج الصفحات المتاحة")
+                    return PageRangeParseResult(
+                        emptySet(),
+                        "نطاق الصفحات خارج الصفحات المتاحة",
+                        PageRangeRefusal.OUT_OF_DOCUMENT,
+                        PageRangeRefusal.paramsFor(pageCount, page, page)
+                    )
                 }
                 pages += page
             }
