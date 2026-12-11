@@ -2,9 +2,9 @@
 //! verbatim into this test binary via tests/support) against a fake RFC-1179
 //! LPD server on real 127.0.0.1 sockets.
 //!
-//! The engine hardcodes LPD port 515 (see src/net.rs: the LPD address is
-//! resolved with port 515), so the fake server binds 127.0.0.1:515 and the
-//! tests are serialized with a process-wide lock.
+//! Production resolves LPD at 515, but the engine carries a test-only port seam
+//! (src/net.rs `set_test_lpd_port`), so the fake server binds an ephemeral port and
+//! aims the send at it. These tests therefore need no privilege and no fixed port.
 
 mod support;
 

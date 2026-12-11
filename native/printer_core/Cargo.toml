@@ -34,6 +34,7 @@ hmac = "=0.12.1"
 socket2 = "0.6"
 
 [dev-dependencies]
-# `socket2` used to live here, for the fake LPD server in tests/ (SO_REUSEADDR on 127.0.0.1:515).
+# `socket2` is still used by tests/adaptive_probe_wire.rs (SO_REUSEADDR); the fake LPD server no longer
+# needs it, because it binds an ephemeral port and aims the send through the test-only seam.
 # It is a real dependency now; the test build gets it from there.
 
