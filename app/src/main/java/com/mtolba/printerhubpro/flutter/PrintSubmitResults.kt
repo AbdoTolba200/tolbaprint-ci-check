@@ -22,6 +22,22 @@ object PrintSubmitResults {
         "interruptedAtPage" to null
     )
 
+    /** C6: the send was deferred because the job is still waiting on its hold. Nothing sent, nothing failed. */
+    const val DEFERRED_WHILE_HELD = "HOLD_STILL_WAITING"
+
+    /**
+     * `retryJob` did not send: the job is still waiting on its hold. `ok` is true because the retry was handled
+     * and nothing failed; `deferred` is the fact that says nothing was sent. The job is returned unchanged, still
+     * paused, so the screen can show it where it already was.
+     */
+    fun deferredWhileHeld(jobId: String): Map<String, Any?> = mapOf(
+        "ok" to true,
+        "submitted" to false,
+        "deferred" to true,
+        "code" to DEFERRED_WHILE_HELD,
+        "jobId" to jobId
+    )
+
     /** 62e: the payload reached the printer and no final answer came back. */
     const val ERROR_OUTCOME_UNCERTAIN = "OUTCOME_UNCERTAIN"
 

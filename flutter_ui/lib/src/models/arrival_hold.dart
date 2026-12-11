@@ -284,6 +284,18 @@ class ArrivalHold {
     return true;
   }
 
+  /// A claim the host did not accept leaves the hold where it was: still waiting for its condition.
+  ///
+  /// C6: the hold used to be deleted on a refused claim, so a transient refusal did not defer the hold - it
+  /// destroyed the record of it, and there was nothing left to retry. The bridge answers one boolean for both "not
+  /// yet" and "no", so the hold is re-armed rather than judged, and the reason is kept where the card reads it.
+  bool rearm(DateTime now) {
+    if (_status != HoldStatus.refused && _status != HoldStatus.sending) return false;
+    _status = HoldStatus.waiting;
+    _log.add(HoldLogEntry(now, 'rearmed'));
+    return true;
+  }
+
   void markSent(DateTime now) {
     if (_status != HoldStatus.sending) return;
     _status = HoldStatus.sent;
