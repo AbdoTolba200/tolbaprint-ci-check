@@ -18,6 +18,9 @@
     <string name="tile_state_online">متصلة</string>
     <string name="tile_state_busy">مشغولة</string>
     <string name="tile_state_degraded">أداء منخفض</string>
+    <string name="tile_condition_jammed">انحشار ورقي</string>
+    <string name="tile_condition_paper_empty">الورق فارغ</string>
+    <string name="tile_condition_error">الطابعة تُبلغ عن خطأ</string>
     <string name="tile_state_offline">غير متصلة</string>
     <string name="tile_state_not_reported">الحالة غير مُبلّغة</string>
     <string name="tile_state_unsupported">لا تُبلّغ عن حالتها</string>

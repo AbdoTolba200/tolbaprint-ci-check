@@ -16,6 +16,10 @@ class LaunchRequestVm {
     this.section,
     this.printLastDocument = false,
     this.printerId = '',
+    this.quickPrintAnswer = '',
+    this.quickPrintReason = '',
+    this.quickPrintPrinterName = '',
+    this.quickPrintCondition = '',
   });
 
   /// The section the door named, when it named one. Null means it named none the shell has, and a
@@ -29,6 +33,19 @@ class LaunchRequestVm {
   /// A printer the host saved for this launch (a tag or a link). Empty when the door named none.
   final String printerId;
 
+  /// 51.61: what the quick-print door decided before opening the flow - PROCEED, DEFER or REFUSE. Empty for every
+  /// other door. The host decided it from the tile's own answer, so the screen shows that decision and does not
+  /// ask a second question of its own.
+  final String quickPrintAnswer;
+
+  /// The tile's reason name for that answer, and the printer it is about.
+  final String quickPrintReason;
+  final String quickPrintPrinterName;
+
+  /// 50.53: the condition a refusal is about, when the printer told us - JAMMED, PAPER_EMPTY or ERROR. Empty when
+  /// the refusal is about something else.
+  final String quickPrintCondition;
+
   bool get asksForNothing =>
       section == null && !printLastDocument && printerId.isEmpty;
 
@@ -36,6 +53,10 @@ class LaunchRequestVm {
         section: appSectionFromName(m['section']?.toString()),
         printLastDocument: m['printLastDocument'] == true,
         printerId: '${m['printerId'] ?? ''}'.trim(),
+        quickPrintAnswer: '${m['quickPrintAnswer'] ?? ''}'.trim(),
+        quickPrintReason: '${m['quickPrintReason'] ?? ''}'.trim(),
+        quickPrintPrinterName: '${m['quickPrintPrinterName'] ?? ''}'.trim(),
+        quickPrintCondition: '${m['quickPrintCondition'] ?? ''}'.trim(),
       );
 }
 

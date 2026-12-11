@@ -227,8 +227,28 @@ class EntryPointsReachTest {
         // no-read witness for both share doors lives in LaunchDoorOneShotTest.
         val create = activity.substringAfter("override fun onCreate(", "").substringBefore("private fun requestNotificationPermissionOnce(")
         val newIntent = activity.substringAfter("override fun onNewIntent(", "").substringBefore("private fun flushPendingLaunch(")
-        assertEquals(1, Regex("launchDoor\\.hold\\(").findAll(create).count())
-        assertEquals(1, Regex("launchDoor\\.hold\\(").findAll(newIntent).count())
+        // 51.61 renamed the call into a helper, and this scan used to pin the old name: it red on a rename that
+        // changed no behaviour, which is the shape of witness this file keeps producing and the project keeps
+        // removing. What it asserts now is the structure rather than a spelling: find the one function that holds
+        // the door call, then require each lifecycle entry to reach it exactly once. Rename the helper and this
+        // still passes; stop calling it from either path, or lose the door call itself, and it fails and says
+        // which. What it still cannot do is run the Activity - behaviour is LaunchDoorOneShotTest's, and this
+        // remains a wiring scan over the source.
+        // The nearest function declared before the door call is the one that holds it - walking backwards from
+        // the call, not forwards from the top of the file, so the answer is the enclosing function and not the
+        // first one that happens to precede it.
+        val holdAt = activity.indexOf("launchDoor.hold(")
+        assertTrue("the Activity no longer holds the launch door at all", holdAt > 0)
+        val holder = Regex("(?:private|internal) fun (\\w+)\\(")
+            .findAll(activity.substring(0, holdAt)).lastOrNull()?.groupValues?.get(1)
+        assertNotNull("no function in the Activity encloses the launch door call", holder)
+        // The declaration of the holder itself sits between onNewIntent and the next function, so a plain count
+        // sees two; the lookbehind keeps calls only. What is asserted is calls per lifecycle entry, which is the
+        // fact the door depends on.
+        fun callsIn(section: String): Int =
+            Regex("(?<!fun )\\b" + Regex.escape(holder!!) + "\\(").findAll(section).count()
+        assertEquals("onCreate must reach the door's holder exactly once: $holder", 1, callsIn(create))
+        assertEquals("onNewIntent must reach the door's holder exactly once: $holder", 1, callsIn(newIntent))
         assertTrue("the cold request uses the actual saved-state flag", create.contains("savedStatePresent = savedInstanceState != null"))
         for (read in listOf("extractExternalUris", "extractSharedLink")) {
             assertTrue(

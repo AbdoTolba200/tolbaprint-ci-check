@@ -6,6 +6,9 @@
     <string name="tile_state_online">Connected</string>
     <string name="tile_state_busy">Busy</string>
     <string name="tile_state_degraded">Reduced performance</string>
+    <string name="tile_condition_jammed">Paper jam</string>
+    <string name="tile_condition_paper_empty">Out of paper</string>
+    <string name="tile_condition_error">The printer reports an error</string>
     <string name="tile_state_offline">Not reachable</string>
     <string name="tile_state_not_reported">State not reported</string>
     <string name="tile_state_unsupported">Does not report its state</string>

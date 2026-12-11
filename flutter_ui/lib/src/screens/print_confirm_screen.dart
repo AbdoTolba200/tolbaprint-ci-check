@@ -18,6 +18,7 @@ import '../models/interrupted_send.dart';
 import '../models/print_decision.dart';
 import '../models/print_plan_record.dart' show sheetsFor;
 import '../models/tls_pin_status.dart';
+import 'quick_print_door_words.dart';
 import '../models/undo_hold.dart';
 import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
@@ -1668,9 +1669,19 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
           // 50.99: the same gate the card uses. A printer that answers and reports ERROR is not a printer that will
           // print, and this button must not accept a press it knows the device will not honour.
           final gate = printer == null ? null : printerPrintGate(printer);
+          // 51.61: the door's answer travels with the flow and lands in this same expression, so the disabled
+          // button and the reason it is off cannot drift apart. The source screen already said it in words; this
+          // is the half that makes it hold. It lifts by itself when the person changes the printer.
+          final doorRefusal = quickPrintDoorRefusal.value;
+          final doorBlocks = quickPrintDoorBlocksSubmit(
+            doorRefusal,
+            selectedPrinterName: printer?.displayName ?? '',
+            selectedIsDefault: printer?.isDefault ?? false,
+          );
           final canSubmitNow = setup.canSubmit &&
               printer != null &&
               gate == PrinterPrintGate.allowed &&
+              !doorBlocks &&
               !_submitting &&
               _holdId == null &&
               // A job the engine already sent is with the printer. Sending the same document again
@@ -2327,6 +2338,14 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                     ),
                   ],
                   const SizedBox(height: 32),
+                  if (doorBlocks) ...[
+                    InlineBanner(
+                      variant: InlineBannerVariant.critical,
+                      message: quickPrintDoorRefusalText(l10n.localeName, doorRefusal) ?? '',
+                      dense: true,
+                    ),
+                    const SizedBox(height: 12),
+                  ],
                   if (!widget.embedded && _cardKind != UndoHoldKind.dispatched)
                   Row(
                     children: [
