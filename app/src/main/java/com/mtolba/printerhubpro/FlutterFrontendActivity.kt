@@ -3007,7 +3007,24 @@ class FlutterFrontendActivity : FlutterActivity() {
             FlutterUiBridgeContract.METHOD_PRINT_THERMAL_FILE -> respondAsync(result) {
                 val printerId = call.argument<String>(FlutterUiBridgeContract.ARG_PRINTER_ID) ?: error("printerId is required")
                 ensureUsbReadyById(printerId)
-                repo.printThermalFile(printerId, call.argument<String>("filePath") ?: error("filePath is required"))
+                // 44.1/44.2: the screen hands back the sourceId it was given, never a path and never a
+                // URI. The session it names is the one the preview was drawn from, so a job cannot be
+                // sent for a document the person is no longer looking at. A file that is not raw ZPL
+                // or EPL is refused by PrinterRepository.printThermalFile, unchanged - the screen
+                // words that refusal rather than converting the file.
+                val sourceId = call.argument<String>(FlutterUiBridgeContract.ARG_SOURCE_ID).orEmpty()
+                val session = printSourceSession
+                    ?: return@respondAsync mapOf("ok" to false, "error" to "NO_SOURCE")
+                if (sourceId.isNotBlank() && sourceIdOf(session) != sourceId) {
+                    return@respondAsync mapOf("ok" to false, "error" to "SOURCE_CHANGED")
+                }
+                val copy = thermalSourceCopy(session)
+                    ?: return@respondAsync mapOf("ok" to false, "error" to "SOURCE_UNREADABLE")
+                try {
+                    repo.printThermalFile(printerId, copy.first.absolutePath)
+                } finally {
+                    if (copy.second) copy.first.delete()
+                }
             }
 
             // 44.3: the approximate preview. Pure: it opens no socket and needs no printer row, so the
@@ -4171,6 +4188,31 @@ class FlutterFrontendActivity : FlutterActivity() {
             pageCount = session.textLayout?.pageCount ?: session.totalPages,
             textOnly = !session.isPdf && !session.isImage
         )
+
+    /**
+     * 44.1/44.2: the print source as a file the repository can read, and whether the caller owns the
+     * copy. A file:// source is used where it lies; anything else - a share-sheet content:// above
+     * all - is copied into the cache, because the thermal path hands the repository a path and the
+     * host is where URI handling belongs. Null means the source could not be read at all, which is a
+     * named refusal rather than an empty send.
+     */
+    private fun thermalSourceCopy(session: PrintSourceSession): Pair<File, Boolean>? {
+        val uri = session.sourceUri
+        if (uri.scheme == "file") {
+            val direct = uri.path?.let { File(it) }
+            if (direct != null && direct.isFile) return direct to false
+        }
+        val dir = File(cacheDir, "thermal").apply { mkdirs() }
+        val extension = session.displayName.substringAfterLast('.', "").filter { it.isLetterOrDigit() }.take(12)
+        val copy = File(dir, if (extension.isEmpty()) "source" else "source.$extension")
+        val copied = runCatching {
+            contentResolver.openInputStream(uri)?.use { input ->
+                copy.outputStream().use { output -> input.copyTo(output) }
+            }
+        }.getOrNull() ?: return null
+        if (copied <= 0L) return null
+        return copy to true
+    }
 
     private fun preparePrintSourceSession(originalUri: Uri): PrintSourceSession {
         runCatching {

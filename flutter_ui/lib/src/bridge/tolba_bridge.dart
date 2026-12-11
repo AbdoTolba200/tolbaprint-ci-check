@@ -3535,6 +3535,31 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     return PrintDecisionVm.fromMap(outcome.payload);
   }
 
+  /// Rows 44.1/44.2: the thermal file route. [sourceId] is the id the host already sends with the
+  /// preview state; the host resolves it to the print source, the source to its bytes, and refuses a
+  /// file that is not raw ZPL or EPL by name (NOT_ZPL_OR_EPL) instead of converting it into something
+  /// the person did not ask for. Nothing here knows what a path or a content:// URI is.
+  Future<Map<String, dynamic>> printThermalFile({
+    required String printerId,
+    required String sourceId,
+  }) async {
+    if (kIsWeb) {
+      return const <String, dynamic>{'ok': false, 'error': 'UNAVAILABLE'};
+    }
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'printThermalFile',
+        <String, dynamic>{'printerId': printerId, 'sourceId': sourceId},
+      );
+      if (raw == null) return const <String, dynamic>{'ok': false, 'error': 'NO_ANSWER'};
+      return Map<String, dynamic>.from(raw);
+    } on MissingPluginException {
+      return const <String, dynamic>{'ok': false, 'error': 'UNAVAILABLE'};
+    } on PlatformException catch (e) {
+      return <String, dynamic>{'ok': false, 'error': e.code};
+    }
+  }
+
   /// `revalidatePrintDecision` — the same read-only plan, checked again right
   /// before sending. [duplex] and [color] are passed back exactly as the plan
   /// reported them. `valid == true` means go ahead; `mustReaskUser` means the

@@ -144,6 +144,50 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
   bool _submitting = false;
   String? _submitError;
 
+  /// Rows 44.1/44.2: the thermal file route. A printer the engine calls thermal or label prints the
+  /// source file as raw ZPL or EPL; there is no page model to plan, so the plan submit is not the
+  /// door for it. True only when both halves exist: a thermal-category printer and a source id.
+  bool get _thermalFileRoute {
+    final printer = widget.bridge.printerById(widget.bridge.selectedPrinterId ?? '');
+    final category = (printer?.printerCategory ?? '').trim().toLowerCase();
+    return (category == 'thermal' || category == 'label') &&
+        widget.bridge.preview.sourceId.isNotEmpty;
+  }
+
+  /// Why the thermal send stopped, in the person's language. Empty when nothing has gone wrong.
+  String _thermalRefusal = '';
+
+  /// Sends the source file to a thermal printer. The host reads the file's own bytes and refuses a
+  /// file that is not raw ZPL or EPL by name - this screen never converts one into text and never
+  /// claims a send the printer did not take.
+  Future<void> _printThermalFile() async {
+    final printerId = (widget.bridge.selectedPrinterId ?? '').trim();
+    final sourceId = widget.bridge.preview.sourceId;
+    if (printerId.isEmpty || sourceId.isEmpty || _submitting) return;
+    setState(() {
+      _submitting = true;
+      _thermalRefusal = '';
+    });
+    Map<String, dynamic> answer = const <String, dynamic>{};
+    try {
+      answer = await widget.bridge.printThermalFile(printerId: printerId, sourceId: sourceId);
+    } catch (_) {
+      answer = const <String, dynamic>{'ok': false, 'error': 'SEND_FAILED'};
+    }
+    if (!mounted) return;
+    final lang = AppLocalizations.of(context).localeName;
+    setState(() {
+      _submitting = false;
+      if (answer['ok'] == true) return;
+      final code = answer['error']?.toString() ?? '';
+      _thermalRefusal = switch (code) {
+        'NOT_ZPL_OR_EPL' => pfs(lang, 'thermalNotRawLabel'),
+        'FILE_TOO_LARGE' => pfs(lang, 'thermalFileTooLarge'),
+        _ => pfs(lang, 'thermalSendFailed'),
+      };
+    });
+  }
+
   // The Print-Job gate refused because the printer's certificate is not trusted
   // yet. Its own state: nothing was sent, no job exists, and the fingerprint
   // sits under the refusal. Never folded into the generic submit failure, which
@@ -2362,7 +2406,9 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                         flex: 2,
                         child: FilledButton.icon(
                           key: const Key('confirm-submit'),
-                          onPressed: canSubmitNow ? () => _submitWithAck(setup) : null,
+                          onPressed: canSubmitNow
+                              ? (_thermalFileRoute ? _printThermalFile : () => _submitWithAck(setup))
+                              : null,
                           style: FilledButton.styleFrom(minimumSize: const Size(0, 56)),
                           icon: _submitting
                               ? const SizedBox(
@@ -2383,6 +2429,17 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                       ),
                     ],
                   ),
+                  // 44.1/44.2: why the thermal send stopped, said where the button is. A file the
+                  // host refused is a sentence, never a silent nothing.
+                  if (_thermalRefusal.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        _thermalRefusal,
+                        key: const ValueKey('thermal-refusal'),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
                   // 38.21: why Print is off, said where the button is, only
                   // while the question is really the reason it is off.
                   if (!widget.embedded && _officeTextAsks && _officeTextAnswer == null)

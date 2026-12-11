@@ -1011,6 +1011,7 @@ class PreviewStateVm {
     this.rotationSupported = false,
     this.known = false,
     this.documentFacts,
+    this.sourceId = '',
   });
 
   /// False until the core has actually answered about the document. A screen must not read
@@ -1046,8 +1047,14 @@ class PreviewStateVm {
   /// this source, which is not the same as "the document has no facts".
   final DocumentFactsVm? documentFacts;
 
+  /// Rows 44.1/44.2: how the host refers to this source, already sent with the preview and until now
+  /// dropped here. The thermal file route hands it back rather than a path or a URI: the host resolves
+  /// it to the session and the session to its bytes, so a screen never learns what a content:// is.
+  final String sourceId;
+
   factory PreviewStateVm.fromMap(Map<dynamic, dynamic> map) => PreviewStateVm(
         known: true,
+        sourceId: map['sourceId']?.toString() ?? '',
         hasSource: map['hasSource'] == true,
         previewKind: map['previewKind']?.toString() ?? 'none',
         fileName: map['fileName']?.toString() ?? '',
