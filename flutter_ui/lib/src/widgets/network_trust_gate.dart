@@ -23,7 +23,37 @@ const Map<String, Map<String, String>> _trustStrings = {
     'ar': 'لم يصل تنبيه البحث من محرك الطباعة، لذلك لم يبدأ البحث.',
     'en': 'The scan notice did not arrive from the print engine, so the search did not start.',
   },
+  // 51.57: the engine sends a key and this is where it becomes words. The number is a placeholder because the
+  // cap belongs to the engine that enforces it: substituting it here is what stops the sentence promising a
+  // bound the sweep does not keep.
+  'noticeUnknown': {
+    'ar': 'لم يصل تنبيه البحث بصيغة يعرفها هذا الإصدار، لذلك لم يبدأ البحث.',
+    'en': 'The scan notice arrived in a form this build does not know, so the search did not start.',
+  },
+  // The key the engine sends is the table's key, verbatim: a rename on either side would silently turn a notice
+  // into "this build has no words for it", which blocks a scan for a reason nobody could see.
+  'SCAN_NOTICE': {
+    'ar': 'سيفحص التطبيق الأجهزة على شبكتك المحلية (حتى {n} عنوانًا) للبحث عن الطابعات. '
+        'لا يُرسل أي شيء إلى الإنترنت.',
+    'en': 'The app will check the devices on your local network (up to {n} addresses) looking for printers. '
+        'Nothing is sent to the internet.',
+  },
 };
+
+/// 51.57: the notice for [key], in the language on screen, with the engine's own cap in it. Null when this build
+/// has no words for the key: the caller blocks the scan rather than showing a key or another language's sentence.
+String? trustNoticeText(String lang, String key, int maxHosts) {
+  final k = key.trim();
+  if (k.isEmpty) return null;
+  final row = _trustStrings[k];
+  if (row == null) return null;
+  final sentence = row[lang == 'en' ? 'en' : 'ar']!;
+  // The cap arrives from the host that enforces it. A host that sent no cap leaves the sentence saying what it
+  // can honestly say - the count is the only thing substituted, and a missing one is not invented.
+  if (!sentence.contains('{n}')) return sentence;
+  if (maxHosts <= 0) return null;
+  return sentence.replaceAll('{n}', '$maxHosts');
+}
 
 String trustText(String lang, String key) => _trustStrings[key]![lang == 'en' ? 'en' : 'ar']!;
 
@@ -34,19 +64,26 @@ String trustText(String lang, String key) => _trustStrings[key]![lang == 'en' ? 
 /// own sentence. A host that answers without the notice DOES block - silence is never yes.
 ///
 /// Row 42.4: when the host sends a scan notice, it is on screen before the scan starts and the scan
-/// waits for the user's answer. The text is the host's own, never one written here.
+/// waits for the user's answer.
+///
+/// Row 51.57: the host sends a KEY and the words are this file's, in the language the screen is speaking. It used
+/// to send a finished Arabic sentence that went on screen as-is, so an English screen read Arabic; the sentence
+/// and its privacy promise now live in [_trustStrings], in both languages, with the engine's own cap substituted.
 Future<bool> ensureNetworkTrusted(BuildContext context, TolbaBridge bridge, String lang) async {
   final trust = await bridge.getNetworkTrust();
   switch (trust.decision) {
     case NetworkTrustDecision.unavailable:
       return true;
     case NetworkTrustDecision.allow:
-      if (trust.scanNotice.isEmpty) {
-        // 42.4: a blank notice is a failure to obtain it, not permission to scan. The host refuses a
-        // sweep without the acknowledgement, so scanning here would reach the user as "no printers found".
+      // 51.57: the host sends a key and this screen words it. An empty key is the old blank notice - a failure
+      // to obtain it, not permission to scan - and a key this build does not know is the same failure, said
+      // differently, because "did not arrive" would be false for it.
+      final notice = trustNoticeText(lang, trust.scanNoticeKey, trust.scanMaxHosts);
+      if (notice == null) {
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: BidiText(trust.reason.isNotEmpty ? trust.reason : trustText(lang, 'noticeMissing')),
+            content: BidiText(trustText(lang,
+                trust.scanNoticeKey.trim().isEmpty ? 'noticeMissing' : 'noticeUnknown')),
           ));
         }
         return false;
@@ -57,7 +94,7 @@ Future<bool> ensureNetworkTrusted(BuildContext context, TolbaBridge bridge, Stri
         barrierDismissible: false,
         builder: (ctx) => AlertDialog(
           title: Text(trustText(lang, 'noticeTitle')),
-          content: SingleChildScrollView(child: BidiText(trust.scanNotice, key: const ValueKey('scan-notice-text'))),
+          content: SingleChildScrollView(child: BidiText(notice, key: const ValueKey('scan-notice-text'))),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(trustText(lang, 'cancel'))),
             FilledButton(
@@ -74,8 +111,10 @@ Future<bool> ensureNetworkTrusted(BuildContext context, TolbaBridge bridge, Stri
       return true;
     case NetworkTrustDecision.blockPublic:
       if (context.mounted) {
+        // 51.57: this screen's own words. A host sentence shown here is how one language ends up inside a
+        // screen showing the other, which is the defect this row was written for.
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: BidiText(trust.reason.isNotEmpty ? trust.reason : trustText(lang, 'blocked')),
+          content: BidiText(trustText(lang, 'blocked')),
         ));
       }
       return false;
@@ -90,9 +129,9 @@ Future<bool> ensureNetworkTrusted(BuildContext context, TolbaBridge bridge, Stri
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(trustText(lang, 'askBody')),
-              if (trust.scanNotice.isNotEmpty) ...[
+              if (trustNoticeText(lang, trust.scanNoticeKey, trust.scanMaxHosts) != null) ...[
                 const SizedBox(height: 12),
-                BidiText(trust.scanNotice),
+                BidiText(trustNoticeText(lang, trust.scanNoticeKey, trust.scanMaxHosts)!),
               ],
             ],
           ),

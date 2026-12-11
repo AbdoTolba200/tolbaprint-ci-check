@@ -126,7 +126,7 @@ class Row3_2DiscoveryFeaturesTest {
             mayConnectAutomatically = true,
             sweepNetworkKind = "private",
             networkConfirmed = true,
-            scanNotice = "",
+            scanNoticeKey = "",
             maxHosts = 254,
             minProbeGapMs = 5
         )

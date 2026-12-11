@@ -22,7 +22,8 @@ class NetworkTrustVm {
     required this.decision,
     required this.networkId,
     required this.scanBlocked,
-    required this.scanNotice,
+    required this.scanNoticeKey,
+    required this.scanMaxHosts,
     required this.reason,
   });
 
@@ -32,16 +33,22 @@ class NetworkTrustVm {
   /// True while the host returns no scan results for this network.
   final bool scanBlocked;
 
-  /// The host's own wording shown before a scan (42.4). Empty when the host sent none; nothing
-  /// is invented in its place.
-  final String scanNotice;
+  /// 51.57: the KEY for the notice shown before a scan (42.4), not a sentence. The host used to send an
+  /// Arabic sentence here and an English screen showed it. Empty when the host sent none; nothing is invented
+  /// in its place, and an empty key blocks the scan exactly as a blank notice did.
+  final String scanNoticeKey;
+
+  /// The cap the sweep is held to, substituted into the notice's sentence so the number in it cannot promise a
+  /// bound the engine does not keep. Zero when the host did not send one.
+  final int scanMaxHosts;
   final String reason;
 
   static const unavailable = NetworkTrustVm(
     decision: NetworkTrustDecision.unavailable,
     networkId: '',
     scanBlocked: false,
-    scanNotice: '',
+    scanNoticeKey: '',
+    scanMaxHosts: 0,
     reason: '',
   );
 
@@ -51,7 +58,8 @@ class NetworkTrustVm {
           decision: networkTrustDecisionFrom(m['decision']),
           networkId: '${m['networkId'] ?? ''}',
           scanBlocked: m['scanBlocked'] == true,
-          scanNotice: '${m['scanNotice'] ?? ''}',
+          scanNoticeKey: '${m['scanNoticeKey'] ?? ''}',
+          scanMaxHosts: (m['scanMaxHosts'] as num?)?.toInt() ?? 0,
           reason: '${m['reason'] ?? ''}',
         );
 }

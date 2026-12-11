@@ -44,7 +44,9 @@ void main() {
     final calls = <String>[];
     mock((c) async {
       calls.add(c.method);
-      if (c.method == 'getNetworkTrust') return {'decision': 'ASK_USER', 'networkId': 'net-1', 'scanNotice': 'HOST NOTICE'};
+      if (c.method == 'getNetworkTrust') {
+        return {'decision': 'ASK_USER', 'networkId': 'net-1', 'scanNoticeKey': 'SCAN_NOTICE', 'scanMaxHosts': 254};
+      }
       if (c.method == 'confirmTrustedNetwork') {
         expect(c.arguments['networkId'], 'net-1');
         return {'ok': true};
@@ -53,7 +55,10 @@ void main() {
     });
     final r = await run(tester, TolbaBridge(), during: () async {
       expect(find.text('Do you trust this network?'), findsOneWidget);
-      expect(find.text('HOST NOTICE'), findsOneWidget); // 42.4: the host's notice shows before the scan
+      // 51.57: the host sends a key and this screen words it. What shows before the scan is the app's own
+      // sentence, in the language on screen, carrying the engine's cap - not a sentence the host wrote.
+      expect(find.textContaining('up to 254 addresses'), findsOneWidget);
+      expect(find.textContaining('Nothing is sent to the internet'), findsOneWidget);
       await tester.tap(find.text('I trust this network'));
     });
     expect(r, isTrue);
@@ -90,7 +95,7 @@ void main() {
     // 42.4 changed what ALLOW means: the host refuses a sweep until its notice has been shown and
     // acknowledged, so an ALLOW that arrives with a notice starts the scan once the user continues.
     // The blank-notice case is Row42_4ABlankNoticeBlocksTheScanInsteadOfStartingOneIntoARefusal, and it blocks.
-    mock((c) async => {'decision': 'ALLOW', 'networkId': 'n', 'scanNotice': 'Scans only your local network.'});
+    mock((c) async => {'decision': 'ALLOW', 'networkId': 'n', 'scanNoticeKey': 'SCAN_NOTICE', 'scanMaxHosts': 254});
     expect(
       await run(tester, TolbaBridge(), during: () async => tester.tap(find.text('Understood, start the search'))),
       isTrue,
@@ -124,7 +129,7 @@ void main() {
     final calls = <String>[];
     mock((c) async {
       calls.add(c.method);
-      return {'decision': 'ALLOW', 'networkId': 'net-1', 'scanNotice': ''};
+      return {'decision': 'ALLOW', 'networkId': 'net-1', 'scanNoticeKey': '', 'scanMaxHosts': 254};
     });
     final r = await run(tester, TolbaBridge());
     expect(r, isFalse);

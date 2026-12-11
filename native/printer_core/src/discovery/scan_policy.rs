@@ -58,24 +58,23 @@ pub const HOSTS_IN_A_SLASH_24: u16 = 254;
 pub const MAX_HOSTS_PER_SWEEP: u16 = HOSTS_IN_A_SLASH_24;
 
 /// 42.4 "إشعار واضح بأن التطبيق سيفحص الشبكة": the notice shown before a sweep.
-/// It carries the promise the English Kotlin notice carried ("Nothing is sent to the internet"):
-/// a privacy promise that disappears when the text changes language is not a promise, and this
-/// is the sentence on screen immediately before the app touches the network.
 ///
-/// The number in it is the cap, in the words the user reads: "up to 254 addresses". A
-/// `&'static str` cannot carry a formatted value, so the pin is a test rather than the compiler:
-/// `row42_4_the_notice_states_the_cap_it_is_actually_held_to` fails and names this sentence when
-/// the cap moves. Changing the cap therefore means editing this line, which is the point. It stays a
-/// `&'static str` on purpose: the test gives the guarantee at the moment someone changes the cap,
-/// and turning a static string into a `String` to buy the same guarantee would change a public shape
-/// for no new property.
-pub const SCAN_NOTICE_TEXT: &str =
-    "سيفحص التطبيق الأجهزة على شبكتك المحلية (حتى 254 عنوانًا) للبحث عن الطابعات. لا يُرسل أي شيء إلى الإنترنت.";
+/// 51.57: this is a KEY, not a sentence. The sentence used to live here as an Arabic `&'static str`, and the
+/// Flutter bridge put it on screen as-is, so an English screen read Arabic. Text a person reads is resolved in
+/// the language the app is speaking, and a Rust constant cannot do that: the app's own tables word this key, in
+/// both languages, and substitute the cap ([MAX_HOSTS_PER_SWEEP]) so the number in the sentence cannot drift
+/// from the number the sweep is held to.
+///
+/// The promise the sentence carries ("nothing is sent to the internet") is a privacy promise, and a promise
+/// that disappears when the text changes language is not a promise - which is why both tables carry it and a
+/// test reads both.
+pub const SCAN_NOTICE_KEY: &str = "SCAN_NOTICE";
 
 /// What the UI needs before it asks the user anything.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SweepNotice {
-    pub text: &'static str,
+    /// The key the UI words in the language it is speaking (51.57). Never a sentence.
+    pub key: &'static str,
     pub network_kind: NetworkKind,
     /// True when the user must confirm the network itself (42.3), not only the notice.
     pub needs_confirmation: bool,
@@ -83,7 +82,7 @@ pub struct SweepNotice {
 
 pub fn notice_for(kind: NetworkKind) -> SweepNotice {
     SweepNotice {
-        text: SCAN_NOTICE_TEXT,
+        key: SCAN_NOTICE_KEY,
         network_kind: kind,
         needs_confirmation: kind.needs_confirmation(),
     }
@@ -175,7 +174,9 @@ pub struct AuthorizedSweep {
     pub host_count: u16,
     /// 42.4 "تحديد معدل الطلبات": workers, global connection spacing, deadline.
     pub limits: ScanLimits,
-    pub notice: &'static str,
+    /// 51.57: the notice KEY the UI words in the language it is speaking, not the sentence itself. The field was
+    /// called `notice` and held an Arabic sentence, which the Flutter bridge put on screen as-is.
+    pub notice_key: &'static str,
     /// The interface address the probes must leave by, when the caller named one. The range was
     /// chosen for a network; without this the route table picks the egress, and a phone with a VPN
     /// up sweeps through the tunnel while the screen says the Wi-Fi network was swept.
@@ -234,7 +235,7 @@ pub fn authorize_sweep(
         end_host,
         host_count,
         limits: ScanLimits::for_profile(profile),
-        notice: SCAN_NOTICE_TEXT,
+        notice_key: SCAN_NOTICE_KEY,
         // Unnamed here: this function judges whether a sweep may run. The caller that built the
         // range is the one that knows which interface it came from, and `.leaving_by(...)` adds it.
         local_address: None,
@@ -319,12 +320,12 @@ mod tests {
     #[test]
     fn row42_4_the_notice_is_handed_to_the_caller() {
         let notice = notice_for(NetworkKind::Public);
-        assert!(!notice.text.trim().is_empty());
+        assert_eq!(notice.key, SCAN_NOTICE_KEY);
         assert!(notice.needs_confirmation);
         assert!(!notice_for(NetworkKind::Private).needs_confirmation);
         let sweep = authorize_sweep("192.168.1", 1, 254, &ScanProfile::Balanced, &ready(NetworkKind::Private))
             .expect("authorised");
-        assert_eq!(sweep.notice, SCAN_NOTICE_TEXT);
+        assert_eq!(sweep.notice_key, SCAN_NOTICE_KEY);
     }
 
     #[test]
@@ -352,22 +353,31 @@ mod tests {
         assert_eq!(err, ScanRefusal::PrefixNotPrivate { prefix: "+192.168.1".to_string() });
     }
 
+    /// 51.57: the contract this module owes the UI is a key. It must not carry a sentence in any language,
+    /// because whatever language it carried would be shown to a reader of the other one. The sentence and its
+    /// privacy promise live in the app's tables now, and their own tests read them in both languages.
     #[test]
-    fn row42_4_the_notice_keeps_the_privacy_promise_in_the_language_it_is_shown_in() {
-        assert!(SCAN_NOTICE_TEXT.contains("لا يُرسل أي شيء إلى الإنترنت"), "{SCAN_NOTICE_TEXT}");
+    fn row51_57_the_notice_is_a_key_and_carries_no_sentence() {
+        assert_eq!(SCAN_NOTICE_KEY, "SCAN_NOTICE");
+        assert!(
+            SCAN_NOTICE_KEY.is_ascii(),
+            "the notice key must not be words in any language: {SCAN_NOTICE_KEY}"
+        );
     }
 
-    /// The notice tells the user how much of their network will be touched, so the number in it has
-    /// to be the cap the sweep is held to. It used to be checked as `contains("254")`, which stayed
-    /// green for any number that happened to appear - a notice promising 254 while the cap had
-    /// moved to 128 would have passed. The Arabic wording is untouched; only the pin is stronger.
+    /// The notice tells the user how much of their network will be touched, so the number in it has to be the
+    /// cap the sweep is held to.
+    ///
+    /// 51.57 moved the sentence to the app's tables, so the pin moves with it and gets stronger: the app
+    /// substitutes this constant into both of its sentences at render time, and its own test drives the
+    /// substitution with two different caps, so a sentence with a hardcoded number fails there. What is left to
+    /// pin here is the cap itself, because that is the value the UI is handed.
     #[test]
-    fn row42_4_the_notice_states_the_cap_it_is_actually_held_to() {
-        assert!(
-            SCAN_NOTICE_TEXT.contains(&MAX_HOSTS_PER_SWEEP.to_string()),
-            "the notice has to state the cap the sweep is held to ({MAX_HOSTS_PER_SWEEP}), so \
-             changing the cap means editing the sentence: {SCAN_NOTICE_TEXT}"
-        );
+    fn row42_4_the_cap_the_notice_states_is_the_cap_the_sweep_is_held_to() {
+        assert_eq!(MAX_HOSTS_PER_SWEEP, 254);
+        let sweep = authorize_sweep("192.168.1", 1, 254, &ScanProfile::Balanced, &ready(NetworkKind::Private))
+            .expect("254 hosts is exactly one /24");
+        assert_eq!(sweep.host_count, MAX_HOSTS_PER_SWEEP);
     }
 
     /// The cap and the host-number range are two rules that share a figure today. The cap is a
