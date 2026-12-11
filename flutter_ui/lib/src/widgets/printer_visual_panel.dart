@@ -3054,6 +3054,20 @@ class _NoPhotoSlot extends StatelessWidget {
   String? _knownAbsence(BuildContext context) {
     final l10n = Localizations.of<AppLocalizations>(context, AppLocalizations);
     final id = (placeholderId ?? '').toLowerCase();
+    // 51.67: the ids the host actually sends, matched exactly (PrinterImagePlaceholder.Absence). The
+    // substring branches below were written for words no host sends - "unreachable", "could_not",
+    // "not_found" - so two of the app's own sentences could never reach a person, and the host's label
+    // stood in for them. Only the ids whose meaning the app's sentence states truly are mapped here.
+    if (id == 'lookup_incomplete') {
+      return l10n?.catalogueUnreachable ?? 'تعذّر الوصول إلى الكتالوج، فلا نعرف إن كانت هناك صورة.';
+    }
+    if (id == 'no_photo_in_catalog') {
+      return l10n?.noCatalogueAnswer ?? 'بحثنا في الكتالوج ولا توجد صورة لهذا الطراز.';
+    }
+    // photo_not_licensed, no_model_reported and identity_not_read are deliberately not mapped. The app's
+    // third sentence says the picture arrived; for a withheld photo it did not, and for a printer that
+    // never reported a model nobody looked. Those three keep the host's own label, which is true of them,
+    // and the generic line when the host sent none.
     if (id.contains('unreachable') || id.contains('could_not') || id.contains('failed')) {
       return l10n?.catalogueUnreachable ?? 'تعذّر الوصول إلى الكتالوج، فلا نعرف إن كانت هناك صورة.';
     }
