@@ -137,7 +137,11 @@ void main() {
     // already carries, and no host source sends that name - print_refusal.dart composes it from the refusal's
     // params (findingCount, finding<i>Code). It stays a named gap rather than a looser rule: a placeholder no
     // source sends still fails unless it is written here on purpose.
-    const knownUnsent = {'field', 'value', 'codes'};
+    // 0090: 'value' came off this list because it now has a sender - the page-range parse's
+    // NOT_A_PAGE_NUMBER code carries it - not because the test was in the way. The list is a
+    // mirror of what the code sends, and a mirror that still calls a sent placeholder unsent is
+    // the mirror being out of date.
+    const knownUnsent = {'field', 'codes'};
     final unverified = <String>[];
     final seenUnsent = <String>{};
     for (final e in kRefusalWording.entries) {

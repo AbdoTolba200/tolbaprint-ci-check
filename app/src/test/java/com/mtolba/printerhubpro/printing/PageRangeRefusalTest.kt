@@ -10,13 +10,14 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 /**
- * C2: the page-range refusal on the submit door speaks a code instead of a sentence.
+ * The page-range refusal on the submit door speaks a code instead of a sentence, for every refusal the parse
+ * can return.
  *
- * What this pins, and what it does not. It pins the parser's answer (a code plus the two facts the
- * sentence is worded from), the shape the refusal leaves the door in (a JobSettingsRefused, which
+ * What this pins, and what it does not. It pins the parser's answer for each refusal (a code, plus the facts
+ * its sentence is worded from), the shape the refusal leaves the door in (a JobSettingsRefused, which
  * BridgeErrors maps to JOB_SETTINGS_REFUSED, one of the codes the confirm screen words as "nothing was
- * sent"), and that the refusals without a code still leave as their sentence so nothing else on this
- * door changed. It does not pin the wording: that lives in the app's own table and is asserted in
+ * sent"), and that the sentences are still written, because the preview door shows them in-line. It does not
+ * pin the wording: that lives in the app's own table and is asserted in
  * flutter_ui/test/c2_page_range_refusal_wording_test.dart, which is where a person reads it.
  */
 class PageRangeRefusalTest {
@@ -44,7 +45,7 @@ class PageRangeRefusalTest {
     @Test
     fun the_refusal_arrives_at_the_door_as_a_code_the_screen_knows() {
         val thrown = try {
-            PageRangeRefusal.throwIfRefused(PrintDocumentHelper.parsePageRange("5", 4), 4)
+            PageRangeRefusal.throwIfRefused(PrintDocumentHelper.parsePageRange("5", 4))
             fail("a page past the end must not pass the submit door")
             null
         } catch (e: JobSettingsRefused) {
@@ -65,20 +66,40 @@ class PageRangeRefusalTest {
         assertEquals("", parsed.code)
         assertNull(parsed.error)
         assertEquals(setOf(1, 2, 3), parsed.pages)
-        PageRangeRefusal.throwIfRefused(parsed, 4)
+        PageRangeRefusal.throwIfRefused(parsed)
     }
 
     @Test
-    fun the_refusals_that_have_no_code_yet_still_leave_as_their_sentence() {
-        val parsed = PrintDocumentHelper.parsePageRange("x-y", 4)
-        assertEquals("", parsed.code)
-        assertNotNull(parsed.error)
-        try {
-            PageRangeRefusal.throwIfRefused(parsed, 4)
-            fail("a malformed range must still be refused at this door")
-        } catch (e: IllegalArgumentException) {
-            assertEquals(parsed.error, e.message)
+    fun every_refusal_the_parse_can_return_carries_its_own_code() {
+        // The whole surface of this function in one table, so a branch that grows a sentence without a code is
+        // a failing test and not a door that answers GENERIC again.
+        val cases = listOf(
+            Triple("5", 4, PageRangeRefusal.OUT_OF_DOCUMENT),
+            Triple("x-y", 4, PageRangeRefusal.FORMAT_INVALID),
+            Triple("1,foo", 4, PageRangeRefusal.PAGE_NOT_A_NUMBER),
+            Triple(" , ", 4, PageRangeRefusal.NAMES_NO_PAGE),
+            Triple("All", 0, PageRangeRefusal.DOCUMENT_PAGES_UNKNOWN)
+        )
+        for ((range, pages, code) in cases) {
+            val parsed = PrintDocumentHelper.parsePageRange(range, pages)
+            assertEquals("range $range of $pages", code, parsed.code)
+            // The sentence is still written beside every code, for the preview door.
+            if (code != PageRangeRefusal.DOCUMENT_PAGES_UNKNOWN) assertNotNull(parsed.error)
+            try {
+                PageRangeRefusal.throwIfRefused(parsed)
+                fail("range $range of $pages must be refused at the submit door")
+            } catch (e: JobSettingsRefused) {
+                assertEquals("pageRange", e.field)
+                assertEquals(code, e.reason)
+            }
         }
+    }
+
+    @Test
+    fun the_part_that_is_not_a_number_is_named_in_the_params() {
+        val parsed = PrintDocumentHelper.parsePageRange("1,foo", 4)
+        assertEquals(PageRangeRefusal.PAGE_NOT_A_NUMBER, parsed.code)
+        assertEquals("foo", parsed.params["value"])
     }
 
     @Test
@@ -90,7 +111,7 @@ class PageRangeRefusalTest {
         assertNull(parsed.error)
         assertTrue(parsed.pages.isEmpty())
         val thrown = try {
-            PageRangeRefusal.throwIfRefused(parsed, 0)
+            PageRangeRefusal.throwIfRefused(parsed)
             fail("a job with no known page count cannot be checked, so it cannot go out")
             null
         } catch (e: JobSettingsRefused) {
@@ -101,18 +122,16 @@ class PageRangeRefusalTest {
     }
 
     @Test
-    fun a_range_that_names_no_page_of_a_counted_document_says_so_with_the_count() {
-        val parsed = PrintDocumentHelper.parsePageRange(" , ", 4)
-        assertTrue(parsed.pages.isEmpty())
-        val thrown = try {
-            PageRangeRefusal.throwIfRefused(parsed, 4)
-            fail("a range that names no page cannot print")
-            null
-        } catch (e: JobSettingsRefused) {
-            e
+    fun a_refusal_that_arrives_with_no_code_is_still_refused() {
+        // The guard under the mapping: nothing in the parse answers this way today, and the line exists
+        // because the failure mode of passing it is a document on the paper.
+        val codeLess = PrintDocumentHelper.PageRangeParseResult(emptySet(), "a sentence with no code")
+        try {
+            PageRangeRefusal.throwIfRefused(codeLess)
+            fail("a code-less refusal must not pass the submit door")
+        } catch (e: IllegalArgumentException) {
+            assertEquals("a sentence with no code", e.message)
         }
-        assertEquals("PAGE_RANGE_NAMES_NO_PAGE", thrown!!.reason)
-        assertEquals("4", thrown.params["pages"])
     }
 
     @Test
