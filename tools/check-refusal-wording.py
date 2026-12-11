@@ -112,6 +112,15 @@ DART_ONLY = {
     # key, so the key itself is never emitted by a host source. The sentence is the screen's, worded from the
     # refusal the response carries (reason plus params), which is the same case this set exists for.
     "PLAN_INCOMPATIBLE": "print_refusal.dart: maps the host's PRINT_SETTINGS_INCOMPATIBLE to this key and words it",
+    # Row 50.97: these five ARE emitted by a host source, PrintDecisionEngine.kt, which this script does not
+    # read - that file's 53 keys are worded by the decision panel's own text/textEn, and only these five are
+    # worded from this table. Reading the file here would demand 48 new entries and turn a wording check into
+    # a migration, so the five are named with the real difference rather than left stale.
+    "PRINTER_REJECTED": "PrintDecisionEngine.kt emits it; the script does not read that file (48 of its keys are worded by the panel)",
+    "STATE_BLOCKS_PRINTING": "PrintDecisionEngine.kt emits it; the script does not read that file (48 of its keys are worded by the panel)",
+    "CAPABILITY_TRUST": "PrintDecisionEngine.kt emits it; the script does not read that file (48 of its keys are worded by the panel)",
+    "SUPPLY_UNKNOWN": "PrintDecisionEngine.kt emits it; the script does not read that file (48 of its keys are worded by the panel)",
+    "SUPPLY_LOW": "PrintDecisionEngine.kt emits it; the script does not read that file (48 of its keys are worded by the panel)",
 }
 
 KEY = r'"([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*)"'

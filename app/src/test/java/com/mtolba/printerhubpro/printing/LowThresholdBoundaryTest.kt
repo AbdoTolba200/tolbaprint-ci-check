@@ -34,7 +34,7 @@ class LowThresholdBoundaryTest {
             JobNeeds(pages = 2, colorContent = false),
             listOf(snapshot(supplies = listOf(ReportedSupply("K", SupplyKind.TONER, level, "SNMP", 5))))
         )
-        return d.warnings.any { it.code == "SUPPLY_LOW_K" }
+        return d.warnings.any { it.code == "SUPPLY_LOW" && it.params?.get("channel") == "K" }
     }
 
     private fun trayWarns(level: Int): Boolean {
@@ -69,7 +69,7 @@ class LowThresholdBoundaryTest {
             listOf(snapshot(supplies = listOf(ReportedSupply("K", SupplyKind.TONER, 12, "SNMP", 5)))),
             DecisionPolicy(lowSupplyThresholdPercent = 10)
         )
-        assertFalse(d.warnings.any { it.code == "SUPPLY_LOW_K" })
+        assertFalse(d.warnings.any { it.code == "SUPPLY_LOW" && it.params?.get("channel") == "K" })
     }
 
     private fun monoSuggestion(cyan: Int, black: Int = 80) = PaperSelectionGuard.suggestMonochrome(

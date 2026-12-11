@@ -178,7 +178,11 @@ class OutputBinGuardTest {
             )
         )
         assertNull("the output area is full, so nothing can be printed", decision.chosenPrinterId)
-        assertTrue(decision.rejected.single().blockers.any { it.code == "STATE_OUTPUT-AREA-FULL" })
+        assertTrue(
+            decision.rejected.single().blockers.any {
+                it.code == "STATE_BLOCKS_PRINTING" && it.params?.get("state")?.uppercase() == "OUTPUT-AREA-FULL"
+            }
+        )
     }
 
     @Test

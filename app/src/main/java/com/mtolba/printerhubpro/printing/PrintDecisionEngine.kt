@@ -18,6 +18,72 @@ package com.mtolba.printerhubpro.printing
  */
 object PrintDecisionEngine {
 
+    /**
+     * Row 50.97: every reason code this engine can emit, by name.
+     *
+     * The screen words a reason from its own table, and a table is keyed by literal names. A code built at
+     * its call site - SUPPLY_LOW_K, STATE_MEDIA-JAM - cannot be in that table whatever the table says, and
+     * because such a key looked plausible, nine tests went on asserting it and none of them looked wrong.
+     * So the set is declared here and two tests hold it: every reason the engine emits must be a member,
+     * and every Reason(...) call site in this file must name a member literally. Adding a code means adding
+     * it here; composing one fails the second test.
+     */
+    val REASON_CODES: Set<String> = setOf(
+        "APPROVAL_LIMIT",
+        "CAPABILITY_NOT_LIVE_CONFIRMED",
+        "CAPABILITY_TRUST",
+        "COLLATE_UNCONFIRMED",
+        "COLLATE_UNSUPPORTED",
+        "COLOR_FROM_INFERENCE",
+        "COLOR_UNCONFIRMED",
+        "COLOR_UNSUPPORTED",
+        "DEFAULT",
+        "DUPLEX_UNCONFIRMED",
+        "DUPLEX_UNSUPPORTED",
+        "FINISHING_UNCONFIRMED",
+        "FINISHING_UNSUPPORTED",
+        "FLIP_EDGE_UNSUPPORTED",
+        "MARGIN_UNCONFIRMED",
+        "MARGIN_UNSUPPORTED",
+        "MEDIA_UNSUPPORTED",
+        "MIXED_PAGE_SIZES",
+        "NO_ELIGIBLE_PRINTER",
+        "NO_MATCHING_TRAY",
+        "NO_PRINTER",
+        "NO_TRAY_WITH_SIZE",
+        "OUTPUT_AREA_ALMOST_FULL",
+        "OUTPUT_BIN_FULL",
+        "OUTPUT_BIN_UNKNOWN",
+        "PAGES_UNKNOWN",
+        "PAGE_SIZE_UNSUPPORTED",
+        "PREFERRED",
+        "PRINTER_OFFLINE",
+        "PRINTER_REJECTED",
+        "PROTOCOL",
+        "QUEUE",
+        "QUEUE_ESTIMATE",
+        "QUEUE_UNKNOWN",
+        "RESOLUTION_UNCONFIRMED",
+        "RESOLUTION_UNSUPPORTED",
+        "RESOURCES",
+        "RESOURCES_UNKNOWN",
+        "SCALING_UNCONFIRMED",
+        "SCALING_UNSUPPORTED",
+        "SIZE_UNSUPPORTED",
+        "STALE",
+        "STALE_STATE",
+        "STATE_BLOCKS_PRINTING",
+        "SUPPLY_LOW",
+        "SUPPLY_UNKNOWN",
+        "TRAYS_NOT_REPORTED",
+        "TRAY_EMPTY",
+        "TRAY_LEVEL",
+        "TRAY_LEVEL_UNKNOWN",
+        "TRAY_LOW",
+        "TRAY_MATCH",
+        "WEIGHT_UNSUPPORTED"
+    )
+
     /** The only bin state that means "no room". A missing or unparsable state is unknown, not full. */
     private const val BIN_FULL = "FULL"
 
@@ -119,7 +185,7 @@ object PrintDecisionEngine {
                 color = false,
                 warnings = buildList {
                     add(Reason("NO_ELIGIBLE_PRINTER", "لا طابعة تحقق شروط هذه المهمة. راجع أسباب الاستبعاد.", null, textEn = "No printer meets this job's conditions. See the reasons each one was ruled out."))
-                    rejected.forEach { add(Reason("REJECTED_${it.printerId}", "${it.displayName}: ${it.blockers.joinToString("؛ ") { b -> b.textAr }}", null, textEn = "${it.displayName}: ${it.blockers.joinToString("; ") { b -> b.textEn }}")) }
+                    rejected.forEach { add(Reason("PRINTER_REJECTED", "${it.displayName}: ${it.blockers.joinToString("؛ ") { b -> b.textAr }}", null, params = mapOf("printer" to it.displayName, "reasonsAr" to it.blockers.joinToString("؛ ") { b -> b.textAr }, "reasonsEn" to it.blockers.joinToString("; ") { b -> b.textEn }), textEn = "${it.displayName}: ${it.blockers.joinToString("; ") { b -> b.textEn }}")) }
                 },
                 explanation = buildList {
                     add("لم يتم اختيار طابعة: كل الطابعات المعروفة استُبعدت.")
@@ -314,7 +380,7 @@ object PrintDecisionEngine {
             blockers += Reason("PRINTER_OFFLINE", "الطابعة غير متاحة على الشبكة.", snapshot.stateSource, textEn = "The printer is not reachable on the network.")
         }
         snapshot.stateReasons.filter { isHardStop(it) }.forEach { stop ->
-            blockers += Reason("STATE_${stop.uppercase()}", "حالة تمنع الطباعة الآن: $stop.", snapshot.stateSource, textEn = "A state that stops printing now: $stop.")
+            blockers += Reason("STATE_BLOCKS_PRINTING", "حالة تمنع الطباعة الآن: $stop.", snapshot.stateSource, params = mapOf("state" to stop), textEn = "A state that stops printing now: $stop.")
         }
 
         if (needs.colorContent == true && snapshot.supportsColor == false) {
@@ -494,9 +560,10 @@ object PrintDecisionEngine {
                 CapabilityTrustRules.scoreAdjustment(trust) * policy.weights.capability
             )
             reasons += Reason(
-                "CAPABILITY_${trust.source.name}",
+                "CAPABILITY_TRUST",
                 trust.note,
                 trust.protocol.ifBlank { snapshot.capabilitySource },
+                params = mapOf("source" to trust.source.name, "noteAr" to trust.note, "noteEn" to trust.noteEn),
                 textEn = trust.noteEn
             )
         }
@@ -666,18 +733,20 @@ object PrintDecisionEngine {
             if (!needed) return@forEach
             val level = supply.levelPercent ?: run {
                 out += Reason(
-                    "SUPPLY_UNKNOWN_${supply.channel}",
+                    "SUPPLY_UNKNOWN",
                     "مستوى ${supply.channel} غير معلن من الطابعة.",
                     supply.source,
+                    params = mapOf("channel" to supply.channel),
                     textEn = "The ${supply.channel} level is not declared by the printer."
                 )
                 return@forEach
             }
             if (level <= policy.lowSupplyThresholdPercent) {
                 out += Reason(
-                    "SUPPLY_LOW_${supply.channel}",
+                    "SUPPLY_LOW",
                     "${supply.channel}: ${level}% فقط. قد لا تكفي هذه المهمة.",
                     supply.source,
+                    params = mapOf("channel" to supply.channel, "level" to level.toString()),
                     textEn = "${supply.channel}: only ${level}%. This job may not have enough."
                 )
             }

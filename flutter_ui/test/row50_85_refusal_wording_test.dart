@@ -102,6 +102,12 @@ void main() {
       // C2: the page-range refusal the submit door words. It sends {"pages": ..., "requested": ...} from
       // PageRangeRefusal.paramsFor, so the placeholders in PAGE_RANGE_OUT_OF_DOCUMENT have a sender.
       '../app/src/main/java/com/mtolba/printerhubpro/printing/PageRangeRefusal.kt',
+      // 50.97: the decision engine's five reasons carry their values from here - PRINTER_REJECTED
+      // sends printer, reasonsAr and reasonsEn, CAPABILITY_TRUST sends source, noteAr and noteEn, and
+      // SUPPLY_UNKNOWN and SUPPLY_LOW send channel (SUPPLY_LOW also sends level). The keys used to be
+      // built by interpolation, so no table could hold them and no reader of this list could find
+      // their senders; they are literal now, and this is the file that sends them.
+      '../app/src/main/java/com/mtolba/printerhubpro/printing/PrintDecisionEngine.kt',
     ];
     final names = <String>{};
     for (final path in sources) {

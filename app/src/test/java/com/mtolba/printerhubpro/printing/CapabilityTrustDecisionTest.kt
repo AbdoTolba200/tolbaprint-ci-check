@@ -64,7 +64,9 @@ class CapabilityTrustDecisionTest {
         )
         assertEquals("live", decision.chosenPrinterId)
         val modelEval = decision.eligible.first { it.printerId == "model" }
-        assertTrue(modelEval.reasons.any { it.code == "CAPABILITY_CATALOG_MODEL" })
+        assertTrue(
+            modelEval.reasons.any { it.code == "CAPABILITY_TRUST" && it.params?.get("source") == "CATALOG_MODEL" }
+        )
     }
 
     @Test

@@ -49,7 +49,7 @@ class PrintDecisionRevalidationLoopTest {
     fun `a new material warning still re-asks`() {
         val fresh = decision(warnings = listOf(
             Reason("TRAY_LOW", "ورق منخفض", "snmp"),
-            Reason("SUPPLY_LOW_black", "حبر منخفض", "snmp")
+            Reason("SUPPLY_LOW", "حبر منخفض", "snmp", params = mapOf("channel" to "black"))
         ))
         val previous = PrintDecisionRevalidation.fromUi(
             printerId = "p1", printerName = "Printer 1", trayId = "t1", trayName = "Tray 1",
@@ -57,7 +57,8 @@ class PrintDecisionRevalidationLoopTest {
         )
         val result = PrintDecisionRevalidation.compare(previous, fresh)
         assertTrue(result.mustReaskUser)
-        assertEquals(listOf("SUPPLY_LOW_black"), result.changes.map { it.code })
+        assertEquals(listOf("SUPPLY_LOW"), result.changes.map { it.code })
+        assertEquals("black", result.changes.single().params?.get("channel"))
     }
 
     @Test
