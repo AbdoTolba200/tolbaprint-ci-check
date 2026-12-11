@@ -108,6 +108,10 @@ VIOLATION_TYPES = ("JobSettingViolation", "PrintSettingViolation")
 # are not stale entries. Adding one here is a deliberate act, like adding a dynamic reason above.
 DART_ONLY = {
     "SETUP_VALUE_NOT_OFFERED": "setup_validation.dart: a draft value the printer's own option list does not offer",
+    # 51.69: the host sends the wire code PRINT_SETTINGS_INCOMPATIBLE and print_refusal.dart maps it to this
+    # key, so the key itself is never emitted by a host source. The sentence is the screen's, worded from the
+    # refusal the response carries (reason plus params), which is the same case this set exists for.
+    "PLAN_INCOMPATIBLE": "print_refusal.dart: maps the host's PRINT_SETTINGS_INCOMPATIBLE to this key and words it",
 }
 
 KEY = r'"([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*)"'

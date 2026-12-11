@@ -127,7 +127,11 @@ void main() {
     final plainIdentifier = RegExp(r'^[a-zA-Z][a-zA-Z0-9]*$');
     // Named gaps, not a loosened check: a new placeholder with no sender fails this test, and so does
     // removing one of these from the table without removing it from here.
-    const knownUnsent = {'field', 'value'};
+    // 'codes' is the third named gap: 51.69's PLAN_INCOMPATIBLE sentence names the finding codes the refusal
+    // already carries, and no host source sends that name - print_refusal.dart composes it from the refusal's
+    // params (findingCount, finding<i>Code). It stays a named gap rather than a looser rule: a placeholder no
+    // source sends still fails unless it is written here on purpose.
+    const knownUnsent = {'field', 'value', 'codes'};
     final unverified = <String>[];
     final seenUnsent = <String>{};
     for (final e in kRefusalWording.entries) {
