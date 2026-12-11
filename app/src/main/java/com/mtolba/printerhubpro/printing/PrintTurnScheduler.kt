@@ -38,6 +38,15 @@ class PrintTurnScheduler(
      * entry on purpose, so while one waits on a lane the freeze does not hold that lane.
      */
     private val bypassHold: (submissionKey: String) -> Boolean = { false },
+    /**
+     * Whether [jobId] is paused right now, asked of the process-wide queue - the one that carries the pause.
+     *
+     * Asked after the lane has picked the next job and before its turn is completed, because the pause lives in
+     * the process-wide queue while this lane's entry for the same job is still QUEUED here. Without this
+     * question the hold was a record the turn-taking never asked, and a job the person held printed. A failure
+     * here counts as not held, for the same reason [isHeld] does: persistence trouble must never stop a print.
+     */
+    private val isJobHeld: (jobId: String) -> Boolean = { false },
     /** How often a waiting job re-asks whether its turn can start; this is how an unfreeze or a lapsed freeze is noticed. */
     private val pollMs: Long = 250L
 ) {
@@ -133,6 +142,12 @@ class PrintTurnScheduler(
         synchronized(lock) {
             if (safelyBool { isHeld(lane) } && bypassing.values.none { it == lane }) return
             val next = queue.takeNext(lane) ?: return
+            // A held job does not take its turn. It goes back in line, at the position it already had, and the
+            // waiting job's own re-ask (pollMs) notices when the hold is released.
+            if (safelyBool { isJobHeld(next.id) }) {
+                queue.returnToQueue(next.id)
+                return
+            }
             turns[next.id]?.complete(Unit)
         }
     }

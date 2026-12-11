@@ -251,6 +251,31 @@ class PrintJobQueue(
     }
 
     /**
+     * True when [id] is paused for any reason - a person's hold or an arrival hold.
+     *
+     * The reason-less question, for the turn-taking: it does not care who held the job, only that it is held.
+     * [isJobHeldFor] stays the one a release asks, because a release must never lift someone else's hold.
+     */
+    fun isJobHeld(id: String): Boolean = synchronized(lock) {
+        jobs[id]?.state == QueuedJobState.PAUSED
+    }
+
+    /**
+     * Puts a job back in the waiting line, undoing a [takeNext] that must not start it.
+     *
+     * Used by the lane when it takes the next job and finds it held: the turn must not be spent on a job the
+     * person paused, and the entry must go back to QUEUED rather than staying RUNNING, because a RUNNING entry
+     * would block every job behind it on that printer. Its position in line is kept - enqueuedSeq does not
+     * change - so it takes the turn it would have taken, once the hold is released.
+     */
+    fun returnToQueue(id: String): Boolean = synchronized(lock) {
+        val j = jobs[id] ?: return false
+        if (j.state != QueuedJobState.RUNNING) return false
+        jobs[id] = j.copy(state = QueuedJobState.QUEUED, startedAtMs = null)
+        true
+    }
+
+    /**
      * True only when [id] is paused with exactly [reason] as its recorded hold. A job some other control
      * held, with another reason, is not held for the caller, so the caller never releases it.
      */
