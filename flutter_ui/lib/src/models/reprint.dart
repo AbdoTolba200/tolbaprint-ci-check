@@ -102,6 +102,23 @@ const Map<String, Map<String, String>> _rs = {
     'ar': 'الطابعة غير مؤكدة الجاهزية الآن. لم يُرسل شيء.',
     'en': 'The printer is not confirmed available right now. Nothing was sent.',
   },
+  // 11.8 / 50.67: the two branches of the pre-check. The host decides whether this job may be reprinted, and it
+  // used to send its answer as an Arabic sentence that went on screen as-is. The decision is still the host's; the
+  // words are this table's, in the language the screen is speaking.
+  'notAllowed': {
+    'ar': 'لا يمكن إعادة طباعة هذه المهمة. لم يُرسل شيء.',
+    'en': 'This job cannot be reprinted. Nothing was sent.',
+  },
+  'confirmBody': {
+    'ar': 'قد تكون هذه المهمة قد طُبعت من قبل. إعادة طباعتها قد تخرج نسخة ثانية.',
+    'en': 'This job may already have printed. Reprinting it could produce a second copy.',
+  },
+  // 11.8: the app refused this reprint itself, so it is said as a refusal. It used to be said with the failure
+  // line below, and a person told "the reprint failed" goes looking for a printer fault that does not exist.
+  'refused': {
+    'ar': 'رفض التطبيق إعادة الطباعة. لم يُرسل شيء.',
+    'en': 'The app refused the reprint. Nothing was sent.',
+  },
   'failed': {
     'ar': 'تعذّرت إعادة الطباعة. لم تُؤكَّد أي طباعة.',
     'en': 'The reprint failed. No printing is confirmed.',
@@ -122,8 +139,12 @@ String reprintText(String locale, String key) {
   return t[locale] ?? t['ar'] ?? key;
 }
 
-/// What the user reads after a reprint attempt. A refusal that carries the
-/// host's own reason (not allowed, needs confirmation) shows that reason.
+/// What the user reads after a reprint attempt.
+///
+/// 11.8: a refusal the app made itself is worded by this table as a refusal, in the screen's language. It used to
+/// show the host's own sentence when one came with the refusal - a sentence in the host's language, on whatever
+/// screen was open - and the failure line when none did. Both are gone: the row is that a refused reprint was told
+/// to the person as a failure, and a host sentence is the same defect 51.57 removed from the scan notice.
 String reprintOutcomeText(String locale, ReprintOutcome o) {
   if (o.sent) return reprintText(locale, 'sent');
   switch (o.code) {
@@ -131,7 +152,8 @@ String reprintOutcomeText(String locale, ReprintOutcome o) {
       return reprintText(locale, 'jobNotFound');
     case ReprintCode.notAllowed:
     case ReprintCode.needsConfirmation:
-      return o.message.isNotEmpty ? o.message : reprintText(locale, 'failed');
+      // The app's own refusal, in its own words. `o.message` is the host's sentence and is deliberately not shown.
+      return reprintText(locale, 'refused');
     case ReprintCode.printerNotFound:
       return reprintText(locale, 'printerNotFound');
     case ReprintCode.printerNotConfirmedAvailable:

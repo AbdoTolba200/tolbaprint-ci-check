@@ -185,7 +185,10 @@ void main() {
     bridge.dispose();
   });
 
-  testWidgets('a refusal shows the host reason and never calls reprintJob',
+  // 50.67 / 11.8: the refusal is the host's decision and the app's words. The host's `reasonAr` is an Arabic
+  // sentence, so showing it verbatim put Arabic on an English screen; this now asserts the app's line and that the
+  // host sentence does not reach the screen.
+  testWidgets('a refusal is said in the screen own words and never calls reprintJob',
       (t) async {
     tallSurface(t);
     decision = <String, dynamic>{
@@ -200,7 +203,9 @@ void main() {
 
     await tapReprint(t);
 
-    expect(find.text('الطابعة غير متاحة الآن'), findsOneWidget);
+    expect(find.text(reprintText('ar', 'notAllowed')), findsOneWidget);
+    expect(find.text('الطابعة غير متاحة الآن'), findsNothing,
+        reason: 'the host sentence reached the screen');
     expect(find.text(reprintText('ar', 'confirmTitle')), findsNothing,
         reason: 'a refused job must not be offered as a maybe');
     expect(reprints(), isEmpty,
