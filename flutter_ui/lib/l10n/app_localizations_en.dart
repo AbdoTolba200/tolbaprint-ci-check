@@ -423,6 +423,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The device did not respond — check the address and port.';
 
   @override
+  String get probeCouldNotAsk =>
+      'The app could not run the check, so nothing was asked. Check that this phone is on the printer's network.';
+
+  @override
   String get probeClassification => 'Classification';
 
   @override
