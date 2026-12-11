@@ -24,6 +24,31 @@ const Map<String, Map<String, String>> kRefusalWording = {
     'ar': 'لا يمكن طباعة هذه الخطة[[ بسبب: {codes}]].',
     'en': 'This plan cannot be printed[[ because of: {codes}].',
   },
+  // Row 50.97: the decision engine's five keys that used to be built by interpolation. A composed key
+  // could not be worded here at all - this table is keyed by literal names, and the old keys arrived as
+  // STATE_MEDIA-JAM and SUPPLY_LOW_K, which are not even the shape this table accepts. The engine now
+  // sends the literal key plus the values its sentence speaks, and the frames below are the engine's own
+  // sentences, so nothing a person reads changes.
+  'PRINTER_REJECTED': {
+    'ar': '{printer}: {reasonsAr}',
+    'en': '{printer}: {reasonsEn}',
+  },
+  'STATE_BLOCKS_PRINTING': {
+    'ar': 'حالة تمنع الطباعة الآن: {state}.',
+    'en': 'A state that stops printing now: {state}.',
+  },
+  'CAPABILITY_TRUST': {
+    'ar': 'ثقة القدرات من {source}[[، {noteAr}]]',
+    'en': 'Capability confidence from {source}[[; {noteEn}]]',
+  },
+  'SUPPLY_UNKNOWN': {
+    'ar': 'مستوى {channel} غير معلن من الطابعة.',
+    'en': 'The {channel} level is not declared by the printer.',
+  },
+  'SUPPLY_LOW': {
+    'ar': '{channel}: {level}% فقط. قد لا تكفي هذه المهمة.',
+    'en': '{channel}: only {level}%. This job may not have enough.',
+  },
   // Copies.
   'COPIES_AT_LEAST_ONE': {
     'ar': 'يجب أن يكون عدد النسخ نسخة واحدة على الأقل.',

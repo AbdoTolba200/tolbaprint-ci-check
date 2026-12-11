@@ -15,7 +15,7 @@ import org.junit.Test
  * places that decide it, so a later edit cannot quietly move one of them back to 10 or make it
  * exclusive:
  *
- *  - the supply warning in PrintDecisionEngine.supplyWarnings (SUPPLY_LOW_*),
+ *  - the supply warning in PrintDecisionEngine.supplyWarnings (SUPPLY_LOW, with its channel),
  *  - the tray warning in PrintDecisionEngine.chooseTray and PaperSelectionGuard.verifyManualTray (TRAY_LOW),
  *  - PaperSelectionGuard.suggestMonochrome, which must not suggest monochrome unless black is above the line.
  *
@@ -59,7 +59,7 @@ class SupplyLowLineTest {
             JobNeeds(pages = 10, colorContent = false),
             listOf(printer(supplies = listOf(ReportedSupply("K", SupplyKind.TONER, 15, "SNMP", 5))))
         )
-        val warning = decision.warnings.firstOrNull { it.code == "SUPPLY_LOW_K" }
+        val warning = decision.warnings.firstOrNull { it.code == "SUPPLY_LOW" && it.params?.get("channel") == "K" }
         assertNotNull(warning)
         assertTrue(warning!!.textAr.contains("15%"))
     }
@@ -70,7 +70,7 @@ class SupplyLowLineTest {
             JobNeeds(pages = 10, colorContent = false),
             listOf(printer(supplies = listOf(ReportedSupply("K", SupplyKind.TONER, 16, "SNMP", 5))))
         )
-        assertFalse(decision.warnings.any { it.code == "SUPPLY_LOW_K" })
+        assertFalse(decision.warnings.any { it.code == "SUPPLY_LOW" && it.params?.get("channel") == "K" })
     }
 
     @Test

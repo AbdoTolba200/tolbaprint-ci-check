@@ -6,11 +6,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Row 31.11: a low supply produces SUPPLY_LOW_&lt;channel&gt;, and that warning survives revalidation as a
+ * Row 31.11: a low supply produces SUPPLY_LOW with the channel as a param, and that warning survives revalidation as a
  * material warning rather than being cleared by acknowledging another printer's warning.
  *
  * At mirror head 6794b09 the K channel's warning was proven (SupplyLowLineTest, PrintDecisionEngineTest)
- * and PrintDecisionRevalidationLoopTest proved that a SUPPLY_LOW_black on the same printer still re-asks
+ * and PrintDecisionRevalidationLoopTest proved that a SUPPLY_LOW on channel black on the same printer still re-asks
  * when a different warning of that printer was acknowledged. What neither covered is the second half of
  * the sentence: an acknowledgement made for another printer. That is the case the printer-scoped
  * ShownWarning exists for, and it was unproven.
@@ -44,19 +44,19 @@ class Row31_11SupplyLowChannelTest {
 
     /**
      * Fails at the supply warning in PrintDecisionEngine.supplyWarnings (PrintDecisionEngine.kt:621-628)
-     * if the code stops carrying the channel: a fixed "SUPPLY_LOW" or the wrong channel interpolated
+     * if the warning stops carrying the channel: a SUPPLY_LOW with no channel param, or the wrong channel in it,
      * leaves the user unable to tell which consumable is low.
      */
     @Test
     fun `a low colour supply warns under its own channel code`() {
         val decision = lowCyanDecision()
-        val warning = decision.warnings.firstOrNull { it.code == "SUPPLY_LOW_C" }
-        assertNotNull("expected SUPPLY_LOW_C in ${decision.warnings.map { it.code }}", warning)
+        val warning = decision.warnings.firstOrNull { it.code == "SUPPLY_LOW" && it.params?.get("channel") == "C" }
+        assertNotNull("expected SUPPLY_LOW on channel C in ${decision.warnings.map { it.code to it.params }}", warning)
         assertTrue(warning!!.textAr.contains("4%"))
         assertEquals("SNMP prtMarkerSupplies", warning.source)
         assertTrue(
             "no other channel may be reported low",
-            decision.warnings.none { it.code == "SUPPLY_LOW_K" }
+            decision.warnings.none { it.code == "SUPPLY_LOW" && it.params?.get("channel") == "K" }
         )
     }
 
@@ -78,14 +78,14 @@ class Row31_11SupplyLowChannelTest {
             trayName = "Tray 1",
             duplex = false,
             color = true,
-            shownWarnings = listOf(PrintDecisionRevalidation.ShownWarning("p2", "SUPPLY_LOW_C"))
+            shownWarnings = listOf(PrintDecisionRevalidation.ShownWarning("p2", "SUPPLY_LOW"))
         )
 
         val result = PrintDecisionRevalidation.compare(previous, fresh)
 
         assertTrue(
             "p1's low cyan must be shown again: ${result.changes.map { it.code }}",
-            result.changes.any { it.code == "SUPPLY_LOW_C" }
+            result.changes.any { it.code == "SUPPLY_LOW" && it.params?.get("channel") == "C" }
         )
         assertTrue(result.mustReaskUser)
     }
