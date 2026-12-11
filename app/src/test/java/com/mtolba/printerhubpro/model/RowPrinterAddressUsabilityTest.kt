@@ -69,12 +69,23 @@ class RowPrinterAddressUsabilityTest {
     }
 
     /**
-     * Why the rule cannot be `HostShape.isHostShaped` alone: that function reads a MAC's five colons as an IPv6
-     * literal and calls it host-shaped, and it accepts the unspecified address. Both are refused here.
+     * Why the rule cannot be `HostShape.isHostShaped` alone: it accepts the unspecified address, and a MAC is
+     * still refused here on its own terms rather than by asking a host-shape question it should never have
+     * answered.
+     *
+     * Row 51.73 changed the premise this test was written on. Until then the first assertion was true: the
+     * character test behind `HostShape` read a MAC's five colons as an IPv6 literal and called it host-shaped.
+     * A real parser does not, so that line now asserts the opposite. One line changed; the other four
+     * assertions in this test are untouched, and the conclusion they carry still holds through this object's
+     * own MAC regex, which 51.73 did not touch.
+     *
+     * The shape worth remembering: a test that pins a defect as a premise. It passes for a reason unrelated to
+     * the row - it records what the tree does wrongly, so a fix to that wrongness reds it - and it is the
+     * hardest of that family to spot, because the assertion is true when it is written.
      */
     @Test
     fun aMacIsHostShapedButIsNotDialableAndNeitherIsTheUnspecifiedAddress() {
-        assertTrue("HostShape reads the MAC as an IPv6 literal", HostShape.isHostShaped(mac))
+        assertFalse("HostShape no longer reads a MAC as an IPv6 literal (row 51.73)", HostShape.isHostShaped(mac))
         assertFalse("a MAC is not dialable", PrinterAddressUsability.isDialable(mac))
         assertFalse(PrinterAddressUsability.isDialable("0.0.0.0"))
         assertFalse(PrinterAddressUsability.isDialable("::"))
