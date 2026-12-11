@@ -60,6 +60,7 @@ import com.mtolba.printerhubpro.model.ColorMode
 import com.mtolba.printerhubpro.model.DiagnosticRunEntity
 import com.mtolba.printerhubpro.model.DiscoveryRecordEntity
 import com.mtolba.printerhubpro.model.DuplexMode
+import com.mtolba.printerhubpro.model.IpLiteral
 import com.mtolba.printerhubpro.model.JobEventEntity
 import com.mtolba.printerhubpro.model.JobStatus
 import com.mtolba.printerhubpro.model.JobTransport
@@ -9283,10 +9284,12 @@ class PrinterRepository(
     private fun isLiteralIpAddress(raw: String): Boolean {
         val token = normalizeHostToken(raw)
         if (token.isBlank()) return false
-        val ipv4Pattern = Regex("^(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)(\\.(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)){3}$")
-        if (ipv4Pattern.matches(token)) return true
-        if (!token.contains(':')) return false
-        return token.all { it.isDigit() || it in "abcdefABCDEF:." }
+        // 51.73: this used to be a character test - strict IPv4, then "contains a colon", then every
+        // character in 0-9a-fA-F:. - which accepted "::::", "1::2::3", "12345::" and nine groups as
+        // addresses, and refused "fe80::1%wlan0", a real link-local address with its zone. IpLiteral is
+        // the parser both this predicate and HostShape.urlHost now ask, so a host that is not an
+        // address cannot be recorded, probed or requested as one.
+        return IpLiteral.isHostLiteral(token)
     }
 
     private fun isStandardIppPath(path: String): Boolean {
