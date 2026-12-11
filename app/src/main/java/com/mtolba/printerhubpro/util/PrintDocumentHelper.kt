@@ -2,6 +2,9 @@
 
 import android.content.Context
 import android.util.Log
+import com.mtolba.printerhubpro.printing.DocumentSendPolicy
+import com.mtolba.printerhubpro.printing.PrintRefused
+import com.mtolba.printerhubpro.printing.RenderedDocumentCheck
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfDocument
 import android.graphics.pdf.PdfRenderer
@@ -185,6 +188,23 @@ object PrintDocumentHelper {
                     output.outputStream().use { document.writeTo(it) }
                 } finally {
                     document.close()
+                }
+                // The render is finished; the question is whether it wrote what it was told to write. The claim
+                // is the number of pages this filter copied, and the answer is read back out of the bytes that
+                // were just written. A person who asks for five pages and gets four has spent paper and lost a
+                // page, so a short render refuses here, before the file is ever offered to a printer.
+                val renderedCheck = RenderedDocumentCheck.of(output, safePages.size)
+                when (val renderedDecision = DocumentSendPolicy.decide(renderedCheck)) {
+                    is DocumentSendPolicy.Decision.Refuse -> throw PrintRefused(
+                        renderedDecision.code,
+                        DocumentSendPolicy.sentence(renderedCheck)
+                    )
+                    is DocumentSendPolicy.Decision.Warn -> Log.w(
+                        TAG,
+                        "rendered document check ${renderedDecision.code}: " +
+                            DocumentSendPolicy.describe(renderedCheck)
+                    )
+                    is DocumentSendPolicy.Decision.Proceed -> Unit
                 }
                 return PreparedPrintFile(
                     displayName = displayName.substringBeforeLast('.', displayName) + "_محدد.pdf",
