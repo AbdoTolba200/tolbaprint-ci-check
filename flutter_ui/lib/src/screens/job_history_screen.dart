@@ -34,6 +34,7 @@ import '../widgets/status_badge.dart';
 import '../widgets/text_column_row.dart';
 import '../widgets/banner.dart';
 import 'print_flow_shared.dart';
+import '../models/file_type_words.dart';
 
 enum _JobFilter { all, active, completed, failed, cancelled }
 
@@ -118,9 +119,12 @@ class _JobHistoryScreenState extends State<JobHistoryScreen> {
 
   bool _matchesSearch(JobVm job) {
     if (_searchQuery.isEmpty) return true;
+    final locale = AppLocalizations.of(context).localeName;
     return job.documentName.toLowerCase().contains(_searchQuery) ||
         job.printerName.toLowerCase().contains(_searchQuery) ||
-        job.fileType.toLowerCase().contains(_searchQuery) ||
+        // The type is searched by the word on screen as well as by the host's stored value, so someone
+        // typing "نص" finds a Text job now that the chip says "نص".
+        fileTypeMatchesQuery(locale, job.fileType, _searchQuery) ||
         job.createdAtText.toLowerCase().contains(_searchQuery);
   }
 
@@ -493,7 +497,9 @@ class _JobHistoryScreenState extends State<JobHistoryScreen> {
                   label: locale == 'ar' ? 'كل الأنواع' : 'All types',
                 ),
                 for (final String type in typeChoices)
-                  PillSelectorItem(value: type, label: type, bidi: true),
+                  // The value stays the host's raw string - the filter compares on it and the chips are built
+                  // from the values the rows carry - and only the label is worded.
+                  PillSelectorItem(value: type, label: fileTypeWord(locale, type), bidi: true),
               ],
             ),
             const SizedBox(height: 12),
