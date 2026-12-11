@@ -40,6 +40,50 @@ void main() {
     }
   });
 
+  // Row 71's other half: the sizes and weights are the named scale, not numbers chosen per role at
+  // build time. Without this a role could drift from TolbaType and the family assertions above would
+  // still pass - the text would be Cairo, at a size nobody decided.
+  test('row 71: every text role draws at the size and weight the scale names', () {
+    const scale = <String, (double, FontWeight)>{
+      'displayLarge': (TolbaType.display, FontWeight.w800),
+      'displaySmall': (24, FontWeight.w800),
+      'headlineMedium': (TolbaType.screenTitle, FontWeight.w800),
+      'headlineSmall': (20, FontWeight.w800),
+      'titleLarge': (TolbaType.sectionTitle, FontWeight.w700),
+      'titleMedium': (TolbaType.cardTitle, FontWeight.w700),
+      'titleSmall': (13, FontWeight.w700),
+      'bodyLarge': (TolbaType.body, FontWeight.w500),
+      'bodyMedium': (TolbaType.body, FontWeight.w400),
+      'bodySmall': (TolbaType.secondary, FontWeight.w400),
+      'labelSmall': (TolbaType.caption, FontWeight.w500),
+      'labelMedium': (12, FontWeight.w600),
+      'labelLarge': (TolbaType.button, FontWeight.w700),
+    };
+    for (final b in [Brightness.light, Brightness.dark]) {
+      final t = buildTolbaTheme(b).textTheme;
+      final roles = <String, TextStyle?>{
+        'displayLarge': t.displayLarge,
+        'displaySmall': t.displaySmall,
+        'headlineMedium': t.headlineMedium,
+        'headlineSmall': t.headlineSmall,
+        'titleLarge': t.titleLarge,
+        'titleMedium': t.titleMedium,
+        'titleSmall': t.titleSmall,
+        'bodyLarge': t.bodyLarge,
+        'bodyMedium': t.bodyMedium,
+        'bodySmall': t.bodySmall,
+        'labelSmall': t.labelSmall,
+        'labelMedium': t.labelMedium,
+        'labelLarge': t.labelLarge,
+      };
+      scale.forEach((name, want) {
+        final style = roles[name];
+        expect(style?.fontSize, want.$1, reason: '$name ($b) is not the scale size');
+        expect(style?.fontWeight, want.$2, reason: '$name ($b) is not the scale weight');
+      });
+    }
+  });
+
   test('row 71: pubspec declares family Cairo with each weight on its file', () {
     final lines = File('pubspec.yaml').readAsLinesSync();
     final start = lines.indexWhere((l) => RegExp(r'^\s*-\s*family:\s*Cairo\s*$').hasMatch(l));
