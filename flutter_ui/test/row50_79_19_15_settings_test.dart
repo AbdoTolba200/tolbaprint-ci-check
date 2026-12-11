@@ -18,7 +18,10 @@ class _Host {
   final List<MethodCall> calls;
 }
 
-Future<_Host> _start(WidgetTester tester) async {
+Future<_Host> _start(
+  WidgetTester tester, {
+  Map<String, Object?> settings = const {'suggestionsEnabled': true, 'darkMode': false},
+}) async {
   final calls = <MethodCall>[];
   final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   messenger.setMockMethodCallHandler(_events, (c) async {
@@ -30,7 +33,7 @@ Future<_Host> _start(WidgetTester tester) async {
     if (c.method == 'getBootstrap') {
       return <String, Object?>{
         'printers': <Object?>[],
-        'settings': {'suggestionsEnabled': true, 'darkMode': false},
+        'settings': settings,
       };
     }
     if (c.method == 'saveAppSettings') {
@@ -113,6 +116,31 @@ void main() {
             reason: 'pill $i $rects[i] overlaps pill $j $rects[j]'.replaceFirst('$rects', ''));
       }
     }
+    await _close(tester, host.bridge);
+  });
+
+  // Row 50.79: the third choice is stored now, so the screen can say what it will do after a restart
+  // instead of leaving the user to discover it on the next launch. The sentence belongs to the third
+  // choice, so it is there when Automatic is the stored mode and absent for a fixed one.
+  testWidgets('row 50.79: the screen says what Automatic will do after a restart', (tester) async {
+    final host = await _start(tester, settings: const {
+      'suggestionsEnabled': true,
+      'darkMode': false,
+      'themeMode': 'system',
+    });
+    await _pumpSettings(tester, host.bridge);
+    expect(find.text('Automatic'), findsOneWidget);
+    expect(find.textContaining('follows your device'), findsOneWidget,
+        reason: 'the stored third value is the mode, so the screen says what it keeps');
+    await _close(tester, host.bridge);
+  });
+
+  testWidgets('row 50.79: a fixed mode does not carry the Automatic sentence', (tester) async {
+    final host = await _start(tester);
+    await _pumpSettings(tester, host.bridge);
+    expect(find.text('Light'), findsOneWidget);
+    expect(find.textContaining('follows your device'), findsNothing,
+        reason: 'the sentence is about the third choice, not about light');
     await _close(tester, host.bridge);
   });
 }
