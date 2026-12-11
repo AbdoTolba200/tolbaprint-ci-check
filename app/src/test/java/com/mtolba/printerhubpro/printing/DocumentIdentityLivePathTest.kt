@@ -32,13 +32,16 @@ import java.io.File
 /**
  * The document-identity refusal, driven through the submit path instead of through the verifier.
  *
- * Why this file exists: until now DocumentIdentity.verify had exactly one caller in app/src/main,
- * TolbaPrintDocumentAdapter.kt:148, inside onWrite - and onWrite is reached by nothing, because the only thing
- * that ever called PrintManager.print was AndroidPrintDispatcher.printFile and nothing calls that. So the app
- * had a check for "this document lost a page", a policy that refuses the send when it does, and a sentence
- * written for the person who would read it, and none of it ran on any road a job takes. DocumentIdentityTest
- * was green the whole time, because a test that calls verify directly passes whether or not anything calls it.
- * That is the witness shape that let the hole exist, so the witnesses here do not use it.
+ * Why this file exists: the app had a check for "this document lost a page", a policy that refuses the send
+ * when it does, and a sentence written for the person who would read it, and none of it ran on any road a job
+ * takes. DocumentIdentity.verify had exactly one caller in app/src/main, TolbaPrintDocumentAdapter.onWrite, and
+ * onWrite was reached by nothing, because the only thing that ever called PrintManager.print was
+ * AndroidPrintDispatcher.printFile and nothing called that. DocumentIdentityTest was green the whole time,
+ * because a test that calls the verifier directly passes whether or not anything calls it. That is the witness
+ * shape that let the hole exist, so the witnesses here do not use it.
+ *
+ * Both of those have since gone: the framework adapter left the tree, and verify went with it, so what remains
+ * is verifyPageCount, called from the submit path these tests drive.
  *
  * What these tests drive: PrinterRepository.submitCanonicalPrintPlan, the same entry the Flutter confirm screen
  * reaches through the bridge, with a real plan and a real file on disk. The gate sits in printPreparedFiles
