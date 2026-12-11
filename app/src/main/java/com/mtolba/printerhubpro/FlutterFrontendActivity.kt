@@ -312,7 +312,7 @@ class FlutterFrontendActivity : FlutterActivity() {
             extractSharedLink(intent)
         }
         // 50.51: same one-shot rule as the share above - only a fresh launch reads what the door asked for.
-        launchDoor.hold(
+        holdLaunchRequest(
             com.mtolba.printerhubpro.core.LaunchRequest.onColdStart(
                 savedStatePresent = savedInstanceState != null,
                 action = intent?.action,
@@ -357,7 +357,7 @@ class FlutterFrontendActivity : FlutterActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         // 50.51: a door pressed while the app is open. Delivered now if Dart is listening, kept for onListen if not.
-        launchDoor.hold(
+        holdLaunchRequest(
             com.mtolba.printerhubpro.core.LaunchRequest.onNewIntent(
                 action = intent.action,
                 dataUri = intent.data?.toString(),
@@ -399,6 +399,45 @@ class FlutterFrontendActivity : FlutterActivity() {
      * Emitting before Dart subscribes would drop the event and the shortcut would silently do nothing, which is the
      * defect this row exists to prevent. No sink means no delivery: the request stays pending for the next onListen.
      */
+    /**
+     * 51.61: the quick-print door asks the question the widget and the tile already ask, and it asks it when the
+     * launch arrives - not when the widget built its PendingIntent. That intent is cached and carries a stale
+     * answer by the time it is tapped, and a door that refuses on a stale answer is worse than one that does not
+     * ask at all.
+     *
+     * The answer comes from QuickPrintDoor, which reads QuickPrintTile and nothing else, so the widget, the tile
+     * and the door cannot disagree about the same printer. A store that cannot be read is ignorance, not
+     * knowledge, and the door defers on it.
+     *
+     * Every other door is held as before: this changes nothing about them.
+     */
+    private fun holdLaunchRequest(request: com.mtolba.printerhubpro.core.LaunchRequest?) {
+        if (request == null) return
+        if (!request.quickPrintDoor) {
+            launchDoor.hold(request)
+            return
+        }
+        activityScope.launch {
+            val printers = withContext(Dispatchers.IO) {
+                runCatching { repo.printers.first() }.getOrNull()
+            }
+            val decision = if (printers == null) {
+                com.mtolba.printerhubpro.tile.QuickPrintDoor.unreadable()
+            } else {
+                com.mtolba.printerhubpro.tile.QuickPrintDoor.decide(printers)
+            }
+            launchDoor.hold(
+                request.copy(
+                    quickPrintAnswer = decision.answer.name,
+                    quickPrintReason = decision.reason.name,
+                    quickPrintPrinterName = decision.printerName,
+                    quickPrintCondition = decision.condition,
+                )
+            )
+            flushPendingLaunch()
+        }
+    }
+
     private fun flushPendingLaunch() {
         if (tagSaveInFlight) return
         // Take only after the sink is in hand. Reading the request first and then finding no sink drops it, which is
@@ -410,6 +449,14 @@ class FlutterFrontendActivity : FlutterActivity() {
         request.section?.let { data["section"] = it }
         if (request.printLastDocument) data["printLastDocument"] = true
         if (request.printerId.isNotBlank()) data["printerId"] = request.printerId
+        // 51.61: the quick-print door's answer, so the screen words the same decision the door made instead of
+        // asking a second question of its own.
+        if (request.quickPrintAnswer.isNotBlank()) {
+            data["quickPrintAnswer"] = request.quickPrintAnswer
+            data["quickPrintReason"] = request.quickPrintReason
+            data["quickPrintPrinterName"] = request.quickPrintPrinterName
+            if (request.quickPrintCondition.isNotBlank()) data["quickPrintCondition"] = request.quickPrintCondition
+        }
         sink.success(
             mapOf(
                 "type" to FlutterUiBridgeContract.EVENT_TYPE_LAUNCH_REQUEST,

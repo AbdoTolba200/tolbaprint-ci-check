@@ -10,6 +10,7 @@ import android.widget.RemoteViews
 import com.mtolba.printerhubpro.FlutterFrontendActivity
 import com.mtolba.printerhubpro.R
 import com.mtolba.printerhubpro.data.AppDatabase
+import com.mtolba.printerhubpro.tile.conditionStringRes
 import com.mtolba.printerhubpro.tile.QuickPrintTileReason
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -63,7 +64,10 @@ class QuickPrintWidgetProvider : AppWidgetProvider() {
             setOnClickPendingIntent(R.id.widget_quick_print_button, quickPrintIntent(context, appWidgetId))
             setTextViewText(
                 R.id.widget_quick_print_state,
-                state.text(context.getString(factStringRes(state.reason)))
+                // 50.53: when the printer told us why, the line says why - the condition, not the reason's name.
+                // The widget sits on the home screen, so this is the surface where a sentence in the wrong
+                // language is most visible; every string below exists in values/, values-ar/ and values-en/.
+                state.text(context.getString(conditionStringRes(state.condition) ?: factStringRes(state.reason)))
             )
         }
         appWidgetManager.updateAppWidget(appWidgetId, views)
@@ -97,6 +101,9 @@ class QuickPrintWidgetProvider : AppWidgetProvider() {
         QuickPrintTileReason.NO_DEFAULT_PRINTER -> R.string.tile_no_default_printer
         QuickPrintTileReason.NO_PRINTERS -> R.string.tile_no_printers
         QuickPrintTileReason.STATE_UNREADABLE -> R.string.tile_state_unreadable
+        // The condition names the fact, so the reason itself has no words of its own; the branch exists because
+        // this `when` is exhaustive on purpose - a new reason must be given words here, not silently defaulted.
+        QuickPrintTileReason.NEEDS_ATTENTION -> R.string.tile_condition_error
     }
 
     companion object {

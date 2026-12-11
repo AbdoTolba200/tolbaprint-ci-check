@@ -92,6 +92,9 @@ class QuickPrintTileService : TileService() {
                 QuickPrintTileReason.NO_DEFAULT_PRINTER -> R.string.tile_no_default_printer
                 QuickPrintTileReason.NO_PRINTERS -> R.string.tile_no_printers
                 QuickPrintTileReason.STATE_UNREADABLE -> R.string.tile_state_unreadable
+                // 50.53: the printer told us why, so the tile says why. The reason names the fact, not the words.
+                QuickPrintTileReason.NEEDS_ATTENTION ->
+                    conditionStringRes(snapshot.condition) ?: R.string.tile_condition_error
             }
         )
         return if (snapshot.printerName.isEmpty()) fact else "${snapshot.printerName} · $fact"
