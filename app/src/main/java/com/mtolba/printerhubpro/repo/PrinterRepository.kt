@@ -448,6 +448,9 @@ class PrinterRepository(
     private val printScheduler = PrintTurnScheduler(
         queue = PrintTurnScheduler.newLaneQueue(),
         isHeld = { printerId -> PrintJobQueueHolder.queue.isPrinterFrozen(printerId) },
+        // The job's own pause, asked of the same queue ArrivalHoldRegistry pauses. One pause, one source: the
+        // lane takes turns from its own queue, which carries no pause, so without this it never asked.
+        isJobHeld = { jobId -> PrintJobQueueHolder.queue.isJobHeld(jobId) },
         bypassHold = { submissionKey -> hasConfirmedResend(submissionKey) },
         observer = object : WaitingJobObserver {
             override suspend fun onWaiting(jobId: String, info: WaitingJobInfo) {

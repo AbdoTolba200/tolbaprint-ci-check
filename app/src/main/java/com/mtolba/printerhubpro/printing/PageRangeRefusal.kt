@@ -14,10 +14,11 @@ import com.mtolba.printerhubpro.util.PrintDocumentHelper
  * type exists to replace, and it is replaced only for the refusal that reaches it: a page the document
  * does not have.
  *
- * The other three refusals [PrintDocumentHelper.parsePageRange] can return (malformed range, a page that is
- * not a number, nothing selected) still speak their sentence, and still fall through to the sentence path
- * below. They need the same treatment one at a time: a key here, a wording entry in the app's own table,
- * and a params map carrying whatever the sentence names.
+ * Every refusal [PrintDocumentHelper.parsePageRange] can return carries a code now: a page the document does
+ * not have, a range it cannot read, a part that is not a number, a range that names nothing, and a document
+ * whose page count was never read. The parse still writes its sentence beside each code, because the preview
+ * door shows that sentence in-line and must keep telling the person the truth; the submit door words the code
+ * in the language on screen.
  */
 object PageRangeRefusal {
 
@@ -36,11 +37,22 @@ object PageRangeRefusal {
     const val DOCUMENT_PAGES_UNKNOWN = "PAGE_RANGE_DOCUMENT_PAGES_UNKNOWN"
 
     /**
-     * The parse came back with no pages and no sentence, and the page count is known: the range named
-     * nothing this document has (",," and the like). A different fact from the one above, and it is worded
-     * with the count rather than as the person's mistake.
+     * The range named nothing this document has (",," and the like) while the page count was known. A
+     * different fact from the one above, and it is worded with the count rather than as the person's mistake.
      */
     const val NAMES_NO_PAGE = "PAGE_RANGE_NAMES_NO_PAGE"
+
+    /**
+     * The range could not be read at all: a part of it is not a page and not a page span ("1-", "a-b"). No
+     * params: there is nothing true to name beyond the shape the sentence shows.
+     */
+    const val FORMAT_INVALID = "PAGE_RANGE_FORMAT_INVALID"
+
+    /**
+     * One part of the range is not a number at all ("1,foo"). Worded with the part the person typed, so the
+     * sentence names what it could not read instead of pointing at the whole field.
+     */
+    const val PAGE_NOT_A_NUMBER = "PAGE_RANGE_PAGE_NOT_A_NUMBER"
 
     /**
      * The facts [OUT_OF_DOCUMENT] is worded from. [requested] is the offending bound, not the last page of
@@ -59,6 +71,9 @@ object PageRangeRefusal {
         )
     }
 
+    /** The one fact [PAGE_NOT_A_NUMBER] is worded from: the part of the range that is not a number. */
+    fun paramsForPart(part: String): Map<String, String> = mapOf("value" to part)
+
     /**
      * Throws the refusal the parse result carries, in the shape the door needs: a code the screen words, or
      * the sentence the parse wrote when the refusal has no code yet.
@@ -66,28 +81,20 @@ object PageRangeRefusal {
      * The literal is in the throw rather than only in [OUT_OF_DOCUMENT] because a lint reads keys out of the
      * source at the construction site, and a named constant there would be invisible to it.
      */
-    fun throwIfRefused(result: PrintDocumentHelper.PageRangeParseResult, pageCount: Int) {
-        // Decided by the parse's own code, BEFORE the sentence fallback below. The parse attaches a sentence to
-        // the empty-range case as well ("لم يتم اختيار أي صفحات"), because the preview door shows that sentence -
-        // so a check that waited until after `result.error` never ran, and the two refusals here could not fire
-        // on the road that throws. The sentence stays where it is for the door that shows it; this door decides
-        // first. "pageRange" is the job setting the validators name, spelled here rather than held in a
-        // constant: a lint reads every `const val = "..."` in this file as a refusal key.
+    fun throwIfRefused(result: PrintDocumentHelper.PageRangeParseResult) {
+        // Every refusal the parse can return carries a code now, so this is a mapping and not a decision.
+        // "pageRange" is the job setting the validators name, spelled here rather than held in a constant: a
+        // lint reads every `const val = "..."` in this file as a refusal key.
         when (result.code) {
-            OUT_OF_DOCUMENT ->
-                throw JobSettingsRefused("pageRange", "PAGE_RANGE_OUT_OF_DOCUMENT", result.params)
-            // The count was never read, so nothing can be said about the range the person typed.
-            DOCUMENT_PAGES_UNKNOWN ->
-                throw JobSettingsRefused("pageRange", "PAGE_RANGE_DOCUMENT_PAGES_UNKNOWN")
-            // The document was counted and the range named none of its pages.
-            NAMES_NO_PAGE -> throw JobSettingsRefused(
-                "pageRange",
-                "PAGE_RANGE_NAMES_NO_PAGE",
-                mapOf("pages" to pageCount.toString())
-            )
+            OUT_OF_DOCUMENT -> throw JobSettingsRefused("pageRange", "PAGE_RANGE_OUT_OF_DOCUMENT", result.params)
+            FORMAT_INVALID -> throw JobSettingsRefused("pageRange", "PAGE_RANGE_FORMAT_INVALID")
+            PAGE_NOT_A_NUMBER -> throw JobSettingsRefused("pageRange", "PAGE_RANGE_PAGE_NOT_A_NUMBER", result.params)
+            NAMES_NO_PAGE -> throw JobSettingsRefused("pageRange", "PAGE_RANGE_NAMES_NO_PAGE", result.params)
+            DOCUMENT_PAGES_UNKNOWN -> throw JobSettingsRefused("pageRange", "PAGE_RANGE_DOCUMENT_PAGES_UNKNOWN")
         }
-        // Everything else the parse can say is a sentence about the range itself: malformed, or a page that is
-        // not a number. Those stay sentences, and this is the fallback it was always meant to be.
+        // A refusal that arrives with no code is still a refusal. Nothing in the parse answers that way today,
+        // and the line stays because passing it would send the job: the failure mode of a missing code is a
+        // document on the paper, and the failure mode of this line is a sentence in the wrong language.
         result.error?.let { throw IllegalArgumentException(it) }
     }
 }

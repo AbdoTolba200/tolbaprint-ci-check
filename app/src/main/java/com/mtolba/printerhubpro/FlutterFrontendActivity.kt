@@ -5581,7 +5581,7 @@ class FlutterFrontendActivity : FlutterActivity() {
         }
         val candidate = requestedRangeRaw.trim().ifBlank { session.pageRange.ifBlank { "All" } }
         val parsed = PrintDocumentHelper.parsePageRange(candidate, session.totalPages)
-        PageRangeRefusal.throwIfRefused(parsed, session.totalPages)
+        PageRangeRefusal.throwIfRefused(parsed)
         val normalized = PrintDocumentHelper.compressPagesToRange(parsed.pages, session.totalPages)
             .ifBlank { "All" }
         return parsed.pages to normalized

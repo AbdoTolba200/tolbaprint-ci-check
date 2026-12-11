@@ -284,6 +284,15 @@ const Map<String, Map<String, String>> kRefusalWording = {
     'ar': 'النطاق لا يسمّي أي صفحة من هذا المستند، وفيه {pages} صفحات.',
     'en': 'The range names no page of this document, which has {pages} pages.',
   },
+  // The two the parse could not word before: a range it cannot read, and a part of it that is not a number.
+  'PAGE_RANGE_FORMAT_INVALID': {
+    'ar': 'تعذّر قراءة النطاق. اكتب الصفحات مثل 1-3 أو 1,4,7.',
+    'en': 'The range could not be read. Write pages like 1-3 or 1,4,7.',
+  },
+  'PAGE_RANGE_PAGE_NOT_A_NUMBER': {
+    'ar': 'في النطاق جزء ليس رقم صفحة: {value}.',
+    'en': 'The range has a part that is not a page number: {value}.',
+  },
   'SOURCE_FORMAT_NOT_CONVERTIBLE': {
     'ar': 'تعذّر تحويل هذا الملف على هذا الجهاز.',
     'en': 'This file could not be converted on this device.',
