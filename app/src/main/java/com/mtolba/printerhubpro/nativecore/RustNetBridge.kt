@@ -2475,6 +2475,12 @@ object RustNetBridge {
         val host: String,
         val port: Int,
         val open: Boolean,
+        /**
+         * 51.49: what the connect said, in the engine's five names - "open", "refused", "timedOut",
+         * "unreachable", "couldNotSend". `open` keeps its old meaning; this is the field that says
+         * why a port is not in it. Empty when the reply predates the field.
+         */
+        val state: String = "",
         val responseTimeMs: Long,
         val serviceHint: String?
     )
@@ -2545,7 +2551,13 @@ object RustNetBridge {
          * chose. A bound address is what makes "this probe left by that interface" a fact rather
          * than an inference from the port result.
          */
-        val localAddress: String? = null
+        val localAddress: String? = null,
+        /**
+         * 51.49: every port this request asked, with the state its connect reached, open or not.
+         * [openPorts] stays the open ones for the readers written for it. Empty when the reply
+         * predates the field.
+         */
+        val portStates: List<PortProbeResult> = emptyList()
     )
 
     /**
@@ -2999,6 +3011,7 @@ object RustNetBridge {
                                 host = p.optString("host", host),
                                 port = p.optInt("port", 0),
                                 open = p.optBoolean("open", false),
+                                state = p.optString("state", ""),
                                 responseTimeMs = p.optLong("responseTimeMs", 0),
                                 serviceHint = p.optString("serviceHint", "").ifBlank { null }
                             )
@@ -3037,6 +3050,25 @@ object RustNetBridge {
                 }
             }
 
+            // 51.49: every port asked, with its state. Read beside openPorts rather than instead of
+            // it: a refused port and an unreachable host are different answers and both are absent
+            // from openPorts, which is why the two used to be indistinguishable.
+            val portStates = mutableListOf<PortProbeResult>()
+            json.optJSONArray("portStates")?.let {
+                for (i in 0 until it.length()) {
+                    val p = it.getJSONObject(i)
+                    portStates.add(
+                        PortProbeResult(
+                            host = host,
+                            port = p.optInt("port", 0),
+                            open = p.optBoolean("open", false),
+                            state = p.optString("state", ""),
+                            responseTimeMs = p.optLong("responseTimeMs", 0),
+                            serviceHint = p.optString("serviceHint", "").ifBlank { null }
+                        )
+                    )
+                }
+            }
             // 51.49: the engine names the interface this probe left by and says which of the two
             // reasons it did not. Read here, because a field the bridge drops is a field nobody
             // can act on; the three empty defaults keep a reply without the block honest.
@@ -3054,7 +3086,8 @@ object RustNetBridge {
                 detectedEndpoints = endpoints,
                 interfaceOutcome = interfaceJson?.optString("outcome").orEmpty(),
                 interfaceName = interfaceJson?.optString("name").orEmpty(),
-                localAddress = interfaceJson?.optString("localAddress").orEmpty().ifBlank { null }
+                localAddress = interfaceJson?.optString("localAddress").orEmpty().ifBlank { null },
+                portStates = portStates
             )
         }.getOrElse {
             HostProbeResult(

@@ -3,6 +3,7 @@ package com.mtolba.printerhubpro.flutter
 import com.mtolba.printerhubpro.nativecore.RustNetBridge
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -337,6 +338,37 @@ class ProbeHostAddressSupportTest {
         assertNull(response["localAddress"])
     }
 
+    // ---- 51.49: a refused port and an unreachable host are different answers ----
+
+    @Test
+    fun aRefusedPortAndAnUnreachableHostDoNotComeBackAsTheSameAnswer() {
+        val hostResult = hostProbeResult(
+            ok = true,
+            openPorts = emptyList(),
+            portStates = listOf(
+                portResult(9100, open = false, state = "refused"),
+                portResult(631, open = false, state = "unreachable")
+            )
+        )
+        val response = ProbeHostAddressSupport.buildResponse(
+            host = "192.168.1.42",
+            requestedPort = 0,
+            probeHost = { hostResult },
+            probePorts = { emptyList() }
+        )
+
+        @Suppress("UNCHECKED_CAST")
+        val states = response["portStates"] as List<Map<String, Any?>>
+        assertEquals(2, states.size)
+        assertEquals("refused", states[0]["state"])
+        assertEquals("unreachable", states[1]["state"])
+        assertNotEquals(states[0]["state"], states[1]["state"])
+        // open keeps its old meaning: neither port is open, so the verdict is unchanged.
+        assertEquals(false, states[0]["open"])
+        assertEquals(false, states[1]["open"])
+        assertEquals(false, response["reachable"])
+    }
+
     // ---- helpers: fake Rust results (plain data classes, no native calls) ----
 
     private fun adaptiveReport(
@@ -371,7 +403,8 @@ class ProbeHostAddressSupportTest {
         whyClassified: List<String> = emptyList(),
         interfaceOutcome: String = "",
         interfaceName: String = "",
-        localAddress: String? = null
+        localAddress: String? = null,
+        portStates: List<RustNetBridge.PortProbeResult> = emptyList()
     ): RustNetBridge.HostProbeResult = RustNetBridge.HostProbeResult(
         ok = ok,
         host = "fake-host",
@@ -383,17 +416,20 @@ class ProbeHostAddressSupportTest {
         whyClassified = whyClassified,
         interfaceOutcome = interfaceOutcome,
         interfaceName = interfaceName,
-        localAddress = localAddress
+        localAddress = localAddress,
+        portStates = portStates
     )
 
     private fun portResult(
         port: Int,
         open: Boolean,
-        responseTimeMs: Long = 0L
+        responseTimeMs: Long = 0L,
+        state: String = ""
     ): RustNetBridge.PortProbeResult = RustNetBridge.PortProbeResult(
         host = "fake-host",
         port = port,
         open = open,
+        state = state,
         responseTimeMs = responseTimeMs,
         serviceHint = null
     )

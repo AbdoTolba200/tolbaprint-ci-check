@@ -11,6 +11,11 @@ pub struct PortProbeResult {
     pub host: String,
     pub port: u16,
     pub open: bool,
+    /// What the connect said, in the five names `net::ConnectState` owns: "open", "refused",
+    /// "timedOut", "unreachable" or "couldNotSend". `open` stays exactly what it was, so a reader
+    /// that only asks "is it open" is unaffected; this is the field that lets a person be told
+    /// "this address answered and nothing is listening" instead of "nothing is there".
+    pub state: String,
     pub response_time_ms: u64,
     pub service_hint: Option<String>,
 }
@@ -36,6 +41,10 @@ pub struct PortProber {
     /// Where this prober's connections leave from, chosen once for the whole request. `None` means
     /// the caller had no interface fact and the route table decides, exactly as before.
     local_address: Option<std::net::IpAddr>,
+    /// Every port this prober asked, open or not, with the state its connect reached. `scan()`
+    /// still returns only the open ones, because that is what its readers were written for; this is
+    /// the list a reply needs in order to say why a port is not in that first list.
+    asked: std::cell::RefCell<Vec<PortProbeResult>>,
 }
 
 impl PortProber {
@@ -45,7 +54,13 @@ impl PortProber {
             timeout_ms,
             profile,
             local_address: None,
+            asked: std::cell::RefCell::new(Vec::new()),
         }
+    }
+
+    /// Every port asked, in the order asked, each with its state. Read after `scan()`.
+    pub fn asked(&self) -> Vec<PortProbeResult> {
+        self.asked.borrow().clone()
     }
 
     /// The same prober, leaving by `local_address` when one was chosen for the request.
@@ -106,10 +121,23 @@ impl PortProber {
             if !seen_ports.insert(*port) {
                 continue;
             }
-            if let Ok(result) = self.probe_port(*port) {
-                if result.open {
-                    results.push(result);
-                }
+            let result = match self.probe_port(*port) {
+                Ok(result) => result,
+                // The address itself would not parse, so nothing was sent. That is the phone's
+                // problem and it is recorded as such rather than dropped: a port nobody could ask
+                // is not a port that answered "no".
+                Err(_) => PortProbeResult {
+                    host: self.host.clone(),
+                    port: *port,
+                    open: false,
+                    state: crate::net::ConnectState::CouldNotSend.as_str().to_string(),
+                    response_time_ms: 0,
+                    service_hint: None,
+                },
+            };
+            self.asked.borrow_mut().push(result.clone());
+            if result.open {
+                results.push(result);
             }
         }
     }
@@ -163,14 +191,18 @@ impl PortProber {
                         host: self.host.clone(),
                         port,
                         open: true,
+                        state: crate::net::ConnectState::Open.as_str().to_string(),
                         response_time_ms: start.elapsed().as_millis() as u64,
                         service_hint,
                     })
                 }
-                Err(_) => Ok(PortProbeResult {
+                Err(error) => Ok(PortProbeResult {
                     host: self.host.clone(),
                     port,
                     open: false,
+                    // The connect error is kept, not dropped: this is the difference between a
+                    // refused port and an unreachable host, and it was the only place it existed.
+                    state: crate::net::connect_state_of(&error).as_str().to_string(),
                     response_time_ms: start.elapsed().as_millis() as u64,
                     service_hint: None,
                 }),
@@ -221,6 +253,64 @@ impl PortProber {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The row this exists for. A port that refused and an address that said nothing must come
+    /// back as different states, and `open` must stay the plain boolean it always was.
+    #[test]
+    fn a_refused_port_and_a_silent_address_do_not_come_back_the_same() {
+        // A real refusal: bind a port, note it, close it, then ask for it.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let closed_port = listener.local_addr().expect("addr").port();
+        drop(listener);
+        let prober = PortProber::new("127.0.0.1".to_string(), 200, PortScanProfile::Fast);
+        let refused = prober.probe_port(closed_port).expect("the probe ran");
+        assert!(!refused.open, "a closed port is not open");
+        assert_eq!(refused.state, "refused", "the host answered and nothing is listening");
+
+        // A real open port: the same call, the same host, a different answer.
+        let live = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let open_port = live.local_addr().expect("addr").port();
+        let opened = prober.probe_port(open_port).expect("the probe ran");
+        assert!(opened.open);
+        assert_eq!(opened.state, "open");
+
+        // An address that answers nothing. What the kernel reports here depends on the host's
+        // routing table - a dropped SYN is a timeout, a missing route is unreachable - so this
+        // asserts the two failure states are not collapsed, not which one this host picked.
+        let silent = PortProber::new("192.0.2.1".to_string(), 150, PortScanProfile::Fast);
+        let state = silent.probe_port(631).expect("the probe ran").state;
+        assert!(
+            state == "timedOut" || state == "unreachable",
+            "a silent address is not a refusal: {state}"
+        );
+        assert_ne!(state, refused.state, "silence and a refusal are different answers");
+    }
+
+    /// Every port asked is kept with its state, and `scan` still returns only the open ones.
+    #[test]
+    fn every_port_asked_is_kept_with_its_state() {
+        let prober = PortProber::new("127.0.0.1".to_string(), 150, PortScanProfile::Fast);
+        let open = prober.scan();
+        let asked = prober.asked();
+        assert!(!asked.is_empty(), "the scan asked something");
+        assert_eq!(
+            asked.iter().filter(|p| p.open).count(),
+            open.len(),
+            "the open results are the open entries of the asked list"
+        );
+        assert!(
+            asked.iter().any(|p| !p.open),
+            "on a loopback host with nothing listening, some asked port is not open: {}",
+            asked.iter().map(|p| format!("{}:{}", p.port, p.state)).collect::<Vec<_>>().join(", ")
+        );
+        for entry in &asked {
+            assert!(
+                ["open", "refused", "timedOut", "unreachable", "couldNotSend"].contains(&entry.state.as_str()),
+                "a state outside the five: {}",
+                entry.state
+            );
+        }
+    }
 
     #[test]
     fn test_port_profile_fast_contains_critical_ports() {
