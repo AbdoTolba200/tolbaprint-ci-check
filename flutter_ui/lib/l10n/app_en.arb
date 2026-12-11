@@ -169,6 +169,7 @@
   "probeUnavailable": "Manual connection testing is not available in the installed app version yet.",
   "probeReachable": "The device responds on the given address.",
   "probeUnreachable": "The device did not respond — check the address and port.",
+  "probeCouldNotAsk": "The app could not run the check, so nothing was asked. Check that this phone is on the printer's network.",
   "probeClassification": "Classification",
   "probeProtocol": "Protocol",
   "probeConfidence": "Confidence",

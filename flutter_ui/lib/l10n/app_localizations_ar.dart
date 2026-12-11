@@ -418,6 +418,10 @@ class AppLocalizationsAr extends AppLocalizations {
       'لم يستجب الجهاز للفحص — تأكد من العنوان والمنفذ.';
 
   @override
+  String get probeCouldNotAsk =>
+      'لم يستطع التطبيق إجراء الفحص، فلم يُسأل الجهاز. تأكد من أن الهاتف على شبكة الطابعة.';
+
+  @override
   String get probeClassification => 'التصنيف';
 
   @override

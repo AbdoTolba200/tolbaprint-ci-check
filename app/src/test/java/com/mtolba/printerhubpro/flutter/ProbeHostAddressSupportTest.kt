@@ -249,7 +249,10 @@ class ProbeHostAddressSupportTest {
         )
 
         assertEquals(false, response["ok"])
-        assertEquals(false, response["reachable"])
+        // 51.78: nothing was asked of the host - the runtime was not loaded and the adaptive probe
+        // threw - so the reachability is unknown, not false. false was the value that drew as a
+        // refusal on the screen; null says the app never got an answer, which is all it knows.
+        assertNull(response["reachable"])
         assertEquals(false, response["isPrinterRelated"])
         assertEquals(0, response["confidence"])
         assertEquals(emptyList<String>(), response["protocols"])
@@ -271,7 +274,9 @@ class ProbeHostAddressSupportTest {
         )
 
         assertEquals(false, response["ok"])
-        assertEquals(false, response["reachable"])
+        // 51.78: the host probe threw before it answered, so nothing was asked. Unknown, not false:
+        // a false here is the card telling a person the device refused when the app never asked.
+        assertNull(response["reachable"])
         assertEquals(emptyList<String>(), response["protocols"])
         assertEquals(1, (response["probeErrors"] as List<*>).size)
         assertTrue(
@@ -367,6 +372,67 @@ class ProbeHostAddressSupportTest {
         assertEquals(false, states[0]["open"])
         assertEquals(false, states[1]["open"])
         assertEquals(false, response["reachable"])
+    }
+
+    // ---- 51.78: three answers, not two ----
+
+    @Test
+    fun aRefusedHostIsNotReachableAndASilentOneIsUnknown() {
+        val refused = hostProbeResult(
+            ok = true,
+            openPorts = emptyList(),
+            portStates = listOf(portResult(9100, open = false, state = "refused"))
+        )
+        val answered = ProbeHostAddressSupport.buildResponse(
+            host = "192.168.1.42",
+            requestedPort = 0,
+            probeHost = { refused },
+            probePorts = { emptyList() }
+        )
+        assertEquals(false, answered["reachable"])
+        assertEquals("", answered["reachableReason"])
+
+        val silent = hostProbeResult(
+            ok = true,
+            openPorts = emptyList(),
+            portStates = listOf(portResult(9100, open = false, state = "timedOut"))
+        )
+        val unknown = ProbeHostAddressSupport.buildResponse(
+            host = "192.168.1.42",
+            requestedPort = 0,
+            probeHost = { silent },
+            probePorts = { emptyList() }
+        )
+        assertNull(unknown["reachable"])
+        assertTrue(
+            "the reply says why it does not know: ${unknown["reachableReason"]}",
+            (unknown["reachableReason"] as String).contains("nothing answered")
+        )
+        assertNotEquals(
+            "a refusal and silence must not read the same",
+            answered["reachable"],
+            unknown["reachable"]
+        )
+    }
+
+    @Test
+    fun aPhoneThatCouldNotSendSaysSoRatherThanBlankingTheHost() {
+        val notSent = hostProbeResult(
+            ok = true,
+            openPorts = emptyList(),
+            portStates = listOf(portResult(9100, open = false, state = "couldNotSend"))
+        )
+        val response = ProbeHostAddressSupport.buildResponse(
+            host = "192.168.1.42",
+            requestedPort = 0,
+            probeHost = { notSent },
+            probePorts = { emptyList() }
+        )
+        assertNull(response["reachable"])
+        assertTrue(
+            "the reply blames the phone, not the printer: ${response["reachableReason"]}",
+            (response["reachableReason"] as String).contains("phone could not send")
+        )
     }
 
     // ---- helpers: fake Rust results (plain data classes, no native calls) ----

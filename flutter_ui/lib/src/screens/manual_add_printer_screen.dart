@@ -189,7 +189,8 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
       if (!mounted) return;
       result = HostProbeResult(
         available: true,
-        reachable: false,
+        // The probe timed out: nothing answered inside the budget, which is unknown, not a no.
+        reachable: null,
         message: s1(l10n.localeName, 'opTimeout'),
       );
     }
@@ -383,8 +384,10 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
     final probe = _probeResult;
     // "Add anyway": the probe ran, the host answered the method, but the
     // device did not respond — saving stays available by design.
+    // 51.78: an unknown reachability is not a confirmed one, so it still counts as not confirmed
+    // here - the "Add anyway" path exists for exactly that case.
     final bool probeFailedButOptional =
-        probe != null && probe.available && !probe.reachable;
+        probe != null && probe.available && probe.reachable != true;
 
     return SafeArea(
       child: ListView(
@@ -697,9 +700,34 @@ class ProbeResultCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final lang = l10n.localeName;
-    final color = result.available
-        ? (result.reachable ? TolbaColors.success : TolbaColors.warning)
-        : Theme.of(context).colorScheme.outline;
+    // 51.78: three answers, three presentations. The warning colour is the screen asserting that
+    // the host did not answer, so an unknown answer must not borrow it - that would move the lie
+    // from the sentence to the colour. Unknown gets the neutral outline the unavailable card
+    // already uses, its own icon, and a sentence that says the app could not ask.
+    final Color color;
+    final IconData icon;
+    final String verdict;
+    if (!result.available) {
+      color = Theme.of(context).colorScheme.outline;
+      icon = Icons.info_outline_rounded;
+      verdict = l10n.probeUnavailable;
+    } else if (result.reachable == true) {
+      color = TolbaColors.success;
+      icon = Icons.check_circle_rounded;
+      verdict = l10n.probeReachable;
+    } else if (result.reachable == false) {
+      color = TolbaColors.warning;
+      icon = Icons.cancel_outlined;
+      verdict = l10n.probeUnreachable;
+    } else {
+      color = Theme.of(context).colorScheme.outline;
+      icon = Icons.help_outline_rounded;
+      // The host names which unknown it was when it can (nothing answered, or the phone could not
+      // send); the new sentence is the fallback for an unknown with no reason.
+      verdict = result.reachableReason.isNotEmpty
+          ? result.reachableReason
+          : l10n.probeCouldNotAsk;
+    }
 
     return SectionCard(
       title: l10n.manualAddProbeResult,
@@ -708,23 +736,13 @@ class ProbeResultCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(
-                result.available
-                    ? (result.reachable ? Icons.check_circle_rounded : Icons.help_outline_rounded)
-                    : Icons.info_outline_rounded,
-                color: color,
-                size: TolbaSizes.iconMd,
-              ),
+              Icon(icon, color: color, size: TolbaSizes.iconMd),
               const SizedBox(width: 8),
               Expanded(
                 child: BidiText(
                   // Row 50.85: a key from the bridge is worded here, in the language on screen. Only
                   // a sentence the host itself sent is printed as it arrived.
-                  _probeMessage(
-                    l10n,
-                    result,
-                    result.reachable ? l10n.probeReachable : l10n.probeUnreachable,
-                  ),
+                  _probeMessage(l10n, result, verdict),
                   style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 13),
                 ),
               ),
@@ -732,7 +750,7 @@ class ProbeResultCard extends StatelessWidget {
           ),
           // Classification details are shown only when the native side
           // actually returned them — unknown stays unknown.
-          if (result.available && result.reachable) ...[
+          if (result.available && result.reachable == true) ...[
             const SizedBox(height: 8),
             InfoTile(
               label: l10n.probeClassification,
