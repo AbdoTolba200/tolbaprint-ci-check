@@ -180,6 +180,37 @@ static IPP_TLS_MISMATCH: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::ne
 /// on this string, never on the wording of an error message.
 pub const TLS_PIN_MISMATCH_CODE: &str = "TLS_PIN_MISMATCH";
 
+/// 42.1: the printer's certificate was never trusted, which is a first-time question and not the
+/// alarm [TLS_PIN_MISMATCH_CODE] raises. A changed certificate means someone may be intercepting; an
+/// untrusted one means nobody has said yes yet. The two must not share a word, because the app must
+/// not say the frightening one when the harmless one is true.
+pub const PRINTER_CERTIFICATE_NOT_TRUSTED_CODE: &str = "PRINTER_CERTIFICATE_NOT_TRUSTED";
+
+/// 42.1: the refusal a document gets when the printer's certificate has never been trusted. It is
+/// its own stage - the TCP connection was made, so this is not "unreachable" - and it carries the
+/// code and the fingerprint the screen needs. It names both ways out and no third one: trust this
+/// certificate, or print over another transport. There is no continue-anyway.
+/// 42.1: what a failed send means for the job. Only a failure after the request bytes went out can
+/// be uncertain; a connection that never opened and a certificate that was refused printed nothing.
+/// Exhaustive over the stage, so a new stage cannot be added without deciding which it is.
+fn send_outcome_for(stage: HttpSendStage) -> &'static str {
+    match stage {
+        HttpSendStage::WriteBody | HttpSendStage::ReadResponse => "uncertain",
+        HttpSendStage::Connect | HttpSendStage::TlsCertificate | HttpSendStage::WriteHeader => "failed",
+    }
+}
+
+fn certificate_not_trusted_error(seen: &str) -> HttpSendError {
+    HttpSendError {
+        stage: HttpSendStage::TlsCertificate,
+        message: format!(
+            "{PRINTER_CERTIFICATE_NOT_TRUSTED_CODE}: this printer's certificate has not been trusted \
+             yet (SHA-256 {seen}). Trust this printer's certificate, or print over another \
+             transport. The document was not sent."
+        ),
+    }
+}
+
 fn tls_map(cell: &'static OnceLock<Mutex<HashMap<String, String>>>) -> &'static Mutex<HashMap<String, String>> {
     cell.get_or_init(|| Mutex::new(HashMap::new()))
 }
@@ -832,6 +863,10 @@ struct HttpIppResponse {
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum HttpSendStage {
     Connect,
+    /// 42.1: the TCP connection was made and the certificate was refused or not yet trusted. Its own
+    /// stage, because "the printer is unreachable" and "the printer's certificate is not trusted" are
+    /// different sentences with different next steps, and a caller reading the stage must tell them apart.
+    TlsCertificate,
     WriteHeader,
     WriteBody,
     ReadResponse,
@@ -1501,10 +1536,7 @@ fn execute_ipp_operation(
             result.classification = "Limited".to_string();
             result.reason = format!("Failed to reach endpoint: {}", error.message);
             result.error = result.reason.clone();
-            result.outcome = match error.stage {
-                HttpSendStage::WriteBody | HttpSendStage::ReadResponse => "uncertain".to_string(),
-                HttpSendStage::Connect | HttpSendStage::WriteHeader => "failed".to_string(),
-            };
+            result.outcome = send_outcome_for(error.stage).to_string();
             return result;
         }
     };
@@ -3813,7 +3845,7 @@ fn send_http_ipp(
         // The handshake is driven here rather than on the first write, so the certificate has been
         // seen - and pinned, or not - before a single byte of the request can leave.
         conn.complete_io(&mut tcp_stream).map_err(|e| HttpSendError {
-            stage: HttpSendStage::Connect,
+            stage: HttpSendStage::TlsCertificate,
             message: format!("TLS handshake failed: {e}"),
         })?;
         if document_needs_a_trusted_certificate(
@@ -3822,12 +3854,7 @@ fn send_http_ipp(
             stored_pin.is_some(),
         ) {
             let seen = last_seen_tls_fingerprint(&endpoint.host, endpoint.port as i32);
-            return Err(HttpSendError {
-                stage: HttpSendStage::Connect,
-                message: format!(
-                    "This printer's certificate has not been trusted yet (SHA-256 {seen}), so the document was not sent. Trust this printer's certificate, then print again."
-                ),
-            });
+            return Err(certificate_not_trusted_error(&seen));
         }
         let mut tls_stream = rustls::Stream::new(&mut conn, &mut tcp_stream);
 
@@ -3969,6 +3996,64 @@ fn response_is_complete(raw: &[u8]) -> bool {
         }
     }
     false
+}
+
+#[cfg(test)]
+mod certificate_trust_tests {
+    use super::*;
+
+    /// 42.1: a certificate that was never trusted and a printer that cannot be reached are different
+    /// sentences with different next steps, so they must not share a stage. The refusal also has to
+    /// carry the code, the fingerprint the screen shows, and both ways out.
+    #[test]
+    fn row42_1_a_certificate_refusal_is_not_an_unreachable_printer() {
+        let refusal = certificate_not_trusted_error("ab12cd34");
+        assert!(
+            matches!(refusal.stage, HttpSendStage::TlsCertificate),
+            "a certificate refusal has its own stage"
+        );
+        assert_ne!(
+            format!("{:?}", refusal.stage),
+            format!("{:?}", HttpSendStage::Connect),
+            "a certificate refusal must not be reported as a connection failure"
+        );
+        assert!(
+            refusal
+                .message
+                .starts_with(PRINTER_CERTIFICATE_NOT_TRUSTED_CODE),
+            "the refusal starts with its code, so the app keys on a code and not on wording: {}",
+            refusal.message
+        );
+        assert!(
+            refusal.message.contains("ab12cd34"),
+            "the fingerprint is carried so the screen can show what to trust"
+        );
+        assert!(
+            refusal.message.contains("another transport"),
+            "both ways out are named: {}",
+            refusal.message
+        );
+        assert!(
+            !refusal.message.to_lowercase().contains("continue anyway"),
+            "there is no continue-anyway path"
+        );
+        assert_eq!(
+            refusal.message.matches("trusted yet").count(),
+            1,
+            "the sentence is one sentence, not a doubled line continuation: {}",
+            refusal.message
+        );
+    }
+
+    /// Nothing is uncertain before the request bytes left: a refused certificate printed nothing.
+    #[test]
+    fn row42_1_nothing_is_uncertain_before_the_request_left() {
+        assert_eq!(send_outcome_for(HttpSendStage::Connect), "failed");
+        assert_eq!(send_outcome_for(HttpSendStage::TlsCertificate), "failed");
+        assert_eq!(send_outcome_for(HttpSendStage::WriteHeader), "failed");
+        assert_eq!(send_outcome_for(HttpSendStage::WriteBody), "uncertain");
+        assert_eq!(send_outcome_for(HttpSendStage::ReadResponse), "uncertain");
+    }
 }
 
 #[cfg(test)]
