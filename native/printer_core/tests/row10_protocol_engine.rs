@@ -50,8 +50,9 @@ use std::net::TcpListener;
 const TRACE: &str = "row10-test";
 const DOC: &[u8] = b"%PDF-1.7 row10";
 
-// The LPD engine hardcodes port 515, so the fake LPD server binds 127.0.0.1:515
-// and the two LPD tests in this binary are serialized with a process-wide lock.
+// Production resolves LPD at 515, but the engine carries a test-only port seam
+// (src/net.rs `set_test_lpd_port`), so the fake LPD server binds an ephemeral port and
+// aims the send at it. These tests need no privilege and no fixed port.
 
 
 /// A port that is guaranteed closed: bound once, then released before use.
