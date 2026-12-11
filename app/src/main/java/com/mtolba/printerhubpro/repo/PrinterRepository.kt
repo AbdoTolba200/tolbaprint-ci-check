@@ -8669,7 +8669,8 @@ class PrinterRepository(
             if (scheme != "http" && scheme != "https") return false
             if (!uri.userInfo.isNullOrBlank() || url.length > 2048) return false
             val host = normalizeHostToken(uri.host.orEmpty()).lowercase(Locale.US)
-            return host.isNotBlank() && (host in hostTokens || isPrivateNetworkLiteral(host))
+            // 51.65: one owner for the private-range rule, the engine's is_private_lan_host.
+            return host.isNotBlank() && (host in hostTokens || RustNetBridge.isPrivateLanHost(host))
         }
         // 51.73: the parser's answer decides this, not a fallback to whichever token came first. A
         // literal wins, a well-formed name is allowed, and a token that is neither is not aimed at.
@@ -8734,27 +8735,8 @@ class PrinterRepository(
         if (!uri.userInfo.isNullOrBlank()) return null
         val host = normalizeHostToken(uri.host.orEmpty()).lowercase(Locale.US)
         if (host.isBlank()) return null
-        if (host !in hostTokens && !isPrivateNetworkLiteral(host)) return null
+        if (host !in hostTokens && !RustNetBridge.isPrivateLanHost(host)) return null
         return uri.toASCIIString()
-    }
-
-    /** Private/loopback/link-local IP literals only; DNS names are not resolved here. */
-    private fun isPrivateNetworkLiteral(host: String): Boolean {
-        if (!isLiteralIpAddress(host)) return false
-        if (host.contains(':')) {
-            val lower = host.lowercase(Locale.US)
-            return lower == "::1" || lower.startsWith("fe80:") ||
-                lower.startsWith("fc") || lower.startsWith("fd")
-        }
-        val parts = host.split('.').mapNotNull { it.toIntOrNull() }
-        if (parts.size != 4) return false
-        return when (parts[0]) {
-            10, 127 -> true
-            169 -> parts[1] == 254
-            172 -> parts[1] in 16..31
-            192 -> parts[1] == 168
-            else -> false
-        }
     }
 
     private fun deviceWebFaviconCandidates(endpoint: IppEndpointConfig): List<String> {
