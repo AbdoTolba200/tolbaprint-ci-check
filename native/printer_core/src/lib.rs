@@ -1,6 +1,6 @@
-// Spec 47.4 opt-in field log schema + writer. Compiled in all builds; nothing calls it yet
-// (call sites and the Kotlin sink are separate), hence the allow.
-#[allow(dead_code)]
+// Spec 47.2: the engine's CPU guard for the merge and serialize path. Tests and nothing else, so it
+// is not compiled into a shipping build; the field budget itself lives in `field_budget`.
+#[cfg(test)]
 mod perf_budget;
 mod label;
 mod capabilities;
