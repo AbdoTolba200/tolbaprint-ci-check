@@ -774,6 +774,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get settingsThemeDark => 'داكن';
 
   @override
+  String get settingsThemeAutoHint =>
+      '«تلقائي» يتبع إعداد الجهاز: فاتحًا كان أو داكنًا، ويبقى اختيارك بعد إعادة التشغيل.';
+
+  @override
   String get settingsGroupPrinting => 'الطباعة والتشخيص';
 
   @override

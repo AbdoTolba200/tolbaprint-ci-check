@@ -69,6 +69,16 @@ class TolbaColors {
   static const Color successStrong = Color(0xFF15803D);
   static const Color warningStrong = Color(0xFFB45309);
 
+  /// 51.53: the status badge's label sits on a wash of its own dot colour, not on the card, so it
+  /// needs its own tokens. Measured on that wash over both light surfaces (card and background):
+  /// success 5.84, warning 5.71, danger 4.98, neutral 5.71. The *Strong tokens above read 4.50,
+  /// 4.58, 4.41 and 4.39 there, under the 4.5 floor for a 12px bold label - the badge was the one
+  /// place that put text on a derived colour and nobody measured it.
+  static const Color successOnTint = Color(0xFF146C34);
+  static const Color warningOnTint = Color(0xFF9A4A08);
+  static const Color dangerOnTint = Color(0xFFC62828);
+  static const Color neutralOnTint = Color(0xFF556275);
+
   /// 50.75: the same floor on the dark theme, where the brand colours are too
   /// dark to read on the dark card, so status text takes these lighter ones.
   static const Color successOnDark = Color(0xFF4ADE80);

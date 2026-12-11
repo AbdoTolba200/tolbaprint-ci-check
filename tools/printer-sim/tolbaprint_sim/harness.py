@@ -7,7 +7,7 @@ import ssl
 import threading
 import time
 
-from . import ipp_server, lpd_raw, mdns, scenarios, snmp
+from . import ipp_server, lpd_raw, mdns, scenarios, snmp, ssdp
 from .capture import Capture
 from .device import Device
 from .printer_model import PrinterModel
@@ -102,7 +102,7 @@ class WireLog:
 
 class Harness:
     def __init__(self, scenario_key, host="0.0.0.0", ports=None, log_path=None,
-                 echo=True, silent_hold_seconds=60, mdns_enabled=True,
+                 echo=True, silent_hold_seconds=60, mdns_enabled=True, ssdp_enabled=True,
                  capture_dir=None, control_port=None, escl_port=None):
         self.scenario = scenarios.get(scenario_key)
         self.host = host
@@ -113,6 +113,9 @@ class Harness:
         # The automated emulator pass turns mDNS off: multicast does not cross the
         # emulator's NAT, and binding 5353 on a shared machine only invites noise.
         self.mdns_enabled = mdns_enabled
+        # SSDP is off for the same reason as mDNS: an M-SEARCH is a multicast packet
+        # and does not cross the emulator's NAT. The lab pass leaves it on.
+        self.ssdp_enabled = ssdp_enabled
         # Optional extras, all off by default so nothing existing changes:
         #   capture_dir  - write every request body and payload to disk
         #   control_port - a loopback control surface that can move the device's state
@@ -130,6 +133,7 @@ class Harness:
         self.ipp = None
         self.ipps = None
         self.mdns = None
+        self.ssdp = None
         self.agent = None
         self.lpd = None
         self.raw = None
@@ -301,6 +305,32 @@ class Harness:
             )
             self.mdns.start()
 
+        # §51.11 / row 51.56: the UPnP half. A device that advertises over SSDP answers
+        # M-SEARCH and serves its description document, which is what a control point
+        # reads to learn deviceType, manufacturer and modelName.
+        ssdp_spec = self.scenario.get("ssdp") if self.ssdp_enabled else None
+        if ssdp_spec:
+            ssdp_port = self.ports.get("ssdp")
+            if ssdp_port is None:
+                ssdp_port = ssdp_spec.get("port", ssdp.SSDP_PORT)
+            self.ssdp = ssdp.SsdpResponder(
+                self.log,
+                address=ssdp_spec.get("address") or self._advertise_host(),
+                port=ssdp_port,
+                device_type=ssdp_spec.get("device_type", ssdp.DEFAULT_DEVICE_TYPE),
+                uuid=ssdp_spec.get("uuid") or "tolbaprint-%s" % self.scenario["key"],
+                manufacturer=ssdp_spec.get("manufacturer") or "TolbaPrint Lab",
+                model_name=ssdp_spec.get("model_name") or self.model.name,
+                model_number=ssdp_spec.get("model_number") or self.model.name,
+                friendly_name=ssdp_spec.get("friendly_name"),
+                description_host=ssdp_spec.get("description_host", "127.0.0.1"),
+                description_port=ssdp_spec.get("description_port", 0),
+                response_delay=ssdp_spec.get("response_delay", 0.0),
+            )
+            self.ssdp.start()
+            # The socket's real port, so a caller that asked for 0 reads the port it got.
+            self.ports["ssdp"] = self.ssdp.port
+
         if self.escl_port is not None:
             from .escl import EsclServer
             escl_spec = self.scenario.get("escl") or {}
@@ -397,6 +427,12 @@ class Harness:
                 self.mdns.stop()
             except Exception:
                 pass
+        if self.ssdp:
+            # Same for UPnP: byebye NOTIFYs, not silence.
+            try:
+                self.ssdp.stop()
+            except Exception:
+                pass
         try:
             self.lpd.stop()
         except Exception:
@@ -433,6 +469,12 @@ class Harness:
             except Exception:
                 pass
             self.mdns = None
+        if self.ssdp:
+            try:
+                self.ssdp.stop()
+            except Exception:
+                pass
+            self.ssdp = None
         if self.agent:
             self.agent.stop()
         if self.device:
@@ -473,6 +515,7 @@ class Harness:
             "snmp_requests": self.agent.requests_seen if self.agent else 0,
             "snmp_versions": self.agent.versions_seen if self.agent else {},
             "mdns": self.mdns.describe() if self.mdns else None,
+            "ssdp": self.ssdp.describe() if self.ssdp else None,
             "tls": bool(self.ipps),
             "lpd_jobs": self.lpd.describe() if self.lpd else [],
             "raw_received": self.raw.describe() if self.raw else [],

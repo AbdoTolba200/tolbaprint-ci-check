@@ -782,6 +782,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsThemeDark => 'Dark';
 
   @override
+  String get settingsThemeAutoHint =>
+      'Automatic follows your device\'s light or dark setting, and the choice stays after a restart.';
+
+  @override
   String get settingsGroupPrinting => 'Printing & diagnostics';
 
   @override

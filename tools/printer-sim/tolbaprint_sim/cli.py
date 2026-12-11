@@ -85,6 +85,7 @@ def cmd_serve(args):
         run = harness_mod.Harness(args.scenario, host=args.host, ports=ports,
                                   log_path=log_path, echo=not args.quiet,
                                   mdns_enabled=not args.no_mdns,
+                                  ssdp_enabled=not args.no_ssdp,
                                   capture_dir=args.capture_dir,
                                   control_port=args.control_port,
                                   escl_port=args.escl_port)
@@ -166,6 +167,9 @@ def main(argv=None):
     serve.add_argument("--no-mdns", action="store_true",
                        help="do not advertise: for machines where multicast is absent or "
                             "shared, and for the emulator pass where it cannot be reached")
+    serve.add_argument("--no-ssdp", action="store_true",
+                       help="do not answer SSDP M-SEARCH: the same multicast caveat as "
+                            "--no-mdns, and the emulator pass cannot reach it either")
     serve.add_argument("--capture-dir",
                        help="write every request body and payload here, with index.jsonl")
     serve.add_argument("--escl-port", type=int,

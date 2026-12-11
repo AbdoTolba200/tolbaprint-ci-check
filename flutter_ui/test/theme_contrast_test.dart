@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tolbaprint_flutter_ui/src/theme/app_theme.dart';
+import 'package:tolbaprint_flutter_ui/src/widgets/status_badge.dart';
 
 /// Row 50.75: the AA contrast floor, measured on the theme the app actually
 /// builds rather than on a hand-written table of colours. Every pair is read
@@ -136,6 +137,35 @@ void main() {
         expect(contrast(warning, surface), greaterThanOrEqualTo(4.5),
             reason: '$name warning text on $surfaceName: '
                 '${contrast(warning, surface).toStringAsFixed(2)}');
+      });
+    });
+
+    test('the status badge label meets AA on the pill the badge paints ($name)', () {
+      // 51.53: the badge reads its colours from the palette the theme carries, and its label sits on
+      // the pill - the dot's colour at the palette's alpha over whatever is behind it. No other test
+      // in this file measures that surface, which is how the badge passed every theme sweep while its
+      // labels read under 4.5 (the numbers that made the row: light warning 3.32, light unknown 3.37,
+      // dark success 3.56, dark error 3.41). The palette is read from buildTolbaTheme, so changing a
+      // colour or an alpha re-measures it here instead of leaving a stale assertion behind.
+      final palette = theme.extension<StatusBadgePalette>();
+      expect(palette, isNotNull, reason: '$name theme carries no badge palette');
+      const variants = <String, StatusBadgeVariant>{
+        'online': StatusBadgeVariant.online,
+        'warning': StatusBadgeVariant.warning,
+        'offline': StatusBadgeVariant.offline,
+        'unknown': StatusBadgeVariant.unknown,
+      };
+      surfaces.forEach((surfaceName, surface) {
+        variants.forEach((variantName, variant) {
+          final pill = Color.alphaBlend(
+            palette!.dot(variant).withValues(alpha: palette.tintAlpha),
+            surface,
+          );
+          final ratio = contrast(palette.text(variant), pill);
+          expect(ratio, greaterThanOrEqualTo(4.5),
+              reason: '$name badge $variantName label on its pill over $surfaceName: '
+                  '${ratio.toStringAsFixed(2)}');
+        });
       });
     });
 

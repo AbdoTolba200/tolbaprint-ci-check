@@ -362,6 +362,7 @@
   "settingsThemeAuto": "تلقائي",
   "settingsThemeLight": "فاتح",
   "settingsThemeDark": "داكن",
+  "settingsThemeAutoHint": "«تلقائي» يتبع إعداد الجهاز: فاتحًا كان أو داكنًا، ويبقى اختيارك بعد إعادة التشغيل.",
   "settingsGroupPrinting": "الطباعة والتشخيص",
   "settingsIppPolling": "متابعة مهام IPP",
   "settingsIppPollingSub": "متابعة حالة المهمة مباشرة من الطابعة عبر IPP",

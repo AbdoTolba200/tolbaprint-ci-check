@@ -9,6 +9,7 @@ device, pointed at the harness.
 """
 
 import http.client
+import urllib.request
 import socket
 import struct
 import sys
@@ -18,7 +19,7 @@ import time
 import traceback
 from concurrent import futures
 
-from . import clients, ipp, mdns as mdns_mod, scenarios
+from . import clients, ipp, mdns as mdns_mod, scenarios, ssdp as ssdp_mod
 from .aes import AES128, cfb128_encrypt
 from .harness import Harness
 
@@ -1279,6 +1280,92 @@ def _mdns_query(port, name, qtype, timeout=2.0):
     return records
 
 
+def _ssdp_search(port, st, timeout=2.0, limit=6):
+    """One M-SEARCH over UDP, exactly as a control point sends it."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.settimeout(timeout)
+    try:
+        payload = ("M-SEARCH * HTTP/1.1\r\n"
+                   "HOST: 239.255.255.250:1900\r\n"
+                   'MAN: "ssdp:discover"\r\n'
+                   "MX: 1\r\n"
+                   "ST: %s\r\n\r\n" % st).encode("utf-8")
+        sock.sendto(payload, ("127.0.0.1", port))
+        answers = []
+        while len(answers) < limit:
+            try:
+                data, _address = sock.recvfrom(9000)
+            except socket.timeout:
+                break
+            answers.append(data.decode("latin-1", "replace"))
+        return answers
+    finally:
+        sock.close()
+
+
+def _ssdp_headers(text):
+    head = text.split("\r\n\r\n")[0]
+    lines = head.split("\r\n")
+    headers = {}
+    for line in lines[1:]:
+        if ":" in line:
+            name, _, value = line.partition(":")
+            headers[name.strip().lower()] = value.strip()
+    return (lines[0] if lines else ""), headers
+
+
+def _ssdp_checks(checker, run):
+    """The UPnP half of discovery, searched the way a control point does it: M-SEARCH,
+    then the LOCATION the answer names. Returns for scenarios that do not advertise."""
+    if not run.ssdp:
+        return
+    key = run.scenario["key"]
+    port = run.ports.get("ssdp", ssdp_mod.SSDP_PORT)
+    device_type = run.ssdp.device_type
+
+    try:
+        answers = _ssdp_search(port, device_type)
+    except Exception as exc:
+        checker.check(key, "SSDP answers an M-SEARCH for the printer type", False, repr(exc))
+        return
+    if not checker.check(key, "SSDP answers an M-SEARCH for the printer type",
+                         len(answers) == 1, "%d answer(s)" % len(answers)):
+        return
+
+    status, headers = _ssdp_headers(answers[0])
+    checker.check(key, "SSDP answer is HTTP/1.1 200 OK", status.strip().endswith("200 OK"), status)
+    checker.check(key, "SSDP answer carries the searched target as ST",
+                  headers.get("st") == device_type, headers.get("st", ""))
+    checker.check(key, "SSDP USN pairs the uuid with the target",
+                  headers.get("usn", "").endswith("::" + device_type), headers.get("usn", ""))
+    location = headers.get("location", "")
+    checker.check(key, "SSDP LOCATION is a URL", location.startswith("http://"), location)
+
+    body = ""
+    try:
+        with urllib.request.urlopen(location, timeout=3) as response:
+            body = response.read().decode("utf-8")
+    except Exception as exc:
+        checker.check(key, "SSDP LOCATION resolves to the device description", False, repr(exc))
+    if body:
+        checker.check(key, "SSDP LOCATION resolves to the device description",
+                      "<deviceType>%s</deviceType>" % device_type in body)
+        checker.check(key, "SSDP description names the manufacturer",
+                      "<manufacturer>%s</manufacturer>" % run.ssdp.manufacturer in body,
+                      run.ssdp.manufacturer)
+        checker.check(key, "SSDP description names the model",
+                      "<modelName>%s</modelName>" % run.ssdp.model_name in body,
+                      run.ssdp.model_name)
+
+    every = _ssdp_search(port, ssdp_mod.SSDP_ALL)
+    seen = sorted(_ssdp_headers(answer)[1].get("st", "") for answer in every)
+    checker.check(key, "SSDP answers ssdp:all once per target",
+                  seen == sorted(run.ssdp.targets()), str(seen))
+    other = _ssdp_search(port, "urn:schemas-upnp-org:device:MediaRenderer:1")
+    checker.check(key, "SSDP does not answer a target this device is not",
+                  not other, "%d answer(s)" % len(other))
+
+
 def _mdns_checks(checker, run):
     """The DNS-SD record set, queried the way a browser does it: PTR, then the SRV/TXT
     behind it. Returns for scenarios that do not advertise."""
@@ -1638,6 +1725,7 @@ def _run_scenario(key, index):
         _control_checks(local, run_harness)
         _tls_checks(local, run_harness)
         _mdns_checks(local, run_harness)
+        _ssdp_checks(local, run_harness)
         _web_checks(local, run_harness)
         _modern_checks(local, run_harness)
     except Exception as exc:
