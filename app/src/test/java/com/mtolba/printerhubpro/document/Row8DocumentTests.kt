@@ -97,3 +97,73 @@ class Row8_25FontPreservationTest {
 }
 
 
+
+/**
+ * Row 8.39, the count half: more than one slide per sheet changes how many sheets the person is
+ * promised, and the grouping above does not by itself prove the count.
+ *
+ * The arithmetic is n-up first and duplex second: pages pack onto sides, then sides pair. A witness
+ * that only counts slides passes either way, so the duplex case below is the one that matters.
+ */
+class Row8_39SlidesPerSheetCountTest {
+
+    private fun facts(pages: Int, perSheet: Int, duplex: Boolean = false, copies: Int = 1) =
+        com.mtolba.printerhubpro.printing.DocumentFacts(
+            totalPages = pages,
+            copies = copies,
+            duplex = duplex,
+            pagesPerSheet = perSheet
+        )
+
+    @Test
+    fun eightSlidesAtFourUpAreTwoSheets() {
+        assertEquals(
+            2,
+            com.mtolba.printerhubpro.printing.DocumentPlanEstimator.estimate(facts(8, perSheet = 4)).sheets
+        )
+    }
+
+    @Test
+    fun aPartialSheetIsStillASheet() {
+        assertEquals(
+            2,
+            com.mtolba.printerhubpro.printing.DocumentPlanEstimator.estimate(facts(5, perSheet = 4)).sheets
+        )
+    }
+
+    @Test
+    fun nUpPacksTheSidesBeforeDuplexPairsThem() {
+        assertEquals(
+            1,
+            com.mtolba.printerhubpro.printing.DocumentPlanEstimator.estimate(
+                facts(8, perSheet = 4, duplex = true)
+            ).sheets
+        )
+    }
+
+    @Test
+    fun fourSlidesAtFourUpInFourCopiesAreFourSheetsNotSixteen() {
+        assertEquals(
+            4,
+            com.mtolba.printerhubpro.printing.DocumentPlanEstimator.estimate(
+                facts(4, perSheet = 4, copies = 4)
+            ).sheets
+        )
+    }
+
+    @Test
+    fun aNonsensePerSheetValueIsOneRatherThanZero() {
+        assertEquals(
+            3,
+            com.mtolba.printerhubpro.printing.DocumentPlanEstimator.estimate(facts(3, perSheet = 0)).sheets
+        )
+    }
+
+    @Test
+    fun oneUpIsTheOldArithmeticUnchanged() {
+        assertEquals(
+            3,
+            com.mtolba.printerhubpro.printing.DocumentPlanEstimator.estimate(facts(3, perSheet = 1)).sheets
+        )
+    }
+}
