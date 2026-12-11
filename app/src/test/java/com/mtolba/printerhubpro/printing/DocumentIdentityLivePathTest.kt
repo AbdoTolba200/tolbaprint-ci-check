@@ -13,6 +13,7 @@ import com.mtolba.printerhubpro.model.PrintPayload
 import com.mtolba.printerhubpro.model.PrintQuality
 import com.mtolba.printerhubpro.model.PrinterDevice
 import com.mtolba.printerhubpro.model.PrinterProtocol
+import com.mtolba.printerhubpro.nativecore.DiscoveryChannelUnavailable
 import com.mtolba.printerhubpro.repo.PrinterRepository
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -48,6 +49,18 @@ import java.io.File
  * What these tests do not prove: that the gate sees a document the app itself prepared wrongly on a device
  * (this JVM has no PdfRenderer), and that a real printer refuses to print. The first is the claim side
  * (pageCountOf) and it is exercised here through the pageCount the plan carries; the second is a device run.
+ *
+ * The four negatives are not end-to-end, and a green here must not be read as if they were. Each proves one
+ * thing: that the identity gate does not refuse its file. It is proved twice, because the two halves fail for
+ * different reasons. The decision half calls DocumentIdentity.verifyPageCount and DocumentSendPolicy.decide -
+ * the same two calls printPreparedFiles makes, with the same arguments - so it holds whatever the road past
+ * the gate does next. The road half drives the submit and reports what actually happened there: past the gate
+ * the submit goes on into the native discovery engine, which is not loaded in a JVM, so it throws
+ * com.mtolba.printerhubpro.nativecore.DiscoveryChannelUnavailable. That throw is the evidence the file was let
+ * through and the submit failed for a reason that has nothing to do with pages. It is not evidence that a job
+ * was submitted, and none of these four tests may be quoted as one. The dependency on
+ * DiscoveryChannelUnavailable is named here on purpose: if the road changes, the road half goes red and the
+ * decision half is what keeps the row's claim standing.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -142,6 +155,42 @@ class DocumentIdentityLivePathTest {
 
     private fun usageFile() = File(context.filesDir, "print-usage-outcomes.tsv")
 
+    /**
+     * The decision, asserted directly: the two calls printPreparedFiles makes, with the same arguments. This is
+     * the half that holds if the road past the gate changes.
+     */
+    private fun assertIdentityDoesNotRefuse(bytes: ByteArray, claimedPages: Int) {
+        val check = DocumentIdentity.verifyPageCount(bytes, claimedPages)
+        val decision = DocumentSendPolicy.decide(check)
+        assertFalse(
+            "the identity gate refuses this file ($check), and this witness exists to prove it does not",
+            decision is DocumentSendPolicy.Decision.Refuse
+        )
+    }
+
+    /**
+     * The road, for a file the gate must let through. Past the gate the submit reaches the native discovery
+     * engine, which is not loaded in this JVM, so it dies there with DiscoveryChannelUnavailable. Two shapes are
+     * checked: a failed Result and a throw, because which one the repository answers with is not this test's
+     * subject. What must never happen is the gate refusing the file.
+     */
+    private suspend fun assertSubmitDiedPastTheGate(printer: PrinterDevice, plan: CanonicalPrintPlan) {
+        val outcome = runCatching {
+            PrinterRepository(context).submitCanonicalPrintPlan(printer, plan, pageRangeFor = { "All" })
+        }
+        val error = outcome.fold({ it.exceptionOrNull() }, { it })
+        assertFalse(
+            "the identity gate refused a file it must let through: " +
+                "${error?.javaClass?.simpleName}: ${error?.message}",
+            error is PrintRefused && error.code == DocumentSendPolicy.CODE_PAGES_MISSING
+        )
+        assertTrue(
+            "expected the submit to die past the gate, in the native discovery engine this JVM does not have, " +
+                "and got ${error?.javaClass?.simpleName}: ${error?.message}",
+            error is DiscoveryChannelUnavailable
+        )
+    }
+
     @Test
     fun `a document holding fewer pages than the app claims is refused before anything is sent`() = runBlocking {
         val repo = PrinterRepository(context)
@@ -190,64 +239,48 @@ class DocumentIdentityLivePathTest {
 
     @Test
     fun `a document holding the pages the app claims is not refused`() = runBlocking {
-        val repo = PrinterRepository(context)
-        AppDatabase.get(context).printJobDao().clearAll()
-        usageFile().delete()
         val printer = printer()
+        val bytes = pdf("595 842", "595 842")
+        assertIdentityDoesNotRefuse(bytes, claimedPages = 2)
         val plan = plan(
             printer = printer,
             displayName = "two-of-two.pdf",
             mimeType = "application/pdf",
-            bytes = pdf("595 842", "595 842"),
+            bytes = bytes,
             claimedPages = 2,
             requestId = "UI_PRINT-1700000009101-docidentity2"
         )
 
-        val outcome = repo.submitCanonicalPrintPlan(printer, plan, pageRangeFor = { "All" })
-
-        val error = outcome.exceptionOrNull()
-        assertFalse(
-            "the identity check refused a document that holds the pages the app claims: ${error?.message}",
-            error is PrintRefused && error.code == DocumentSendPolicy.CODE_PAGES_MISSING
-        )
+        assertSubmitDiedPastTheGate(printer, plan)
     }
 
     @Test
     fun `a file holding more page objects than the app claims is not refused`() = runBlocking {
-        val repo = PrinterRepository(context)
-        AppDatabase.get(context).printJobDao().clearAll()
-        usageFile().delete()
         val printer = printer()
         // One page claimed, two page objects in the file. That is not a missing page, and the check must not
         // turn it into one: the bytes are the person's own document, and a refusal here would take away a job
         // the app printed before this gate existed.
+        val bytes = pdf("595 842", "595 842")
+        assertIdentityDoesNotRefuse(bytes, claimedPages = 1)
         val plan = plan(
             printer = printer,
             displayName = "one-of-two-objects.pdf",
             mimeType = "application/pdf",
-            bytes = pdf("595 842", "595 842"),
+            bytes = bytes,
             claimedPages = 1,
             requestId = "UI_PRINT-1700000009103-docidentity4"
         )
 
-        val outcome = repo.submitCanonicalPrintPlan(printer, plan, pageRangeFor = { "All" })
-
-        val error = outcome.exceptionOrNull()
-        assertFalse(
-            "a file with more page objects than the claim was refused: ${error?.message}",
-            error is PrintRefused && error.code == DocumentSendPolicy.CODE_PAGES_MISSING
-        )
+        assertSubmitDiedPastTheGate(printer, plan)
     }
 
     @Test
     fun `a file that keeps its objects in streams is not refused on a short count`() = runBlocking {
-        val repo = PrinterRepository(context)
-        AppDatabase.get(context).printJobDao().clearAll()
-        usageFile().delete()
         val printer = printer()
         // Three pages claimed, two page dictionaries this reader can see, and the file says it keeps objects in
         // streams: the count is short because the reader cannot see all of it, not because a page went missing.
         val streamed = pdf("595 842", "595 842") + "\n% /ObjStm 1 0 R\n".toByteArray(Charsets.ISO_8859_1)
+        assertIdentityDoesNotRefuse(streamed, claimedPages = 3)
         val plan = plan(
             printer = printer,
             displayName = "streamed.pdf",
@@ -257,38 +290,25 @@ class DocumentIdentityLivePathTest {
             requestId = "UI_PRINT-1700000009104-docidentity5"
         )
 
-        val outcome = repo.submitCanonicalPrintPlan(printer, plan, pageRangeFor = { "All" })
-
-        val error = outcome.exceptionOrNull()
-        assertFalse(
-            "a file with object streams was refused on a short count: ${error?.message}",
-            error is PrintRefused && error.code == DocumentSendPolicy.CODE_PAGES_MISSING
-        )
+        assertSubmitDiedPastTheGate(printer, plan)
     }
 
     @Test
     fun `a document this reader cannot count is not refused`() = runBlocking {
-        val repo = PrinterRepository(context)
-        AppDatabase.get(context).printJobDao().clearAll()
-        usageFile().delete()
         val printer = printer()
         // A text file: not a PDF, so the page objects it does not have are not a page that went missing. The
         // warning half of the policy is the honest answer here, and the send goes ahead.
+        val bytes = "a letter that is not a pdf\n".toByteArray()
+        assertIdentityDoesNotRefuse(bytes, claimedPages = 1)
         val plan = plan(
             printer = printer,
             displayName = "letter.txt",
             mimeType = "text/plain",
-            bytes = "a letter that is not a pdf\n".toByteArray(),
+            bytes = bytes,
             claimedPages = 1,
             requestId = "UI_PRINT-1700000009102-docidentity3"
         )
 
-        val outcome = repo.submitCanonicalPrintPlan(printer, plan, pageRangeFor = { "All" })
-
-        val error = outcome.exceptionOrNull()
-        assertFalse(
-            "a file with no page objects was refused as a missing page: ${error?.message}",
-            error is PrintRefused && error.code == DocumentSendPolicy.CODE_PAGES_MISSING
-        )
+        assertSubmitDiedPastTheGate(printer, plan)
     }
 }
