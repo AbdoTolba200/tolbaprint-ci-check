@@ -731,3 +731,41 @@ mod connect_state_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod thermal_wire_tests {
+    use super::tcp_send;
+    use std::io::Read;
+    use std::net::TcpListener;
+
+    /// Row 44.4, the half a machine can hold. The row's sentence names two real devices; what a
+    /// device adds on top of this is the paper, not the bytes. Here the bytes a thermal label is
+    /// built from go out over a real TCP connection to a listener in this process, and are read
+    /// back off that socket: whatever the app would have put on the wire is what the listener sees.
+    #[test]
+    fn a_thermal_label_reaches_the_socket_byte_for_byte() {
+        // The shape ThermalPrint.zplLabel builds: start, one field, end. A literal on purpose - this
+        // pins the wire, and the builder has its own tests (Row44_1*).
+        let label: Vec<u8> = b"^XA^FO40,40^FDStore 12^FS^XZ".to_vec();
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
+        let port = listener.local_addr().expect("addr").port() as i32;
+        let reader = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let mut got = Vec::new();
+            stream.read_to_end(&mut got).expect("read");
+            got
+        });
+
+        let result = tcp_send("127.0.0.1", port, &label, 2000);
+        let received = reader.join().expect("reader");
+
+        assert!(result.ok, "{result:?}");
+        assert_eq!(result.bytes_sent, label.len() as i32, "{result:?}");
+        assert_eq!(
+            received, label,
+            "the label has to reach the socket exactly as it was built: a transport that reframes, \
+             appends a newline or drops the end command prints something the person did not ask for"
+        );
+    }
+}
