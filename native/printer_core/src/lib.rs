@@ -2319,6 +2319,7 @@ fn start_discovery_json(
                 "ip": h.ip,
                 "hostname": h.hostname,
                 "reachable": h.reachable,
+                "reason": h.reason,
                 "responseTimeMs": h.response_time_ms
             })
         }).collect::<Vec<_>>()

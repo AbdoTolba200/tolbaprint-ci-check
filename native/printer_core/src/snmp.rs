@@ -60,7 +60,12 @@ pub struct SnmpProbeResult {
     pub trace_request_id: String,
     pub host: String,
     pub community: String,
-    pub reachable: bool,
+    /// 51.78: three answers. `Some(true)` the endpoint answered, `None` nothing answered inside the
+    /// budget or the request never left the phone - `reason` says which. A bool here reported a
+    /// probe that got no reply as a device that is not there, which is a claim the socket never
+    /// made. `false` is no longer produced: an endpoint that answered without printer metadata is
+    /// `Some(true)` with `ok: false`, which is the fact the old field lost.
+    pub reachable: Option<bool>,
     pub request_count: i32,
     pub sys_descr: String,
     pub sys_name: String,
@@ -141,7 +146,7 @@ pub fn probe_printer(
             trace_request_id: trace_id.to_string(),
             host: host_clean,
             community: community.to_string(),
-            reachable: false,
+            reachable: None,
             request_count: 0,
             sys_descr: String::new(),
             sys_name: String::new(),
@@ -174,7 +179,7 @@ pub fn probe_printer(
             trace_request_id: trace_id.to_string(),
             host: host_clean,
             community: community.to_string(),
-            reachable: false,
+            reachable: None,
             request_count: 0,
             sys_descr: String::new(),
             sys_name: String::new(),
@@ -384,7 +389,7 @@ pub fn probe_printer(
             } else {
                 "SNMP printer metadata collected.".to_string()
             },
-            true,
+            Some(true),
             String::new(),
         )
     } else if deadline_reached {
@@ -396,7 +401,7 @@ pub fn probe_printer(
                 timeout_ms.max(900),
                 request_count
             ),
-            false,
+            None,
             "deadline_reached".to_string(),
         )
     } else if !first_error.is_empty() {
@@ -404,7 +409,7 @@ pub fn probe_printer(
             false,
             "Limited".to_string(),
             format!("SNMP query failed: {}", first_error),
-            false,
+            None,
             first_error,
         )
     } else {
@@ -412,7 +417,7 @@ pub fn probe_printer(
             false,
             "ReachableButUnconfirmed".to_string(),
             "SNMP endpoint responded without printer metadata.".to_string(),
-            true,
+            Some(true),
             String::new(),
         )
     };
@@ -1533,7 +1538,7 @@ mod tests {
         let result = probe_printer("127.0.0.1", "public", 900, "test-silent");
         assert_eq!(result.request_count, 3);
         assert!(!result.ok);
-        assert!(!result.reachable);
+        assert_eq!(result.reachable, None, "no answer is unknown, not a missing device");
         assert_eq!(result.classification, "Limited");
         assert!(result.trays.is_empty());
         assert!(result.output_trays.is_empty());
@@ -1946,7 +1951,7 @@ mod walk_tests {
         let (stop, seen) = start_fake_agent(AgentMode::Full);
         let result = probe_printer("127.0.0.1", "public", 900, "e4-full");
         stop.store(true, std::sync::atomic::Ordering::SeqCst);
-        assert!(result.reachable);
+        assert_eq!(result.reachable, Some(true));
         assert_eq!(result.sys_descr, "Fake Printer 1000");
         assert_eq!(result.sys_name, "fake-host");
         assert_eq!(result.serial, "SN-FAKE-1");
@@ -1972,7 +1977,7 @@ mod walk_tests {
         let (stop, _seen) = start_fake_agent(AgentMode::OnlySysDescr);
         let result = probe_printer("127.0.0.1", "public", 900, "e4-partial");
         stop.store(true, std::sync::atomic::Ordering::SeqCst);
-        assert!(result.reachable);
+        assert_eq!(result.reachable, Some(true));
         assert_eq!(result.sys_descr, "Fake Printer 1000");
         assert_eq!(result.serial, "");
         assert_eq!(result.hr_device_descr, "");

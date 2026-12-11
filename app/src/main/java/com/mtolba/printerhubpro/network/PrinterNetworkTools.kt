@@ -740,7 +740,9 @@ object PrinterNetworkTools {
                 "LAN sweep truncated: $hostsNotReached of $hostsInRange host(s) not reached"
             )
         }
-        val reachable = hosts.filter { it.reachable }
+        // 51.78: only a host a port actually answered counts as reachable. A host whose state is
+        // null was never asked or never answered, and it is not evidence of a quiet network.
+        val reachable = hosts.filter { it.reachable == true }
         android.util.Log.d(
             "PrinterNetworkTools",
             "LAN sweep: ${reachable.size} reachable host(s) of $hostsDiscovered answered"

@@ -48,7 +48,9 @@ impl SnmpCapabilityExtractor {
             "capability_query",
         );
 
-        if !result.ok || !result.reachable {
+        // 51.78: `reachable` is None when the endpoint never answered. A capability read that got
+        // no answer has no capabilities to report, and it is not evidence that the device has none.
+        if !result.ok || result.reachable != Some(true) {
             return None;
         }
 

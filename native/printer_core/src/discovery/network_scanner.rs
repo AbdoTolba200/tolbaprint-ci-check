@@ -13,7 +13,13 @@ use std::time::{Duration, Instant};
 pub struct NetworkHost {
     pub ip: String,
     pub hostname: Option<String>,
-    pub reachable: bool,
+    /// 51.78: three answers, not two. `Some(true)` a print port answered, `Some(false)` the host
+    /// answered and no print port is open on it, `None` nothing answered or the phone could not
+    /// send - and [reason] says which of those two it was. The Boolean it replaces could only say
+    /// "not true", which drew a host the phone never reached exactly like a host that said no.
+    pub reachable: Option<bool>,
+    /// Why [reachable] is `None`, or why it is `Some(false)`. Empty when a port answered.
+    pub reason: String,
     pub response_time_ms: u64,
 }
 
@@ -151,18 +157,25 @@ impl SweepOutcome {
 /// `std::net::TcpStream::connect_timeout` takes only the destination, so a sweep through it leaves
 /// by whatever the route table picks. Binding the source address first is what makes a probe leave
 /// by the network its range was chosen for.
-fn connect_from(local: Option<IpAddr>, addr: SocketAddr, timeout: Duration) -> bool {
-    let Some(local) = local else {
-        return std::net::TcpStream::connect_timeout(&addr, timeout).is_ok();
-    };
+/// One connect, answering in the five names `net::ConnectState` owns instead of a bare bool.
+/// The socket work is unchanged; what is new is that the error is classified rather than dropped,
+/// because "refused" and "nothing answered" are different facts about a host and a sweep that
+/// keeps only a bool cannot tell them apart.
+fn connect_from(local: Option<IpAddr>, addr: SocketAddr, timeout: Duration) -> crate::net::ConnectState {
     let domain = if addr.is_ipv4() { Domain::IPV4 } else { Domain::IPV6 };
-    let Ok(socket) = Socket::new(domain, Type::STREAM, Some(Protocol::TCP)) else {
-        return false;
+    let socket = match Socket::new(domain, Type::STREAM, Some(Protocol::TCP)) {
+        Ok(socket) => socket,
+        Err(error) => return crate::net::connect_state_of(&error),
     };
-    if socket.bind(&SocketAddr::new(local, 0).into()).is_err() {
-        return false;
+    if let Some(local) = local {
+        if let Err(error) = socket.bind(&SocketAddr::new(local, 0).into()) {
+            return crate::net::connect_state_of(&error);
+        }
     }
-    socket.connect_timeout(&addr.into(), timeout).is_ok()
+    match socket.connect_timeout(&addr.into(), timeout) {
+        Ok(()) => crate::net::ConnectState::Open,
+        Err(error) => crate::net::connect_state_of(&error),
+    }
 }
 
 pub struct NetworkScanner {
@@ -272,7 +285,7 @@ impl NetworkScanner {
                     if complete {
                         checked.fetch_add(1, Ordering::SeqCst);
                     }
-                    if result.reachable {
+                    if result.reachable == Some(true) {
                         found.lock().unwrap().push(result);
                     }
                 });
@@ -302,7 +315,12 @@ impl NetworkScanner {
         deadline: Duration,
     ) -> (NetworkHost, bool) {
         let begin = Instant::now();
-        let mut reachable = false;
+        let mut answered_open = false;
+        // The strongest thing learned across the ports this host was asked on. Kept apart from
+        // `answered_open` so a refusal can be reported as a host that answered.
+        let mut answered_closed = false;
+        let mut could_not_send = 0usize;
+        let mut asked = 0usize;
         let mut complete = true;
         for port in SCAN_PORTS.iter() {
             if started.elapsed() >= deadline {
@@ -320,21 +338,46 @@ impl NetworkScanner {
                 std::thread::sleep(wait);
             }
             if let Ok(addr) = format!("{}:{}", ip, port).parse::<SocketAddr>() {
-                if connect_from(
+                asked += 1;
+                match connect_from(
                     self.local_address,
                     addr,
                     Duration::from_millis(self.timeout_ms.max(50) as u64),
                 ) {
-                    reachable = true;
-                    break;
+                    crate::net::ConnectState::Open => {
+                        answered_open = true;
+                        break;
+                    }
+                    crate::net::ConnectState::Refused => answered_closed = true,
+                    crate::net::ConnectState::CouldNotSend => could_not_send += 1,
+                    _ => {}
                 }
             }
         }
+        let (reachable, reason) = if answered_open {
+            (Some(true), String::new())
+        } else if answered_closed {
+            (
+                Some(false),
+                "the host answered and no print port is open on it".to_string(),
+            )
+        } else if asked > 0 && could_not_send == asked {
+            (
+                None,
+                "the phone could not send: no connection left this device".to_string(),
+            )
+        } else {
+            (
+                None,
+                "nothing answered on any print port".to_string(),
+            )
+        };
         (
             NetworkHost {
                 ip: ip.to_string(),
                 hostname: None,
                 reachable,
+                reason,
                 response_time_ms: begin.elapsed().as_millis() as u64,
             },
             complete,
@@ -393,10 +436,61 @@ mod tests {
         let port = listener.local_addr().expect("an address").port();
         let addr: SocketAddr = format!("127.0.0.1:{port}").parse().expect("parses");
         let timeout = Duration::from_millis(500);
-        assert!(connect_from(None, addr, timeout), "the unbound probe connects");
-        assert!(
-            !connect_from(Some("203.0.113.9".parse().expect("a test-net address")), addr, timeout),
+        assert_eq!(
+            connect_from(None, addr, timeout),
+            crate::net::ConnectState::Open,
+            "the unbound probe connects"
+        );
+        assert_ne!(
+            connect_from(Some("203.0.113.9".parse().expect("a test-net address")), addr, timeout),
+            crate::net::ConnectState::Open,
             "a probe bound to an address this machine does not have must not connect"
+        );
+    }
+
+    /// 51.78: a host that answered and a host that never answered must not come back the same.
+    /// Loopback refuses every print port, which is an answer; TEST-NET-1 says nothing at all.
+    #[test]
+    fn a_host_that_answered_and_a_host_that_never_did_are_not_the_same_answer() {
+        let scanner = NetworkScanner::new("127.0.0.1".to_string(), 1, 3, 200, None);
+        let next_slot = Mutex::new(Instant::now());
+        let (answered, _) = scanner.ping_single_paced(
+            "127.0.0.1",
+            &next_slot,
+            Duration::from_millis(0),
+            Instant::now(),
+            Duration::from_secs(10),
+        );
+        // Loopback either refuses every print port or has one open, depending on what the test
+        // host runs; either way the host ANSWERED, which is what `Some(_)` says. The old boolean
+        // made this case and the silent one below the same value.
+        assert!(
+            answered.reachable.is_some(),
+            "loopback answers, so the state is known: {} {}",
+            answered.ip,
+            answered.reason
+        );
+
+        let (silent, _) = scanner.ping_single_paced(
+            "192.0.2.1",
+            &next_slot,
+            Duration::from_millis(0),
+            Instant::now(),
+            Duration::from_secs(10),
+        );
+        assert_eq!(
+            silent.reachable, None,
+            "a silent address is not a refusal, it is unknown: {} {}",
+            silent.ip, silent.reason
+        );
+        assert!(
+            silent.reason.contains("nothing answered") || silent.reason.contains("could not send"),
+            "the reason names which unknown it was: {}",
+            silent.reason
+        );
+        assert_ne!(
+            answered.reachable, silent.reachable,
+            "the two states the old boolean collapsed"
         );
     }
 
