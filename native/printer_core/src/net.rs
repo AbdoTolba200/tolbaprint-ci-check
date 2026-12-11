@@ -501,7 +501,7 @@ fn read_lpd_ack(stream: &mut TcpStream) -> Result<(), String> {
 
 /// Opens the connection, from `local_address` when one is named. `std` cannot bind a source
 /// address on `TcpStream::connect_timeout`, which is why `socket2` is a dependency of this crate.
-fn connect_tcp_from(
+pub(crate) fn connect_tcp_from(
     target: SocketAddr,
     timeout_ms: i32,
     local_address: Option<IpAddr>,

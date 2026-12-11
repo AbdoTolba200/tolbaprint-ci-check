@@ -2691,10 +2691,32 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     host: JString,
     profile: JString,
     timeout_ms: jint,
+    interfaces_json: JString,
 ) -> jstring {
     jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
         let host_value = to_rust_string(env, host);
         let profile_value = to_rust_string(env, profile);
+        let interfaces_value = to_rust_string(env, interfaces_json);
+
+        // Spec 42: which interface this request leaves by is decided once, here, before either
+        // prober exists. A hostname is resolved first, because "which interface is on this subnet"
+        // is a question about an address; a name that does not resolve is "we could not tell", and
+        // the reply says so rather than reading as "no interface matches".
+        let interfaces: Vec<discovery::subnet_choice::NetworkInterface> =
+            serde_json::from_str(&interfaces_value).unwrap_or_default();
+        let resolved_host = {
+            use std::net::ToSocketAddrs;
+            (host_value.as_str(), 0u16)
+                .to_socket_addrs()
+                .ok()
+                .and_then(|mut addresses| addresses.next())
+                .map(|address| address.ip().to_string())
+        };
+        let interface_choice = discovery::subnet_choice::interface_for_address(
+            &interfaces,
+            resolved_host.as_deref().unwrap_or(""),
+        );
+        let local_address = interface_choice.local_address();
 
         // Determine port scan profile
         let scan_profile = match profile_value.to_lowercase().as_str() {
@@ -2704,11 +2726,17 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
         };
 
         // Port scanning
-        let port_prober = PortProber::new(host_value.clone(), timeout_ms as u32, scan_profile);
+        let port_prober = PortProber::new(host_value.clone(), timeout_ms as u32, scan_profile)
+            .leaving_by(local_address);
         let open_ports = port_prober.scan();
 
         // Protocol detection (behavioral, port-independent where possible)
-        let protocol_detector = ProtocolDetector::new(host_value.clone(), timeout_ms as u32);
+        let protocol_detector =
+            ProtocolDetector::new(host_value.clone(), timeout_ms as u32)
+                .leaving_by(local_address)
+                // The detector cannot name `net` itself (it is compiled by #[path] into test crates
+                // that have no such module), so the connector that ships is installed here.
+                .connect_with(crate::net::connect_tcp_from);
         let detected_protocols = protocol_detector
             .detect_protocols(&open_ports.iter().map(|p| p.port as i32).collect::<Vec<_>>());
         let host_classification = protocol_detector.classify_host(
@@ -2719,6 +2747,14 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
         let result = json!({
             "ok": true,
             "host": host_value,
+            // Which interface this probe left by, or which of the two reasons it did not. Carried
+            // per request, not per port: a port result reports reachability and has nothing to say
+            // about how the connection was routed.
+            "interface": {
+                "outcome": interface_choice.outcome(),
+                "name": interface_choice.interface_name(),
+                "localAddress": interface_choice.local_address().map(|address| address.to_string())
+            },
             "classification": host_classification.classification,
             "confidenceScore": host_classification.confidence_score,
             "isLikelyPrinter": host_classification.is_likely_printer,

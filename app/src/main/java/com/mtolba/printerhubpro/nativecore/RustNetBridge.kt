@@ -2943,10 +2943,17 @@ object RustNetBridge {
         }
     }
 
+    /**
+     * [interfacesJson] is the platform's interface list in the wire shape `chooseSubnet` already
+     * takes. The engine decides which interface this probe leaves by, and says in its reply which
+     * of the three outcomes it reached. An empty string means the caller had no list, which is
+     * "we could not tell" rather than "no interface matches".
+     */
     fun probeHost(
         host: String,
         profile: String = "balanced",
-        timeoutMs: Int = 350
+        timeoutMs: Int = 350,
+        interfacesJson: String = ""
     ): HostProbeResult {
         if (!isRuntimeLoaded()) {
             return HostProbeResult(
@@ -2964,7 +2971,7 @@ object RustNetBridge {
         }
 
         return runCatching {
-            val result = nativeProbeHost(host, profile, timeoutMs)
+            val result = nativeProbeHost(host, profile, timeoutMs, interfacesJson)
             val json = JSONObject(result)
             val ports = mutableListOf<PortProbeResult>()
             val protocols = mutableListOf<ProtocolDetection>()
@@ -3085,7 +3092,8 @@ object RustNetBridge {
     private external fun nativeProbeHost(
         host: String,
         profile: String,
-        timeoutMs: Int
+        timeoutMs: Int,
+        interfacesJson: String
     ): String
 
     // ---------------------------------------------------------------------------------

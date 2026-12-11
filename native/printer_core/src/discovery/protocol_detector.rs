@@ -89,6 +89,53 @@ pub struct HostClassification {
     pub detected_endpoints: Vec<DetectedEndpoint>,
 }
 
+/// How this detector opens a connection. Passed in rather than reached for: this file is compiled
+/// verbatim by `#[path]` into `tests/protocol_detector_wire.rs` and `tests/row10_protocol_engine.rs`,
+/// and those crates have no `crate::net`, so a direct call to it here is E0433 there. The lib
+/// installs `net::connect_tcp_from`, the one implementation that ships; the included crates keep
+/// `connect_bounded_default`, which does the same bind.
+pub type Connector = fn(
+    std::net::SocketAddr,
+    i32,
+    Option<std::net::IpAddr>,
+) -> std::io::Result<std::net::TcpStream>;
+
+/// The fallback connector: bind the local address, then connect with a deadline. Same logic as
+/// `net::connect_tcp_from`, kept here so the included test crates have a working bind path.
+fn connect_bounded_default(
+    target: std::net::SocketAddr,
+    timeout_ms: i32,
+    local_address: Option<std::net::IpAddr>,
+) -> std::io::Result<std::net::TcpStream> {
+    let timeout = Duration::from_millis(timeout_ms.max(100) as u64);
+    let local = match local_address {
+        None => return std::net::TcpStream::connect_timeout(&target, timeout),
+        Some(address) => address,
+    };
+    if local.is_ipv4() != target.is_ipv4() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::AddrNotAvailable,
+            format!("{local} is not an address this connection could leave from"),
+        ));
+    }
+    let domain = if local.is_ipv4() {
+        socket2::Domain::IPV4
+    } else {
+        socket2::Domain::IPV6
+    };
+    let socket = socket2::Socket::new(domain, socket2::Type::STREAM, Some(socket2::Protocol::TCP))?;
+    socket
+        .bind(&std::net::SocketAddr::new(local, 0).into())
+        .map_err(|error| {
+            std::io::Error::new(
+                std::io::ErrorKind::AddrNotAvailable,
+                format!("could not bind to {local}: {error}"),
+            )
+        })?;
+    socket.connect_timeout(&target.into(), timeout)?;
+    Ok(socket.into())
+}
+
 pub struct ProtocolDetector {
     host: String,
     timeout_ms: u32,
@@ -96,6 +143,11 @@ pub struct ProtocolDetector {
     /// them. A refusal is not a detection, so it is kept here and reported as a rejected reason
     /// rather than as a protocol the device speaks.
     refusals: std::cell::RefCell<Vec<String>>,
+    /// Where this detector's connections leave from, chosen once for the whole request. `None`
+    /// means the caller had no interface fact and the route table decides, exactly as before.
+    local_address: Option<std::net::IpAddr>,
+    /// How a connection is opened, so this file never names `net` directly.
+    connect: Connector,
 }
 
 /// RFC 1179 6.2: a status byte, then LF-terminated lines, the message ending
@@ -155,7 +207,23 @@ impl ProtocolDetector {
             host,
             timeout_ms,
             refusals: std::cell::RefCell::new(Vec::new()),
+            local_address: None,
+            connect: connect_bounded_default,
         }
+    }
+
+    /// The same detector, leaving by `local_address` when one was chosen for the request.
+    pub fn leaving_by(mut self, local_address: Option<std::net::IpAddr>) -> Self {
+        self.local_address = local_address;
+        self
+    }
+
+    /// Install the connector the caller owns. The lib passes `net::connect_tcp_from`, so the
+    /// implementation that ships is the one in `net`; the fallback stays for the included test
+    /// crates, which cannot see that module.
+    pub fn connect_with(mut self, connect: Connector) -> Self {
+        self.connect = connect;
+        self
     }
 
     /// Detect available protocols using read-only behavior probes for every
@@ -393,9 +461,10 @@ impl ProtocolDetector {
             Ok(addr) => addr,
             Err(_) => return (Vec::new(), None),
         };
-        let mut stream = match TcpStream::connect_timeout(
-            &socket_addr,
-            Duration::from_millis(self.timeout_ms as u64),
+        let mut stream = match (self.connect)(
+            socket_addr,
+            self.timeout_ms as i32,
+            self.local_address,
         ) {
             Ok(stream) => stream,
             Err(_) => return (Vec::new(), None),
@@ -610,8 +679,7 @@ impl ProtocolDetector {
         let addr = format!("{}:{}", self.host, port);
         let socket_addr = addr.parse::<std::net::SocketAddr>().ok()?;
         let mut stream =
-            TcpStream::connect_timeout(&socket_addr, Duration::from_millis(self.timeout_ms as u64))
-                .ok()?;
+            (self.connect)(socket_addr, self.timeout_ms as i32, self.local_address).ok()?;
         let _ = stream.set_read_timeout(Some(Duration::from_millis(self.timeout_ms as u64)));
         let _ = stream.set_write_timeout(Some(Duration::from_millis(self.timeout_ms as u64)));
 

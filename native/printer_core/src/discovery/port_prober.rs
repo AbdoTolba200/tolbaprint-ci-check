@@ -33,6 +33,9 @@ pub struct PortProber {
     host: String,
     timeout_ms: u32,
     profile: PortScanProfile,
+    /// Where this prober's connections leave from, chosen once for the whole request. `None` means
+    /// the caller had no interface fact and the route table decides, exactly as before.
+    local_address: Option<std::net::IpAddr>,
 }
 
 impl PortProber {
@@ -41,7 +44,14 @@ impl PortProber {
             host,
             timeout_ms,
             profile,
+            local_address: None,
         }
+    }
+
+    /// The same prober, leaving by `local_address` when one was chosen for the request.
+    pub fn leaving_by(mut self, local_address: Option<std::net::IpAddr>) -> Self {
+        self.local_address = local_address;
+        self
     }
 
     pub fn scan(&self) -> Vec<PortProbeResult> {
@@ -142,9 +152,10 @@ impl PortProber {
         let start = Instant::now();
 
         match addr.parse::<std::net::SocketAddr>() {
-            Ok(socket_addr) => match std::net::TcpStream::connect_timeout(
-                &socket_addr,
-                Duration::from_millis(self.timeout_ms as u64),
+            Ok(socket_addr) => match crate::net::connect_tcp_from(
+                socket_addr,
+                self.timeout_ms as i32,
+                self.local_address,
             ) {
                 Ok(_) => {
                     let service_hint = self.get_service_hint(port);

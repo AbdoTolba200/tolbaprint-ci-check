@@ -1661,6 +1661,16 @@ class FlutterFrontendActivity : FlutterActivity() {
                         ?: ProbeHostAddressSupport.DEFAULT_TIMEOUT_MS)
                         .coerceIn(100, 10_000)
                     respondAsync(result) {
+                        // One interface list per request, built once and handed to both probes, so
+                        // the two cannot disagree about where they may leave. Empty when the
+                        // platform gave nothing: the engine reads that as "we could not tell".
+                        val interfacesJson = runCatching {
+                            com.mtolba.printerhubpro.network.NetworkInterfaceFacts.toJson(
+                                com.mtolba.printerhubpro.network.NetworkInterfaceFacts.read(
+                                    this@FlutterFrontendActivity
+                                )
+                            )
+                        }.getOrDefault("")
                         ProbeHostAddressSupport.buildResponse(
                             host = host,
                             requestedPort = requestedPort,
@@ -1668,7 +1678,8 @@ class FlutterFrontendActivity : FlutterActivity() {
                                 RustNetBridge.probeHost(
                                     host,
                                     ProbeHostAddressSupport.HOST_PROBE_PROFILE,
-                                    timeoutMs
+                                    timeoutMs,
+                                    interfacesJson
                                 )
                             },
                             probePorts = { ports ->

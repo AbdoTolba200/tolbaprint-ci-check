@@ -941,3 +941,171 @@ mod tests {
         );
     }
 }
+
+/// Which local interface a host's address belongs to, and therefore where a connection to it
+/// should leave from.
+///
+/// Three outcomes, and the two unbounds are kept apart on purpose: "the list was read and no
+/// interface shares this address's subnet" and "we could not tell, because no list or no address
+/// reached us" are different sentences, and neither is the same as a refused connection. A fact
+/// that cannot be told from its neighbour is a fact nobody can use.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InterfaceChoice {
+    /// The address is on this interface's subnet; a connection to it should leave from here.
+    Bound { name: String, local_address: String },
+    /// The list was read and no interface shares the address's subnet. Let the route table decide.
+    NoInterfaceOnSubnet,
+    /// No usable interface list, or no address to match against it. Let the route table decide.
+    NoInterfaces,
+}
+
+impl InterfaceChoice {
+    /// The wire name of the outcome, the same string in every reply that carries it.
+    pub fn outcome(&self) -> &'static str {
+        match self {
+            InterfaceChoice::Bound { .. } => "bound",
+            InterfaceChoice::NoInterfaceOnSubnet => "unboundNoInterfaceOnSubnet",
+            InterfaceChoice::NoInterfaces => "unboundNoInterfaces",
+        }
+    }
+
+    /// The address to bind to, or None when the connection should leave by the route table.
+    pub fn local_address(&self) -> Option<std::net::IpAddr> {
+        match self {
+            InterfaceChoice::Bound { local_address, .. } => local_address.parse().ok(),
+            _ => None,
+        }
+    }
+
+    /// The interface this connection leaves by, when one was chosen.
+    pub fn interface_name(&self) -> Option<&str> {
+        match self {
+            InterfaceChoice::Bound { name, .. } => Some(name.as_str()),
+            _ => None,
+        }
+    }
+}
+
+/// Picks the interface to leave by for `host_address`, which must be an address rather than a name:
+/// "which interface is on this subnet" is a question about an address, and the caller resolves a
+/// name before asking. A name that reaches here is treated as "we could not tell", never as "no
+/// interface matches", because those are different answers.
+pub fn interface_for_address(interfaces: &[NetworkInterface], host_address: &str) -> InterfaceChoice {
+    if interfaces.is_empty() {
+        return InterfaceChoice::NoInterfaces;
+    }
+    let target_bits = match host_address.trim().parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V4(v4)) => u32::from_be_bytes(v4.octets()),
+        // The range rule is IPv4-only today; an IPv6 host is not matched to an IPv4 interface.
+        Ok(std::net::IpAddr::V6(_)) => return InterfaceChoice::NoInterfaceOnSubnet,
+        Err(_) => return InterfaceChoice::NoInterfaces,
+    };
+
+    let mut best: Option<(&str, &str, u32, bool)> = None;
+    for interface in interfaces {
+        if !interface.is_up {
+            continue;
+        }
+        for address in &interface.addresses {
+            let local = match address.address.trim().parse::<std::net::IpAddr>() {
+                Ok(std::net::IpAddr::V4(v4)) => v4,
+                _ => continue,
+            };
+            let prefix = address.prefix_len.min(32) as u32;
+            let mask = if prefix == 0 { 0 } else { u32::MAX << (32 - prefix) };
+            if (u32::from_be_bytes(local.octets()) & mask) != (target_bits & mask) {
+                continue;
+            }
+            // The longest prefix wins when two interfaces both claim the address, and the platform's
+            // active interface wins a tie: the same ordering the range rule uses.
+            let better = match best {
+                None => true,
+                Some((_, _, best_prefix, _)) => {
+                    prefix > best_prefix || (prefix == best_prefix && interface.is_default)
+                }
+            };
+            if better {
+                best = Some((
+                    interface.name.as_str(),
+                    address.address.as_str(),
+                    prefix,
+                    interface.is_default,
+                ));
+            }
+        }
+    }
+
+    match best {
+        Some((name, local_address, _, _)) => InterfaceChoice::Bound {
+            name: name.to_string(),
+            local_address: local_address.to_string(),
+        },
+        None => InterfaceChoice::NoInterfaceOnSubnet,
+    }
+}
+
+#[cfg(test)]
+mod interface_choice_tests {
+    use super::*;
+
+    fn interface(name: &str, up: bool, default: bool, address: &str, prefix: u8) -> NetworkInterface {
+        NetworkInterface {
+            name: name.to_string(),
+            is_up: up,
+            is_default: default,
+            transport: String::new(),
+            addresses: vec![InterfaceAddress {
+                address: address.to_string(),
+                prefix_len: prefix,
+            }],
+        }
+    }
+
+    #[test]
+    fn an_address_on_an_interfaces_subnet_binds_to_that_interface() {
+        let interfaces = vec![
+            interface("wlan0", true, true, "192.168.21.5", 24),
+            interface("tun0", true, false, "10.8.0.6", 24),
+        ];
+        let choice = interface_for_address(&interfaces, "192.168.21.77");
+        assert_eq!(choice.outcome(), "bound");
+        assert_eq!(choice.interface_name(), Some("wlan0"));
+        assert_eq!(
+            choice.local_address().map(|address| address.to_string()),
+            Some("192.168.21.5".to_string())
+        );
+    }
+
+    #[test]
+    fn an_address_on_no_interface_subnet_says_so_and_stays_unbound() {
+        let interfaces = vec![interface("wlan0", true, true, "192.168.21.5", 24)];
+        let choice = interface_for_address(&interfaces, "192.168.99.20");
+        assert_eq!(choice.outcome(), "unboundNoInterfaceOnSubnet");
+        assert_eq!(choice.local_address(), None);
+    }
+
+    #[test]
+    fn no_interface_list_is_a_different_answer_from_no_match() {
+        let choice = interface_for_address(&[], "192.168.21.77");
+        assert_eq!(choice.outcome(), "unboundNoInterfaces");
+        assert_eq!(choice.local_address(), None);
+        // A hostname is not an address: it is "we could not tell", not "nothing matched".
+        let named = interface_for_address(
+            &[interface("wlan0", true, true, "192.168.21.5", 24)],
+            "printer.local",
+        );
+        assert_eq!(named.outcome(), "unboundNoInterfaces");
+    }
+
+    #[test]
+    fn a_down_interface_is_not_a_way_out_and_the_longest_prefix_wins() {
+        let interfaces = vec![
+            interface("wlan0", false, true, "192.168.21.5", 24),
+            interface("eth0", true, false, "192.168.0.9", 16),
+            interface("eth1", true, false, "192.168.21.9", 24),
+        ];
+        let choice = interface_for_address(&interfaces, "192.168.21.77");
+        assert_eq!(choice.interface_name(), Some("eth1"));
+        assert_eq!(choice.outcome(), "bound");
+    }
+}
