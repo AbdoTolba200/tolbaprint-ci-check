@@ -15,6 +15,8 @@ import com.mtolba.printerhubpro.model.PaperSize
 import com.mtolba.printerhubpro.printing.CanonicalPreparedDocument
 import com.mtolba.printerhubpro.printing.DocumentIdentity
 import com.mtolba.printerhubpro.printing.DocumentSendPolicy
+import com.mtolba.printerhubpro.printing.SpoolPageClaim
+import com.mtolba.printerhubpro.printing.SpoolPageGate
 import com.mtolba.printerhubpro.repo.PrinterRepository
 import java.io.File
 import java.io.FileInputStream
@@ -135,17 +137,30 @@ class TolbaPrintPrintService : PrintService() {
                 return
             }
             // Document identity, at the only place that can reach this job's row: the file is here, and the row
-            // is written by the submit below. The source model is gone by now, so the one question this file
-            // can answer is whether it can be read at all - DOCUMENT_UNREADABLE - and a file that cannot be
-            // counted is a warning, not a refusal: it prints, and the row says the page count was never
-            // checked. The two codes that refuse live in the document adapter, where the source still exists.
+            // is written by the submit below. Two questions, and this road can ask both:
+            //  1. can the spool be counted at all? DOCUMENT_UNREADABLE when it cannot, and that is a warning,
+            //     not a refusal: the job prints and the row says the count was never checked;
+            //  2. do the ranges the dialog asked for name more pages than the spool holds? That is the case this
+            //     gate exists for, and the only one it refuses. A person who asks for five pages and gets four
+            //     has spent paper and lost a page.
+            //
+            // The claim comes from PrintJobInfo.getPages(), which the platform documents as "the included pages
+            // or null if not set". It can arrive null or empty on a level this app ships, and when it does this
+            // road warns and records and never refuses: a refusal built on a field that arrives empty loses a
+            // job and blames the person's document, which is worse than no refusal at all. A dialog that printed
+            // the whole document leaves PageRange.ALL_PAGES there rather than a count, so that shape says
+            // "everything" and not a number to compare. See SpoolPageClaim for the table.
             val spoolPages = runCatching { spoolFile?.readBytes() }.getOrNull()
                 ?.let { bytes -> DocumentIdentity.countPages(bytes) }
-            val documentCheck = if (spoolPages == null || spoolPages < 1) {
-                DocumentSendPolicy.CODE_UNREADABLE
-            } else {
-                null
+            val pageClaim = SpoolPageClaim.of(printJob.info.pages)
+            val pageDecision = SpoolPageGate.decide(spoolPages, pageClaim)
+            if (pageDecision is SpoolPageGate.Decision.Refuse) {
+                // Refused before the submit, so no row is written for a job that never left the device - the
+                // same rule the direct road follows when it refuses in printPreparedFiles.
+                failJob(printJob, pageDecision.message)
+                return
             }
+            val documentCheck = (pageDecision as? SpoolPageGate.Decision.Record)?.code
             updateJobState(printJob, progress = 0.35f, status = getString(R.string.a60_ps_sending))
             // Spec §4.3: read the system print dialog's choices (color/duplex/paper/
             // orientation/copies) and route them through the Canonical Print Plan —
@@ -159,7 +174,9 @@ class TolbaPrintPrintService : PrintService() {
                 sizeBytes = spoolFile.length(),
                 sourceUri = null,
                 tempFile = spoolFile,
-                pageCount = null,
+                // The spool's own count, which is the number this job really holds: the row carries it, and a
+                // null here is what left the row with nothing to say about pages until now.
+                pageCount = spoolPages,
                 fromPageFiltering = false
             )
             val plan = repo.buildCanonicalPlanForPrintService(
