@@ -2,6 +2,8 @@ package com.mtolba.printerhubpro.printing
 
 import androidx.test.platform.app.InstrumentationRegistry
 import com.mtolba.printerhubpro.core.JobTrackingEngine
+import com.mtolba.printerhubpro.harness.SubmitOutcome
+import com.mtolba.printerhubpro.harness.SubmitRoad
 import com.mtolba.printerhubpro.model.ColorMode
 import com.mtolba.printerhubpro.model.DuplexMode
 import com.mtolba.printerhubpro.model.PageOrientation
