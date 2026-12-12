@@ -9,9 +9,26 @@ package com.mtolba.printerhubpro.printing
  * USB and Bluetooth have no outcome field from a native layer, so the call site records each successful write
  * with [wrote] and passes what it caught to [classify].
  */
-class SendWriteTracker {
+class SendWriteTracker(
+    /**
+     * 50.13: asked before every chunk is written. The tracker is the one object that already travels from the
+     * send into each write loop - the transports build it and hand it to writeChunked/writeUsbBuffer - so the
+     * cancel check rides on it instead of becoming a parameter on five transport signatures, which is five
+     * more places to forget. Null means no job to cancel (a probe, a preview, a test that drives the loop
+     * directly), and then the loop writes as it always did.
+     */
+    private val cancelCheck: (() -> Unit)? = null
+) {
     var wroteAnything: Boolean = false
         private set
+
+    /**
+     * Throws when the job this send belongs to has been cancelled. A loop calls this before each chunk, so a
+     * cancel accepted between two chunks stops the payload at that boundary rather than after it.
+     */
+    fun checkCancel() {
+        cancelCheck?.invoke()
+    }
 
     /** Call after a write call returned successfully. */
     fun wrote() {

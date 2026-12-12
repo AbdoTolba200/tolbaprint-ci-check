@@ -8009,9 +8009,22 @@ class PrinterRepository(
                     "تم قبول الإلغاء محليًا — توقف الإرسال قبل دفع نسخة إضافية (${i + 1}/$copies)."
                 )
                 JobTrackingEngine.copyPush(submissionId, i + 1, copies) {
-                    PrinterNetworkTools.sendUsbBytes(context, target.vendorId, target.productId, target.deviceId, bytes, payload.copy(copies = 1)) { curr, total ->
-                        progressCallback(i, curr, total)
-                    }
+                    // 50.13: same check on the USB bulk loop, which writes 4 KB at a time.
+                    PrinterNetworkTools.sendUsbBytes(
+                        context,
+                        target.vendorId,
+                        target.productId,
+                        target.deviceId,
+                        bytes,
+                        payload.copy(copies = 1),
+                        onProgress = { curr, total -> progressCallback(i, curr, total) },
+                        writeTracker = com.mtolba.printerhubpro.printing.SendWriteTracker {
+                            JobTrackingEngine.throwIfCancelRequested(
+                                submissionId,
+                                "تم قبول الإلغاء محليًا — توقف دفع البيانات عند حدّ القطعة."
+                            )
+                        }
+                    )
                 }
                 journalCopiesSubmitted(unitsAreWholeSubmission, submissionKey, i + 1)
             }
@@ -8030,9 +8043,21 @@ class PrinterRepository(
                     "تم قبول الإلغاء محليًا — توقف الإرسال قبل دفع نسخة إضافية (${i + 1}/$copies)."
                 )
                 JobTrackingEngine.copyPush(submissionId, i + 1, copies) {
-                    PrinterNetworkTools.sendBluetoothBytes(address, bytes, payload.copy(copies = 1)) { curr, total ->
-                        progressCallback(i, curr, total)
-                    }
+                    // 50.13: the chunk loop asks this before every 8 KB it writes, so a cancel accepted
+                    // between two chunks stops the payload at that boundary instead of after it. The check
+                    // rides on the tracker, which is the object the loop already speaks.
+                    PrinterNetworkTools.sendBluetoothBytes(
+                        address,
+                        bytes,
+                        payload.copy(copies = 1),
+                        onProgress = { curr, total -> progressCallback(i, curr, total) },
+                        writeTracker = com.mtolba.printerhubpro.printing.SendWriteTracker {
+                            JobTrackingEngine.throwIfCancelRequested(
+                                submissionId,
+                                "تم قبول الإلغاء محليًا — توقف دفع البيانات عند حدّ القطعة."
+                            )
+                        }
+                    )
                 }
                 journalCopiesSubmitted(unitsAreWholeSubmission, submissionKey, i + 1)
             }
