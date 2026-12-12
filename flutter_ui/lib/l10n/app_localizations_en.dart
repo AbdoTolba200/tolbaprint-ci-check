@@ -366,9 +366,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get jobEstimated => 'Estimated';
 
   @override
-  String get qualityMonitorNote => 'TolbaPrint is monitoring quality...';
-
-  @override
   String get manualAddTitle => 'Add a printer manually';
 
   @override

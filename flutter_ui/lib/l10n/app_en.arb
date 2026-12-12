@@ -151,7 +151,6 @@
   "statusCancelled": "Cancelled",
   "jobConfirmedFromPrinter": "Confirmed by printer",
   "jobEstimated": "Estimated",
-  "qualityMonitorNote": "TolbaPrint is monitoring quality...",
   "manualAddTitle": "Add a printer manually",
   "manualAddSubtitle": "Enter an IP or hostname, protocol and port",
   "friendlyNameLabel": "Friendly name",

@@ -874,11 +874,21 @@ class _HistoryJobCard extends StatelessWidget {
   bool get _isActive => jobStatusIsActive(job.status);
 
   String? _truthfulChipLabel(AppLocalizations l10n, JobVm job) {
-    if (job.statusSource.toUpperCase() == 'PRINTER') return l10n.jobConfirmedFromPrinter;
+    final fromPrinter = job.statusSource.toUpperCase() == 'PRINTER';
+    final status = job.status.toLowerCase();
+    // "Confirmed by printer" is a claim about paper, so a job that ended without printing carries no part of it. The
+    // printer reporting a state is not the printer confirming a print: a job the printer itself reported as failed read
+    // "failed" and "confirmed by printer" forty pixels apart, which says two opposite things at once, and a cancelled
+    // job made the same claim. Where a state came from on those rows is on the details screen, worded there.
+    final endedWithoutPrinting = status == 'failed' ||
+        status == 'failed_after_dispatch' ||
+        status == 'cancelled' ||
+        status == 'canceled';
+    if (fromPrinter && !endedWithoutPrinting) return l10n.jobConfirmedFromPrinter;
     if (job.truthfulEstimate) return l10n.jobEstimated;
     // 50.68: a finished job the printer never confirmed is marked as such,
     // not shown as plain success.
-    if (job.status.toLowerCase() == 'completed') {
+    if (status == 'completed') {
       return historyText(l10n.localeName, 'unconfirmed');
     }
     return null;
@@ -887,6 +897,9 @@ class _HistoryJobCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    // The line under the card, or nothing. Empty is the normal case for a job the host recorded no sentence for,
+    // and an empty Text would still take a line of the card's height.
+    final explanationLine = jobExplanationText(l10n, job);
     return GlassCard(
       padding: const EdgeInsets.all(20),
       child: _withTapHint(
@@ -1092,18 +1105,19 @@ class _HistoryJobCard extends StatelessWidget {
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  // 50.13.a: a keyed line is worded here, in the screen's language; an unkeyed one keeps the
-                  // host's sentence exactly as before.
-                  jobExplanationText(l10n, job),
+                // 50.13.a: a keyed line is worded here, in the screen's language; an unkeyed one keeps the
+                // host's sentence exactly as before. A row with neither draws no line at all.
+                if (explanationLine.isNotEmpty)
+                  Text(
+                    explanationLine,
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.bold,
                       color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
                     ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 // The document check this job's file went through, worded here. Empty draws nothing: a job
                 // that was never checked says nothing, rather than claiming the document was confirmed.
                 DocumentCheckLine(code: job.documentCheck, localeName: l10n.localeName),

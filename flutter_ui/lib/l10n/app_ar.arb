@@ -153,7 +153,6 @@
   "statusCancelled": "ملغاة",
   "jobConfirmedFromPrinter": "مؤكدة من الطابعة",
   "jobEstimated": "تقديري",
-  "qualityMonitorNote": "نظام TolbaPrint يراقب الجودة...",
   "manualAddTitle": "إضافة طابعة يدويًا",
   "manualAddSubtitle": "أدخل IP أو Hostname والبروتوكول والمنفذ",
   "friendlyNameLabel": "الاسم الودي",

@@ -75,8 +75,55 @@ void main() {
     expect(find.textContaining('غير مؤكدة'), findsNothing);
   });
 
+  testWidgets('a failed job the printer itself reported is not called confirmed by the printer', (t) async {
+    // The row the printer reported as failed carries its state FROM the printer, and the chip used to read
+    // "confirmed by printer" directly under "failed": two opposite claims forty pixels apart. Confirmation is a
+    // claim about paper, so it is only drawn for a job that finished.
+    await pump(t, [job('a', 'failed', 'PRINTER')]);
+    expect(find.text('فشلت'), findsOneWidget, reason: 'the row says what happened, once');
+    expect(find.text('مؤكدة من الطابعة'), findsNothing,
+        reason: 'the printer reporting a failure is not the printer confirming a print');
+    expect(find.textContaining('غير مؤكدة'), findsNothing);
+  });
+
+  testWidgets('a job cancelled after dispatch is not called confirmed by the printer', (t) async {
+    await pump(t, [job('a', 'cancelled', 'PRINTER')]);
+    expect(find.text('مؤكدة من الطابعة'), findsNothing,
+        reason: 'a cancelled job printed nothing, so there is nothing to confirm');
+  });
+
+  testWidgets('a job in progress keeps the printer provenance it already had', (t) async {
+    await pump(t, [job('a', 'printing', 'PRINTER')]);
+    expect(find.text('مؤكدة من الطابعة'), findsOneWidget);
+  });
+
   testWidgets('row 68: the label reads in English too', (t) async {
     await pump(t, [job('a', 'completed', '')], lang: 'en');
     expect(find.textContaining('Unconfirmed'), findsOneWidget);
+  });
+
+  testWidgets('a row with no recorded explanation draws no line', (t) async {
+    // Every row used to carry "TolbaPrint is monitoring quality", including jobs that had finished and jobs the
+    // printer never confirmed: the app saying it was watching something it was not watching. What happened to the
+    // job is the chip's to say, and a row with nothing recorded says nothing.
+    await pump(t, [job('a', 'completed', 'PRINTER')]);
+    expect(find.text('مؤكدة من الطابعة'), findsOneWidget);
+    expect(find.textContaining('يراقب الجودة'), findsNothing);
+  });
+
+  testWidgets('a row that recorded a sentence still draws it', (t) async {
+    await pump(t, [
+      {...job('a', 'failed', 'PRINTER'), 'explanation': 'الطابعة أبلغت عن انحشار ورق في الدرج 2.'},
+    ]);
+    expect(find.text('الطابعة أبلغت عن انحشار ورق في الدرج 2.'), findsOneWidget);
+    expect(find.textContaining('يراقب الجودة'), findsNothing);
+  });
+
+  testWidgets('a keyed cancel still reads its own sentence', (t) async {
+    await pump(t, [
+      {...job('a', 'cancelled', ''), 'explanationKey': 'CANCELED_AFTER_DATA', 'explanationParams': '{"bytes":"1200"}'},
+    ]);
+    expect(find.textContaining('1200'), findsOneWidget);
+    expect(find.textContaining('يراقب الجودة'), findsNothing);
   });
 }

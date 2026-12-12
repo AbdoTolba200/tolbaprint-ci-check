@@ -734,12 +734,6 @@ abstract class AppLocalizations {
   /// **'تقديري'**
   String get jobEstimated;
 
-  /// No description provided for @qualityMonitorNote.
-  ///
-  /// In ar, this message translates to:
-  /// **'نظام TolbaPrint يراقب الجودة...'**
-  String get qualityMonitorNote;
-
   /// No description provided for @manualAddTitle.
   ///
   /// In ar, this message translates to:
@@ -3922,8 +3916,8 @@ abstract class AppLocalizations {
 
   /// No description provided for @jobsExplanationCanceledAfterData.
   ///
-  /// In en, this message translates to:
-  /// **'The send was cancelled after {bytes} bytes reached the printer, so part of the job may have printed. Check the printer before trying again.'**
+  /// In ar, this message translates to:
+  /// **'أُلغي الإرسال بعد وصول {bytes} بايت إلى الطابعة، فقد تكون بعض الصفحات طُبعت. تحقّق من الطابعة قبل إعادة المحاولة.'**
   String jobsExplanationCanceledAfterData(String bytes);
 
   /// No description provided for @jobsClearSuccess.

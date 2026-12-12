@@ -360,9 +360,6 @@ class AppLocalizationsAr extends AppLocalizations {
   String get jobEstimated => 'تقديري';
 
   @override
-  String get qualityMonitorNote => 'نظام TolbaPrint يراقب الجودة...';
-
-  @override
   String get manualAddTitle => 'إضافة طابعة يدويًا';
 
   @override
