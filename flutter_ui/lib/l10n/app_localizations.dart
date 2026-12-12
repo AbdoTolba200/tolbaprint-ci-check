@@ -4502,12 +4502,6 @@ abstract class AppLocalizations {
   /// **'جهاز غير معروف'**
   String get bandUnknownDevice;
 
-  /// No description provided for @notAPrinter.
-  ///
-  /// In ar, this message translates to:
-  /// **'ليست طابعة'**
-  String get notAPrinter;
-
   /// No description provided for @confirmModelTitle.
   ///
   /// In ar, this message translates to:

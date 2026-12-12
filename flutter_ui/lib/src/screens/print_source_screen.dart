@@ -1,6 +1,7 @@
 import '../models/last_document.dart';
 import '../models/office_note_text.dart';
 import '../models/reader_layout.dart';
+import '../models/printer_name_collision.dart';
 import '../models/short_mime.dart';
 import 'package:flutter/material.dart';
 
@@ -638,6 +639,13 @@ class _TargetPrinterRow extends StatelessWidget {
     final text = printer == null
         ? (ar ? 'لم تختر طابعة بعد' : 'No printer chosen yet')
         : (ar ? 'الطباعة على: ${printer.displayName}' : 'Printing to: ${printer.displayName}');
+    // 50.26: a name two devices share cannot say which device this is, and this row is the last thing read before the
+    // job goes out. When the name is shared the row adds where it is, by the card's own rule; when it is not, nothing
+    // changes here.
+    final whereLine = printer == null
+        ? null
+        : selectedPrinterWhereLine(
+            Localizations.localeOf(context).languageCode, printer, bridge.printers);
     return Row(
       children: [
         Icon(
@@ -647,11 +655,28 @@ class _TargetPrinterRow extends StatelessWidget {
         ),
         const SizedBox(width: 8),
         Expanded(
-          child: Text(
-            text,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontWeight: FontWeight.w800),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                text,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w800),
+              ),
+              if (whereLine != null)
+                Text(
+                  whereLine,
+                  key: const ValueKey('source-selected-where'),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: TolbaColors.warning,
+                        fontWeight: FontWeight.w600,
+                      ),
+                ),
+            ],
           ),
         ),
         TextButton(

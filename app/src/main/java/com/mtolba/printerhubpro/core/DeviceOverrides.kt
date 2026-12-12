@@ -17,23 +17,7 @@ object DeviceOverrides {
     /** The band name the classification row reports for a device the user said is not a printer. */
     const val NOT_A_PRINTER_BAND = "NOT_A_PRINTER"
 
-    /** The key the user said is not a printer. */
-    const val NOT_A_PRINTER_KEY = "NOT_A_PRINTER"
-
-    /**
-     * 51.63: the four choices as KEYS, so a screen can word them in its own language. The stored value stays the
-     * Arabic label for now (see [acceptedLabel]); switching storage to keys is a separate decision with a migration
-     * behind it, and this list is what makes that switch a small change later.
-     */
-    fun validKeys(): List<String> = DeviceBand.values().map { it.name } + NOT_A_PRINTER_KEY
-
-    /**
-     * The label as stored, or null when [label] is not one of the four accepted ones.
-     *
-     * Labels only, deliberately. 51.24's test pins that contract, and nothing sends a key here: the picker reads
-     * [validKeys] to word its choices, but what a person's correction stores is the Arabic label, as it always has
-     * been. Widening this to accept keys is a change to what the host stores and would need its own row.
-     */
+    /** The label as stored, or null when [label] is not one of the four accepted ones. */
     fun acceptedLabel(label: String): String? {
         val trimmed = label.trim()
         if (trimmed == NOT_A_PRINTER_LABEL) return NOT_A_PRINTER_LABEL

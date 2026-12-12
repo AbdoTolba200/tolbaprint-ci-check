@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../l10n/app_localizations.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/device_classification.dart';
 import '../models/correction_contribution.dart';
@@ -39,50 +38,20 @@ const Map<String, Map<String, String>> _dc = {
 
 String dcText(String lang, String key) => _dc[key]![lang == 'en' ? 'en' : 'ar']!;
 
-/// The four classifications the user may pick, as KEYS (51.24/51.63). The host validates them; a key it does not
-/// know is refused, and it accepts the key beside the Arabic label it stores.
+/// The classification labels the user may pick (51.24). The host validates them; a label it does not know is refused.
 ///
-/// These were Arabic words, which is why an English screen showed a picker in Arabic. The screen words the keys
-/// now; the host still stores the label it always stored, so nothing already saved changes.
-const List<String> correctionKeyChoices = [
-  'CONFIRMED_PRINTER',
-  'PRINTER_CANDIDATE',
-  'UNKNOWN_DEVICE',
-  'NOT_A_PRINTER',
-];
+/// This is the fallback for a host that does not send its own list. The host is the authority on what it
+/// accepts, so when it sends `validLabels` with the classifications those are what the picker offers -
+/// [correctionChoicesFor] is the one place that decides, and it prefers the host every time.
+const List<String> correctionLabelChoices = ['طابعة مؤكدة', 'جهاز محتمل', 'جهاز غير معروف', notAPrinterLabel];
 
-/// The keys the correction picker offers: exactly the host's list when it sent one, the built-in list when it did
-/// not. Never a merge - a merge would keep offering a key the host has stopped accepting.
-List<String> correctionChoicesFor(List<String> hostKeys) =>
-    hostKeys.isEmpty ? correctionKeyChoices : hostKeys;
+/// The labels the correction picker offers: exactly the host's list when it sent one, the built-in list
+/// when it did not. Never a merge - a merge would keep offering a label the host has stopped accepting.
+List<String> correctionChoicesFor(List<String> hostLabels) =>
+    hostLabels.isEmpty ? correctionLabelChoices : hostLabels;
 
 /// Marks a device as not a printer (network camera, file server). The host keeps it out of the printer list.
-const String notAPrinterKey = 'NOT_A_PRINTER';
-
-/// The word for a band key in the screen's language, or null when this build does not know the key. A null answer
-/// is the caller's cue to fall back to the host's own label rather than inventing a word.
-///
-/// [bandWord] is the same lookup from a [BuildContext], and it answers null when the app's localizations are not
-/// above the panel at all, so a panel mounted without them still shows the host's label instead of throwing.
-String? bandWord(BuildContext context, String? band) {
-  final l10n = Localizations.of<AppLocalizations>(context, AppLocalizations);
-  return l10n == null ? null : bandKeyWord(l10n, band);
-}
-
-String? bandKeyWord(AppLocalizations l10n, String? band) {
-  switch ((band ?? '').trim().toUpperCase()) {
-    case 'CONFIRMED_PRINTER':
-      return l10n.bandConfirmedPrinter;
-    case 'PRINTER_CANDIDATE':
-      return l10n.bandPrinterCandidate;
-    case 'UNKNOWN_DEVICE':
-      return l10n.bandUnknownDevice;
-    case 'NOT_A_PRINTER':
-      return l10n.notAPrinter;
-    default:
-      return null;
-  }
-}
+const String notAPrinterLabel = 'ليست طابعة';
 
 class DeviceClassificationsPanel extends StatefulWidget {
   const DeviceClassificationsPanel({super.key, required this.bridge, required this.lang, this.onPrint});
@@ -105,17 +74,17 @@ class _DeviceClassificationsPanelState extends State<DeviceClassificationsPanel>
     _load();
   }
 
-  /// The host's own key list, empty when it does not send one.
-  List<String> _hostKeys = const [];
+  /// The host's own label list, empty when it does not send one.
+  List<String> _hostLabels = const [];
 
   Future<void> _load() async {
     final r = await widget.bridge.getDeviceClassifications();
     // The labels come from the same payload; an empty list means an older host, not "no labels".
-    final keys = await widget.bridge.getCorrectionKeys();
+    final labels = await widget.bridge.getCorrectionLabels();
     if (mounted) {
       setState(() {
         _rows = r;
-        _hostKeys = keys;
+        _hostLabels = labels;
       });
     }
   }
@@ -178,10 +147,8 @@ class _DeviceClassificationsPanelState extends State<DeviceClassificationsPanel>
       builder: (ctx) => SimpleDialog(
         title: Text(dcText(widget.lang, 'correct')),
         children: [
-          for (final k in correctionChoicesFor(_hostKeys))
-            SimpleDialogOption(
-                onPressed: () => Navigator.pop(ctx, k),
-                child: Text(bandWord(ctx, k) ?? k)),
+          for (final l in correctionChoicesFor(_hostLabels))
+            SimpleDialogOption(onPressed: () => Navigator.pop(ctx, l), child: Text(l)),
           SimpleDialogOption(
             key: const ValueKey('dc-enter-model'),
             onPressed: () => Navigator.pop(ctx, manual),
@@ -192,10 +159,6 @@ class _DeviceClassificationsPanelState extends State<DeviceClassificationsPanel>
     );
     if (label == null) return;
     if (label == manual) return _enterModel(d);
-    // The picker's answer is a key. The share review shows a person a word, so it gets the word; a host label
-    // typed nowhere else never reaches this map.
-    if (!mounted) return;
-    final labelWord = bandWord(context, label) ?? label;
     final ok = await widget.bridge.setDeviceCorrection(d.printerId, label);
     if (!mounted) return;
     _snack(ok ? 'savedLocally' : 'saveFailed');
@@ -208,7 +171,7 @@ class _DeviceClassificationsPanelState extends State<DeviceClassificationsPanel>
         'modelName': d.name,
         'ip': d.ip,
         'bandLabel': d.bandLabel,
-        'kindLabel': labelWord,
+        'kindLabel': label,
         'confidence': d.confidence,
         'correctedAtMs': DateTime.now().millisecondsSinceEpoch,
       });
@@ -254,11 +217,7 @@ class _DeviceClassificationsPanelState extends State<DeviceClassificationsPanel>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(d.name.isEmpty ? d.ip : d.name, style: const TextStyle(fontWeight: FontWeight.w800)),
-            // 51.63: the row's word is the app's, from the band key the payload carries. An older host that
-            // sends no band keeps its own label, so a row is never left wordless.
-            Text(d.band == null
-                ? dcText(lang, 'notClassified')
-                : (bandWord(context, d.band) ?? d.bandLabel)),
+            Text(d.band == null ? dcText(lang, 'notClassified') : d.bandLabel),
             if (d.band != null) Text('${dcText(lang, 'confidence')}: ${d.confidence}'),
             // 51.15: the evidence behind the band is visible on the card, not only inside "Why". Counts come from the
             // stored verdict; a card with none stores none and shows no line.

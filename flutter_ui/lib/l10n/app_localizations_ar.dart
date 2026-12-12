@@ -2427,9 +2427,6 @@ class AppLocalizationsAr extends AppLocalizations {
   String get bandUnknownDevice => 'جهاز غير معروف';
 
   @override
-  String get notAPrinter => 'ليست طابعة';
-
-  @override
   String confirmModelTitle(String name, String model) {
     return 'هل $name هو $model؟';
   }

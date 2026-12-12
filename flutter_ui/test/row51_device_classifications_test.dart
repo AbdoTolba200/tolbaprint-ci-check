@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tolbaprint_flutter_ui/l10n/app_localizations.dart';
 import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/device_classifications_panel.dart';
 
@@ -46,15 +45,12 @@ void _host(List<Map<String, dynamic>> rows, {Map<String, Object?> extra = const 
   });
 }
 
-Future<void> _pump(WidgetTester t, {void Function(String)? onPrint, String locale = 'en'}) async {
+Future<void> _pump(WidgetTester t, {void Function(String)? onPrint}) async {
   t.view.physicalSize = const Size(800, 2400);
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
   await t.pumpWidget(MaterialApp(
-    locale: Locale(locale),
-    localizationsDelegates: AppLocalizations.localizationsDelegates,
-    supportedLocales: AppLocalizations.supportedLocales,
-    home: Scaffold(body: SingleChildScrollView(child: DeviceClassificationsPanel(key: UniqueKey(), bridge: TolbaBridge(), lang: locale, onPrint: onPrint))),
+    home: Scaffold(body: SingleChildScrollView(child: DeviceClassificationsPanel(key: UniqueKey(), bridge: TolbaBridge(), lang: 'en', onPrint: onPrint))),
   ));
   await t.pumpAndSettle();
 }
@@ -107,18 +103,15 @@ void main() {
     expect(find.text('Stop ignoring'), findsOneWidget);
   });
 
-  testWidgets('Row51_24CorrectionSendsTheKeyTheUserPicked', (t) async {
-    // 51.63: the picker's words are the screen's, but what leaves the screen is the KEY. Asserting the
-    // bridge argument is the point: a test that only checked the English word appeared would stay green
-    // while the host kept being handed a label.
+  testWidgets('Row51_24CorrectionSendsTheLabelTheUserPicked', (t) async {
     _host([_row('k', 'PRINTER_CANDIDATE', 'VERIFY')]);
     await _pump(t);
     await t.tap(find.text('Correct the classification'));
     await t.pumpAndSettle();
-    await t.tap(find.text('Unknown device'));
+    await t.tap(find.text('جهاز غير معروف'));
     await t.pumpAndSettle();
     final w = _calls.firstWhere((c) => c.method == 'setDeviceCorrection');
-    expect(w.arguments, {'printerId': 'k', 'kindLabel': 'UNKNOWN_DEVICE'});
+    expect(w.arguments, {'printerId': 'k', 'kindLabel': 'جهاز غير معروف'});
   });
 
   testWidgets('Row51_22WhyScreenShowsEvidenceWithSourceAndTime', (t) async {
@@ -139,44 +132,32 @@ void main() {
 
   // ---- Row 51.24, whole row: the user corrects the classification or types the model by hand; the result is
   // saved locally (host write only, nothing shared) and the device is treated accordingly next time.
-  // The picker's word also appears on the row above it, so every pick is scoped to the dialog (51.63).
-  Finder pick(String word) => find.descendant(of: find.byType(SimpleDialog), matching: find.text(word));
-
   Future<void> openCorrect(WidgetTester t) async {
     await t.tap(find.text('Correct the classification'));
     await t.pumpAndSettle();
   }
 
-  testWidgets('Row51_24TheCorrectionDialogOffersFourWordsInTheScreenLanguage', (t) async {
-    // 51.63: this used to assert four Arabic words on an English screen, which was the defect written down.
+  testWidgets('Row51_24TheCorrectionDialogOffersTheThreeTreeLabelsAndNotAPrinter', (t) async {
     _host([_row('k', 'PRINTER_CANDIDATE', 'VERIFY')]);
     await _pump(t);
     await openCorrect(t);
-    for (final w in ['Confirmed printer', 'Possible device', 'Unknown device', 'Not a printer']) {
-      expect(pick(w), findsOneWidget, reason: w);
+    for (final l in ['طابعة مؤكدة', 'جهاز محتمل', 'جهاز غير معروف', 'ليست طابعة']) {
+      expect(find.text(l), findsOneWidget, reason: l);
     }
     expect(find.byKey(const ValueKey('dc-enter-model')), findsOneWidget);
-    expect(correctionKeyChoices,
-        ['CONFIRMED_PRINTER', 'PRINTER_CANDIDATE', 'UNKNOWN_DEVICE', 'NOT_A_PRINTER']);
+    expect(correctionLabelChoices, ['طابعة مؤكدة', 'جهاز محتمل', 'جهاز غير معروف', 'ليست طابعة']);
   });
 
-  testWidgets('Row51_24EveryChoiceIsSentToTheHostAsItsKey', (t) async {
-    // 51.63: every option, tapped by its word on an English screen, must leave as its key.
-    const words = <String, String>{
-      'Confirmed printer': 'CONFIRMED_PRINTER',
-      'Possible device': 'PRINTER_CANDIDATE',
-      'Unknown device': 'UNKNOWN_DEVICE',
-      'Not a printer': 'NOT_A_PRINTER',
-    };
-    for (final label in words.keys) {
+  testWidgets('Row51_24EveryLabelIsSentToTheHostExactlyAsPicked', (t) async {
+    for (final label in correctionLabelChoices) {
       _host([_row('k', 'PRINTER_CANDIDATE', 'VERIFY')]);
       await _pump(t);
       await openCorrect(t);
-      await t.tap(pick(label));
+      await t.tap(find.text(label));
       await t.pumpAndSettle();
       final w = _calls.where((c) => c.method == 'setDeviceCorrection').toList();
       expect(w.length, 1, reason: label);
-      expect(w.single.arguments, {'printerId': 'k', 'kindLabel': words[label]});
+      expect(w.single.arguments, {'printerId': 'k', 'kindLabel': label});
       // 51.25: a successful correction opens the share review sheet, and that modal route outlives the
       // next _pump because pumpWidget updates the same MaterialApp and its Navigator element in place.
       // Left open, its barrier swallowed the next iteration's tap on "Correct the classification", so
@@ -192,7 +173,7 @@ void main() {
     _host([_row('k', 'PRINTER_CANDIDATE', 'VERIFY')]);
     await _pump(t, onPrint: (_) {});
     await openCorrect(t);
-    await t.tap(pick('Not a printer'));
+    await t.tap(find.text('ليست طابعة'));
     await t.pumpAndSettle();
     // The host now answers with the device as NOT_A_PRINTER (kindOverride written); even if it still says PRINT:
     _host([_row('k', 'NOT_A_PRINTER', 'PRINT')]);
@@ -239,7 +220,7 @@ void main() {
     _host([_row('k', 'PRINTER_CANDIDATE', 'VERIFY')], extra: {'correctionAccepted': false});
     await _pump(t);
     await openCorrect(t);
-    await t.tap(pick('Not a printer'));
+    await t.tap(find.text('ليست طابعة'));
     await t.pumpAndSettle();
     expect(find.text('The change could not be saved.'), findsOneWidget);
     expect(find.text('Saved on this device only.'), findsNothing);

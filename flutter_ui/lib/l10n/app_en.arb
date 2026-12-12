@@ -915,7 +915,6 @@
   "bandConfirmedPrinter": "Confirmed printer",
   "bandPrinterCandidate": "Possible device",
   "bandUnknownDevice": "Unknown device",
-  "notAPrinter": "Not a printer",
   "confirmModelTitle": "Is {name} a {model}?",
   "@confirmModelTitle": {
     "placeholders": {
