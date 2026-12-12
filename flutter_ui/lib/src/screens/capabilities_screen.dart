@@ -13,6 +13,7 @@ import '../widgets/loading_pane.dart';
 import '../widgets/printer_visual_panel.dart';
 import '../widgets/section_card.dart';
 import '../widgets/status_chip.dart';
+import '../models/capability_words.dart';
 
 /// Spec 7 / audit 19: Printer Capabilities as a STANDALONE page (previously
 /// only a tab inside printer details). Same honest payload as the tab: the
@@ -219,8 +220,14 @@ class _CapabilitiesPanelState extends State<CapabilitiesPanel> {
     return (supported: supported, unsupported: unsupported, unknown: unknown);
   }
 
-  String _attrName(Map<String, dynamic> attr) =>
-      (attr['name'] ?? attr['label'] ?? attr['id'] ?? '').toString();
+  /// The attribute's heading in the language on screen: the host sends a stable `key` and an Arabic `label`, and the
+  /// label as sent is what an English screen used to show. A key this build has no word for keeps the host's label.
+  String _attrName(BuildContext context, Map<String, dynamic> attr) {
+    final host = (attr['name'] ?? attr['label'] ?? attr['id'] ?? '').toString();
+    final key = (attr['key'] ?? attr['id'] ?? '').toString();
+    if (key.isEmpty) return host;
+    return capabilityWord(Localizations.localeOf(context).languageCode, key, host);
+  }
 
   String _attrValue(Map<String, dynamic> attr) =>
       (attr['value'] ?? attr['detail'] ?? '').toString();
@@ -367,10 +374,14 @@ class _CapabilitiesPanelState extends State<CapabilitiesPanel> {
   String _statusLabel(BuildContext context, Object? raw) {
     final text = (raw ?? 'unknown').toString();
     return switch (text.toLowerCase().replaceAll('_', '')) {
-      'supported' => PviStrings.of(context, 'capSupported'),
+      'supported' || 'available' => PviStrings.of(context, 'capSupported'),
       'unsupported' || 'notsupported' => PviStrings.of(context, 'capUnsupported'),
+      'limited' || 'partial' => PviStrings.of(context, 'capLimited'),
+      'notreported' => PviStrings.of(context, 'stNotReported'),
       'unknown' => PviStrings.of(context, 'capUnknown'),
-      _ => text.toUpperCase(),
+      // A state this build does not know is shown as the core sent it, not shouted in capitals: the token is the
+      // core's word for it, and upper-casing it only makes machinery look like a label.
+      _ => text,
     };
   }
 
@@ -408,7 +419,7 @@ class _CapabilitiesPanelState extends State<CapabilitiesPanel> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            _attrName(attr),
+                            _attrName(context, attr),
                             style: const TextStyle(
                                 fontSize: 13, fontWeight: FontWeight.w800),
                           ),

@@ -208,6 +208,8 @@ class PviStrings {
       'stUnknown' => ar ? 'غير معروف' : 'Unknown',
       'stNotReported' => ar ? 'لم تُبلَّغ' : 'Not reported',
       'stUnsupported' => ar ? 'غير مدعوم' : 'Unsupported',
+      // A capability the printer reported only part of. The capabilities list groups by this word.
+      'capLimited' => ar ? 'محدود' : 'Partly reported',
       // The canvas notes and the two legacy supplies sections. These were Arabic literals drawn in both
       // languages, so the English printer-details screen ended with Arabic lines under an English screen.
       // A state the printer never reported is the app's own word ("not reported"), not the host's token.
