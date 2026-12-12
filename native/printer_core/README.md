@@ -53,7 +53,10 @@ All JSON-returning functions emit camelCase keys.
 
 ### TCP / LPD (3)
 - `nativeTcpProbe(host, port, timeoutMs) -> String` — JSON: `ok`, `host`,
-  `port`, `timeoutMs`, `reachable`, `portOpen`, `latencyMs`, `reason`, `error`
+  `port`, `timeoutMs`, `reachable`, `portOpen`, `latencyMs`, `reason`, `error`,
+  `state` (51.2a: what the connect said, in the five names `net::ConnectState`
+  owns - `open`, `refused`, `timedOut`, `unreachable`, `couldNotSend`. The two
+  booleans stay; this is the answer they were folded from)
 - `nativeTcpSend(host, port, timeoutMs, payload: byte[]) -> String` — JSON:
   `ok`, `host`, `port`, `timeoutMs`, `bytesSent`, `reason`, `error`
 - `nativeLpdSend(host, queue, jobName, timeoutMs, payload: byte[]) -> String` —
