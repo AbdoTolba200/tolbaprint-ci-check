@@ -94,6 +94,20 @@ class PageSelectionLogicTest {
     }
 
     @Test
+    fun `range parser accepts the Arabic all word, any case, and padding`() {
+        // The Arabic hint on the range field teaches «الكل», so the field must take it. The text a person types
+        // reaches this parser through FlutterFrontendActivity.updatePageRange, so this is the sentence's claim
+        // checked on the code that decides it. Case and padding matter: the hint says nothing about either, and a
+        // person who types a space first must not be told their range is malformed.
+        val all = (1..10).toSet()
+        assertEquals(all, PrintDocumentHelper.parsePageRange("الكل", 10).pages)
+        assertEquals(all, PrintDocumentHelper.parsePageRange(" الكل ", 10).pages)
+        assertEquals(all, PrintDocumentHelper.parsePageRange("all", 10).pages)
+        assertEquals(all, PrintDocumentHelper.parsePageRange("ALL", 10).pages)
+        assertEquals(all, PrintDocumentHelper.parsePageRange(" All ", 10).pages)
+    }
+
+    @Test
     fun `range parser rejects out of range pages without selecting anything`() {
         val result = PrintDocumentHelper.parsePageRange("9-12", 10)
         assertNotNull(result.error)

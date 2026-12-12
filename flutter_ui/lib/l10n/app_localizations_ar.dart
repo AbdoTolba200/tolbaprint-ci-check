@@ -930,11 +930,11 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String settingsVersionLine(String version) {
-    return 'الإصدار $version (AI Expanded)';
+    return 'الإصدار $version — نسخة موسّعة بالذكاء الاصطناعي';
   }
 
   @override
-  String get settingsVersionPlain => 'AI Expanded';
+  String get settingsVersionPlain => 'نسخة موسّعة بالذكاء الاصطناعي';
 
   @override
   String get detailsNoPrinterSelected => 'لا توجد طابعة محددة.';
@@ -1238,7 +1238,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get previewRangeLabel => 'المدى';
 
   @override
-  String get previewRangeHint => 'All أو 1-3,6';
+  String get previewRangeHint => '«الكل» أو 1-3,6، ويُقبل أيضًا \"All\"';
 
   @override
   String previewCurrentlySelected(String range) {
@@ -1334,7 +1334,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get setupCustomRange => 'نطاق الصفحات المخصصة';
 
   @override
-  String get setupRangeHint => 'مثال: All أو 1-3,6';
+  String get setupRangeHint => 'مثال: «الكل» أو 1-3,6، ويُقبل أيضًا \"All\"';
 
   @override
   String get setupAdvancedTitle => 'خيارات المتقدمين';
@@ -1361,7 +1361,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get confirmTitle => 'الخطوة 5: تأكيد الطباعة';
 
   @override
-  String get confirmSubtitle => 'راجع ملخص المهمة ثم اضغط Print';
+  String get confirmSubtitle => 'راجع ملخص المهمة، ثم ابدأ الطباعة.';
 
   @override
   String get confirmSummaryTitle => 'ملخص المهمة';
