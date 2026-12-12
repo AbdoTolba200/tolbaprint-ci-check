@@ -206,17 +206,32 @@ class HeldJobTile extends StatelessWidget {
     required this.hold,
     required this.localeName,
     this.onCancel,
+    this.onSendNow,
   });
 
   final ArrivalHold hold;
   final String localeName;
   final VoidCallback? onCancel;
 
+  /// 50.35: send the held job now, after the limit passed. Null when the surface that mounted this
+  /// tile cannot send, and then the tile does not offer it rather than offering a button that does
+  /// nothing.
+  final VoidCallback? onSendNow;
+
   @override
   Widget build(BuildContext context) {
     final l = localeName;
     final lines = <String>[];
-    if (hold.status == HoldStatus.canceled) {
+    // 50.35: the limit passed while the job waited. It is not "still waiting" any more: the condition
+    // did not arrive in time, and the answer (send now or cancel) is the person's. Only a network or
+    // place hold can be here - a time hold whose own time arrives is released by that time, it never
+    // reaches this state (arrival_hold.dart:243-249).
+    final needsDecision = hold.status == HoldStatus.needsDecision;
+    if (needsDecision) {
+      lines.add(holdText(l, 'timeoutTitle'));
+      lines.add(holdReason(l, hold.condition));
+      lines.add(holdText(l, 'notSent'));
+    } else if (hold.status == HoldStatus.canceled) {
       lines.add(holdText(l, 'canceled'));
       // 50.93: "canceled" alone is a state with no consequence. The send was dropped; the document
       // was never the app's to delete, so it is still on the phone.
@@ -241,13 +256,30 @@ class HeldJobTile extends StatelessWidget {
         leading: Icon(hold.isHeld ? Icons.schedule_rounded : Icons.check_circle_outline),
         title: Text(lines.first),
         subtitle: Text(lines.skip(1).join('\n')),
-        trailing: hold.isHeld && onCancel != null
-            ? TextButton(
-                key: const Key('held-cancel'),
-                onPressed: onCancel,
-                child: Text(holdText(l, 'cancel')),
+        trailing: needsDecision && onSendNow != null
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextButton(
+                    key: const Key('held-send-now'),
+                    onPressed: onSendNow,
+                    child: Text(holdText(l, 'sendNow')),
+                  ),
+                  if (onCancel != null)
+                    TextButton(
+                      key: const Key('held-cancel'),
+                      onPressed: onCancel,
+                      child: Text(holdText(l, 'cancel')),
+                    ),
+                ],
               )
-            : null,
+            : hold.isHeld && onCancel != null
+                ? TextButton(
+                    key: const Key('held-cancel'),
+                    onPressed: onCancel,
+                    child: Text(holdText(l, 'cancel')),
+                  )
+                : null,
       ),
     );
   }
@@ -264,11 +296,16 @@ class ArrivalHoldSection extends StatelessWidget {
     required this.holds,
     required this.localeName,
     this.onCancel,
+    this.onSendNow,
   });
 
   final List<ArrivalHold> holds;
   final String localeName;
   final void Function(ArrivalHold hold)? onCancel;
+
+  /// 50.35: the answer to a hold whose limit passed. Passed here so the queue tile can offer it too;
+  /// the live job screen already asks the same question with its own banner.
+  final void Function(ArrivalHold hold)? onSendNow;
 
   @override
   Widget build(BuildContext context) {
@@ -285,34 +322,10 @@ class ArrivalHoldSection extends StatelessWidget {
               hold: hold,
               localeName: localeName,
               onCancel: cancel == null ? null : () => cancel(hold),
+              onSendNow: onSendNow == null ? null : () => onSendNow!(hold),
             ),
           ),
       ],
     );
   }
-}
-
-/// The unmet-condition prompt (50.35). Returns true for send now, false for
-/// cancel, null if dismissed (the job stays held and undecided).
-Future<bool?> showHoldTimeoutDialog(BuildContext context, String localeName) {
-  return showDialog<bool>(
-    context: context,
-    builder: (c) => AlertDialog(
-      key: const Key('hold-timeout-dialog'),
-      title: Text(holdText(localeName, 'timeoutTitle')),
-      content: Text(holdText(localeName, 'timeoutBody')),
-      actions: [
-        TextButton(
-          key: const Key('hold-timeout-cancel'),
-          onPressed: () => Navigator.of(c).pop(false),
-          child: Text(holdText(localeName, 'cancel')),
-        ),
-        FilledButton(
-          key: const Key('hold-timeout-send'),
-          onPressed: () => Navigator.of(c).pop(true),
-          child: Text(holdText(localeName, 'sendNow')),
-        ),
-      ],
-    ),
-  );
 }
