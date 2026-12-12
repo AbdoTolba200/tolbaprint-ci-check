@@ -9,6 +9,7 @@ device, pointed at the harness.
 """
 
 import http.client
+import os
 import urllib.request
 import socket
 import struct
@@ -1077,7 +1078,14 @@ def _scenario_checks(checker, run):
 
     elif key in ("no-secure-print", "secure-print-rejects"):
         from . import ipp as ipp_mod
-        pin = "4821"
+        # A long token rather than four digits, and the same one everywhere this scenario uses a PIN.
+        # The claim below is that the value reaches neither the snapshot nor the log, and the snapshot
+        # carries the wall clock: on 12 Dec 2026 the epoch second 1797048213 put "4821" inside
+        # started_at and turned this check red on a tree that leaks nothing. Every scenario started in
+        # 04:03:30-04:03:39Z that day carried those digits, which is why both PIN scenarios failed at
+        # once. A value this long cannot collide with a timestamp, a port or an address, so a red here
+        # means the value was recorded - which is the only thing this check is for.
+        pin = "482193760584"
         status, headers, payload = _ipp_attrs(ipp)
         response = ipp_mod.parse_response(payload) if payload else None
         reported = response.get("job-password-supported") if response else "no response"
@@ -1121,6 +1129,19 @@ def _scenario_checks(checker, run):
         checker.check(key, "the PIN value never reaches the snapshot or the log",
                       pin not in snapshot,
                       "found the PIN text in the snapshot")
+        # The claim says "or the log", and until now the log half was implied by the snapshot half.
+        # It is asserted on its own: the wire log is the file handed to other people, and a value in
+        # it is a leak even when the snapshot is clean.
+        log_text = ""
+        if run.log.path:
+            try:
+                with open(run.log.path, "r", encoding="utf-8", errors="replace") as handle:
+                    log_text = handle.read()
+            except OSError:
+                log_text = ""
+        checker.check(key, "the PIN value never reaches the log",
+                      log_text and pin not in log_text,
+                      "log %s read %d chars" % (run.log.path, len(log_text)))
         checker.check(key, "the request record keeps only the fact and the length",
                       any(r.get("password_present") is True
                           and r.get("password_length") == len(pin)
@@ -1697,6 +1718,17 @@ def _print_scenario(key, results, trace=""):
         print("  %s  %-58s %s" % (mark, name, "" if ok else detail), flush=True)
 
 
+_LOG_DIR = []
+
+
+def _selftest_log_dir():
+    """One temp directory for the walk's wire logs, created on first use."""
+    if not _LOG_DIR:
+        import tempfile
+        _LOG_DIR.append(tempfile.mkdtemp(prefix="tolba-selftest-"))
+    return _LOG_DIR[0]
+
+
 def _run_scenario(key, index):
     """One scenario, end to end, with a Checker of its own.
 
@@ -1711,7 +1743,10 @@ def _run_scenario(key, index):
     # A control port per scenario, offset from its own IPP port so two scenarios running
     # at once cannot collide. The control surface is loopback-only and the app cannot reach
     # it, which is why the port never appears in TEST_PORTS beside the ones the app uses.
+    # Every scenario writes its wire log to a file, the way the CLI runs it. The PIN scenarios assert
+    # that the value never reaches that file, and a claim about a log needs a log to be about.
     run_harness = Harness(key, host="127.0.0.1", ports=ports, echo=False,
+                          log_path=os.path.join(_selftest_log_dir(), "wire-%s.jsonl" % key),
                           control_port=ports["ipp"] + 3000)
     trace = ""
     try:
