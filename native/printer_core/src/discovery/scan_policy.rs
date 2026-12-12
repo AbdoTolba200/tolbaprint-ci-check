@@ -228,6 +228,18 @@ pub fn authorize_sweep(
             max: MAX_HOSTS_PER_SWEEP,
         });
     }
+    // 42.4, the range clause: a host number is 1..=254, and this is the one function that can
+    // produce an `AuthorizedSweep`. Asked here because the sentence on
+    // [`host_out_of_range_refusal`] is that every path which can carry a range asks it, and this
+    // path did not: a caller handing it `0..=253` got an authorised sweep covering the network
+    // address - a host that does not exist - and stopping one short of .254, so the range the
+    // person was shown was not the range swept. The bridge and the plan path already ask it; this
+    // makes the gate itself ask, so a caller that has not read those two cannot get a sweep out of
+    // a range no host number belongs to. Ordered after the cap so a range that is both too large
+    // and out of range keeps the answer it gave before this check existed.
+    if let Some(refusal) = host_out_of_range_refusal(start_host as i32, end_host as i32) {
+        return Err(refusal);
+    }
     Ok(AuthorizedSweep {
         // The scanner sweeps exactly the prefix that was judged, trailing dot removed.
         subnet: normalize_subnet_prefix(subnet),
@@ -531,5 +543,40 @@ mod tests {
         let deep = ScanLimits::for_profile(&ScanProfile::Deep);
         assert!(fast.max_workers >= deep.max_workers);
         assert!(fast.min_connect_gap_ms <= deep.min_connect_gap_ms);
+    }
+
+    /// 42.4, the range clause, asked by the gate itself.
+    ///
+    /// `authorize_sweep` is the only producer of an `AuthorizedSweep`, and the scanner sweeps
+    /// exactly the range it carries. Before this, `authorize_sweep("192.168.1", 0, 253, ...)`
+    /// returned an authorised sweep: 254 hosts, starting at the network address - which is not a
+    /// host - and ending at .253, so .254 was never asked. Both facts the person is shown ("this
+    /// network, 254 addresses") would have been false, and neither is visible from the outside.
+    #[test]
+    fn row42_4_the_gate_refuses_a_range_that_includes_the_network_address() {
+        let err = authorize_sweep(
+            "192.168.1",
+            0,
+            253,
+            &ScanProfile::Balanced,
+            &ready(NetworkKind::Private),
+        )
+        .expect_err("0 is not a host number");
+        assert_eq!(err, ScanRefusal::HostOutOfRange { start: 0, end: 253 });
+        assert_eq!(err.code(), "HOST_OUT_OF_RANGE");
+
+        // The range a person is allowed is untouched by this: one /24 is still the whole sweep,
+        // and the gate still hands back exactly what was asked for.
+        let ok = authorize_sweep(
+            "192.168.1",
+            1,
+            HOSTS_IN_A_SLASH_24 as u8,
+            &ScanProfile::Balanced,
+            &ready(NetworkKind::Private),
+        )
+        .expect("1..254 is the address space and the cap");
+        assert_eq!(ok.start_host, 1);
+        assert_eq!(ok.end_host, 254);
+        assert_eq!(ok.host_count, MAX_HOSTS_PER_SWEEP);
     }
 }
