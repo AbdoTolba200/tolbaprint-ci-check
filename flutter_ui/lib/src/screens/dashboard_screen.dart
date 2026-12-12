@@ -16,6 +16,7 @@ import '../widgets/lost_waiting_jobs_notice.dart';
 import '../widgets/motion.dart';
 import '../widgets/premium_widgets.dart';
 import '../widgets/printer_card.dart';
+import '../widgets/text_column_row.dart' show textLineWidth;
 import '../widgets/printer_status_sheet.dart';
 import '../widgets/skeleton.dart';
 import '../widgets/status_badge.dart';
@@ -385,49 +386,89 @@ class _DefaultPrinterHeroCard extends StatelessWidget {
     final modelLine = [printer.vendor, printer.model].where((e) => e.isNotEmpty).join(' ');
     final lastSeen = s1LastSeen(l10n.localeName, printer.lastSeenText);
 
-    return GradientHeroCard(
-      leading: Container(
-        width: 76,
-        height: 76,
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.16),
-          borderRadius: BorderRadius.circular(TolbaRadius.lg),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
-        ),
-        child: Center(child: PrinterVisual(printer: printer, size: 60)),
+    final nameStyle = Theme.of(context).textTheme.headlineSmall?.copyWith(
+          color: Colors.white,
+          fontWeight: FontWeight.w900,
+          letterSpacing: -0.4,
+        ) ??
+        const TextStyle(color: Colors.white, fontWeight: FontWeight.w900);
+
+    final tile = Container(
+      width: 76,
+      height: 76,
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(TolbaRadius.lg),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
       ),
+      child: Center(child: PrinterVisual(printer: printer, size: 60)),
+    );
+
+    // Honest labeling: "default printer" only when the core flags it.
+    final pill = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.18),
+        borderRadius: BorderRadius.circular(100),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.3)),
+      ),
+      child: Text(
+        isFlaggedDefault ? l10n.dashDefaultPrinter : s1(l10n.localeName, 'dashHeroFallbackLabel'),
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 11,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+    );
+
+    // The tile is a fixed 76 wide with 16 of spacing beside it, and the card keeps 24 of padding on each side. On a
+    // 360 dp phone that leaves 188 for the name, and the app's own headline style needs 212 for "Office HP" - so the
+    // name of an ordinary printer was ellipsised at every text scale in both languages. The card measures instead of
+    // assuming: when the name does not fit beside the tile it takes the whole card width on its own line, under the
+    // tile and the pill, and it wraps rather than being cut. A short name keeps the one-line layout it had.
+    return LayoutBuilder(builder: (context, constraints) {
+      const double tileWidth = 76;
+      const double tileGap = 16;
+      const double cardPadding = 24;
+      final contentWidth = constraints.maxWidth - cardPadding * 2;
+      final nameWidth = textLineWidth(context, printer.displayName, nameStyle);
+      final nameFitsBesideTile = nameWidth <= contentWidth - tileWidth - tileGap;
+      final nameText = Text(
+        printer.displayName,
+        // Whole name: one line when it fits, otherwise as many lines as it takes.
+        maxLines: nameFitsBesideTile ? 1 : null,
+        overflow: nameFitsBesideTile ? TextOverflow.ellipsis : TextOverflow.clip,
+        softWrap: true,
+        style: nameStyle,
+      );
+
+      return GradientHeroCard(
+      leading: nameFitsBesideTile ? tile : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Honest labeling: "default printer" only when the core flags it.
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.18),
-              borderRadius: BorderRadius.circular(100),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.3)),
-            ),
-            child: Text(
-              isFlaggedDefault ? l10n.dashDefaultPrinter : s1(l10n.localeName, 'dashHeroFallbackLabel'),
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 11,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            printer.displayName,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: -0.4,
+          if (!nameFitsBesideTile) ...[
+            Row(
+              children: [
+                tile,
+                const SizedBox(width: tileGap),
+                Expanded(
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: pill,
+                  ),
                 ),
-          ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            nameText,
+          ] else ...[
+            pill,
+            const SizedBox(height: 8),
+            nameText,
+          ],
           if (!isFlaggedDefault) ...[
             const SizedBox(height: 4),
             Text(
@@ -581,7 +622,8 @@ class _DefaultPrinterHeroCard extends StatelessWidget {
           ),
         ],
       ),
-    );
+      );
+    });
   }
 }
 

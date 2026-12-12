@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
+import '../models/host_message_words.dart';
 import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
 import '../widgets/section_header.dart';
@@ -382,10 +383,11 @@ class _PreviewScreenState extends State<PreviewScreen> {
                         ],
                       ),
                     ],
-                    if (preview.userMessage.isNotEmpty) ...[
+                    if (hostMessageText(l10n.localeName, preview.userMessageKey, preview.userMessage)
+                        .isNotEmpty) ...[
                       const SizedBox(height: 12),
                       BidiText(
-                        preview.userMessage,
+                        hostMessageText(l10n.localeName, preview.userMessageKey, preview.userMessage),
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ],

@@ -134,15 +134,15 @@ class PviStrings {
       'inkTitle' => ar ? 'الحبر والتونر' : 'Ink & toner',
       'inkSub' => ar ? 'القنوات الفعلية للموديل — امتلاء الأشرطة فقط عند قراءة مُبلَّغة' : 'Real model channels — bars fill only for reported levels',
       'inkChannelsEmpty' => ar
-          ? 'لم تُبلّغ الطابعة عن مستويات الحبر (Unknown — لا نسب مختلقة).'
-          : 'The printer did not report ink levels (Unknown — no invented percentages).',
+          ? 'لم تُبلّغ الطابعة عن مستويات الحبر (غير معروف — لا نسب مختلقة).'
+          : 'The printer did not report ink levels (not reported, no invented percentages).',
       'traysTitle' => ar ? 'الأدراج والورق' : 'Trays & paper',
       'traysSub' => ar
           ? 'يمتلئ الرسم فقط عند ورق مُبلَّغ — وما عدا ذلك يُعرض كما هو، بلا تخمين.'
           : 'Diagram fills only for reported paper — honest states otherwise',
       'traysEmpty' => ar
-          ? 'لا توجد بيانات أدراج مُبلغة من الطابعة (Unknown).'
-          : 'No tray data reported by the printer (Unknown).',
+          ? 'لا توجد بيانات أدراج مُبلغة من الطابعة (غير معروف).'
+          : 'No tray data reported by the printer (not reported).',
       'traySpecCapacity' => ar ? 'السعة القياسية: {n} ورقة (مواصفات)' : 'Spec capacity: {n} sheets',
       'listTitle' => ar ? 'مكونات إضافية' : 'More components',
       'listSub' => ar
@@ -208,6 +208,36 @@ class PviStrings {
       'stUnknown' => ar ? 'غير معروف' : 'Unknown',
       'stNotReported' => ar ? 'لم تُبلَّغ' : 'Not reported',
       'stUnsupported' => ar ? 'غير مدعوم' : 'Unsupported',
+      // The canvas notes and the two legacy supplies sections. These were Arabic literals drawn in both
+      // languages, so the English printer-details screen ended with Arabic lines under an English screen.
+      // A state the printer never reported is the app's own word ("not reported"), not the host's token.
+      'canvasTapHint' => ar
+          ? 'اضغط على أي مؤشر لعرض تفاصيل المكون. المواقع وفق تخطيط عائلة الجهاز في الكتالوج.'
+          : 'Tap any marker to see that component. Positions follow the device family layout in the catalog.',
+      'canvasNoImageNote' => ar
+          ? 'لا توجد صورة موديل مطابقة موثوقة — تُعرض المكونات في القائمة أدناه بدل مواضع غير مؤكدة.'
+          : 'No verified model image — the components are listed below instead of at unverified positions.',
+      'canvasNoModel' => ar
+          ? 'لم يُحدَّد موديل دقيق بعد — لا توجد مواقع مكونات موثوقة (غير معروف).'
+          : 'No exact model identified yet — no verified component positions (not reported).',
+      'legacyInkTitle' => ar ? 'الحبر والتونر' : 'Ink and toner',
+      'legacyInkSubtitle' =>
+          ar ? 'المستويات المُبلَّغة فقط — بلا نسب مختلقة' : 'Reported levels only — no invented percentages',
+      'legacyInkEmpty' => ar
+          ? 'لم تُبلّغ الطابعة عن مستويات الحبر (غير معروف — لا نسب مختلقة).'
+          : 'The printer reported no ink levels (not reported, no invented percentages).',
+      'legacyInkUnknown' => ar ? 'غير معروف' : 'Not reported',
+      'legacyTraysTitle' => ar ? 'الأدراج والورق' : 'Trays and paper',
+      'legacyTraysSubtitle' => ar ? 'حالات مُبلَّغة من الطابعة فقط' : 'States the printer reported only',
+      'legacyTraysEmpty' => ar
+          ? 'لا توجد بيانات أدراج مُبلغة من الطابعة (غير معروف).'
+          : 'The printer reported no tray data (not reported).',
+      'componentInkEmpty' => ar
+          ? 'لم تُبلّغ الطابعة عن مستويات الحبر لهذا المكون (غير معروف — لا نسب مختلقة).'
+          : 'The printer reported no ink levels for this component (not reported, no invented percentages).',
+      'componentTrayEmpty' => ar
+          ? 'لم تُبلّغ الطابعة عن هذا الدرج (غير معروف).'
+          : 'The printer reported no data for this tray (not reported).',
       // Data quality
       'qDocumented' => ar ? 'بيانات موثقة' : 'Documented',
       'qRegional' => ar ? 'بيانات إقليمية' : 'Regional',
@@ -630,16 +660,22 @@ class _PrinterVisualPanelState extends State<PrinterVisualPanel> with SingleTick
     final inks = parseInkLevels(widget.printer.inkLevelsJson);
     final trays = parseTrays(widget.printer.trayStatusJson);
 
+    // The code behind an unavailable profile is for the log, not for the banner on screen.
+    final profileError = profileUnavailable?.error;
+    if (profileError != null && profileError.trim().isNotEmpty) {
+      debugPrint('PrinterVisualPanel: visual profile unavailable ($profileError)');
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (profileUnavailable != null) ...[
+          // The banner says what the app is doing instead, in the language on screen. The code behind an unavailable
+          // profile is logged above, not printed here: "[EMPTY_RESPONSE]" is the host's machinery, and a person
+          // reading this line is not being handed a status code.
           InlineBanner(
             variant: InlineBannerVariant.info,
-            message: profileUnavailable.error == null ||
-                    profileUnavailable.error!.trim().isEmpty
-                ? PviStrings.of(context, 'profileUnavailable')
-                : '${PviStrings.of(context, 'profileUnavailable')} [${profileUnavailable.error}]',
+            message: PviStrings.of(context, 'profileUnavailable'),
           ),
           const SizedBox(height: 12),
         ],
@@ -738,8 +774,8 @@ class _PrinterVisualPanelState extends State<PrinterVisualPanel> with SingleTick
             Expanded(
               child: Text(
                 _hasRealImage
-                    ? 'اضغط على أي مؤشر لعرض تفاصيل المكون. المواقع وفق تخطيط عائلة الجهاز في الكتالوج.'
-                    : 'لا توجد صورة موديل مطابقة موثوقة — تُعرض المكونات في القائمة أدناه بدل مواضع غير مؤكدة.',
+                    ? PviStrings.of(context, 'canvasTapHint')
+                    : PviStrings.of(context, 'canvasNoImageNote'),
                 style: Theme.of(context).textTheme.labelSmall,
               ),
             ),
@@ -749,7 +785,7 @@ class _PrinterVisualPanelState extends State<PrinterVisualPanel> with SingleTick
         // Components without verified positions (or all of them when no image).
         if (hotspots.isEmpty || !_hasRealImage) ...[
           if (widget.printer.hotspots.isEmpty)
-            const _UnknownBox(text: 'لم يُحدَّد موديل دقيق بعد — لا توجد مواقع مكونات موثوقة (Unknown).')
+            _UnknownBox(text: PviStrings.of(context, 'canvasNoModel'))
           else
             ...widget.printer.hotspots.map(
               (h) => _ComponentListTile(
@@ -2323,10 +2359,10 @@ class _LegacyInkSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SectionCard(
-      title: 'الحبر والتونر',
-      subtitle: 'المستويات المُبلَّغة فقط — بلا نسب مختلقة',
+      title: PviStrings.of(context, 'legacyInkTitle'),
+      subtitle: PviStrings.of(context, 'legacyInkSubtitle'),
       child: inks.isEmpty
-          ? const _UnknownBox(text: 'لم تُبلّغ الطابعة عن مستويات الحبر (Unknown — لا نسب مختلقة).')
+          ? _UnknownBox(text: PviStrings.of(context, 'legacyInkEmpty'))
           : Column(
               children: [
                 for (final ink in inks)
@@ -2337,7 +2373,7 @@ class _LegacyInkSection extends StatelessWidget {
                           children: [
                             InkBar.unknown(label: ink.label, note: '—'),
                             Text(
-                              'غير معروف',
+                              PviStrings.of(context, 'legacyInkUnknown'),
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w800,
@@ -2361,10 +2397,10 @@ class _LegacyTraysSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SectionCard(
-      title: 'الأدراج والورق',
-      subtitle: 'حالات مُبلَّغة من الطابعة فقط',
+      title: PviStrings.of(context, 'legacyTraysTitle'),
+      subtitle: PviStrings.of(context, 'legacyTraysSubtitle'),
       child: trays.isEmpty
-          ? const _UnknownBox(text: 'لا توجد بيانات أدراج مُبلغة من الطابعة (Unknown).')
+          ? _UnknownBox(text: PviStrings.of(context, 'legacyTraysEmpty'))
           : Column(children: [for (final tray in trays) ...[
               TrayVisualCard(tray: tray),
               const SizedBox(height: 8),
@@ -2437,7 +2473,7 @@ class _ComponentDetailSheet extends StatelessWidget {
       final channel = dataKey.substring(4);
       final linked = channel == 'ALL' ? inks : inks.where((i) => i.key == channel).toList();
       dataSection = linked.isEmpty
-          ? const _UnknownBox(text: 'لم تُبلّغ الطابعة عن مستويات الحبر لهذا المكون (Unknown — لا نسب مختلقة).')
+          ? _UnknownBox(text: PviStrings.of(context, 'componentInkEmpty'))
           : Column(
               children: [
                 for (final ink in linked) _SheetInkRow(ink: ink),
@@ -2447,7 +2483,7 @@ class _ComponentDetailSheet extends StatelessWidget {
       final index = int.tryParse(dataKey.substring(5));
       final tray = (index != null && index >= 1 && index <= trays.length) ? trays[index - 1] : null;
       dataSection = tray == null
-          ? const _UnknownBox(text: 'لم تُبلّغ الطابعة عن هذا الدرج (Unknown / Not Reported).')
+          ? _UnknownBox(text: PviStrings.of(context, 'componentTrayEmpty'))
           : TrayVisualCard(tray: tray);
     } else {
       dataSection = const _UnknownBox(

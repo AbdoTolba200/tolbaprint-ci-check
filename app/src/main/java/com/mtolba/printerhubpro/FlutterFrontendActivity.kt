@@ -148,7 +148,13 @@ class FlutterFrontendActivity : FlutterActivity() {
         /** Spec 8.47: what this format needs from the system, named before the job starts. */
         val formatRequirements: List<String> = emptyList(),
         /** Spec 8.47: the requirements this phone does not meet, ready to show; empty when all are met. */
-        val unmetRequirements: List<String> = emptyList()
+        val unmetRequirements: List<String> = emptyList(),
+        /**
+         * The key for the sentence this preview should show, or "" when the message is the device's own words.
+         * The host stopped deciding which language a person reads in: the screen words the key, and this stays the
+         * honest fallback for a build that does not know the key yet.
+         */
+        val userMessageKey: String = ""
     )
 
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -4347,6 +4353,15 @@ class FlutterFrontendActivity : FlutterActivity() {
             selectedPages = selectedPages,
             pageRange = "All",
             formatNote = verdict.note,
+            userMessageKey = when {
+                // The text-page sentence carries its own page count and has no keyed form yet, so the
+                // screen shows the host's own words rather than a key that would drop the number.
+                textLayout != null -> ""
+                supportsSelection -> "preview.pdfReady"
+                isPdf -> "preview.pdfPageParseUnavailable"
+                isImage -> "preview.imageReady"
+                else -> "preview.typeUnavailable"
+            },
             userMessage = (if (textLayout != null) {
                 "معاينة النص جاهزة: ${textLayout.pageCount} صفحة على ورق A4 بلا هوامش. " +
                     "تُعرض نصوص المستند فقط، أما خطوط الملف الأصلي وجداوله وصوره فلا تظهر، " +
@@ -4555,6 +4570,7 @@ class FlutterFrontendActivity : FlutterActivity() {
                 "rotationDegrees" to 0,
                 "rotationSupported" to false,
                 "userMessage" to "No source selected yet.",
+                "userMessageKey" to "",
                 "technicalMessage" to "Pick a file using pickPrintSource.",
                 "documentFacts" to com.mtolba.printerhubpro.flutter.DocumentFactsPayload.from(null, null)
             )
@@ -4602,6 +4618,8 @@ class FlutterFrontendActivity : FlutterActivity() {
             "unmetRequirements" to session.unmetRequirements,
             "sourceId" to sourceIdOf(session),
             "userMessage" to session.userMessage,
+            // The key the screen words; "" means this message is the host's own words.
+            "userMessageKey" to session.userMessageKey,
             "technicalMessage" to session.technicalMessage,
             "selectedAt" to session.selectedAt,
             "documentFacts" to session.documentFacts
@@ -5663,6 +5681,13 @@ class FlutterFrontendActivity : FlutterActivity() {
             else ->
                 "No critical runtime issue reported. If print fails, run discovery refresh and verify protocol support."
         }
+        val userMessageKey = when {
+            onlineState.contains("OFFLINE", true) -> "diagnostics.offline"
+            onlineState.contains("BUSY", true) -> "diagnostics.busy"
+            // The device's own status text is not a sentence this build words.
+            printer.lastStatusDetails.isNotBlank() -> ""
+            else -> "diagnostics.noIssue"
+        }
         val suggestedSteps = mutableListOf<String>()
         if (printer.endpointPort <= 0) {
             suggestedSteps += "No resolved endpoint port. Run discovery to refresh protocol evidence."
@@ -5804,6 +5829,7 @@ class FlutterFrontendActivity : FlutterActivity() {
         return mapOf(
             "printerId" to printer.id,
             "userMessage" to userMessage,
+            "userMessageKey" to userMessageKey,
             "tests" to separateTests,
             "likelyCause" to printer.healthSummary.ifBlank { "Unknown" },
             "suggestedSteps" to suggestedSteps,

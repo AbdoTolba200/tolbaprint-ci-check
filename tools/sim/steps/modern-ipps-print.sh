@@ -1612,7 +1612,7 @@ summary "colour control on a no-colour device: $(sed -n "s/.*desc='\([^']*\)'.*/
 # 5. Confirm and start.
 tap_label "تأكيد الطباعة" "Confirm printing" \
   || fail modern-ipps-print "the Confirm printing button could not be tapped"
-wait_any "الخطوة 5" "Step 5" 20 confirm \
+wait_any "الخطوة 4" "Step 4" 20 confirm \
   || fail modern-ipps-print "Confirm printing produced no confirmation screen"
 pass modern-ipps-print "the confirmation screen opened"
 shot "modern-ipps-print-confirm"

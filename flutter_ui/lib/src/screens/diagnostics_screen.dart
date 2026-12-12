@@ -23,6 +23,7 @@ import '../widgets/premium_widgets.dart';
 import '../widgets/section_card.dart';
 import '../widgets/section_header.dart';
 import '../widgets/skeleton.dart';
+import '../models/host_message_words.dart';
 
 /// Diagnostics (S5) — a READ-ONLY snapshot of one printer's real probe data:
 /// user message, likely cause, numbered suggested steps, the seven domain
@@ -415,7 +416,13 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
   // ---------------------------------------------------------------------
 
   String _userMessageOf(Map<String, dynamic>? diag, AppLocalizations l10n) {
-    final v = diag?['userMessage']?.toString() ?? '';
+    // The host sends a key for its own sentence and the facts beside it; this screen words the key, so an Arabic
+    // screen never shows the host's English. A key this build does not know falls back to the host's own text.
+    final v = hostMessageText(
+      l10n.localeName,
+      diag?['userMessageKey']?.toString() ?? '',
+      diag?['userMessage']?.toString() ?? '',
+    );
     return v.isEmpty ? l10n.diagNoUserMessage : v;
   }
 

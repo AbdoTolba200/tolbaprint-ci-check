@@ -104,13 +104,15 @@ void main() {
     final b = await boot();
     await t.pumpWidget(host(b, () => LiveJobScreen(bridge: b, setSection: (_) {})));
     await t.pumpAndSettle();
-    expect(find.text('3 / 12'), findsOneWidget);
+    // The pages card says it as a sentence now ("3 من 12"), not two numbers around a slash: the slash reversed on an
+    // Arabic screen. Both numeral styles still reach it, which is what this test is for.
+    expect(find.text('3 من 12'), findsOneWidget);
     expect(find.text('25%'), findsWidgets);
     b.numerals.value = NumeralStyle.hindi;
     await t.pumpAndSettle();
-    expect(find.text('٣ / ١٢'), findsOneWidget);
+    expect(find.text('٣ من ١٢'), findsOneWidget);
     expect(find.text('٢٥%'), findsWidgets);
-    expect(find.text('3 / 12'), findsNothing);
+    expect(find.text('3 من 12'), findsNothing);
     b.dispose();
   });
 

@@ -4576,16 +4576,21 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
 
     List<DiagnosticVm> capabilityRows =
         _buildCapabilitiesFromMap(capabilities ?? const {});
+    // Every line here is a key rather than an English sentence: the row words it in the language on screen.
     final diagnosticRows = <DiagnosticVm>[
       DiagnosticVm(
         title: 'Protocol',
+        titleKey: 'diagnostics.rowProtocol',
         summary: 'Primary protocol selected by runtime',
+        summaryKey: 'diagnostics.summaryProtocol',
         technicalValue: printer.primaryProtocol,
         status: 'confirmed',
       ),
       DiagnosticVm(
         title: 'Visual match',
+        titleKey: 'diagnostics.rowVisualMatch',
         summary: 'Catalog matching strategy',
+        summaryKey: 'diagnostics.summaryVisualMatch',
         technicalValue: catalogVisualMatchText(
             printer.catalogMatchType, printer.catalogMatchConfidence),
         status: printer.visualRepresentative ? 'inferred' : 'confirmed',
@@ -4595,11 +4600,17 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     if (diagnostics != null) {
       final userMessage = diagnostics['userMessage']?.toString() ?? '';
       if (userMessage.isNotEmpty) {
+        // The message and the cause are worded from their keys; a cause the printer never gave is the app's own
+        // sentence ("the printer did not report a cause") instead of the word "Unknown" standing where a fact goes.
+        final cause = diagnostics['likelyCause']?.toString().trim() ?? '';
         diagnosticRows.add(
           DiagnosticVm(
             title: 'User diagnostics',
+            titleKey: 'diagnostics.rowUserDiagnostics',
             summary: userMessage,
-            technicalValue: diagnostics['likelyCause']?.toString() ?? 'Unknown',
+            summaryKey: diagnostics['userMessageKey']?.toString() ?? '',
+            technicalValue: cause,
+            technicalValueKey: cause.isEmpty ? 'diagnostics.causeUnknown' : '',
             status: 'info',
           ),
         );
@@ -4612,6 +4623,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
         diagnosticRows.add(
           DiagnosticVm(
             title: 'Suggested steps',
+            titleKey: 'diagnostics.rowSuggestedSteps',
             summary: steps.join(' | '),
             technicalValue: (diagnostics['technical']?.toString() ?? '')
                 .substring(

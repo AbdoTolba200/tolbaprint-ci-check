@@ -1616,7 +1616,7 @@ confirm_and_start() {
   # into the failure line.
   sleep 1
   dump_screen "after-confirm" > /dev/null 2>&1 || true
-  require_text "$step" "الخطوة 5" "Step 5" "the confirmation screen (one second after the tap the \
+  require_text "$step" "الخطوة 4" "Step 4" "the confirmation screen (one second after the tap the \
 screen said: $(_short_texts after-confirm); dump: artifacts/ui-after-confirm.selectors.txt)"
   pass "$step" "the confirmation screen opened"
   if has_text "جارٍ التواصل مع الطابعة" > /dev/null 2>&1 \

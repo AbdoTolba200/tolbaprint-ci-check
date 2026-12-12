@@ -102,7 +102,7 @@ PRINT SETUP (print_setup_screen.dart) - the screen the paper controls live on
         dynamic, NOT visible to uiautomator.
 
 PRINT CONFIRM (print_confirm_screen.dart)
-  الخطوة 5: تأكيد الطباعة        | Step 5: confirm printing         | confirmTitle             | yes
+  الخطوة 4: تأكيد الطباعة        | Step 4: confirm printing         | confirmTitle             | yes
   ملخص المهمة                    | Job summary                      | confirmSummaryTitle      | yes
   الملف / الطابعة / النسخ / الصفحات | File / Printer / Copies / Pages | confirmLabelFile ...    | yes
   ابدأ الطباعة                   | Start printing                   | confirmStartPrint        | yes

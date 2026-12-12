@@ -223,6 +223,27 @@ const Map<String, Map<String, String>> _pfs = {
     'ar': 'مصدر الحالة',
     'en': 'Status source',
   },
+  // Where a job's status came from is real information, so it is said as a sentence rather than as the host's token.
+  'liveSourcePrinter': {
+    'ar': 'مُبلَّغ من الطابعة',
+    'en': 'reported by the printer',
+  },
+  'liveSourceClient': {
+    'ar': 'من التطبيق',
+    'en': 'from the app',
+  },
+  'liveSourceTransport': {
+    'ar': 'من مسار الإرسال',
+    'en': 'from the transport',
+  },
+  'liveSourceEstimated': {
+    'ar': 'تقديري',
+    'en': 'estimated',
+  },
+  'liveSourceUser': {
+    'ar': 'من المستخدم',
+    'en': 'from the user',
+  },
   'liveTimelineTitle': {
     'ar': 'مسار المهمة',
     'en': 'Job timeline',
@@ -287,6 +308,21 @@ const Map<String, Map<String, String>> _pfs = {
 };
 
 /// Lookup a cluster-local string for [localeName] ('ar' fallback).
+/// Where a job's status came from, as a sentence. The host's token is the key: an unknown token is shown exactly as
+/// the host sent it, because for a source this build does not know, the host's own word is the only true thing left.
+String statusSourceWord(String localeName, String token) {
+  const keys = <String, String>{
+    'PRINTER': 'liveSourcePrinter',
+    'CLIENT': 'liveSourceClient',
+    'TRANSPORT': 'liveSourceTransport',
+    'ESTIMATED': 'liveSourceEstimated',
+    'USER': 'liveSourceUser',
+  };
+  final key = keys[token.trim().toUpperCase()];
+  if (key == null) return token;
+  return pfs(localeName, key);
+}
+
 String pfs(String localeName, String key) {
   final table = _pfs[key];
   if (table == null) return key;

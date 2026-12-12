@@ -206,7 +206,7 @@ walk_one printerDetails   "تفاصيل الطابعة"  "Printer details" "خي
 walk_one printSetup       "إعدادات الطباعة" "Print settings"  "إعدادات الطباعة"           "Print settings"
 walk_one presets          "الإعدادات الجاهزة" "Presets"      "الإعدادات الجاهزة"         "Presets"
 walk_one preview          "المعاينة"        "Preview"        "معاينة المستند"            "Document preview"
-walk_one printConfirm     "تأكيد الطباعة"   "Confirm"        "الخطوة 5: تأكيد الطباعة"   ""
+walk_one printConfirm     "تأكيد الطباعة"   "Confirm"        "الخطوة 4: تأكيد الطباعة"   ""
 walk_one alerts           "التنبيهات"       "Alerts"         "التنبيهات والأخطاء الذكية" ""
 walk_one diagnostics      "التشخيص"         "Diagnostics"    "التشخيص"                   ""
 walk_one scanCenter       "مركز المسح"      "Scan center"    ""                          ""
