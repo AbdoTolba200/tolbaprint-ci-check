@@ -192,7 +192,20 @@ object DocumentFactsReader {
             if (extracted.note.isNotBlank()) notes += extracted.note
             extracted.text
         }
-        notes += com.mtolba.printerhubpro.document.OfficeReadNotes.forKind(plan.kind, bytes)
+        // 8.55: the note follows the conversion the send path will take, from the same memoized call, so a deck
+        // that will be drawn says so and a deck that will not says why - never the other way round.
+        notes += com.mtolba.printerhubpro.document.OfficeReadNotes.forKind(
+            plan.kind,
+            bytes,
+            if (plan.kind == DocumentTypeRouter.Kind.SLIDES) {
+                com.mtolba.printerhubpro.document.SlideDeckForPrint.result(
+                    bytes,
+                    java.io.File(context.cacheDir, com.mtolba.printerhubpro.document.SlideDeckForPrint.OUT_DIR)
+                )
+            } else {
+                null
+            }
+        )
         notes += "يُطبع النص على ورق A4، وقد تضيف الطابعة هوامشها؛ التنسيق الأصلي غير محفوظ."
         return DocumentReadResult(
             // The page count comes from the layout the print write uses, so it is the count the paper
