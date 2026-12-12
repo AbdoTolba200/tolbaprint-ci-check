@@ -56,6 +56,9 @@ object UndoHoldRegistry {
         @Volatile var failureKey: String = ""
         /** 38.21: the sentence to show beside [failureCode]; never a key, so it may be rendered. */
         @Volatile var failureMessage: String = ""
+
+        /** 51.71: the same sentence in English, when the host had one. Empty means it had none. */
+        @Volatile var failureMessageEn: String = ""
         @Volatile var finishedElapsed: Long = 0L
         /** True once the UI has read this hold's failure, so it is not pruned before it is seen. */
         @Volatile var acknowledged: Boolean = false
@@ -155,6 +158,7 @@ object UndoHoldRegistry {
         entry.failureCode = finish.failureCode
         entry.failureKey = finish.failureKey
         entry.failureMessage = finish.failureMessage
+        entry.failureMessageEn = finish.failureMessageEn
         entry.state.set(if (finish.state == "DISPATCHED") State.DISPATCHED else State.FAILED)
     }
 
@@ -175,7 +179,8 @@ object UndoHoldRegistry {
         // Reading the state is how the UI learns about a failure, so a read acknowledges it.
         if (st == State.FAILED) e.acknowledged = true
         val base = UndoHoldStateView.of(
-            st.name, e.failureCode, e.failureKey, remaining, e.label, e.printerName, e.failureMessage
+            st.name, e.failureCode, e.failureKey, remaining, e.label, e.printerName, e.failureMessage,
+            e.failureMessageEn
         )
         val key = e.submissionKey
         if (key.isBlank() || journalLookup == null) {

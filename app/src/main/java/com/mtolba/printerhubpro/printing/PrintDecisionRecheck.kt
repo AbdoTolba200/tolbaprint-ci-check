@@ -69,4 +69,19 @@ class PrintDecisionChangedException(
     val userMessage: String
         get() = revalidation.changes.joinToString(" ") { it.textAr } +
             " لن تُرسل المهمة الآن. تحقّق من الطابعة ثم أعد المحاولة."
+
+    /**
+     * 51.71: the same reasons in English, for a screen that is speaking English.
+     *
+     * Empty when any change carries no English sentence: a half-translated reason is worse than the
+     * app's own sentence for the code, which the card falls back to. The app's table cannot name the
+     * tray that changed - only this exception knows it - so an English reader gets the real reason here
+     * rather than a generic "something about the printer changed".
+     */
+    val userMessageEn: String
+        get() {
+            val parts = revalidation.changes.map { it.textEn.trim() }
+            if (parts.isEmpty() || parts.any { it.isEmpty() }) return ""
+            return parts.joinToString(" ")
+        }
 }

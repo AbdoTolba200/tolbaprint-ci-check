@@ -202,25 +202,51 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
-  testWidgets('a refused send shows the reason the engine gave, not a bare "not accepted"',
+  testWidgets('a refused send shows the reason, in the language the screen speaks',
       (tester) async {
     // Gate run 48218091749: the card said "The job was not accepted. Nothing changed on the app side."
     // while the engine's refusal carried the reason, so nothing on the screen said what to fix.
-    const reason = 'لا درج مطابق للمطلوب. لن تُرسل المهمة الآن.';
-    final calls = <String>[];
+    //
+    // 51.71: the reason now travels in both languages. It used to be the host's Arabic sentence alone,
+    // so an English screen read Arabic at the one line that said what to fix; wording the code instead
+    // would have lost the tray, which only the host knows.
+    const reasonAr = 'لا درج مطابق للمطلوب. لن تُرسل المهمة الآن.';
+    const reasonEn =
+        'The tray the job asks for is no longer declared by the printer: Tray 2. The job is not being sent now; choose an available tray or try again.';
     await pump(tester,
         answers: [
           {
             'ok': true,
             'state': 'FAILED',
             'failureCode': 'PRINT_DECISION_CHANGED',
-            'failureMessage': reason,
+            'failureMessage': reasonAr,
+            'failureMessageEn': reasonEn,
           },
         ],
-        calls: calls);
-    expect(find.textContaining(reason), findsOneWidget);
+        calls: []);
+    expect(find.textContaining(reasonEn), findsOneWidget);
+    expect(find.textContaining('Tray 2'), findsOneWidget,
+        reason: 'the reason names the tray; a generic "something changed" would not');
+    expect(find.textContaining(reasonAr), findsNothing,
+        reason: 'an English screen must not read the Arabic sentence');
     expect(find.textContaining('Nothing changed on the app side'), findsNothing);
     expect(find.byKey(const ValueKey('undo-hold-undo')), findsNothing);
+    await tester.pump(const Duration(seconds: 5));
+
+    await pump(tester,
+        answers: [
+          {
+            'ok': true,
+            'state': 'FAILED',
+            'failureCode': 'PRINT_DECISION_CHANGED',
+            'failureMessage': reasonAr,
+            'failureMessageEn': reasonEn,
+          },
+        ],
+        calls: [],
+        lang: 'ar');
+    expect(find.textContaining(reasonAr), findsOneWidget,
+        reason: 'an Arabic screen reads the Arabic sentence, with the same reason in it');
     await tester.pump(const Duration(seconds: 5));
   });
 

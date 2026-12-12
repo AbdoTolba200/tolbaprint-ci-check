@@ -18,12 +18,21 @@ data class UndoDispatchResult(
      * 38.21: the sentence a person reads. Kept apart from [failureKey], which is an opaque key
      * resolveInterruptedSend owns and which no screen may render.
      */
-    val failureMessage: String = ""
+    val failureMessage: String = "",
+    /**
+     * 51.71: the same sentence in English, when the host has it. Empty means the host had no English
+     * rendering, and the screen words the code from the app's own table instead.
+     */
+    val failureMessageEn: String = ""
 ) {
     companion object {
         fun success(): UndoDispatchResult = UndoDispatchResult(true)
-        fun failed(code: String, key: String = "", message: String = ""): UndoDispatchResult =
-            UndoDispatchResult(false, code, key, message)
+        fun failed(
+            code: String,
+            key: String = "",
+            message: String = "",
+            messageEn: String = ""
+        ): UndoDispatchResult = UndoDispatchResult(false, code, key, message, messageEn)
     }
 }
 
@@ -33,7 +42,9 @@ data class UndoFinish(
     val failureCode: String,
     val failureKey: String,
     /** 38.21: the sentence to show beside the code; empty when the failure has none. */
-    val failureMessage: String = ""
+    val failureMessage: String = "",
+    /** 51.71: the same sentence in English when the host has one; empty otherwise. */
+    val failureMessageEn: String = ""
 )
 
 /**
@@ -45,7 +56,13 @@ fun finishOf(result: UndoDispatchResult): UndoFinish =
     if (result.ok) {
         UndoFinish("DISPATCHED", "", "")
     } else {
-        UndoFinish("FAILED", result.failureCode.ifBlank { FlutterUiBridgeContract.ErrorCodes.DISPATCH_FAILED }, result.failureKey, result.failureMessage)
+        UndoFinish(
+            "FAILED",
+            result.failureCode.ifBlank { FlutterUiBridgeContract.ErrorCodes.DISPATCH_FAILED },
+            result.failureKey,
+            result.failureMessage,
+            result.failureMessageEn
+        )
     }
 
 /** A lambda that threw instead of classifying still has to end honestly: failed, no key. */
