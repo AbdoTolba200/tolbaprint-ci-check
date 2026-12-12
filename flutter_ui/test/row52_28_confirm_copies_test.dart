@@ -226,7 +226,9 @@ void main() {
     await pumpScreen(tester);
     expect(find.byKey(const Key('documentPlan.review')), findsOneWidget);
     expect(find.byKey(const Key('documentPlan.DUPLEX_UNSUPPORTED')), findsOneWidget);
-    expect(find.textContaining('Choose one-sided.'), findsOneWidget);
+    // Row 51.68: the card words the finding itself, in the screen's language, from the code and its parameters. This
+    // used to assert the host's own fix text, which is how a host-composed sentence passed as the card's wording.
+    expect(find.textContaining('Turn duplex off'), findsOneWidget);
     expect(find.textContaining('مقاس الورق: A4'), findsOneWidget);
   });
 

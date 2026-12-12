@@ -2458,4 +2458,48 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sectionsSheetTitle => 'All sections';
+
+  @override
+  String get bandConfirmedPrinter => 'Confirmed printer';
+
+  @override
+  String get bandPrinterCandidate => 'Possible device';
+
+  @override
+  String get bandUnknownDevice => 'Unknown device';
+
+  @override
+  String confirmModelTitle(String name, String model) {
+    return 'Is $name a $model?';
+  }
+
+  @override
+  String get confirmModelSubtitle =>
+      'Confirming saves this model to this printer only.';
+
+  @override
+  String get confirmModelCancel => 'Cancel';
+
+  @override
+  String get confirmModelConfirm => 'Confirm';
+
+  @override
+  String get confirmModelSaving => 'Saving…';
+
+  @override
+  String get confirmModelRefusedNotShown =>
+      'The model can only be set from a suggestion the recognition screen showed.';
+
+  @override
+  String get confirmModelRefusedNotACandidate =>
+      'The chosen model was not among the suggestions the screen showed; scan again and pick one of them.';
+
+  @override
+  String confirmModelRefusedOther(String code) {
+    return 'The printer refused this model ($code).';
+  }
+
+  @override
+  String get confirmModelRefusedUnknown =>
+      'The printer refused this model, and it did not say why.';
 }

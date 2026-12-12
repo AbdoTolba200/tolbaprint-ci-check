@@ -132,13 +132,12 @@ void main() {
 
   testWidgets('a refused bind keeps the sheet open with the reason and shows no saved model', (tester) async {
     final path = await _photoFile(tester);
-    await pumpPrinterDetails(tester, modelMatcher: const _TwoCandidates(), answers: {
+    // Row 51.57: the screen is explicitly Arabic, because this test asserts an Arabic sentence. It used to assert
+    // one on the test default, which is English, and that is how a host-composed Arabic sentence passed as correct.
+    await pumpPrinterDetails(tester, modelMatcher: const _TwoCandidates(), locale: const Locale('ar'), answers: {
       'captureStillPhoto': (_) => {'ok': true, 'path': path, 'width': 4, 'height': 3, 'byteSize': 3},
-      'bindPrinterModel': (_) => {
-            'ok': false,
-            'error': 'MODEL_NOT_A_CANDIDATE',
-            'message': 'الموديل المختار ليس أحد الاقتراحات'
-          },
+      // The host answers with a code and no sentence: the words on screen are the app's.
+      'bindPrinterModel': (_) => {'ok': false, 'error': 'MODEL_NOT_A_CANDIDATE'},
     });
     await _openEntry(tester);
     await _takePhoto(tester);

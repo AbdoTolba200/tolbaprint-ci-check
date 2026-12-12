@@ -1,7 +1,13 @@
 import 'package:flutter/material.dart';
 
-/// Binds [model] to [printerId]. Returns an error string, or null on a
-/// confirmed write. Wire to: bridge.bindPrinterModel (maps !ok to a message).
+import '../../l10n/app_localizations.dart';
+
+/// Binds [model] to [printerId]. Returns the host's reason CODE when the write was refused, or null on a
+/// confirmed write.
+///
+/// Row 51.57: a code, never a sentence. The host used to answer with an Arabic sentence and this sheet printed it
+/// after its own English words, so an English screen read "Binding failed: الموديل المختار ليس أحد الاقتراحات…".
+/// A sentence belongs to the screen, which knows its language; the bridge's job is to name the reason.
 typedef BindModel = Future<String?> Function(String printerId, String model);
 
 /// Row 52.12 confirmation sheet. Closes with `true` ONLY after [bind] reports a
@@ -42,32 +48,51 @@ class ConfirmModelSheet extends StatefulWidget {
 
 class _ConfirmModelSheetState extends State<ConfirmModelSheet> {
   bool _busy = false;
-  String? _error;
+  String? _errorCode;
 
   Future<void> _confirm() async {
     setState(() {
       _busy = true;
-      _error = null;
+      _errorCode = null;
     });
-    String? err;
+    String? code;
     try {
-      err = await widget.bind(widget.printerId, widget.candidateModel);
-    } catch (e) {
-      err = e.toString();
+      code = await widget.bind(widget.printerId, widget.candidateModel);
+    } catch (_) {
+      // A thrown call is a refusal with no reason named. It is not a sentence: the exception's own words are a
+      // developer detail and are not shown, so the sheet says it does not know why.
+      code = '';
     }
     if (!mounted) return;
-    if (err == null) {
+    if (code == null) {
       Navigator.of(context).pop(true);
     } else {
       setState(() {
         _busy = false;
-        _error = err;
+        _errorCode = code;
       });
+    }
+  }
+
+  /// The refusal in the screen's language, from the code the host sent. A code this build does not know is named
+  /// as it arrived, which is honest and actionable; the host's own sentence is never shown, because it is written
+  /// in the host's language and not this screen's.
+  String _refusalSentence(AppLocalizations l10n, String code) {
+    switch (code.trim().toUpperCase()) {
+      case 'MODEL_CONFIRM_REQUIRED':
+        return l10n.confirmModelRefusedNotShown;
+      case 'MODEL_NOT_A_CANDIDATE':
+        return l10n.confirmModelRefusedNotACandidate;
+      case '':
+        return l10n.confirmModelRefusedUnknown;
+      default:
+        return l10n.confirmModelRefusedOther(code.trim());
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.all(20),
@@ -75,14 +100,14 @@ class _ConfirmModelSheetState extends State<ConfirmModelSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Is ${widget.printerName} a ${widget.candidateModel}?',
+            Text(l10n.confirmModelTitle(widget.printerName, widget.candidateModel),
                 key: const Key('confirm-model-title'),
                 style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
-            const Text('Confirming saves this model to this printer only.'),
-            if (_error != null) ...[
+            Text(l10n.confirmModelSubtitle),
+            if (_errorCode != null) ...[
               const SizedBox(height: 12),
-              Text('Binding failed: $_error',
+              Text(_refusalSentence(l10n, _errorCode!),
                   key: const Key('confirm-model-error'),
                   style: TextStyle(color: Theme.of(context).colorScheme.error)),
             ],
@@ -94,12 +119,12 @@ class _ConfirmModelSheetState extends State<ConfirmModelSheet> {
                     key: const Key('confirm-model-cancel'),
                     onPressed:
                         _busy ? null : () => Navigator.of(context).pop(false),
-                    child: const Text('Cancel')),
+                    child: Text(l10n.confirmModelCancel)),
                 const SizedBox(width: 8),
                 FilledButton(
                     key: const Key('confirm-model-confirm'),
                     onPressed: _busy ? null : _confirm,
-                    child: Text(_busy ? 'Saving…' : 'Confirm')),
+                    child: Text(_busy ? l10n.confirmModelSaving : l10n.confirmModelConfirm)),
               ],
             ),
           ],
