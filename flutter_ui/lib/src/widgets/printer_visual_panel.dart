@@ -333,13 +333,6 @@ StatusBadgeVariant pviStatusVariant(String status) => switch (status.toUpperCase
       _ => StatusBadgeVariant.unknown,
     };
 
-String pviStatusKind(String status) => switch (status.toUpperCase()) {
-      'OK' => 'success',
-      'LOW' => 'warning',
-      'EMPTY' => 'error',
-      _ => 'info',
-    };
-
 String pviDataQualityLabel(BuildContext context, String quality) => switch (quality) {
       'documented' => PviStrings.of(context, 'qDocumented'),
       'regional' => PviStrings.of(context, 'qRegional'),

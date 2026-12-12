@@ -69,12 +69,20 @@ void main() {
       ));
       await tester.pumpAndSettle();
       expect(find.text(entry.value), findsOneWidget);
-      // The options card always carries a paper row now, so the primary action can sit below
-      // the fold on the test surface. Scroll to it rather than asserting it is above it.
+      // A row's language has nothing to do with scroll position, so the DPI row is asserted where it
+      // is brought into view rather than at an offset chosen for another assertion. This file used to
+      // check it after scrolling to the action; when the scanner list moved under the action, that
+      // offset no longer contained the row and the lazy list had already disposed it, which made a
+      // language test depend on the order of the layout. The claims are unchanged - both rows are
+      // still asserted in both languages - only the order of the two scrolls is.
+      await tester.scrollUntilVisible(find.text(scanText(entry.key, 'dpi')), 200);
+      await tester.pumpAndSettle();
+      expect(find.text(scanText(entry.key, 'dpi')), findsOneWidget);
+      // The options card can put the primary action below the fold on this surface, so it is reached
+      // by its own scroll rather than asserted to be above the fold.
       await tester.scrollUntilVisible(find.text(scanText(entry.key, 'scanOne')), 200);
       await tester.pumpAndSettle();
       expect(find.text(scanText(entry.key, 'scanOne')), findsOneWidget);
-      expect(find.text(scanText(entry.key, 'dpi')), findsOneWidget);
       bridge.dispose();
     });
   }
