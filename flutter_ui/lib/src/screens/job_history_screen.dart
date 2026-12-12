@@ -28,6 +28,7 @@ import '../widgets/section_card.dart';
 import '../widgets/motion.dart';
 import '../widgets/premium_widgets.dart';
 import '../widgets/recovery_entry.dart';
+import 'recovery_plan_screen.dart';
 import '../widgets/pill_selector.dart';
 import '../widgets/retry_flow.dart';
 import '../widgets/section_header.dart';
@@ -394,6 +395,16 @@ class _JobHistoryScreenState extends State<JobHistoryScreen> {
     }
   }
 
+  /// Whether this row can offer the host's recovery plan for the job.
+  ///
+  /// A job that stopped, and only one that carries the key the journal is read under: `getRecoveryPlan` takes the
+  /// submission key, and a plan asked for under a guessed key would describe some other job.
+  bool _canRecover(JobVm job) {
+    if (job.submissionKey.trim().isEmpty) return false;
+    final status = job.status.toLowerCase();
+    return status == 'failed' || status == 'unknown';
+  }
+
   StatusBadgeVariant _badgeVariant(String status) {
     switch (status.toLowerCase()) {
       case 'completed':
@@ -605,6 +616,11 @@ class _JobHistoryScreenState extends State<JobHistoryScreen> {
           // Job cards open the live monitor for the job.
           onOpenLive: () => _openLiveJob(job),
           onOpenDetails: () => _openJobDetails(job),
+          // A job that stopped, and that carries the journal key the host asks about, offers its own plan here. The
+          // live screen already does this while the job is the active one; this is the surface that outlives it.
+          onRecover: _canRecover(job)
+              ? () => showRecoveryPlanSheet(context, bridge: widget.bridge, submissionKey: job.submissionKey)
+              : null,
         );
 
     // 50.65: a dated timeline. One heading per day, and a job whose time
@@ -849,6 +865,7 @@ class _HistoryJobCard extends StatelessWidget {
     required this.onDelete,
     required this.onOpenLive,
     required this.onOpenDetails,
+    this.onRecover,
     this.busy = false,
   });
 
@@ -864,6 +881,11 @@ class _HistoryJobCard extends StatelessWidget {
   final VoidCallback onDelete;
   final VoidCallback onOpenLive;
   final VoidCallback onOpenDetails;
+
+  /// The way forward for a job that stopped: the host's own plan for it. Null when this row cannot ask - a job that
+  /// is still running, or one that carries no journal key, because a plan asked for under a guessed key is worse than
+  /// none.
+  final VoidCallback? onRecover;
 
   /// When an action round-trip is in flight the mutating buttons lock so a
   /// second tap can never fire a second core call.
@@ -1130,6 +1152,17 @@ class _HistoryJobCard extends StatelessWidget {
                   onPressed: onOpenLive,
                   icon: const Icon(Icons.monitor_heart_rounded, size: TolbaSizes.iconMd),
                 ),
+                // 50.47/50.48: a job that stopped has a plan the host can build for it - resume it, or continue it on
+                // another printer. The live screen offers that plan while the job is the active one; this row is what
+                // survives, so a person who comes back to a failed job still has the way forward instead of a card
+                // that only says it failed.
+                if (onRecover != null)
+                  IconButton.filledTonal(
+                    key: Key('history-recover-${job.id}'),
+                    tooltip: l10n.localeName == 'ar' ? 'خطة الاستكمال' : 'Recovery plan',
+                    onPressed: busy ? null : onRecover,
+                    icon: const Icon(Icons.restart_alt_rounded, size: TolbaSizes.iconMd),
+                  ),
                 // Retry — only when the core allows it.
                 if (job.canRetry)
                   IconButton.filledTonal(tooltip: a11yLabel(context, 'retry'), 
