@@ -255,6 +255,33 @@ jobs:
             fi
             exit "$status"
           done
+      # 23.1.j: a release build is never signed with the debug key, and a person reading a red build is
+      # told which input is missing. Both halves are asserted in one tree: release with no inputs must fail
+      # AND name all four variables, and debug must still build with no variables at all. The message check
+      # is what stops this passing by accident - a release build that failed for some other reason would
+      # leave a person with no idea what to provide.
+      - name: '23.1.j: a release build with no signing inputs fails, and says what is missing'
+        run: |
+          set +e
+          ./gradlew :app:assembleRelease --console=plain --no-daemon > /tmp/release-no-key.log 2>&1
+          status=$?
+          set -e
+          tail -40 /tmp/release-no-key.log
+          if [ "$status" -eq 0 ]; then
+            echo "::error title=Release build succeeded without signing inputs::job ${GITHUB_JOB}, step 23.1.j witness: assembleRelease exited 0 with no TOLBAPRINT_ variables set, so a release artefact that is unsigned or debug-signed is producible. The guard did not run - check that preReleaseBuild still depends on verifyReleaseSigning in app/build.gradle."
+            exit 1
+          fi
+          missing=""
+          for name in TOLBAPRINT_KEYSTORE_PATH TOLBAPRINT_KEYSTORE_PASSWORD TOLBAPRINT_KEY_ALIAS TOLBAPRINT_KEY_PASSWORD; do
+            grep -q "$name" /tmp/release-no-key.log || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error title=Release failure did not name every missing input::the build failed, but its message does not name:$missing. A person reading it cannot tell what to provide."
+            exit 1
+          fi
+          echo "release build refused, and its message named all four inputs"
+      - name: '23.1.j: a debug build in the same tree still succeeds with no inputs at all'
+        run: ./gradlew :app:assembleDebug --console=plain --no-daemon
       - name: Save Gradle dependencies
         # Saved even when the compile failed: a 429 during resolution is exactly the run whose partial
         # cache is worth keeping, and an existing entry is never overwritten.
@@ -1099,11 +1126,16 @@ jobs:
   #     - name: Decode signing key
   #       env:
   #         TOLBAPRINT_KEYSTORE_B64: ${{ secrets.TOLBAPRINT_KEYSTORE_B64 }}
+  #       run: echo "$TOLBAPRINT_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/tolbaprint-release.keystore"
+  #     - name: Build signed AAB
+  #       # 23.1.j: app/build.gradle reads all four of these by exactly these names and fails closed
+  #       # without them. They must be in scope for THIS step - before this, three of the four were set on
+  #       # the decode step above, where the build never saw them, and the keystore path was a hardcoded
+  #       # runner path rather than the one the decode step wrote. A person uncommenting this block would
+  #       # have set the secrets correctly and still been refused by the guard.
+  #       env:
+  #         TOLBAPRINT_KEYSTORE_PATH: ${{ runner.temp }}/tolbaprint-release.keystore
   #         TOLBAPRINT_KEYSTORE_PASSWORD: ${{ secrets.TOLBAPRINT_KEYSTORE_PASSWORD }}
   #         TOLBAPRINT_KEY_ALIAS: ${{ secrets.TOLBAPRINT_KEY_ALIAS }}
   #         TOLBAPRINT_KEY_PASSWORD: ${{ secrets.TOLBAPRINT_KEY_PASSWORD }}
-  #       run: echo "$TOLBAPRINT_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/tolbaprint-release.keystore"
-  #     - name: Build signed AAB
-  #       env:
-  #         TOLBAPRINT_KEYSTORE_PATH: /home/runner/work/_temp/tolbaprint-release.keystore
   #       run: ./gradlew :app:bundleRelease --console=plain --no-daemon

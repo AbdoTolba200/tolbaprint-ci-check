@@ -51,3 +51,12 @@ README_AR.md
 # include cannot resolve in the CI checkout, and rust-tests fails at the compile step instead of at
 # an assertion. One exact path on purpose: never a directory, never a glob, nothing else from docs/.
 docs/PERFORMANCE_BUDGET.md
+
+# --- the release build guide, allowed for the same reason: one exact path, no directory ---
+# 23.1.j made this document describe what app/build.gradle actually does, and a build guide that the
+# public tree cannot read is a guide nobody follows. It names four environment variables that are
+# already published in app/build.gradle, tells the owner to keep the keystore out of the repository,
+# and contains no key material, no keystore path from any machine, no account ids, no hostnames and no
+# tokens. What this does NOT loosen: docs/ is still not a directory entry and not a glob, and every
+# other document under it - the specs, the harness notes, the wave reports - is still refused.
+docs/RELEASE_SIGNING.md

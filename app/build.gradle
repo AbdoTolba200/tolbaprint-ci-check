@@ -4,6 +4,26 @@ plugins {
     id 'org.jetbrains.kotlin.kapt'
 }
 
+// 23.1.j: the owner's release key, read once so that the signing config and the guard below see exactly
+// the same values. See docs/RELEASE_SIGNING.md. There is no fallback: a release build without these inputs
+// stops at :app/verifyReleaseSigning rather than producing an artefact signed with the debug key.
+def releaseSigningEnv = [
+        TOLBAPRINT_KEYSTORE_PATH    : System.getenv("TOLBAPRINT_KEYSTORE_PATH"),
+        TOLBAPRINT_KEYSTORE_PASSWORD: System.getenv("TOLBAPRINT_KEYSTORE_PASSWORD"),
+        TOLBAPRINT_KEY_ALIAS        : System.getenv("TOLBAPRINT_KEY_ALIAS"),
+        TOLBAPRINT_KEY_PASSWORD     : System.getenv("TOLBAPRINT_KEY_PASSWORD"),
+]
+def releaseSigningMissing = releaseSigningEnv
+        .findAll { name, value -> value == null || value.trim().isEmpty() }
+        .keySet().toList().sort()
+def releaseKeystorePath = releaseSigningEnv.TOLBAPRINT_KEYSTORE_PATH
+def releaseKeystoreOnDisk = releaseKeystorePath != null && !releaseKeystorePath.trim().isEmpty() &&
+        file(releaseKeystorePath).isFile()
+if (!releaseKeystoreOnDisk && !releaseSigningMissing.contains('TOLBAPRINT_KEYSTORE_PATH')) {
+    releaseSigningMissing = releaseSigningMissing + ['TOLBAPRINT_KEYSTORE_PATH (no keystore at that path)']
+}
+def hasReleaseSigning = releaseSigningMissing.isEmpty()
+
 android {
     namespace 'com.mtolba.printerhubpro'
     compileSdk 34
@@ -19,14 +39,20 @@ android {
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    // Production signing is provided by the owner via environment variables.
-    // See docs/RELEASE_SIGNING.md. When the variables are absent, release
-    // builds fall back to the debug keystore WITH a loud warning so local
-    // verification builds still install; store/production builds MUST set them.
-    def releaseKeystorePath = System.getenv("TOLBAPRINT_KEYSTORE_PATH")
-    def releaseKeystorePassword = System.getenv("TOLBAPRINT_KEYSTORE_PASSWORD")
-    def releaseKeyAlias = System.getenv("TOLBAPRINT_KEY_ALIAS")
-    def releaseKeyPassword = System.getenv("TOLBAPRINT_KEY_PASSWORD")
+    // 23.1.j: this config is created only when the owner's key is present. Before this it was referenced
+    // at signingConfigs.release but never defined anywhere in the repository, so with all four variables
+    // set the release buildType was handed a null config and produced an unsigned artefact - neither the
+    // debug fallback the comment promised nor an owner-signed build.
+    signingConfigs {
+        if (hasReleaseSigning) {
+            release {
+                storeFile file(releaseKeystorePath)
+                storePassword releaseSigningEnv.TOLBAPRINT_KEYSTORE_PASSWORD
+                keyAlias releaseSigningEnv.TOLBAPRINT_KEY_ALIAS
+                keyPassword releaseSigningEnv.TOLBAPRINT_KEY_PASSWORD
+            }
+        }
+    }
 
     buildTypes {
         release {
@@ -36,14 +62,12 @@ android {
                 debugSymbolLevel 'NONE'
             }
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            if (releaseKeystorePath != null && file(releaseKeystorePath).exists()
-                    && releaseKeystorePassword != null && releaseKeyAlias != null && releaseKeyPassword != null) {
+            if (hasReleaseSigning) {
                 signingConfig signingConfigs.release
-            } else {
-                // TEST-ONLY fallback: no owner keystore configured in this environment.
-                logger.warn("TOLBAPRINT RELEASE SIGNING: owner keystore not configured (TOLBAPRINT_KEYSTORE_PATH etc.) - falling back to DEBUG signing. NOT for production distribution.")
-                signingConfig signingConfigs.debug
             }
+            // 23.1.j: deliberately no else. A release build without the owner's key stops at
+            // :app/verifyReleaseSigning, which names what is missing, instead of producing an artefact
+            // signed with the debug key.
         }
     }
 
@@ -270,3 +294,20 @@ tasks.withType(Test).configureEach {
     systemProperty 'tolba.slide.render.outDir',
         layout.buildDirectory.dir('slide-render').get().asFile.absolutePath
 }
+
+
+// 23.1.j: a release artefact is never produced without the owner's key, and the failure names what is
+// missing rather than leaving a warning in a comment to be noticed. Run it on its own to see it:
+//   ./gradlew :app/verifyReleaseSigning
+tasks.register('verifyReleaseSigning') {
+    group = 'verification'
+    description = 'Fails when the owner keystore inputs are absent or the keystore is not on disk.'
+    doLast {
+        if (!hasReleaseSigning) {
+            throw new GradleException(
+                    "Release signing inputs are missing: ${releaseSigningMissing.join(', ')}. " +
+                    "Release builds do not fall back to the debug key. See docs/RELEASE_SIGNING.md.")
+        }
+    }
+}
+tasks.matching { it.name == 'preReleaseBuild' }.configureEach { dependsOn 'verifyReleaseSigning' }
