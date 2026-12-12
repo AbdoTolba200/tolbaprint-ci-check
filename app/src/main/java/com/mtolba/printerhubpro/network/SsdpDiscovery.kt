@@ -91,13 +91,20 @@ object SsdpDiscovery {
             }
             if (devices.isEmpty()) return@withContext emptyList()
             val observedAt = System.currentTimeMillis()
-            devices
-                .mapNotNull { device ->
-                    if (isCancelled()) return@withContext emptyList()
-                    if (device.host.isBlank()) return@mapNotNull null
-                    toPrinterDevice(device, observedAt)
-                }
-                .distinctBy { it.ip }
+            // Situation 11: this used to end in distinctBy { it.ip }, which kept the first row per
+            // address and dropped the rest without a word. The fold decides which announcement
+            // describes the device at an address, and where it cannot decide it says so.
+            val fold = foldSsdpByHost(
+                devices,
+                host = { it.host },
+                deviceType = { it.deviceType },
+                uniqueServiceName = { it.uniqueServiceName }
+            )
+            fold.kept.values.mapNotNull { device ->
+                if (isCancelled()) return@withContext emptyList()
+                if (device.host.isBlank()) return@mapNotNull null
+                toPrinterDevice(device, observedAt)
+            } + fold.collisions.map { host -> twoPrintersNotice(host) }
         } catch (error: Throwable) {
             android.util.Log.w("SsdpDiscovery", "SSDP search failed: ${error.message}")
             emptyList()
@@ -130,6 +137,26 @@ object SsdpDiscovery {
             relay.cancel()
         }
     }
+
+    /**
+     * The row that says this address announced two printers.
+     *
+     * The app prefers an announcement that describes a printer, because a multifunction device
+     * advertises its embedded scanner under its own UUID and that is one device, not two. When two
+     * announcements both describe printers there is nothing left to prefer, and the honest answer is
+     * that a second printer cannot be told from a scanner.
+     */
+    internal fun twoPrintersNotice(host: String): PrinterDevice = AndroidDiscoveryTools.discoveryNotice(
+        channel = "SSDP",
+        // The host is in the title because the notice row's pseudo address is seeded from channel
+        // and title: two such hosts must not share one row.
+        title = "$host announced two printers",
+        details = "$host announced two printers in one search, so neither is listed as the printer " +
+            "at that address. A multifunction printer advertises its embedded scanner under its own " +
+            "UUID, so the app prefers an announcement that describes a printer - but when two of them " +
+            "describe printers there is nothing left to prefer, and it cannot tell a second printer " +
+            "from a scanner."
+    )
 
     /**
      * §51.11 + §51.5: SSDP gives identity, not a printing protocol. The verdict built
@@ -188,6 +215,72 @@ object SsdpDiscovery {
         )
     }
 
+    /**
+     * Situation 11: which SSDP announcement describes the device at each address.
+     *
+     * One address can answer with several announcements: one device answers once per search target,
+     * and a multifunction device advertises its embedded scanner under its own UUID. So two
+     * announcements at one address are usually one device. The rule prefers the announcement whose
+     * device type says printer, and only calls a collision when two announcements that both say
+     * printer do not share a UUID - the one case where nothing is left to prefer.
+     *
+     * An announcement with no UUID is not evidence of a second device: two announcements with no
+     * identity are two announcements, not two devices. Same asymmetry as the address merge: withdraw
+     * only on evidence, never on silence.
+     *
+     * The rule is shared; the wording is not. This fold is called by the SSDP channel, which withdraws
+     * its row when it collides, and by the sweep's ssdpByHost, which keeps the probe's row and
+     * withdraws only the announcements' identity. So the two notices say different things on purpose
+     * (SsdpDiscovery.twoPrintersNotice and PrinterNetworkTools.twoPrintersAtOneAddressNotice). Do not
+     * unify them: a sentence that is accurate in one place and loose in the other teaches the reader
+     * that these notices cannot be trusted about which thing was withdrawn.
+     */
+    internal fun <T> foldSsdpByHost(
+        items: List<T>,
+        host: (T) -> String,
+        deviceType: (T) -> String,
+        uniqueServiceName: (T) -> String
+    ): SsdpFold<T> {
+        val byHost = linkedMapOf<String, MutableList<T>>()
+        items.forEach { item ->
+            val address = host(item).trim()
+            if (address.isBlank()) return@forEach
+            byHost.getOrPut(address) { mutableListOf() }.add(item)
+        }
+        val kept = linkedMapOf<String, T>()
+        val collisions = mutableListOf<String>()
+        byHost.forEach { (address, answers) ->
+            if (answers.size == 1) {
+                kept[address] = answers.single()
+                return@forEach
+            }
+            val printerLike = answers.filter { looksLikePrinter(deviceType(it)) }
+            val distinctPrinterDevices = printerLike.map { deviceUuid(uniqueServiceName(it)) }
+                .filter { it.isNotBlank() }
+                .distinct()
+            when {
+                printerLike.size >= 2 && distinctPrinterDevices.size >= 2 -> collisions.add(address)
+                printerLike.isNotEmpty() -> kept[address] = printerLike.first()
+                else -> kept[address] = answers.first()
+            }
+        }
+        return SsdpFold(kept = kept, collisions = collisions)
+    }
+
+    /** A device type that describes a printer, in the words the announcement used. */
+    private fun looksLikePrinter(deviceType: String): Boolean =
+        deviceType.contains("printer", ignoreCase = true)
+
+    /**
+     * The device UUID out of a USN. UPnP writes it as uuid:xxxx::urn:..., where the part after :: is
+     * the search target: one device, one UUID, several announcements. "" when there was none.
+     */
+    private fun deviceUuid(uniqueServiceName: String): String {
+        val usn = uniqueServiceName.trim()
+        if (usn.isEmpty()) return ""
+        return usn.removePrefix("uuid:").removePrefix("UUID:").substringBefore("::").trim()
+    }
+
     private fun acquireMulticastLock(context: Context): WifiManager.MulticastLock? = runCatching {
         val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
         wifi?.createMulticastLock("tolbaprint-ssdp")?.apply {
@@ -196,3 +289,12 @@ object SsdpDiscovery {
         }
     }.getOrNull()
 }
+
+/**
+ * Situation 11: what the SSDP fold kept - one announcement per address - and the addresses it could
+ * not decide, each of which is reported rather than dropped.
+ */
+internal data class SsdpFold<T>(
+    val kept: Map<String, T>,
+    val collisions: List<String>
+)

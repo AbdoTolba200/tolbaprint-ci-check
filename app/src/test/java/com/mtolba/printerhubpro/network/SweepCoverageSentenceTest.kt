@@ -1,6 +1,7 @@
 package com.mtolba.printerhubpro.network
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -51,8 +52,13 @@ class SweepCoverageSentenceTest {
         assertTrue(sentence, sentence.contains("10.0.2.1-254"))
     }
 
+    /**
+     * Situation 2 changed what a refusal says, so this case now asserts the pair that is the rule:
+     * a refusal the app knows reads as a sentence in the app's words with no machine detail, and a
+     * refusal it does not know keeps its code so it does not borrow a known one's meaning.
+     */
     @Test
-    fun aSweepThatNeverRanNamesItsCode() {
+    fun aSweepThatNeverRanSaysSoInTheAppsWords() {
         val sweep = LanSweep(
             devices = emptyList(),
             refused = true,
@@ -60,7 +66,24 @@ class SweepCoverageSentenceTest {
             refusalDetail = "noActiveInterfaceNamed"
         )
         val sentence = sweepSentenceSuffix(sweep)
-        assertTrue(sentence, sentence.contains("noActiveInterfaceNamed"))
+        assertTrue("it says the phone is not on a local network", sentence.contains("شبكة محلية"))
+        assertFalse(
+            "a known refusal must not print its machine detail at the person",
+            sentence.contains("noActiveInterfaceNamed")
+        )
+    }
+
+    @Test
+    fun aRefusalTheAppDoesNotKnowKeepsItsCode() {
+        val sweep = LanSweep(
+            devices = emptyList(),
+            refused = true,
+            refusalCode = "SOMETHING_NEW",
+            refusalDetail = "why it happened"
+        )
+        val sentence = sweepSentenceSuffix(sweep)
+        assertTrue("an unknown refusal keeps its own name", sentence.contains("SOMETHING_NEW"))
+        assertTrue("and its detail", sentence.contains("why it happened"))
     }
 
     @Test
