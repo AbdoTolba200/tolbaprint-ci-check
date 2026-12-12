@@ -317,6 +317,8 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
                       // listed. Both call the bridge's own sendNowArrivalHold, so there is one send
                       // and not two.
                       onSendNow: (hold) => widget.bridge.sendNowArrivalHold(hold.id),
+                      // 50.72: the tile's times follow the saved numeral choice like every other number.
+                      numerals: widget.bridge.numerals.value,
                     ),
                   );
                 },

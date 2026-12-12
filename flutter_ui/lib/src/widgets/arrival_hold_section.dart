@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/arrival_hold.dart';
+import '../models/numeral_style.dart';
 import 'field_label.dart';
 
 const Map<String, Map<String, String>> _hs = {
@@ -68,18 +69,21 @@ String holdText(String locale, String key, [String v = '']) {
   return (t[locale] ?? t['ar'] ?? key).replaceAll('{v}', v);
 }
 
-String holdClock(DateTime t) =>
-    '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+/// 50.72: a hold's clock time in the numerals the person chose. Before this the function formatted the
+/// two digits itself, so every hold time printed Western digits while the rest of the app followed the
+/// saved choice. [formatTime] is the app's one time format; there is no second one here.
+String holdClock(DateTime t, [NumeralStyle style = NumeralStyle.western]) => formatTime(t, style);
 
 /// The queue line for a held job (50.36). Always says why it waits.
-String holdReason(String locale, HoldCondition c) {
+String holdReason(String locale, HoldCondition c,
+    [NumeralStyle style = NumeralStyle.western]) {
   switch (c.kind) {
     case HoldKind.network:
       return holdText(locale, 'heldNetwork', c.value);
     case HoldKind.place:
       return holdText(locale, 'heldPlace', c.value);
     case HoldKind.time:
-      return holdText(locale, 'heldTime', holdClock(c.at!));
+      return holdText(locale, 'heldTime', holdClock(c.at!, style));
   }
 }
 
@@ -91,9 +95,13 @@ class HoldUntilSection extends StatefulWidget {
     required this.localeName,
     required this.onHold,
     this.pickTime,
+    this.numerals = NumeralStyle.western,
   });
 
   final String localeName;
+
+  /// 50.72: the numeral style the time chip speaks, so the chosen time reads in the chosen digits.
+  final NumeralStyle numerals;
   final ValueChanged<HoldCondition> onHold;
 
   /// Opens the time picker. Injected so tests need no dialog.
@@ -166,7 +174,7 @@ class _HoldUntilSectionState extends State<HoldUntilSection> {
                   },
                   child: Text(_time == null
                       ? holdText(l, 'timeField')
-                      : holdClock(_time!)),
+                      : holdClock(_time!, widget.numerals)),
                 )
               else
                 TextField(
@@ -207,10 +215,14 @@ class HeldJobTile extends StatelessWidget {
     required this.localeName,
     this.onCancel,
     this.onSendNow,
+    this.numerals = NumeralStyle.western,
   });
 
   final ArrivalHold hold;
   final String localeName;
+
+  /// 50.72: the numeral style this tile's times are written in.
+  final NumeralStyle numerals;
   final VoidCallback? onCancel;
 
   /// 50.35: send the held job now, after the limit passed. Null when the surface that mounted this
@@ -229,7 +241,7 @@ class HeldJobTile extends StatelessWidget {
     final needsDecision = hold.status == HoldStatus.needsDecision;
     if (needsDecision) {
       lines.add(holdText(l, 'timeoutTitle'));
-      lines.add(holdReason(l, hold.condition));
+      lines.add(holdReason(l, hold.condition, numerals));
       lines.add(holdText(l, 'notSent'));
     } else if (hold.status == HoldStatus.canceled) {
       lines.add(holdText(l, 'canceled'));
@@ -237,14 +249,14 @@ class HeldJobTile extends StatelessWidget {
       // was never the app's to delete, so it is still on the phone.
       lines.add(holdText(l, 'canceledKeeps'));
     } else {
-      lines.add(holdReason(l, hold.condition));
+      lines.add(holdReason(l, hold.condition, numerals));
       if (hold.isHeld) lines.add(holdText(l, 'notSent'));
     }
     if (hold.metAt != null) {
-      lines.add(holdText(l, 'metAt', holdClock(hold.metAt!)));
+      lines.add(holdText(l, 'metAt', holdClock(hold.metAt!, numerals)));
     }
     for (final e in hold.log) {
-      if (e.event == 'sent') lines.add(holdText(l, 'sentAt', holdClock(e.at)));
+      if (e.event == 'sent') lines.add(holdText(l, 'sentAt', holdClock(e.at, numerals)));
     }
     return Card(
       key: Key('held-job-${hold.id}'),
@@ -297,11 +309,15 @@ class ArrivalHoldSection extends StatelessWidget {
     required this.localeName,
     this.onCancel,
     this.onSendNow,
+    this.numerals = NumeralStyle.western,
   });
 
   final List<ArrivalHold> holds;
   final String localeName;
   final void Function(ArrivalHold hold)? onCancel;
+
+  /// 50.72: the numeral style the tile's times speak.
+  final NumeralStyle numerals;
 
   /// 50.35: the answer to a hold whose limit passed. Passed here so the queue tile can offer it too;
   /// the live job screen already asks the same question with its own banner.
@@ -323,6 +339,7 @@ class ArrivalHoldSection extends StatelessWidget {
               localeName: localeName,
               onCancel: cancel == null ? null : () => cancel(hold),
               onSendNow: onSendNow == null ? null : () => onSendNow!(hold),
+              numerals: numerals,
             ),
           ),
       ],
