@@ -4115,6 +4115,12 @@ class FlutterFrontendActivity : FlutterActivity() {
             "stoppedAtIndex" to summary.stoppedAtIndex,
             "stoppedAtFileName" to summary.stoppedAtFileName,
             "stoppedReason" to summary.reason,
+            // The outcome the run stopped at, on its own. It used to be a word prefixed to the reason.
+            "stoppedOutcome" to (summary.stoppedOutcome?.name ?: ""),
+            // A refusal the printer named travels as its code and keyword, so the screen words the reason
+            // instead of printing the failure text. Empty when the failure named nothing.
+            "stoppedCode" to summary.stoppedCode,
+            "stoppedKeyword" to summary.stoppedKeyword,
             "complete" to summary.complete,
             // The last document the run sent: what the live monitor opens, when there is one.
             "lastJobId" to lastJobId

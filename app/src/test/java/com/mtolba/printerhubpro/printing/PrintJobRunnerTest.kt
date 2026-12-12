@@ -60,6 +60,8 @@ class PrintJobRunnerTest {
         assertEquals(1, summary.stoppedAtIndex)
         assertEquals("doc1.pdf", summary.stoppedAtFileName)
         assertTrue(summary.reason!!.contains("paper jam in tray 1"))
+        // No prefix: the outcome is a field, and this sentence is what the message carried.
+        assertFalse(summary.reason!!.startsWith("FAILED"))
         assertFalse(summary.complete)
         assertEquals(Outcome.PRINTED, session.outcomeOf(0))
         assertEquals(Outcome.FAILED, session.outcomeOf(1))
@@ -118,5 +120,39 @@ class PrintJobRunnerTest {
         assertEquals(0, calls)
         assertEquals(0, summary.attempted)
         assertEquals(0, summary.printed)
+    }
+
+    @Test
+    fun `a refusal the printer named keeps its code and keyword on the summary`() = runBlocking {
+        val session = job(1, 1)
+        val summary = PrintJobRunner.run(session) { index, _ ->
+            if (index == 0) {
+                throw PrinterRejectedJob(
+                    "client-error-document-format-not-supported",
+                    0x040A,
+                    "IPP Print-Job failed: refused"
+                )
+            }
+            Outcome.PRINTED to ""
+        }
+        // The confirm screen words this instead of printing the message as host prose.
+        assertEquals(PrinterRejectedJob.CODE, summary.stoppedCode)
+        assertEquals("client-error-document-format-not-supported", summary.stoppedKeyword)
+        // The reason is the message itself, and the outcome is its own field: "FAILED: " in front of the
+        // sentence was a machine's word glued to it, and the log reads the word from here.
+        assertEquals("IPP Print-Job failed: refused", summary.reason)
+        assertEquals(Outcome.FAILED, summary.stoppedOutcome)
+        assertEquals(0, summary.stoppedAtIndex)
+        assertEquals(0, summary.printed)
+    }
+
+    @Test
+    fun `a failure that names no code leaves the summary code empty`() = runBlocking {
+        val session = job(1, 1)
+        val summary = PrintJobRunner.run(session) { _, _ -> throw IllegalStateException("socket closed") }
+        assertEquals("", summary.stoppedCode)
+        assertEquals("", summary.stoppedKeyword)
+        assertEquals("socket closed", summary.reason)
+        assertEquals(Outcome.FAILED, summary.stoppedOutcome)
     }
 }
