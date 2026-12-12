@@ -5210,11 +5210,13 @@ class FlutterFrontendActivity : FlutterActivity() {
                 ?.toMap()
                 .orEmpty()
             val refusalCodes = SubmitRefusalVocabulary.codesIn(refusalParams)
-            // The gate's own sentence when it is there, so a person reads a real sentence and not a code.
-            // If it is ever absent the refusal still names every blocking finding instead of going out bare.
-            val refusalText = review["refusalMessage"] as? String
-                ?: if (refusalCodes.isEmpty()) refusalReason
-                   else "$refusalReason: ${refusalCodes.joinToString(" | ")}"
+            // 51.69.f1: this used to prefer `review["refusalMessage"]`, a sentence the gate composed on this
+            // side. DocumentPlanReview stopped emitting it (it hands over the reason and the codes and no
+            // sentence), so the key was dead: nothing in the tree set it, and a sentence composed here would
+            // be in this side's language rather than the screen's. Deleted rather than kept as a fallback, so
+            // a future emitter cannot put this side's words on a screen that speaks the other language.
+            val refusalText = if (refusalCodes.isEmpty()) refusalReason
+                else "$refusalReason: ${refusalCodes.joinToString(" | ")}"
             return mapOf("submitted" to false, "error" to "PRINT_SETTINGS_INCOMPATIBLE", "review" to review,
                 "message" to refusalText)
         }

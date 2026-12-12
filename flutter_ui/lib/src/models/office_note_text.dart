@@ -56,6 +56,13 @@ class OfficeNoteText {
   // The four refusals, as the host names them (OfficePrintPlan.refusalKey / Route.Refused.noteKey).
   // Each speaks {ext} - the extension of the file that was refused, upper case - so the sentence names
   // the format the person has in front of them without the host's Arabic label travelling with it.
+  /// 51.x: the route that ran was not the route the screen showed. Two routes and two protocols, all
+  /// values; the key is fixed so an English screen never reads the Arabic sentence the host composes.
+  static const String routeChangedAr =
+      'تغيّر مسار الطباعة: كان المعروض {promised} عبر {promisedProtocol}، ونُفّذ {actual} عبر {actualProtocol}.';
+  static const String routeChangedEn =
+      'The print route changed: the screen showed {promised} over {promisedProtocol}, and the job ran as {actual} over {actualProtocol}.';
+
   static const String noExtractorAr =
       'ملف {ext} غير مدعوم للطباعة داخل التطبيق، والطابعة لم تعلن أنها تقبله - أرسل الملف بصيغة PDF أو احفظه بصيغة حديثة (DOCX/XLSX/PPTX).';
   static const String noExtractorEn =
@@ -70,10 +77,10 @@ class OfficeNoteText {
       'accepts.';
 
   static const String notApprovedAr =
-      'لم يوافق المستخدم على طباعة نص الملف بدلًا من الملف نفسه، فلن يُطبع شيء. افتح شاشة التأكيد واختر طباعة النص أو احفظ الملف بصيغة PDF.';
+      'لم يوافق المستخدم على طباعة نص ملف {ext} بدلًا من الملف نفسه، فلن يُطبع شيء. افتح شاشة التأكيد واختر طباعة النص أو احفظ الملف بصيغة PDF.';
   static const String notApprovedEn =
-      'The user did not agree to print the file text instead of the file itself, so nothing will print. '
-      'Open the confirm screen and choose to print the text, or save the file as PDF.';
+      'The user did not agree to print the text of the {ext} file instead of the file itself, so nothing will '
+      'print. Open the confirm screen and choose to print the text, or save the file as PDF.';
 
   // 8.53: the refusal names the format and the reason, both as parameters. The host sends the reason as
   // a code (ExtractFailureCodes) and this table words it, so the clause a person reads is theirs - the
@@ -200,6 +207,9 @@ class OfficeNoteText {
         break;
       case 'OFFICE_NOTE_NO_TEXT':
         template = ar ? noTextAr : noTextEn;
+        break;
+      case 'OFFICE_NOTE_ROUTE_CHANGED':
+        template = ar ? routeChangedAr : routeChangedEn;
         break;
       default:
         return null;

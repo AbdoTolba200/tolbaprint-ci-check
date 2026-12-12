@@ -38,7 +38,15 @@ object OfficePrintPlan {
             val reason: String,
             val message: String,
             val noteKey: String = "",
-            val noteParams: Map<String, String> = emptyMap()
+            val noteParams: Map<String, String> = emptyMap(),
+            /**
+             * 51.x: the code the bridge publishes, and a fixed constant - never the [reason], which
+             * carries the file's extension. The extension is a value: in a code it makes the shape the
+             * table cannot accept ("NO_EXTRACTOR_FOR_FINAL-DRAFT") or truncates it ("NO_EXTRACTOR_FOR_FINAL"
+             * from substringBeforeLast), and the screen then shows a raw key or a sentence for a code it
+             * does not know.
+             */
+            val code: String = ""
         ) : Plan()
     }
 
@@ -64,7 +72,9 @@ object OfficePrintPlan {
             val reason: String,
             val message: String,
             val noteKey: String = "",
-            val noteParams: Map<String, String> = emptyMap()
+            val noteParams: Map<String, String> = emptyMap(),
+            /** 51.x: the fixed wire code; see [Plan.Refused.code]. */
+            val code: String = ""
         ) : Route()
     }
 
@@ -88,6 +98,15 @@ object OfficePrintPlan {
         REFUSE
     }
 
+    /**
+     * 51.x: the four refusal codes, as fixed constants. The extension travels in noteParams, where it
+     * belongs, and the reason keeps it for the log - but the wire code never carries it.
+     */
+    const val CODE_NO_EXTRACTOR = "NO_EXTRACTOR_FOR"
+    const val CODE_POLICY_REFUSES_TEXT = "POLICY_REFUSES_TEXT_ONLY"
+    const val CODE_TEXT_NOT_APPROVED = "TEXT_ROUTE_NOT_APPROVED"
+    const val CODE_NO_TEXT_IN = "NO_TEXT_IN"
+
     fun route(
         name: String,
         protocol: PrinterProtocol,
@@ -106,7 +125,8 @@ object OfficePrintPlan {
                 "${fmt.label} غير مدعوم للطباعة داخل التطبيق، والطابعة لم تعلن أنها تقبله — أرسل الملف بصيغة PDF أو احفظه بصيغة حديثة (DOCX/XLSX/PPTX).",
                 // 50.89: the extension is a value, not part of the key, so one sentence serves every format.
                 noteKey = "OFFICE_NOTE_NO_EXTRACTOR",
-                noteParams = mapOf("ext" to extOf(name).uppercase(Locale.US))
+                noteParams = mapOf("ext" to extOf(name).uppercase(Locale.US)),
+                code = CODE_NO_EXTRACTOR
             )
         }
         return when (policy) {
@@ -118,7 +138,8 @@ object OfficePrintPlan {
                     "أرسل الملف بصيغة PDF أو احفظه بصيغة تقبلها الطابعة.",
                 // 50.89: same key for every format; the extension travels as the value.
                 noteKey = "OFFICE_NOTE_POLICY_REFUSES_TEXT",
-                noteParams = mapOf("ext" to extOf(name).uppercase(Locale.US))
+                noteParams = mapOf("ext" to extOf(name).uppercase(Locale.US)),
+                code = CODE_POLICY_REFUSES_TEXT
             )
         }
     }
@@ -271,7 +292,7 @@ object OfficePrintPlan {
         val decided = route(name, protocol, isNetwork, advertised, policy)
         if (decided is Route.Native) return Plan.Native(decided.mime, NATIVE_NOTE)
         if (decided is Route.Refused) {
-            return Plan.Refused(decided.reason, decided.message, decided.noteKey, decided.noteParams)
+            return Plan.Refused(decided.reason, decided.message, decided.noteKey, decided.noteParams, decided.code)
         }
         if (decided !is Route.Text) return Plan.NotOffice
         // 38.21 hard gate: a text route that asked for the user's answer prints nothing until that answer
@@ -281,7 +302,8 @@ object OfficePrintPlan {
                 "TEXT_ROUTE_NOT_APPROVED_" + extOf(name).uppercase(Locale.US),
                 TEXT_NOT_APPROVED_MESSAGE,
                 noteKey = "OFFICE_NOTE_TEXT_NOT_APPROVED",
-                noteParams = mapOf("ext" to extOf(name).uppercase(Locale.US))
+                noteParams = mapOf("ext" to extOf(name).uppercase(Locale.US)),
+                code = CODE_TEXT_NOT_APPROVED
             )
         }
         val result = if (extOf(name) == "docx") {
@@ -312,7 +334,8 @@ object OfficePrintPlan {
                 noteParams = mapOf(
                     "ext" to extOf(name).uppercase(Locale.US),
                     "why" to result.reasonCode.ifBlank { ExtractFailureCodes.NO_PRINTABLE_TEXT }
-                )
+                ),
+                code = CODE_NO_TEXT_IN
             )
         }
         // 38.21: the extractor's own note knows what this kind gave up - a sheet's cells separated by a
@@ -353,6 +376,14 @@ class OfficeRefused(
      * own sentence, because a missing key is not a licence to invent one.
      */
     val noteKey: String = "",
-    val noteParams: Map<String, String> = emptyMap()
+    val noteParams: Map<String, String> = emptyMap(),
+    /**
+     * 51.x: the fixed code the bridge publishes, as a constructor parameter and not a property: the
+     * supertype `PrintRefused` already carries `code`, and a `val` here hides it. Passed straight into
+     * that constructor below, so `refused.code` reads the fixed code from one place. Empty falls back to
+     * the old derivation, which is right only while the reason has no extension-shaped tail - so every
+     * caller in this file passes it.
+     */
+    code: String = ""
 ) :
-    PrintRefused(reason.substringBeforeLast('_'), message)
+    PrintRefused(code.ifEmpty { reason.substringBeforeLast('_') }, message)

@@ -7894,7 +7894,10 @@ class PrinterRepository(
                     officePlan.reason,
                     officePlan.message,
                     officePlan.noteKey,
-                    officePlan.noteParams
+                    officePlan.noteParams,
+                    // 51.x: the fixed code, so a file whose extension carries a hyphen or an underscore
+                    // still reaches the screen with a code the table knows.
+                    officePlan.code
                 )
             }
         }
