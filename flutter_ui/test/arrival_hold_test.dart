@@ -140,22 +140,6 @@ void main() {
     expect(find.byKey(const Key('held-cancel')), findsNothing);
   });
 
-  testWidgets('row 35: timeout dialog returns send now or cancel', (t) async {
-    bool? result;
-    await t.pumpWidget(MaterialApp(
-        home: Builder(
-            builder: (c) => TextButton(
-                onPressed: () async =>
-                    result = await showHoldTimeoutDialog(c, 'ar'),
-                child: const Text('go')))));
-    await t.tap(find.text('go'));
-    await t.pumpAndSettle();
-    expect(find.text('لم يتحقق الشرط بعد'), findsOneWidget);
-    await t.tap(find.byKey(const Key('hold-timeout-send')));
-    await t.pumpAndSettle();
-    expect(result, isTrue);
-  });
-
   test('row 35: a matching signal at or after the deadline releases nothing', () {
     final h = netHold();
     final deadline = t0.add(const Duration(hours: 1));

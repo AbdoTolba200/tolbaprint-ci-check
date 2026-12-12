@@ -313,6 +313,10 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
                       holds: holds,
                       localeName: Localizations.localeOf(context).languageCode,
                       onCancel: (hold) => widget.bridge.cancelArrivalHold(hold.id),
+                      // 50.35: the same answer the live job screen offers, where the held job is
+                      // listed. Both call the bridge's own sendNowArrivalHold, so there is one send
+                      // and not two.
+                      onSendNow: (hold) => widget.bridge.sendNowArrivalHold(hold.id),
                     ),
                   );
                 },
