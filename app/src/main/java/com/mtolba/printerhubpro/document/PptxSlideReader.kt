@@ -25,7 +25,9 @@ object PptxSlideReader {
             n == "ppt/presentation.xml" || n == "ppt/_rels/presentation.xml.rels" ||
                 (n.startsWith("ppt/slides/slide") && n.endsWith(".xml"))
         } ?: return PptxRead.Failed("NOT_A_ZIP")
-        val pres = parts["ppt/presentation.xml"]?.toString(Charsets.UTF_8) ?: return PptxRead.Failed("NO_PRESENTATION_PART")
+        // Resolved, not assumed: the prefixes are whatever this part bound to the presentationml and drawingml URIs.
+        val pres = parts["ppt/presentation.xml"]?.let { OoxmlNamespaces.text(it) }
+            ?: return PptxRead.Failed("NO_PRESENTATION_PART")
         val rels = parts["ppt/_rels/presentation.xml.rels"]?.toString(Charsets.UTF_8) ?: return PptxRead.Failed("NO_RELATIONSHIPS")
 
         val targets = HashMap<String, String>()
@@ -43,7 +45,7 @@ object PptxSlideReader {
         for ((i, rid) in order.withIndex()) {
             val target = targets[rid] ?: return PptxRead.Failed("SLIDE_TARGET_MISSING")
             val part = if (target.startsWith("/")) target.removePrefix("/") else "ppt/" + target.removePrefix("./")
-            val xml = parts[part]?.toString(Charsets.UTF_8) ?: return PptxRead.Failed("SLIDE_PART_MISSING")
+            val xml = parts[part]?.let { OoxmlNamespaces.text(it) } ?: return PptxRead.Failed("SLIDE_PART_MISSING")
             val root = Regex("<p:sld\\b[^>]*>").find(xml)?.value.orEmpty()
             val hidden = OoxmlZip.attr(root, "show") == "0"
             val text = Regex("<a:t>([^<]*)</a:t>").find(xml)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }

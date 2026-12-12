@@ -38,7 +38,7 @@ internal object PptxSlideGeometryParser {
                 (name.startsWith("ppt/slides/") && name.endsWith(".xml") && !name.contains("/_rels/"))
         } ?: return SlideGeometry.Failed("NOT_A_ZIP")
 
-        val pres = parts["ppt/presentation.xml"]?.toString(Charsets.UTF_8)
+        val pres = parts["ppt/presentation.xml"]?.let { OoxmlNamespaces.text(it) }
             ?: return SlideGeometry.Failed("NO_PRESENTATION_PART")
         val sizeTag = Regex("""<p:sldSz\b[^>]*>""").find(pres)?.value
         val widthEmu = sizeTag?.let { OoxmlZip.attr(it, "cx")?.toIntOrNull() } ?: SlideGeometry.DEFAULT_WIDTH_EMU
@@ -46,7 +46,7 @@ internal object PptxSlideGeometryParser {
 
         val slides = ArrayList<SlidePage>(deck.slides.size)
         for (info in deck.slides) {
-            val xml = parts[info.partName]?.toString(Charsets.UTF_8)
+            val xml = parts[info.partName]?.let { OoxmlNamespaces.text(it) }
                 ?: return SlideGeometry.Failed("SLIDE_PART_MISSING")
             slides.add(SlidePage(info.number, info.partName, info.hidden, widthEmu, heightEmu, shapes(xml)))
         }
