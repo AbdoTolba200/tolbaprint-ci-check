@@ -206,7 +206,11 @@ void main() {
       },
     });
     expect(find.byKey(const ValueKey('queue-n1')), findsOneWidget);
-    expect(find.text('Waiting: the printer is frozen (printer did not answer)'), findsOneWidget);
+    // The reason is worded now, not appended in the host's own English: the same rule as the held line, so a frozen
+    // Arabic row reads Arabic and no row carries the host's raw reason text.
+    expect(find.text('The printer stopped answering, so the job waits.'), findsOneWidget);
+    expect(find.textContaining('printer did not answer'), findsNothing,
+        reason: 'the host\'s own reason text never reaches the row');
     expect(find.byKey(const ValueKey('queue-hold-n1')), findsNothing);
   });
 

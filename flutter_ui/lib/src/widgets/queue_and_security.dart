@@ -34,6 +34,22 @@ const Map<String, Map<String, String>> _qs = {
   'holdAction': {'ar': 'إيقاف', 'en': 'Hold'},
   'releaseAction': {'ar': 'استئناف', 'en': 'Release'},
   'holdRefused': {'ar': 'لم نتمكن من إيقاف المهمة.', 'en': 'The job could not be held.'},
+  // Why a printer is paused, worded. The host stores a reason and hands it back to whichever language the reader has
+  // on screen, so a translated label stored there would come back in the language it was written in - the same reason
+  // the person's own hold is stored as a code. These are the reasons this build knows, and the line below never puts
+  // the host's own token on a person's row.
+  'holdWhyNetwork': {
+    'ar': 'الطابعة لا تستجيب على الشبكة، فالمهمة في الانتظار.',
+    'en': 'The printer is not answering on the network, so the job waits.',
+  },
+  'holdWhyNoAnswer': {
+    'ar': 'توقفت الطابعة عن الرد، فالمهمة في الانتظار.',
+    'en': 'The printer stopped answering, so the job waits.',
+  },
+  'holdWhyOther': {
+    'ar': 'الطابعة متوقفة، فالمهمة في الانتظار.',
+    'en': 'The printer is paused, so the job waits.',
+  },
   'releaseRefused': {'ar': 'لم نتمكن من استئناف المهمة.', 'en': 'The job could not be released.'},
   'suggest': {'ar': 'اقتراح: طابعة أنسب لهذه المهمة', 'en': 'Suggestion: a better-fitting printer for this job'},
   'suggestNote': {'ar': 'لم يُنقل شيء.', 'en': 'Nothing was moved.'},
@@ -99,13 +115,43 @@ Widget _rowTitle(String lang, QueueRowVm r) {
 /// and a reason the host recorded for anything else is shown after the label as the host gave it.
 const String queueHoldReasonUser = 'HELD_BY_USER';
 
-/// The queue line for a job the person held (50.36): it says the job is held, once, and adds the
-/// host's own reason only when that reason is something other than the person's own hold.
+/// The reasons the host records for a paused printer that this build can word. The host's freeze reason is either one
+/// of these codes or the sentence its own probe writes; both are turned into the reader's language, and a reason this
+/// build does not know becomes a sentence that says the printer is paused rather than the token the host used.
+const Map<String, String> _holdReasonKeys = {
+  'CONDITION_NETWORK': 'holdWhyNetwork',
+  'PROBE_UNREACHABLE': 'holdWhyNetwork',
+  'the printer stopped answering': 'holdWhyNoAnswer',
+  'stopped answering': 'holdWhyNoAnswer',
+  'printer did not answer': 'holdWhyNoAnswer',
+};
+
+/// The queue line for a job that is not moving (50.36): it says the job is held, once, and says why in the reader's
+/// language. The host's reason is a code or a sentence it composed itself, so it is worded here the way a health kind
+/// is worded three lines below - and a reason this build has no words for is answered with the generic paused sentence,
+/// never with the host's token: a code on a person's queue row is machinery, not an explanation.
 String queueHoldLine(String lang, String? heldReason) {
   final reason = (heldReason ?? '').trim();
   if (reason.isEmpty || reason == queueHoldReasonUser) return qsText(lang, 'holdByUser');
+  // A code is the host's machinery and is worded; free text is the person's own words and is shown as written.
+  if (_looksLikeHostCode(reason)) {
+    return '${qsText(lang, 'holdByUser')}: ${holdReasonText(lang, reason)}';
+  }
   return '${qsText(lang, 'holdByUser')}: ${isolateValue(reason)}';
 }
+
+/// The sentence for a reason the host recorded, in the reader's language, with a reason this build has no words for
+/// answered by the generic paused sentence rather than the host's token.
+String holdReasonText(String lang, String? rawReason) {
+  final reason = (rawReason ?? '').trim();
+  final key = _holdReasonKeys[reason] ?? _holdReasonKeys[reason.toLowerCase()] ?? 'holdWhyOther';
+  return qsText(lang, key);
+}
+
+/// Whether a reason is one of the host's codes rather than a sentence a person wrote: capitals, digits and
+/// underscores only, the shape every code in this app has.
+bool _looksLikeHostCode(String reason) =>
+    RegExp(r'^[A-Z][A-Z0-9_]{2,}$').hasMatch(reason);
 
 String healthKindText(String lang, String kind) => qsText(
     lang,
@@ -385,7 +431,12 @@ class _QueuePanelState extends State<QueuePanel> {
                 // Why a queued job is not starting, in words, so a wait is never unexplained.
                 if (r.state == 'QUEUED' && r.holdKind == 'FROZEN')
                   Text(
-                    '${qsText(lang, 'holdFrozen')}${r.holdReason.isEmpty ? '' : ' (${r.holdReason})'}',
+                    // The reason is worded, never appended as the host sent it: the same rule as the held line below.
+                    // The reason sentence already says the job waits, so it stands in place of the label rather than
+                    // after it: two clauses saying "waiting" read as two different problems.
+                    r.holdReason.isEmpty
+                        ? qsText(lang, 'holdFrozen')
+                        : holdReasonText(lang, r.holdReason),
                     key: ValueKey('queue-hold-${r.jobId}'),
                   ),
                 // Spec 33.1/50.36: a held job says so, in the reader's language, and adds the host's own

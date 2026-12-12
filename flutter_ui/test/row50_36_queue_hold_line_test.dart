@@ -24,8 +24,21 @@ void main() {
     expect(_plain(queueHoldLine('en', '   ')), 'Held by you');
   });
 
-  test('a reason the host recorded for something else is shown after the label', () {
+  test('a reason a person wrote is shown after the label, in their own words', () {
     expect(_plain(queueHoldLine('en', 'Waiting for paper')), 'Held by you: Waiting for paper');
-    expect(_plain(queueHoldLine('en', 'CONDITION_NETWORK')), 'Held by you: CONDITION_NETWORK');
+  });
+
+  test('a host code is worded, never drawn as the code', () {
+    // This assertion used to pin the defect: the row read "Held by you: CONDITION_NETWORK", a machine's token on a
+    // person's queue row. The reason is worded the way a health kind is worded, and the token never reaches the screen.
+    expect(_plain(queueHoldLine('en', 'CONDITION_NETWORK')),
+        'Held by you: The printer is not answering on the network, so the job waits.');
+    expect(_plain(queueHoldLine('en', 'CONDITION_NETWORK')), isNot(contains('CONDITION_NETWORK')));
+  });
+
+  test('a code this build has no words for gets the honest generic sentence', () {
+    expect(_plain(queueHoldLine('en', 'CONDITION_SOMETHING_NEW')), 'Held by you: The printer is paused, so the job waits.');
+    expect(_plain(queueHoldLine('ar', 'CONDITION_SOMETHING_NEW')), contains('الطابعة متوقفة'));
+    expect(_plain(queueHoldLine('en', 'CONDITION_SOMETHING_NEW')), isNot(contains('CONDITION_SOMETHING_NEW')));
   });
 }
