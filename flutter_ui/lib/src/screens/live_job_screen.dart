@@ -522,6 +522,8 @@ class _LiveJobScreenState extends State<LiveJobScreen> {
                 if (isWaiting) ...[
                   HoldUntilSection(
                     localeName: l10n.localeName,
+                    // 50.72: the time chip shows the chosen time in the chosen digits.
+                    numerals: widget.bridge.numerals.value,
                     pickTime: () async {
                       final now = TimeOfDay.now();
                       final picked = await showTimePicker(
