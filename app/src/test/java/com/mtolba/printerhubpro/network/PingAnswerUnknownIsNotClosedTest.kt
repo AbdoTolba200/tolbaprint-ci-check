@@ -26,6 +26,36 @@ class PingAnswerUnknownIsNotClosedTest {
         """{"ok":true,"host":"192.168.1.42","port":9100,"timeoutMs":500,"reachable":false,""" +
             """"portOpen":false,"latencyMs":1,"reason":"refused","error":""}"""
 
+    private val refusedWithState =
+        """{"ok":true,"host":"192.168.1.42","port":631,"timeoutMs":500,"reachable":false,""" +
+            """"portOpen":false,"latencyMs":1,"reason":"refused","error":"","state":"refused"}"""
+
+    private val timedOutWithState =
+        """{"ok":false,"host":"192.168.1.42","port":631,"timeoutMs":500,"reachable":false,""" +
+            """"portOpen":false,"latencyMs":500,"reason":"timed out","error":"","state":"timedOut"}"""
+
+    /**
+     * 51.2a: the reply's five-state answer reaches the caller intact, and a reply that does not
+     * carry it reads as unknown rather than as a refusal. This is the assertion the not-a-printer
+     * rule rests on: `couldNotSend` and `timedOut` must never arrive as `refused`.
+     */
+    @Test
+    fun theConnectStateSurvivesTheParseAndAbsenceIsUnknown() {
+        assertEquals(
+            "refused",
+            RustNetBridge.parseTcpProbeReply(refusedWithState, "192.168.1.42", 631, 500).state
+        )
+        assertEquals(
+            "timedOut",
+            RustNetBridge.parseTcpProbeReply(timedOutWithState, "192.168.1.42", 631, 500).state
+        )
+        // The reply that never carried the field: unknown, not a refusal.
+        assertEquals(
+            "",
+            RustNetBridge.parseTcpProbeReply(notSent, "192.168.1.42", 9100, 500).state
+        )
+    }
+
     @Test
     fun aReplyThatSaysUnknownParsesAsUnknown() {
         val parsed = RustNetBridge.parseTcpProbeReply(notSent, "192.168.1.42", 9100, 500)

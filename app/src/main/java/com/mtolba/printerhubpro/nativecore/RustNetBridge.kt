@@ -296,7 +296,14 @@ object RustNetBridge {
         val portOpen: Boolean,
         val latencyMs: Int,
         val reason: String,
-        val error: String
+        val error: String,
+        /**
+         * 51.2a: what the connect said, in the engine's five names - "open", "refused", "timedOut",
+         * "unreachable", "couldNotSend". Empty when the reply does not carry it, which is unknown
+         * and never a refusal: a caller that needs to tell a refusal from a timeout reads this, and
+         * a caller that does not is unaffected.
+         */
+        val state: String = ""
     )
 
     /**
@@ -1260,6 +1267,8 @@ object RustNetBridge {
             },
             portOpen = obj.optBoolean("portOpen", false),
             latencyMs = obj.optInt("latencyMs", 0),
+            // 51.2a: the five-state answer, as the engine spelled it. Absent reads as unknown.
+            state = obj.optString("state"),
             reason = obj.optString("reason"),
             error = obj.optString("error")
         )

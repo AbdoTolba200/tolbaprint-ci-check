@@ -18,6 +18,11 @@ pub struct TcpProbeResult {
     pub latency_ms: i32,
     pub reason: String,
     pub error: String,
+    /// 51.2a: what this connect said, in the five names `ConnectState` owns - "open", "refused",
+    /// "timedOut", "unreachable", "couldNotSend". The reply carried `reachable` and `port_open`,
+    /// two booleans, so every caller that needed to tell a refusal from a timeout had to guess it
+    /// from `reason` text or lose it. Nothing is derived from this field: it is the answer.
+    pub state: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -102,6 +107,8 @@ pub fn tcp_probe_from(
         latency_ms: 0,
         reason: String::new(),
         error: String::new(),
+        // Nothing has been sent yet, so the honest state is the phone's, not the printer's.
+        state: ConnectState::CouldNotSend.as_str().to_string(),
     };
 
     if safe_host.is_empty() {
@@ -129,6 +136,7 @@ pub fn tcp_probe_from(
             result.latency_ms = started.elapsed().as_millis().min(i32::MAX as u128) as i32;
             result.reason = format!("Could not leave by {local}, so the probe did not run: {error}");
             result.error = "BIND_FAILED".to_string();
+            result.state = ConnectState::CouldNotSend.as_str().to_string();
             return result;
         }
     }
@@ -138,6 +146,7 @@ pub fn tcp_probe_from(
             result.reachable = true;
             result.port_open = true;
             result.latency_ms = started.elapsed().as_millis().min(i32::MAX as u128) as i32;
+            result.state = ConnectState::Open.as_str().to_string();
             result.reason = format!("Connected to {}:{}", safe_host, safe_port);
             let _ = stream.set_read_timeout(Some(Duration::from_millis(safe_timeout as u64)));
             let _ = stream.set_write_timeout(Some(Duration::from_millis(safe_timeout as u64)));
@@ -147,6 +156,7 @@ pub fn tcp_probe_from(
             result.latency_ms = started.elapsed().as_millis().min(i32::MAX as u128) as i32;
             result.reachable = matches!(error.kind(), ErrorKind::ConnectionRefused);
             result.port_open = false;
+            result.state = connect_state_of(&error).as_str().to_string();
             result.reason = if result.reachable {
                 format!(
                     "Host {} reachable but port {} is closed/refused.",
@@ -616,6 +626,40 @@ mod write_outcome_tests {
     }
 }
 
+
+#[cfg(test)]
+mod tcp_probe_state_tests {
+    use super::*;
+
+    /// 51.2a: the reply carries what the connect said, so no caller has to read `reason` text or
+    /// fold it into a boolean. A refusal is `refused`; an open port is `open`; a probe that could
+    /// not leave the phone is `couldNotSend` and never a claim about the printer.
+    #[test]
+    fn the_tcp_probe_reply_names_what_the_connect_said() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let open_port = listener.local_addr().expect("addr").port() as i32;
+        let open = tcp_probe("127.0.0.1", open_port, 500);
+        assert_eq!(open.state, "open", "a listener accepted the connection");
+        assert!(open.port_open);
+        drop(listener);
+
+        let closed_port = {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+            let port = listener.local_addr().expect("addr").port() as i32;
+            drop(listener);
+            port
+        };
+        let refused = tcp_probe("127.0.0.1", closed_port, 500);
+        assert_eq!(refused.state, "refused", "the host answered and nothing was listening");
+        assert!(!refused.port_open);
+
+        // Leaving by an address this phone does not have: the probe never ran, and the state says
+        // whose answer that is.
+        let unsent = tcp_probe_from("127.0.0.1", open_port, 500, Some("203.0.113.9".parse().expect("addr")));
+        assert_eq!(unsent.state, "couldNotSend", "the phone could not send, so the printer was not asked");
+        assert_eq!(unsent.error, "BIND_FAILED");
+    }
+}
 
 #[cfg(test)]
 mod local_bind_tests {
