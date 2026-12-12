@@ -284,23 +284,23 @@ void main() {
     });
 
     // Priority, in words, from the host's own value.
-    final priority = t.widget<Text>(find.byKey(const ValueKey('queue-priority-j1')));
-    expect(priority.data, 'Priority: High');
+    final priority = t.widget<BidiText>(find.byKey(const ValueKey('queue-priority-j1')));
+    expect(priority.text, 'Priority: High');
 
     // The creation time, compact. The expected clock reading is computed here from the same instant
     // rather than read back out of the widget, so the assertion is about the value and not the format.
     final at = DateTime.fromMillisecondsSinceEpoch(createdMs);
     final hh = at.hour.toString().padLeft(2, '0');
     final mm = at.minute.toString().padLeft(2, '0');
-    final created = t.widget<Text>(find.byKey(const ValueKey('queue-created-j1')));
-    expect(created.data ?? '', startsWith('Added '));
-    expect(created.data ?? '', contains('$hh:$mm'));
+    final created = t.widget<BidiText>(find.byKey(const ValueKey('queue-created-j1')));
+    expect(created.text, startsWith('Added '));
+    expect(created.text, contains('$hh:$mm'));
 
     // A row the host sent no time for still shows the field: it is never silently dropped.
-    final missing = t.widget<Text>(find.byKey(const ValueKey('queue-created-j2')));
-    expect(missing.data, 'Added time not recorded');
+    final missing = t.widget<BidiText>(find.byKey(const ValueKey('queue-created-j2')));
+    expect(missing.text, 'Added time not recorded');
     // The model's own default priority is drawn too, not omitted.
-    expect(t.widget<Text>(find.byKey(const ValueKey('queue-priority-j2'))).data, 'Priority: Normal');
+    expect(t.widget<BidiText>(find.byKey(const ValueKey('queue-priority-j2'))).text, 'Priority: Normal');
   });
   // 33.1: the hold and the release reach the host, and what the row shows afterwards is the host's
   // answer rather than what the button asked for. The refusal case is the one that matters: a host

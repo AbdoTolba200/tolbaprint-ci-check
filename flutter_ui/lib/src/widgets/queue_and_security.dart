@@ -406,11 +406,15 @@ class _QueuePanelState extends State<QueuePanel> {
                   spacing: 12,
                   runSpacing: 2,
                   children: [
-                    Text(
+                    // Both values can be another script than the label: the priority falls back to the host's own
+                    // token when this build has no word for it, and the creation time is a date and a clock reading,
+                    // two Latin runs around a slash. BidiText declares the line's own direction and isolates those
+                    // runs, so an Arabic row reads its label first and the value in the order it was written.
+                    BidiText(
                       '${qsText(lang, 'priorityLabel')}: ${queuePriorityText(lang, r.priority)}',
                       key: ValueKey('queue-priority-${r.jobId}'),
                     ),
-                    Text(
+                    BidiText(
                       '${qsText(lang, 'createdLabel')} ${queueCreatedText(lang, r.createdAtMs)}',
                       key: ValueKey('queue-created-${r.jobId}'),
                     ),

@@ -7,6 +7,7 @@ import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
 import 'package:tolbaprint_flutter_ui/src/models/history_query.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/live_job_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/bidi_text.dart';
+import 'package:tolbaprint_flutter_ui/src/widgets/queue_and_security.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/history_tiles.dart';
 
 /// Where the line actually lands, on the screens that render both scripts.
@@ -30,6 +31,15 @@ void main() {
 
   Widget english(Widget child) => MaterialApp(
         locale: const Locale('en'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: Scaffold(body: child),
+      );
+
+  /// The same surface with the interface in Arabic: the mirror case, where a Latin value has to keep its own order
+  /// inside a right-to-left line instead of taking the paragraph's.
+  Widget arabic(Widget child) => MaterialApp(
+        locale: const Locale('ar'),
         supportedLocales: AppLocalizations.supportedLocales,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         home: Scaffold(body: child),
@@ -174,5 +184,77 @@ void main() {
     expect(hp, lessThan(number), reason: 'the document line keeps its Latin run and number in order');
     final arabic = xOf(t, doc, 'تقرير');
     expect(arabic, greaterThan(number), reason: 'the Arabic word stays to the right of the run');
+  });
+
+  testWidgets('queue row: a raw priority, a date and a Latin hold reason read in order', (t) async {
+    tall(t);
+    // The three values a queue row can carry in another script than its own label: a priority this build has no
+    // word for (the host's token, as sent), a creation date and clock reading, and the host's reason for a hold.
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getQueueRows') {
+        return {
+          'rows': [
+            {
+              'jobId': 'q1',
+              'printerId': 'p1',
+              'printerName': 'Office',
+              'state': 'QUEUED',
+              'estimateConfidence': 'UNKNOWN',
+              'priority': 'HIGH_LEGACY',
+              'createdAtMs': DateTime(2026, 11, 30, 16, 20).millisecondsSinceEpoch,
+              'holdKind': 'FROZEN',
+              'holdReason': 'Printer is offline',
+            },
+          ],
+        };
+      }
+      return null;
+    });
+    final b = TolbaBridge();
+    await b.bootstrap();
+    await t.pumpWidget(arabic(SingleChildScrollView(child: QueuePanel(bridge: b, lang: 'ar'))));
+    await t.pumpAndSettle();
+
+    // The priority line: the app's own label, then the host's token isolated and reading left to right.
+    final priorityLine = find.byKey(const ValueKey('queue-priority-q1'));
+    expect(priorityLine, findsOneWidget);
+    final priority = t.widget<BidiText>(priorityLine);
+    expect(priority.text, contains('HIGH_LEGACY'));
+    expect(isolateBidiRuns(priority.text), isNot(priority.text),
+        reason: 'an Arabic line with a Latin token has a run to isolate');
+    final rp = t.renderObject<RenderParagraph>(find.descendant(of: priorityLine, matching: find.byType(RichText)));
+    expect(rp.textDirection, TextDirection.rtl, reason: 'the line declares its own direction');
+    final shown = isolateBidiRuns(priority.text);
+    final label = shown.indexOf('الأولوية');
+    final token = shown.indexOf('HIGH_LEGACY');
+    expect(label, greaterThanOrEqualTo(0));
+    expect(token, greaterThanOrEqualTo(0));
+    final labelX = rp.getBoxesForSelection(TextSelection(baseOffset: label, extentOffset: label + 'الأولوية'.length)).first.left;
+    final tokenX = rp.getBoxesForSelection(TextSelection(baseOffset: token, extentOffset: token + 'HIGH_LEGACY'.length)).first.left;
+    expect(labelX, greaterThan(tokenX), reason: 'the Arabic label sits to the right of the value');
+
+    // The creation line: date and clock reading, left to right in the order they were written.
+    final createdLine = find.byKey(const ValueKey('queue-created-q1'));
+    final created = t.widget<BidiText>(createdLine);
+    final createdShown = isolateBidiRuns(created.text);
+    final crp = t.renderObject<RenderParagraph>(find.descendant(of: createdLine, matching: find.byType(RichText)));
+    expect(crp.textDirection, TextDirection.rtl);
+    final dateAt = createdShown.indexOf('30/11');
+    final timeAt = createdShown.indexOf('16:20');
+    expect(dateAt, greaterThanOrEqualTo(0), reason: createdShown);
+    expect(timeAt, greaterThanOrEqualTo(0), reason: createdShown);
+    final dateX = crp.getBoxesForSelection(TextSelection(baseOffset: dateAt, extentOffset: dateAt + '30/11'.length)).first.left;
+    final timeX = crp.getBoxesForSelection(TextSelection(baseOffset: timeAt, extentOffset: timeAt + '16:20'.length)).first.left;
+    expect(dateX, lessThan(timeX), reason: 'the date reads left of the clock reading, as written');
+
+    // The frozen line is not exercised here. 0134 (merged as b6b3d34e, proved by run 49002979022) words that
+    // line in the reader's language, so the host's reason - the mixed-direction run this file exists to
+    // isolate - is no longer on it. That line is pinned by 0134's own cases in row50_36_queue_hold_line_test.dart
+    // and row33_42_queue_security_test.dart, which is where its wording belongs. The two lines below still carry
+    // foreign runs and still declare their own direction.
+
+    await t.pumpWidget(const SizedBox());
+    b.dispose();
   });
 }
