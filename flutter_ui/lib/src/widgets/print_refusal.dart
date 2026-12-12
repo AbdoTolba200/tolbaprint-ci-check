@@ -603,8 +603,24 @@ String _officeKeyOf(Object? errorOrResult) {
   Object? details;
   if (errorOrResult is PlatformException) details = errorOrResult.details;
   if (errorOrResult is Map) details = errorOrResult;
-  if (details is! Map) return '';
-  return '${details['noteKey'] ?? ''}'.trim();
+  if (details is Map) {
+    final direct = '${details['noteKey'] ?? ''}'.trim();
+    if (direct.isNotEmpty) return direct;
+    // 51.70: the same pair nested one level down. A details map assembled for the exception shape
+    // carries it under params when a host adds keys beside it, and the key must not be lost to the
+    // nesting - that is how the refusal fell back to the host's Arabic sentence on an English screen.
+    final nested = details['params'];
+    if (nested is Map) {
+      final key = '${nested['noteKey'] ?? ''}'.trim();
+      if (key.isNotEmpty) return key;
+    }
+  }
+  // 51.70: a host that named the key in the code or the message rather than in details. The key is a
+  // stable name, so finding it is enough to word the sentence; the rest of that message is never shown.
+  final text = errorOrResult is PlatformException
+      ? '${errorOrResult.code} ${errorOrResult.message ?? ''}'
+      : '$errorOrResult';
+  return RegExp(r'OFFICE_NOTE_[A-Z_]+').firstMatch(text)?.group(0) ?? '';
 }
 
 /// Said when the engine sent over a different protocol than the one the user chose.
