@@ -5032,6 +5032,27 @@ class PrinterRepository(
                     } else {
                         rotateForDirectPath(bytes, trackedPayload.rotationDegrees, file.displayName)
                     }
+                    // 8.55: a slide deck becomes pages before it goes out, and the converted PDF is the
+                    // document print_job receives - so the printer's own engine draws the slides instead of
+                    // the app sending their text. Only a deck is asked for: the predicate is the router's own
+                    // kind, so a document that is not a deck keeps the bytes it had, byte for byte.
+                    val slideWire = if (com.mtolba.printerhubpro.document.SlideDeckForPrint
+                            .isDeck(file.displayName, file.mimeType)
+                    ) {
+                        com.mtolba.printerhubpro.document.SlideDeckForPrint.wire(
+                            outgoingBytes,
+                            java.io.File(context.cacheDir, com.mtolba.printerhubpro.document.SlideDeckForPrint.OUT_DIR)
+                        )
+                    } else {
+                        null
+                    }
+                    if (slideWire != null) {
+                        logPipeline(
+                            submissionId,
+                            "slides converted file=${file.displayName} pages=${slideWire.pages} mime=${slideWire.mime}",
+                            step = com.mtolba.printerhubpro.printing.JourneyLog.Step.TRANSPORT
+                        )
+                    }
                     var used: PrinterProtocol? = null
                     var lastError: Throwable? = null
                     var retried = false
@@ -5044,7 +5065,7 @@ class PrinterRepository(
                                 step = com.mtolba.printerhubpro.printing.JourneyLog.Step.TRANSPORT
                             )
                             sendFileByProtocol(
-                                printer, candidate, outgoingBytes, trackedPayload, file.displayName, submissionId, submissionKey,
+                                printer, candidate, slideWire?.bytes ?: outgoingBytes, trackedPayload, file.displayName, submissionId, submissionKey,
                                 unitsAreWholeSubmission = files.size == 1,
                                 // 38.21 / 50.91: the answer this submit carries, and the plan's confirmation as
                                 // a second condition. An absent answer resolves to false - nothing stands in for
@@ -5055,7 +5076,10 @@ class PrinterRepository(
                                         officeTextApproved, planConfirmed
                                     ),
                                     planConfirmed
-                                )
+                                ),
+                                // Non-null only for a converted deck: the bytes above are then that PDF, and
+                                // this is the MIME they travel as.
+                                wireMime = slideWire?.mime
                             )
                             used = candidate
                             // 8.30-8.32: the promise was made from the first candidate, but a fallback can
@@ -7855,14 +7879,31 @@ class PrinterRepository(
         /** 34.2: see [sendTextByProtocol]; true only when this document is the whole submission. */
         unitsAreWholeSubmission: Boolean,
         /** 38.21: the answer the text route needs, already combined by [OfficePrintPlan.textRouteApproved]. */
-        textApproved: Boolean = false
+        textApproved: Boolean = false,
+        /**
+         * 8.55: the MIME of a document that was already turned into pages before this call - a slide deck
+         * converted to one page per slide. Non-null means the bytes are that converted file and the office
+         * decision below must not run again, or it would turn the PDF back into text.
+         */
+        wireMime: String? = null
     ) {
         // Office files: one decision (printing/OfficePrintPlan), from the file and from the
         // document-format-supported list the printer itself reported. Native bytes when the printer
         // advertised the MIME, extracted text otherwise, refusal only when neither exists. The job
         // message says which route ran.
-        var nativeMime: String? = null
-        when (val officePlan = com.mtolba.printerhubpro.printing.OfficePrintPlan.prepare(
+        var nativeMime: String? = wireMime
+        if (wireMime != null) {
+            // The slides are already pages: this document is the converted PDF, and the printer's engine draws
+            // it. Saying so in the job's own words, because "preparing the payload" would be a claim about a
+            // conversion that has already happened.
+            logPipeline(submissionId, "office route=slides-pdf file=$name mime=$wireMime")
+            JobTrackingEngine.markSpooling(
+                submissionId,
+                10,
+                truthfulEstimate = false,
+                message = "جارٍ إرسال الشرائح كصور، كل شريحة صفحة."
+            )
+        } else when (val officePlan = com.mtolba.printerhubpro.printing.OfficePrintPlan.prepare(
             name = name,
             bytes = bytes,
             protocol = protocol,
