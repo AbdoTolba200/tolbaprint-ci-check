@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
+import '../models/printer_name_collision.dart';
 import '../models/printer_print_gate.dart';
 import '../models/printer_image_policy.dart';
 import '../theme/app_theme.dart';
@@ -379,13 +380,7 @@ String connectionFacetLabel(BuildContext context, String kind) {
 /// The fact under a printer's name: its address when the host reported one,
 /// or the connection when that is all it knows. Empty when the host reported
 /// neither, and then the line is not drawn at all.
-String _whereLine(PrinterSummaryVm printer) {
-  final ip = printer.ipAddress.trim();
-  if (ip.isNotEmpty) return ip;
-  final kind = printer.connectionKind.trim().toLowerCase();
-  if (kind == 'usb') return 'USB';
-  return '';
-}
+String _whereLine(PrinterSummaryVm printer) => printerWhereLabel(printer);
 
 class PrinterCard extends StatelessWidget {
   const PrinterCard({
@@ -399,6 +394,7 @@ class PrinterCard extends StatelessWidget {
     this.actions,
     this.busy = false,
     this.onPrint,
+    this.nameCollision,
   });
 
   final PrinterSummaryVm printer;
@@ -422,6 +418,10 @@ class PrinterCard extends StatelessWidget {
   /// card that makes you open a details screen and then find a menu item before you can print is the complaint the
   /// row was written about. Null means this surface does not offer printing at all, and then nothing is drawn.
   final VoidCallback? onPrint;
+
+  /// 50.26: the line to draw when another printer carries this one's name, or null. Worded by
+  /// [printerNameCollisionText], which also owns the rule that a missing address is said rather than left blank.
+  final String? nameCollision;
 
   /// What the card knows about printing right now. The control is present in every state; when it is not usable the
   /// card says why in words rather than hiding it or letting it claim readiness the printer never reported.
@@ -557,6 +557,29 @@ class PrinterCard extends StatelessWidget {
                               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                                   ),
+                            ),
+                          ],
+                          if (nameCollision != null && nameCollision!.isNotEmpty) ...[
+                            const SizedBox(height: 6),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Icon(Icons.warning_amber_rounded, size: 18, color: TolbaColors.warning),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: BidiText(
+                                    nameCollision!,
+                                    key: const ValueKey('printer-name-collision'),
+                                    // Row 75: the warning is carried by the icon and the words, not by the ink. Brand
+                                    // warning reads 2.2 to 3.4:1 as text on the app's light background, so the
+                                    // sentence takes the theme's secondary text colour and keeps its emphasis by weight.
+                                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
                           PrinterNoteLine(note: printer.notes, localeName: l10n.localeName),
