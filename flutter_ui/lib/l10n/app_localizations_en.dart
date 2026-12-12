@@ -427,15 +427,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'The app could not run the check, so nothing was asked. Check that this phone is on the printer\'s network.';
 
   @override
-  String get probePortRefused => 'the device refused the connection';
-
-  @override
-  String get probePortSilent => 'no answer';
-
-  @override
-  String get probePortCouldNotSend => 'the phone could not send';
-
-  @override
   String get probeClassification => 'Classification';
 
   @override

@@ -681,22 +681,6 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
   }
 }
 
-/// 51.49: what one port's state means, in the language on screen. Three fragments, not five: a
-/// refused port, a port that said nothing (timedOut and unreachable are both "no answer" to a
-/// person), and a port the phone could not send to. The phone-side one is separate on purpose -
-/// telling someone their printer refused when their phone could not send is the defect this row
-/// exists to remove.
-String _portFailureSentence(AppLocalizations l10n, String state) {
-  switch (state) {
-    case 'refused':
-      return l10n.probePortRefused;
-    case 'couldNotSend':
-      return l10n.probePortCouldNotSend;
-    default:
-      return l10n.probePortSilent;
-  }
-}
-
 String _probeMessage(AppLocalizations l10n, HostProbeResult result, String fallback) {
   if (result.reasonKey.isNotEmpty) return s1(l10n.localeName, result.reasonKey);
   return result.message.isEmpty ? fallback : result.message;
@@ -764,20 +748,6 @@ class ProbeResultCard extends StatelessWidget {
               ),
             ],
           ),
-          // 51.49: the ports that produced no answer, one line each, in the language on screen.
-          // The state is the engine's word; the sentence is this screen's. Drawn only when there is
-          // something to say, which is why it costs nothing on the usual case.
-          if (result.available && result.portFailures.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            for (final failure in result.portFailures)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 2),
-                child: BidiText(
-                  '${failure.port}: ${_portFailureSentence(l10n, failure.state)}',
-                  style: TextStyle(color: color, fontSize: 12),
-                ),
-              ),
-          ],
           // Classification details are shown only when the native side
           // actually returned them — unknown stays unknown.
           if (result.available && result.reachable == true) ...[

@@ -848,24 +848,6 @@ abstract class AppLocalizations {
   /// **'لم يستطع التطبيق إجراء الفحص، فلم يُسأل الجهاز. تأكد من أن الهاتف على شبكة الطابعة.'**
   String get probeCouldNotAsk;
 
-  /// No description provided for @probePortRefused.
-  ///
-  /// In ar, this message translates to:
-  /// **'رفض الجهاز الاتصال'**
-  String get probePortRefused;
-
-  /// No description provided for @probePortSilent.
-  ///
-  /// In ar, this message translates to:
-  /// **'لا جواب'**
-  String get probePortSilent;
-
-  /// No description provided for @probePortCouldNotSend.
-  ///
-  /// In ar, this message translates to:
-  /// **'لم يستطع الهاتف الإرسال'**
-  String get probePortCouldNotSend;
-
   /// No description provided for @probeClassification.
   ///
   /// In ar, this message translates to:
