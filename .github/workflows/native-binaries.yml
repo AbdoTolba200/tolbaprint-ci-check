@@ -1,0 +1,90 @@
+# The app links committed prebuilt libraries: app/build.gradle points jniLibs at app/src/main/jniLibs, and
+# those three libprinter_core.so files were last rebuilt in the repository's first commit on 30 Nov 2026.
+# So a Rust change reaches a running app only when those binaries are rebuilt and committed, and until this
+# workflow existed nothing checked it: the crate could be green all night while the app on the phone still
+# behaved like the old binary. That is the same shape as the generated-l10n guard - a committed artefact
+# that can silently disagree with its source - and the same answer: build it, compare it, name what differs.
+#
+# Scoped on purpose. A three-ABI release build is minutes, not seconds, so this runs when native/ changes,
+# on a schedule, and on demand - not on every push. The artefacts are uploaded either way, so committing a
+# rebuilt binary is copying three files rather than finding a machine with the NDK.
+name: Native binaries
+
+on:
+  push:
+    paths:
+      - 'native/printer_core/**'
+      - '.github/workflows/native-binaries.yml'
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+
+jobs:
+  binaries-match-the-crate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      NDK_VERSION: 28.2.13676358
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Install Rust and cargo-ndk
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add armv7-linux-androideabi aarch64-linux-android x86_64-linux-android
+          cargo install cargo-ndk --locked
+      - name: Install Android platform and NDK
+        run: |
+          set -euo pipefail
+          SDKM=$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager
+          yes | $SDKM --licenses >/dev/null || true
+          $SDKM "platforms;android-34" "build-tools;34.0.0" "ndk;${NDK_VERSION}"
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+      - name: Build the shipped libraries from this crate
+        run: |
+          set -euo pipefail
+          bash native/printer_core/build-android.sh -o "$RUNNER_TEMP/built-jni"
+          find "$RUNNER_TEMP/built-jni" -name 'libprinter_core.so' -printf '%s %p\n' | sort
+      # Kept even when the comparison below fails: the point of the failure is that someone commits the
+      # rebuilt files, and that is only cheap if they are here to download.
+      - name: Keep the built libraries
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jniLibs-built
+          path: ${{ runner.temp }}/built-jni/**/libprinter_core.so
+          if-no-files-found: error
+          retention-days: 30
+      - name: The committed binaries are what this crate builds
+        run: |
+          set -euo pipefail
+          status=0
+          for abi in armeabi-v7a arm64-v8a x86_64; do
+            built="$RUNNER_TEMP/built-jni/$abi/libprinter_core.so"
+            committed="app/src/main/jniLibs/$abi/libprinter_core.so"
+            if [ ! -f "$built" ]; then
+              echo "::error title=Native build produced no library for $abi::cargo ndk did not write $built, so the committed $abi binary cannot be checked at all."
+              status=1
+              continue
+            fi
+            if [ ! -f "$committed" ]; then
+              echo "::error title=Committed library missing for $abi::$committed is not in the tree, so the app ships no native engine for that ABI."
+              status=1
+              continue
+            fi
+            if ! cmp -s "$built" "$committed"; then
+              echo "::error title=Committed native library is stale for $abi::app/src/main/jniLibs/$abi/libprinter_core.so differs from what native/printer_core builds today. Download the jniLibs-built artifact from this run and commit those files, so the app that ships carries this crate."
+              echo "  $abi: built $(stat -c%s "$built") bytes, committed $(stat -c%s "$committed") bytes"
+              status=1
+            else
+              echo "  $abi: matches ($(stat -c%s "$committed") bytes)"
+            fi
+          done
+          if [ "$status" -ne 0 ]; then
+            echo "The shipped native binaries are not what this crate builds. Every Rust row is proved in the crate and unproven in the app until they are rebuilt and committed."
+            exit 1
+          fi
+          echo "All three committed native libraries match this crate."
