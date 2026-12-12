@@ -31,11 +31,23 @@ void main() {
 
   // The host's own word for this printer's copies support, per test.
   var copiesSupport = 'available';
+  // The host's own sentence for the finding, per test. The host composes it in Arabic today, so the
+  // default is Arabic; the Arabic-card case below sends an English one, because "in both languages"
+  // means the card words the finding in the screen's language whichever language the host used.
+  var hostFindingMessage = 'الطابعة تقبل 1 نسخة كحد أقصى في المرة الواحدة، والمطلوب 3.';
+  var hostFindingFix = 'خفّض عدد النسخ إلى 1 أو أرسل المهمة أكثر من مرة.';
+  // 51.96: the plan lines' own words, per test. The host composes them in Arabic today.
+  var hostLineLabel = 'الطابعة';
+  var hostLineValue = 'Office HP';
   var showDocumentReview = true;
   final submits = <Map<dynamic, dynamic>>[];
 
   setUp(() {
     copiesSupport = 'available';
+    hostFindingMessage = 'الطابعة تقبل 1 نسخة كحد أقصى في المرة الواحدة، والمطلوب 3.';
+    hostFindingFix = 'خفّض عدد النسخ إلى 1 أو أرسل المهمة أكثر من مرة.';
+    hostLineLabel = 'الطابعة';
+    hostLineValue = 'Office HP';
     showDocumentReview = true;
     submits.clear();
   });
@@ -143,7 +155,7 @@ void main() {
   /// [draftCopies] writes a count into the print draft before the first build,
   /// the way a preset or the setup step can, so a test can prove what the screen
   /// does with a count the printer cannot honour.
-  Future<TolbaBridge> pumpScreen(WidgetTester tester, {int? draftCopies}) async {
+  Future<TolbaBridge> pumpScreen(WidgetTester tester, {int? draftCopies, String locale = 'en'}) async {
     useTallViewport(tester);
     final bridge = TolbaBridge();
     addTearDown(bridge.dispose);
@@ -177,15 +189,27 @@ void main() {
           if (!showDocumentReview) return null;
           return {
             'lines': [
-              {'label': 'الطابعة', 'value': 'Office HP', 'chosen': true},
-              {'label': 'مقاس الورق', 'value': 'A4', 'chosen': true},
+              {
+                'code': 'PRINTER',
+                'label': hostLineLabel,
+                'value': hostLineValue,
+                'chosen': true,
+                'params': {'value': hostLineValue},
+              },
+              {
+                'code': 'MEDIA_SIZE',
+                'label': 'مقاس الورق',
+                'value': 'A4',
+                'chosen': true,
+                'params': {'value': 'A4'},
+              },
             ],
             'findings': [
               // The host's own sentence and fix, in Arabic, exactly as PrintCompatibility composes them today.
               {
                 'code': 'COPIES_ABOVE_LIMIT',
-                'message': 'الطابعة تقبل 1 نسخة كحد أقصى في المرة الواحدة، والمطلوب 3.',
-                'fix': 'خفّض عدد النسخ إلى 1 أو أرسل المهمة أكثر من مرة.',
+                'message': hostFindingMessage,
+                'fix': hostFindingFix,
                 'blocking': true,
                 'params': {'max': 1, 'copies': 3},
               },
@@ -211,7 +235,7 @@ void main() {
     await bridge.pickPrintSource();
     if (draftCopies != null) bridge.updatePrintDraftValue('copies', draftCopies);
     await tester.pumpWidget(MaterialApp(
-      locale: const Locale('en'),
+      locale: Locale(locale),
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       home: Scaffold(
@@ -236,5 +260,49 @@ void main() {
         reason: 'an English card must not print the host Arabic sentence: $text');
     // The plural, not a substitution: "1 copies" is what a plain placeholder produces.
     expect(text.contains('1 copies'), isFalse);
+  });
+
+  testWidgets('an English card words the plan lines in English, not in the host Arabic', (tester) async {
+    // 51.96: the line's label and value are the host's words in the payload; the card must not print them.
+    await pumpScreen(tester);
+    await tester.pumpAndSettle();
+
+    final line = find.byKey(const Key('documentPlan.line.PRINTER'));
+    expect(line, findsOneWidget, reason: 'the plan line must reach the card');
+    final text = tester.widget<Text>(line).data!;
+    expect(text, 'Printer: Office HP');
+    expect(RegExp(r'[\u0600-\u06FF]').hasMatch(text), isFalse,
+        reason: 'an English card must not print the host Arabic label: $text');
+  });
+
+  testWidgets('an Arabic card words the plan lines in Arabic even when the host wrote them in English', (tester) async {
+    hostLineLabel = 'Printer';
+    await pumpScreen(tester, locale: 'ar');
+    await tester.pumpAndSettle();
+
+    final line = find.byKey(const Key('documentPlan.line.PRINTER'));
+    expect(line, findsOneWidget, reason: 'the plan line must reach the card');
+    final text = tester.widget<Text>(line).data!;
+    expect(text, 'الطابعة: Office HP');
+    expect(text.contains('Printer'), isFalse,
+        reason: 'an Arabic card must not print the host English label: $text');
+  });
+
+  testWidgets('an Arabic card words the finding in Arabic even when the host wrote it in English', (tester) async {
+    // 51.77's "in both languages": the same card, the other way round. The host's sentence is English
+    // here, so a card that printed what the host sent would read English on an Arabic screen.
+    hostFindingMessage = 'This printer takes at most 1 copy at a time, and this job asks for 3 copies.';
+    hostFindingFix = 'Lower the copy count to 1 copy, or send the job more than once.';
+    await pumpScreen(tester, locale: 'ar');
+    await tester.pumpAndSettle();
+
+    final line = find.byKey(const Key('documentPlan.COPIES_ABOVE_LIMIT'));
+    expect(line, findsOneWidget, reason: 'the finding must reach the card');
+    final text = tester.widget<Text>(line).data!;
+    expect(RegExp(r'[\u0600-\u06FF]').hasMatch(text), isTrue,
+        reason: 'an Arabic card must word the finding in Arabic: $text');
+    expect(text.contains('This printer takes at most'), isFalse,
+        reason: 'an Arabic card must not print the host English sentence: $text');
+    expect(text.contains('نسخة واحدة'), isTrue);
   });
 }
