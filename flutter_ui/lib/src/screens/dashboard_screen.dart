@@ -1,3 +1,4 @@
+import '../models/document_name_words.dart';
 import '../models/numeral_style.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -1265,7 +1266,7 @@ class _ActiveJobCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          job.documentName,
+                          documentNameWord(l10n.localeName, job.documentName),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14),
@@ -1356,7 +1357,7 @@ class _RecentJobCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      job.documentName,
+                      documentNameWord(l10n.localeName, job.documentName),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15),

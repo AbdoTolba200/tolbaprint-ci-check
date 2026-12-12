@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../bridge/tolba_bridge.dart';
+import '../models/document_name_words.dart';
 import '../models/app_models.dart';
 import '../models/queue_rows.dart';
 import '../navigation/app_destinations.dart';
@@ -70,7 +71,7 @@ class _JobDetailsScreenState extends State<JobDetailsScreen> {
             title: l10n.jobDetailsTitle,
             subtitleWidget: BidiText(job.documentName.isEmpty
                 ? job.printerName
-                : '${job.documentName} \u2022 ${job.printerName}'),
+                : '${documentNameWord(l10n.localeName, job.documentName)} \u2022 ${job.printerName}'),
           ),
           const SizedBox(height: 16),
           FutureBuilder<List<JobDetailLineVm>>(
