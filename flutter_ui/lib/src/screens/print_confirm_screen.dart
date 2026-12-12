@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
 import '../widgets/waste_check_section.dart';
 import '../bridge/tolba_bridge.dart';
+import 'document_finding_strings.dart';
 import '../models/app_models.dart';
 import '../models/release_words.dart';
 import '../models/printer_print_gate.dart';
@@ -1626,6 +1627,15 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     }
   }
 
+  /// 51.68: one finding line, worded in this screen's language. A code this build cannot word produces no line at
+  /// all: the host's sentence is in the host's language, so printing it would be the defect this row is about.
+  Widget? _findingLine(AppLocalizations l10n, Map finding) {
+    final code = '${finding['code']}';
+    final text = findingText(l10n, code, (finding['params'] as Map?) ?? const {});
+    if (text == null) return null;
+    return Text('${text.message} ${text.fix}', key: Key('documentPlan.$code'));
+  }
+
   @override
   Widget build(BuildContext context) {
     // A different printer or document is a different job: an acknowledgement
@@ -1902,9 +1912,12 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         for (final line in lines)
                           Text('${(line as Map)['label']}: ${line['value']}'),
-                        for (final finding in findings)
-                          Text('${(finding as Map)['message']} ${finding['fix']}',
-                              key: Key('documentPlan.${finding['code']}')),
+                        // 51.68: each finding is worded here, in this screen's language, from the code and the
+                        // parameters the host sent. It used to print the host's own sentence and fix, which are
+                        // composed on the host in the host's language, with the code used only as this key.
+                        ...findings
+                            .map((f) => _findingLine(l10n, f as Map))
+                            .whereType<Widget>(),
                       ]),
                     );
                   },

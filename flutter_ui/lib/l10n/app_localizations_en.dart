@@ -2449,4 +2449,177 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sectionsSheetTitle => 'All sections';
+
+  @override
+  String get bandConfirmedPrinter => 'Confirmed printer';
+
+  @override
+  String get bandPrinterCandidate => 'Possible device';
+
+  @override
+  String get bandUnknownDevice => 'Unknown device';
+
+  @override
+  String confirmModelTitle(String name, String model) {
+    return 'Is $name a $model?';
+  }
+
+  @override
+  String get confirmModelSubtitle =>
+      'Confirming saves this model to this printer only.';
+
+  @override
+  String get confirmModelCancel => 'Cancel';
+
+  @override
+  String get confirmModelConfirm => 'Confirm';
+
+  @override
+  String get confirmModelSaving => 'Saving…';
+
+  @override
+  String get confirmModelRefusedNotShown =>
+      'The model can only be set from a suggestion the recognition screen showed.';
+
+  @override
+  String get confirmModelRefusedNotACandidate =>
+      'The chosen model was not among the suggestions the screen showed; scan again and pick one of them.';
+
+  @override
+  String confirmModelRefusedOther(String code) {
+    return 'The printer refused this model ($code).';
+  }
+
+  @override
+  String get confirmModelRefusedUnknown =>
+      'The printer refused this model, and it did not say why.';
+
+  @override
+  String findingMediaSizeMessage(String size) {
+    return 'This printer does not support $size paper.';
+  }
+
+  @override
+  String get findingMediaSizeFixOther => 'Choose a different paper size.';
+
+  @override
+  String findingMediaSizeFixList(String sizes) {
+    return 'Choose one of these sizes: $sizes.';
+  }
+
+  @override
+  String findingTrayMessage(String tray) {
+    return 'This printer has no tray called \"$tray\".';
+  }
+
+  @override
+  String get findingTrayFixAuto => 'Choose the automatic tray.';
+
+  @override
+  String findingTrayFixList(String trays) {
+    return 'Choose one of these trays: $trays.';
+  }
+
+  @override
+  String get findingColourMessage =>
+      'This printer prints in black and white only.';
+
+  @override
+  String get findingColourFix =>
+      'Choose black and white, or choose a colour printer.';
+
+  @override
+  String get findingDuplexMessage =>
+      'This printer does not print on both sides.';
+
+  @override
+  String get findingDuplexFix =>
+      'Turn duplex off, or print the odd pages and then the even pages by hand.';
+
+  @override
+  String findingFinishingMessage(String finishing) {
+    return 'This printer does not support $finishing finishing.';
+  }
+
+  @override
+  String findingFinishingFix(String finishing) {
+    return 'Turn $finishing off, or print without finishing.';
+  }
+
+  @override
+  String findingCopiesMessage(int max, int copies) {
+    String _temp0 = intl.Intl.pluralLogic(
+      max,
+      locale: localeName,
+      other: '$max copies',
+      one: '1 copy',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      copies,
+      locale: localeName,
+      other: '$copies copies',
+      one: '1 copy',
+    );
+    return 'This printer takes at most $_temp0 at a time, and this job asks for $_temp1.';
+  }
+
+  @override
+  String findingCopiesFix(int max) {
+    String _temp0 = intl.Intl.pluralLogic(
+      max,
+      locale: localeName,
+      other: '$max copies',
+      one: '1 copy',
+    );
+    return 'Lower the copy count to $_temp0, or send the job more than once.';
+  }
+
+  @override
+  String findingColourPagesMessage(int colourPages) {
+    String _temp0 = intl.Intl.pluralLogic(
+      colourPages,
+      locale: localeName,
+      other: '$colourPages colour pages will print in black and white.',
+      one: '1 colour page will print in black and white.',
+      zero: 'No colour pages will print in black and white.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get findingColourPagesFix =>
+      'Choose colour printing if you want the colours.';
+
+  @override
+  String findingFileSizeMessage(String known, String size) {
+    return 'The file\'s page size ($known) differs from the paper you chose ($size).';
+  }
+
+  @override
+  String get findingFileSizeFix =>
+      'Choose paper that matches the file, or turn on fit to page.';
+
+  @override
+  String get finishingStaple => 'Staple';
+
+  @override
+  String get finishingPunch => 'Punch';
+
+  @override
+  String get finishingBind => 'Bind';
+
+  @override
+  String get finishingSaddleStitch => 'Saddle stitch';
+
+  @override
+  String get finishingEdgeStitch => 'Edge stitch';
+
+  @override
+  String get finishingFold => 'Fold';
+
+  @override
+  String get finishingTrim => 'Trim';
+
+  @override
+  String get finishingBooklet => 'Booklet';
 }
