@@ -1137,6 +1137,7 @@
   "bandConfirmedPrinter": "طابعة مؤكدة",
   "bandPrinterCandidate": "جهاز محتمل",
   "bandUnknownDevice": "جهاز غير معروف",
+  "notAPrinter": "ليست طابعة",
   "confirmModelTitle": "هل {name} هو {model}؟",
   "confirmModelSubtitle": "التأكيد يحفظ هذا الطراز لهذه الطابعة فقط.",
   "confirmModelCancel": "إلغاء",

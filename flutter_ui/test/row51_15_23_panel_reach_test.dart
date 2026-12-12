@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tolbaprint_flutter_ui/l10n/app_localizations.dart';
 import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
 import 'package:tolbaprint_flutter_ui/src/widgets/device_classifications_panel.dart';
 
@@ -49,6 +50,9 @@ Future<void> _pump(WidgetTester t, {void Function(String)? onPrint}) async {
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
   await t.pumpWidget(MaterialApp(
+    locale: const Locale('en'),
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
     home: Scaffold(
         body: SingleChildScrollView(
             child: DeviceClassificationsPanel(key: UniqueKey(), bridge: TolbaBridge(), lang: 'en', onPrint: onPrint))),
