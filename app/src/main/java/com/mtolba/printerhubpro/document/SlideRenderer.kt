@@ -132,7 +132,7 @@ object SlideRenderer {
     private data class Tab(val rect: RectF, val why: String)
 
     /**
-     * Where each missing box's name goes, in this order and no other: the band above the box when no other named box
+     * Where each missing box's name goes, in this order and no other: the band above the box when no other shape
      * occupies it, then the band below it on the same terms, then the box's own top band when that band is already
      * empty of the box's own text. A box with none of the three gets no name at all - a gap that is written down here
      * rather than a name drawn over text, because a name over text tells a reader nothing. The content itself is never
@@ -151,7 +151,12 @@ object SlideRenderer {
             }
             val rect = rects[index]
             val tabWidth = measureLabel(why, scale) + 2 * padX
-            val others = named.filter { it != index }.map { rects[it] }
+            // 51.59: every other shape's box is an obstacle, not only the other named ones. A tab that
+            // only avoided named boxes could sit in the band above its own box when a *text* box was
+            // flush there, and that band is the text box - so the name was drawn over text that is not
+            // its group's. With every box counted, the three placements below are the only ones left:
+            // above its own box in free space, below it in free space, or inside its own top band.
+            val others = shapes.indices.filter { it != index }.map { rects[it] }
             fun free(candidate: RectF) = candidate.top >= 0f && candidate.bottom <= height.toFloat() &&
                 others.none { RectF.intersects(it, candidate) }
             val above = RectF(rect.left, rect.top - tabHeight, rect.left + tabWidth, rect.top)
