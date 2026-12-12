@@ -1,0 +1,157 @@
+# arm64-smoke - can a no-cost ARM64 runner boot an arm64 Android guest and reach a host-side virtual
+# printer? Nothing here is app code, a private APK or a fixture from our repo: the guest is a stock
+# system image and the "printer" is a ten-line python http server on the runner.
+#
+# linux-arm64-probe: what the Android SDK offers on a free arm64 Linux host. Google's emulator has no
+#   linux-arm64 build, so this records that fact instead of asserting a boot it cannot do.
+# macos-arm64-boot: the one free host Google supports for arm64 images. Does the guest boot as
+#   arm64-v8a, and can it reach 10.0.2.2 on the runner, where our virtual printers live? A pass means
+#   the route is viable, NOT that the app runs on arm64 - that needs the real APK and a gated run.
+#
+# Runners, checked against GitHub's current reference rather than assumed: ubuntu-24.04-arm and
+# macos-15 are both standard GitHub-hosted runners, and "use of the standard GitHub-hosted runners is
+# free and unlimited on public repositories". macos-14 is no longer in that table, hence macos-15.
+#
+# Why a push trigger as well as dispatch: GitHub documents that workflow_dispatch only fires for a
+# workflow that exists on the default branch, and this file lives only on the isolated ci-arm64
+# branch. The push trigger is scoped to that branch, and nothing else in this repository fires on it:
+# ci-mirror and androidtest listen only to ci-scratch, ci.yml to main/master and pull requests,
+# native-binaries to paths under native/printer_core/. It cannot cancel the live Android run.
+name: arm64 smoke
+
+on:
+  push:
+    branches: [ci-arm64]
+  workflow_dispatch:
+
+jobs:
+  linux-arm64-probe:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: What the Android SDK offers on linux-arm64
+        run: |
+          set -euo pipefail
+          uname -m
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq openjdk-17-jdk-headless > /dev/null
+          echo "ANDROID_HOME=$HOME/android-sdk" >> "$GITHUB_ENV"
+          mkdir -p "$HOME/android-sdk/cmdline-tools"
+          curl -sSL -o /tmp/cmdline.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          unzip -q /tmp/cmdline.zip -d "$HOME/android-sdk/cmdline-tools"
+          mv "$HOME/android-sdk/cmdline-tools/cmdline-tools" "$HOME/android-sdk/cmdline-tools/latest"
+          export PATH="$HOME/android-sdk/cmdline-tools/latest/bin:$PATH"
+          yes | sdkmanager --licenses > /dev/null || true
+          echo "--- packages the SDK lists for this host (emulator and a system image):"
+          sdkmanager --list 2>/dev/null | grep -E '^  (emulator|system-images;android-34;google_apis;arm64-v8a)' || true
+          if sdkmanager --list 2>/dev/null | grep -qE '^  emulator '; then
+            echo "RESULT: the SDK lists an emulator package for linux-arm64; the boot test belongs here next."
+          else
+            echo "RESULT: the SDK lists no emulator package for linux-arm64, so this host can build an"
+            echo "arm64 APK and cannot execute it. That is the finding, not a failure of this job."
+          fi
+
+  macos-arm64-boot:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Host facts
+        run: |
+          uname -m
+          sw_vers
+      - name: Install the Android command line tools and an arm64 image
+        run: |
+          set -euo pipefail
+          echo "ANDROID_HOME=$HOME/android-sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$HOME/android-sdk" >> "$GITHUB_ENV"
+          mkdir -p "$HOME/android-sdk/cmdline-tools"
+          curl -sSL -o /tmp/cmdline.zip https://dl.google.com/android/repository/commandlinetools-mac-11076708_latest.zip
+          unzip -q /tmp/cmdline.zip -d "$HOME/android-sdk/cmdline-tools"
+          mv "$HOME/android-sdk/cmdline-tools/cmdline-tools" "$HOME/android-sdk/cmdline-tools/latest"
+          export PATH="$HOME/android-sdk/cmdline-tools/latest/bin:$PATH"
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platform-tools" "emulator" "system-images;android-34;google_apis;arm64-v8a" > /dev/null
+      - name: Start a synthetic printer on the runner
+        run: |
+          set -euo pipefail
+          cat > /tmp/fake_printer.py <<'PY'
+          import http.server, socketserver
+          class H(http.server.BaseHTTPRequestHandler):
+              def do_GET(self):
+                  body = b"arm64-smoke printer alive\n"
+                  self.send_response(200)
+                  self.send_header("Content-Type", "text/plain")
+                  self.send_header("Content-Length", str(len(body)))
+                  self.end_headers()
+                  self.wfile.write(body)
+              def log_message(self, fmt, *args):
+                  print("PRINTER SAW:", fmt % args, flush=True)
+          with socketserver.TCPServer(("0.0.0.0", 18631), H) as server:
+              server.serve_forever()
+          PY
+          nohup python3 /tmp/fake_printer.py > /tmp/fake_printer.log 2>&1 &
+          sleep 2
+          curl -sS http://127.0.0.1:18631/ && echo "host-side printer answers"
+      - name: Boot the arm64 guest
+        run: |
+          set -euo pipefail
+          # avdmanager lives in cmdline-tools, which the install step exported only for its own shell; a
+          # PATH export does not cross steps. Without this the boot step died on "avdmanager: command not
+          # found" (run 49013318990) before the guest ever started.
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          echo "no" | avdmanager create avd -n smoke -k "system-images;android-34;google_apis;arm64-v8a" --force
+          nohup emulator -avd smoke -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
+            > /tmp/emulator.log 2>&1 &
+          adb wait-for-device
+          for i in $(seq 1 120); do
+            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then break; fi
+            sleep 5
+          done
+          echo "guest ABI: $(adb shell getprop ro.product.cpu.abi | tr -d '\r')"
+          echo "guest abilist: $(adb shell getprop ro.product.cpu.abilist | tr -d '\r')"
+      - name: Can the guest reach the host printer on 10.0.2.2?
+        run: |
+          set -uo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          : > /tmp/probe.txt
+          # Which HTTP client the guest has is recorded separately from whether it reached anything: a
+          # guest with no client has proved nothing about the route. Only a request the fixture logged
+          # counts as reachability.
+          for cmd in "toybox wget -O - http://10.0.2.2:18631/" \
+                     "curl -sS http://10.0.2.2:18631/"; do
+            out=$(adb shell "$cmd" 2>&1 | tr -d '\r' || true)
+            echo "probe [$cmd] -> $out" | tee -a /tmp/probe.txt
+            if echo "$out" | grep -q "printer alive"; then
+              echo "HTTP_CLIENT_REACHED: $cmd" >> /tmp/probe.txt
+              break
+            fi
+            if echo "$out" | grep -qi "not found\|inaccessible\|WGET_ABSENT\|Unknown command"; then
+              echo "NO_CLIENT: $cmd" >> /tmp/probe.txt
+            fi
+          done
+          # Diagnosis only, never evidence: does anything answer at all?
+          adb shell 'ping -c 2 10.0.2.2' 2>&1 | tr -d '\r' | tee -a /tmp/probe.txt || true
+          echo "--- what the printer saw:"
+          cat /tmp/fake_printer.log || true
+      - name: Verdict
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          abi=$(adb shell getprop ro.product.cpu.abi | tr -d '\r')
+          [ "$abi" = "arm64-v8a" ] || { echo "::error title=Guest is not arm64::guest is $abi"; exit 1; }
+          if grep -q "PRINTER SAW" /tmp/fake_printer.log; then
+            echo "PASS: an arm64-v8a guest booted on a no-cost runner and a request from it reached the host"
+            echo "printer on 10.0.2.2. This proves the route, not the app."
+            exit 0
+          fi
+          if grep -q "^NO_CLIENT:" /tmp/probe.txt && ! grep -q "^probe .*printer alive" /tmp/probe.txt; then
+            echo "::error title=No HTTP client in the guest::the guest booted as arm64-v8a but carries"
+            echo "neither a working toybox wget nor curl, so nothing was sent. NOT a reachability failure"
+            echo "and NOT a pass."
+            exit 1
+          fi
+          echo "::error title=Reachability unproven::the guest booted as arm64-v8a, a client was present,"
+          echo "and the fixture logged no request. No claim may rest on this run."
+          exit 1
+      - name: Emulator log on failure
+        if: failure()
+        run: tail -100 /tmp/emulator.log || true
