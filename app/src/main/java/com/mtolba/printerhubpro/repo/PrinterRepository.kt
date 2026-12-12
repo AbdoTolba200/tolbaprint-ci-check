@@ -7719,9 +7719,13 @@ class PrinterRepository(
                                 com.mtolba.printerhubpro.printing.IppFailureText.printJobFailed(result)
                         )
                     }
-                    throw IllegalStateException(
+                    val failure =
                         com.mtolba.printerhubpro.printing.IppFailureText.printJobFailed(result)
-                    )
+                    // A refusal the printer named keeps its keyword. Without this the bridge had no
+                    // branch for it, and the screen said the outcome was unconfirmed about a job the
+                    // printer had answered.
+                    throw (com.mtolba.printerhubpro.printing.PrinterRejectedJob.of(result, failure)
+                        ?: IllegalStateException(failure))
                 }
                 val submittedCopies = result.requestedCopies.coerceAtLeast(1).coerceAtMost(copies)
                 // 34.2: one document with a copies count is a job the printer holds all those copies of,
@@ -7754,9 +7758,10 @@ class PrinterRepository(
                             idempotencyKey = submissionKey
                         )
                         if (!fallbackResult.ok) {
-                            throw IllegalStateException(
-                                com.mtolba.printerhubpro.printing.IppFailureText.fallbackCopyFailed(copyIndex, fallbackResult)
-                            )
+                            val failure = com.mtolba.printerhubpro.printing.IppFailureText
+                                .fallbackCopyFailed(copyIndex, fallbackResult)
+                            throw (com.mtolba.printerhubpro.printing.PrinterRejectedJob
+                                .of(fallbackResult, failure) ?: IllegalStateException(failure))
                         }
                         journalCopiesSubmitted(unitsAreWholeSubmission, submissionKey, copyIndex)
                     }
@@ -8026,9 +8031,13 @@ class PrinterRepository(
                                 com.mtolba.printerhubpro.printing.IppFailureText.printJobFailed(result)
                         )
                     }
-                    throw IllegalStateException(
+                    val failure =
                         com.mtolba.printerhubpro.printing.IppFailureText.printJobFailed(result)
-                    )
+                    // A refusal the printer named keeps its keyword. Without this the bridge had no
+                    // branch for it, and the screen said the outcome was unconfirmed about a job the
+                    // printer had answered.
+                    throw (com.mtolba.printerhubpro.printing.PrinterRejectedJob.of(result, failure)
+                        ?: IllegalStateException(failure))
                 }
                 val submittedCopies = result.requestedCopies.coerceAtLeast(1).coerceAtMost(copies)
                 // 34.2: one document with a copies count is a job the printer holds all those copies of,
@@ -8062,9 +8071,10 @@ class PrinterRepository(
                             progressCallback(copyIndex - 1, curr, total)
                         }
                         if (!fallbackResult.ok) {
-                            throw IllegalStateException(
-                                com.mtolba.printerhubpro.printing.IppFailureText.fallbackCopyFailed(copyIndex, fallbackResult)
-                            )
+                            val failure = com.mtolba.printerhubpro.printing.IppFailureText
+                                .fallbackCopyFailed(copyIndex, fallbackResult)
+                            throw (com.mtolba.printerhubpro.printing.PrinterRejectedJob
+                                .of(fallbackResult, failure) ?: IllegalStateException(failure))
                         }
                         journalCopiesSubmitted(unitsAreWholeSubmission, submissionKey, copyIndex)
                     }
