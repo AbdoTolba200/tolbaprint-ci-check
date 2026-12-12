@@ -203,6 +203,19 @@ impl DeviceKindInput {
     }
 
     /// Everything the identity fields say, lowercased, in the order the keyword rules read it.
+    /// The device's own names: what it calls itself, and not what its page happens to mention.
+    ///
+    /// 51.93: a printer's status page names its default gateway, so a word found anywhere in the
+    /// identity text cannot count against it. A word found in the device's own name can: "Router
+    /// login" as a page title is the device saying what it is.
+    fn identity_name_text(&self) -> String {
+        format!(
+            "{} {} {} {}",
+            self.brand_hint, self.model_hint, self.web_title, self.web_server
+        )
+        .to_lowercase()
+    }
+
     fn identity_text(&self) -> String {
         format!(
             "{} {} {} {} {} {}",
@@ -293,9 +306,21 @@ impl DeviceKindInput {
                 .supporting(MANAGED_PRINTER),
             );
         }
-        // A contradiction is only recorded when nothing said printer. A real printer's page names its
-        // default gateway, and that must not read as "this is a router" - which is also why these
-        // words are recorded and not weighed yet.
+        // 51.93: a positive non-printer identity weighs, and it is no longer dropped because a port
+        // answered. The words are read from the device's own names first, always - a page titled
+        // "Router login" is the device saying what it is, and an open 9100 does not make it a printer.
+        // "default gateway" is a setting a printer's own page shows, not a claim about what the
+        // device is, so it is removed before the names are read. Every other word stands.
+        let names = self.identity_name_text().replace("default gateway", " ");
+        for (needle, label) in NOT_A_PRINTER_WORDS {
+            if names.contains(needle)
+                && !result.contradictions.iter().any(|seen| seen == label)
+            {
+                result.contradictions.push(label.to_string());
+            }
+        }
+        // The rest of the identity text still needs the old gate: a real printer's page names its
+        // default gateway, and that mention must not read as "this is a router".
         if !answered_a_print_port && !self.looks_like_managed() {
             let text = self.identity_text();
             for (needle, label) in NOT_A_PRINTER_WORDS {
@@ -344,11 +369,46 @@ impl DeviceKindInput {
     fn legacy_key(&self) -> String {
         let mut result = ClassificationResult::new();
         self.machine_evidence(&mut result);
-        match result.verdict(VERDICT_FLOOR) {
-            Some(class) => class.to_string(),
-            None => NOTHING_CONFIRMED.to_string(),
+        verdict_with_rules(&result)
+    }
+}
+
+/// 51.28: how many separate facts a network printer class has to rest on.
+///
+/// One open print port scores 56 against a floor of 40, one LPD ack 52, and the port evidence is a
+/// single item however many ports answered - which is how a NAS with 9100 open became a printer on one
+/// fact. So NETWORK_PRINTER needs two items. MULTIFUNCTION_PRINTER and MANAGED_PRINTER are deliberately
+/// not here: each already rests on a positive identity rather than a bare port - a page that says
+/// "scan", or SNMP text that names a printer - and requiring a second item would drop a real
+/// multifunction printer or a managed one, which is the failure this app ranks above the one being fixed.
+const NETWORK_PRINTER_MIN_ITEMS: usize = 2;
+
+/// How many separate evidence items argue for one class.
+fn supporting_items(result: &ClassificationResult, class: &str) -> usize {
+    result
+        .evidence_summary
+        .iter()
+        .filter(|evidence| evidence.supports() == Some(class))
+        .count()
+}
+
+/// The verdict, with the rule the weights alone cannot express (51.28).
+///
+/// NETWORK_PRINTER needs two items, and it also needs no recorded non-printer identity: a port plus a
+/// device whose own name says "router" is a NAS with a port open, not a printer (51.93).
+fn verdict_with_rules(result: &ClassificationResult) -> String {
+    let Some(class) = result.verdict(VERDICT_FLOOR) else {
+        return NOTHING_CONFIRMED.to_string();
+    };
+    if class == NETWORK_PRINTER {
+        if supporting_items(result, class) < NETWORK_PRINTER_MIN_ITEMS {
+            return NOTHING_CONFIRMED.to_string();
+        }
+        if !result.contradictions.is_empty() {
+            return NOTHING_CONFIRMED.to_string();
         }
     }
+    class.to_string()
 }
 
 /// The kind key for one device, in the Kotlin chain's order.
@@ -439,8 +499,7 @@ fn classify(input: &DeviceKindInput) -> ClassificationResult {
             .supporting(NOT_A_PRINTER),
         );
     }
-    let verdict = result.verdict(VERDICT_FLOOR).map(str::to_string);
-    result.device_class = verdict.unwrap_or_else(|| NOTHING_CONFIRMED.to_string());
+    result.device_class = verdict_with_rules(&result);
     result
 }
 
@@ -537,10 +596,16 @@ mod tests {
 
     /// What it would catch: the port answer being dropped, or "scan" being read from the wrong
     /// field, which changes a network printer into a multifunction one or back.
+    ///
+    /// 51.28 flipped the first two expectations, and they are the row: a port on its own is one
+    /// observation, so it is no longer a printer class. The device is not hidden - NOTHING_CONFIRMED
+    /// is a listed row with an honest label - it simply stops being called a printer on one fact.
     #[test]
     fn an_unbanded_device_falls_back_to_its_ports() {
-        assert_eq!(device_kind_key(r#"{"raw":true}"#), NETWORK_PRINTER);
-        assert_eq!(device_kind_key(r#"{"lpd":true,"web":true}"#), NETWORK_PRINTER);
+        assert_eq!(device_kind_key(r#"{"raw":true}"#), NOTHING_CONFIRMED);
+        // A web page is not port evidence, so this is still one fact - an LPD ack - and it is
+        // NOTHING_CONFIRMED. Two answered print ports would be two facts and would keep the class.
+        assert_eq!(device_kind_key(r#"{"lpd":true,"web":true}"#), NOTHING_CONFIRMED);
         assert_eq!(
             device_kind_key(r#"{"ipp":true,"web":true,"statusDetails":"ready to scan"}"#),
             MULTIFUNCTION_PRINTER
@@ -689,16 +754,18 @@ mod tests {
         assert_eq!(device_kind_key(router), NOTHING_CONFIRMED);
         assert_eq!(classify(&input(router)).contradictions, vec!["Router".to_string()]);
 
-        // An IPPS-only printer: 631 reset, 443 answered, the page names the machine. Same pattern, and
-        // it must not be hidden: the port keeps it a printer and no contradiction is recorded.
+        // An IPPS-only printer: 631 reset, 443 answered, the page names the machine. 51.28: the port
+        // and the page are one source (the socket), so this is NOTHING_CONFIRMED rather than a
+        // printer class - and still no contradiction, because the page names a printer, not a router.
         let ipps = r#"{"ipp":true,"web":true,"webTitle":"HP LaserJet M404","webServer":"HP"}"#;
-        assert_eq!(device_kind_key(ipps), NETWORK_PRINTER);
+        assert_eq!(device_kind_key(ipps), NOTHING_CONFIRMED);
         assert!(classify(&input(ipps)).contradictions.is_empty());
 
-        // A printer whose page shows its default gateway is still a printer: a contradiction is only
-        // recorded when nothing said printer.
+        // A printer whose page shows its default gateway records no contradiction: a setting is not
+        // a claim about what the device is. 51.28 changed only the class here - one source again - and
+        // the point this line exists for, that "default gateway" is not a router, still holds.
         let printer_page = r#"{"raw":true,"web":true,"webTitle":"Default Gateway: 192.168.1.1"}"#;
-        assert_eq!(device_kind_key(printer_page), NETWORK_PRINTER);
+        assert_eq!(device_kind_key(printer_page), NOTHING_CONFIRMED);
         assert!(classify(&input(printer_page)).contradictions.is_empty());
 
         // A switch, a NAS and a camera: each answered something and named itself, and none is a printer.
@@ -722,11 +789,18 @@ mod tests {
             );
         }
 
-        // The printers that must never fall out of the list: one port each, and SNMP alone when it
-        // names itself.
-        assert_eq!(device_kind_key(r#"{"raw":true}"#), NETWORK_PRINTER);
-        assert_eq!(device_kind_key(r#"{"lpd":true}"#), NETWORK_PRINTER);
-        assert_eq!(device_kind_key(r#"{"ipp":true}"#), NETWORK_PRINTER);
+        // 51.28 changed the class these three answer, and this line is the record of it, because this
+        // table asserted the opposite until then: a single open print port used to be NETWORK_PRINTER
+        // on its own. It is one fact about a socket, not about what the device is - which is how a NAS
+        // with 9100 open was listed as a printer - so each of these is now NOTHING_CONFIRMED.
+        //
+        // They still never fall out of the list, which is what this block was written to protect: the
+        // row is there with the port it answered still shown on the card, and one more fact from mDNS,
+        // SNMP or the device's own page moves it without anyone guessing. SNMP alone keeps its class
+        // because its text naming a printer is a positive identity, not a port.
+        assert_eq!(device_kind_key(r#"{"raw":true}"#), NOTHING_CONFIRMED);
+        assert_eq!(device_kind_key(r#"{"lpd":true}"#), NOTHING_CONFIRMED);
+        assert_eq!(device_kind_key(r#"{"ipp":true}"#), NOTHING_CONFIRMED);
         assert_eq!(
             device_kind_key(r#"{"snmp":true,"modelHint":"Lexmark MX611"}"#),
             MANAGED_PRINTER
@@ -801,15 +875,29 @@ mod tests {
         // No probe record at all.
         assert_eq!(device_kind_key(&host("[]", "false")), NOTHING_CONFIRMED);
 
-        // A print port that answered keeps the host a printer whatever else refused, and whatever
-        // the page says: an open print port is the one fact that outranks the verdict.
+        // 51.28 reversed this. An open print port used to be "the one fact that outranks the
+        // verdict"; it is now one source, and one source is not a printer class - which is the whole
+        // point of the row: a NAS with 9100 open was being listed as a printer on that fact alone.
+        // The host is still a row, with the honest label.
         let one_open = r#"[{"port":631,"state":"refused"},{"port":9100,"state":"open"},{"port":515,"state":"refused"}]"#;
-        assert_eq!(device_kind_key(&host(one_open, "false")), NETWORK_PRINTER);
+        assert_eq!(device_kind_key(&host(one_open, "false")), NOTHING_CONFIRMED);
 
         // And a host that refused every print port and announced nothing is hidden even when its
         // page says nothing at all: the fact is the refusals, not the wording.
         let unnamed = r#"{"printPortStates":[{"port":631,"state":"refused"},{"port":9100,"state":"refused"},{"port":515,"state":"refused"}],"printServiceAnnounced":false}"#;
         assert_eq!(device_kind_key(unnamed), NOT_A_PRINTER);
+    }
+
+    /// 51.28/51.93, the case the rows were opened for: a NAS with a print port open.
+    ///
+    /// It answers 9100, which used to be enough on its own. Now the port is one fact and the device's
+    /// own page title is the other, so the class is NOTHING_CONFIRMED - and the contradiction is
+    /// recorded rather than dropped, which is the half that used to be invisible.
+    #[test]
+    fn a_nas_with_a_print_port_open_is_not_a_printer() {
+        let nas = r#"{"raw":true,"web":true,"webTitle":"Router login","webServer":"lighttpd"}"#;
+        assert_eq!(device_kind_key(nas), NOTHING_CONFIRMED);
+        assert_eq!(classify(&input(nas)).contradictions, vec!["Router".to_string()]);
     }
 
     #[test]
@@ -832,7 +920,9 @@ mod tests {
         assert_eq!(legacy_kind_key(banded), NOTHING_CONFIRMED);
         assert_eq!(device_kind_key(banded), "CONFIRMED_PRINTER");
         // And the rest of the fallback still works through the same entry point.
-        assert_eq!(legacy_kind_key(r#"{"ipp":true}"#), NETWORK_PRINTER);
+        // 51.28: one port is one source, so the fallback question answers the same thing the full
+        // one does - NOTHING_CONFIRMED, not a printer class.
+        assert_eq!(legacy_kind_key(r#"{"ipp":true}"#), NOTHING_CONFIRMED);
         assert_eq!(
             legacy_kind_key(r#"{"raw":true,"web":true,"webTitle":"scan"}"#),
             MULTIFUNCTION_PRINTER
