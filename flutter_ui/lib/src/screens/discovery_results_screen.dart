@@ -312,8 +312,11 @@ class _DiscoveryResultsScreenState extends State<DiscoveryResultsScreen> {
           onChanged: _onSearchChanged,
           decoration: InputDecoration(
             hintText: l10n.searchHint,
-            // The hint wraps to a second line on a narrow screen instead of ending in "...".
-            hintMaxLines: 3,
+            // The hint wraps instead of ending in "...", and the cap follows the
+            // system text scale (spec 50.75): three lines holds the sentence at
+            // 100%, and at 200% the same sentence needs twice the lines, so a
+            // fixed 3 cut it off. Six at 200% is the same sentence, whole.
+            hintMaxLines: (3 * MediaQuery.textScalerOf(context).scale(1.0)).ceil() + 2,
             prefixIcon: const Icon(Icons.search_rounded),
             suffixIcon: _query.isEmpty
                 ? null

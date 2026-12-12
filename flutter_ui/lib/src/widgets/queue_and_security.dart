@@ -280,6 +280,16 @@ class _QueuePanelState extends State<QueuePanel> {
     await _reloadRows();
   }
 
+  /// 33.3: whether the path refused PAUSE for this job, read before the control is drawn.
+  ///
+  /// The host declares PAUSE supported because the user's own hold performs it, so this button *is* the
+  /// pause. When the payload refuses PAUSE, drawing it would be the un-actionable control the row
+  /// forbids; the refusal line above the rows still says why, in the host's own words. A refusal the row
+  /// carries is that job's answer, and the payload's list is the queue's.
+  bool _pauseRefused(QueueRowVm r) =>
+      r.refusalFor('PAUSE') != null ||
+      refusalForOperation(_refusals, 'PAUSE') != null;
+
   Future<void> _reloadRows() async {
     final s = await widget.bridge.getQueueSnapshot();
     if (!mounted || s == null) return;
@@ -321,7 +331,7 @@ class _QueuePanelState extends State<QueuePanel> {
                     onPressed: () => _release(r.jobId),
                     child: Text(qsText(lang, 'releaseAction')),
                   )
-                : r.state == 'QUEUED'
+                : r.state == 'QUEUED' && !_pauseRefused(r)
                     ? IconButton(
                         key: ValueKey('queue-hold-action-${r.jobId}'),
                         tooltip: qsText(lang, 'holdAction'),
