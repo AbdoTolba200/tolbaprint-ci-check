@@ -40,7 +40,26 @@ pub struct Evidence {
     pub details: HashMap<String, String>,
 }
 
+/// 51.28: the key in `Evidence::details` that names the class a piece of evidence argues for. It
+/// rides in `details` rather than in a new field because `Evidence` is reported as it stands to
+/// callers that already read it, and a new field would change that shape for a fact only this
+/// module needs.
+pub const SUPPORTS: &str = "supports";
+
 impl Evidence {
+    /// This evidence argues for `class`. The class is one of the app's own kind keys, so the verdict
+    /// this module reaches is spelled in the vocabulary the card already maps.
+    pub fn supporting(mut self, class: &str) -> Self {
+        self.details
+            .insert(SUPPORTS.to_string(), class.to_string());
+        self
+    }
+
+    /// The class this evidence argues for, if it names one.
+    pub fn supports(&self) -> Option<&str> {
+        self.details.get(SUPPORTS).map(String::as_str)
+    }
+
     pub fn new(source: EvidenceSource, claim: String, confidence: i32, weight: i32) -> Self {
         Self {
             source: format!("{:?}", source),
@@ -111,6 +130,39 @@ impl ClassificationResult {
     pub fn add_evidence(&mut self, evidence: Evidence) {
         self.evidence_summary.push(evidence);
         self.calculate_overall_confidence();
+    }
+
+    /// 51.28: the class the evidence argues for, or `None` when nothing observed earned one.
+    ///
+    /// Each piece of evidence adds its `score` to the class it supports; the class with the most is
+    /// the verdict, provided it reaches `floor`. An exact tie keeps the earlier evidence, so the
+    /// order the caller adds evidence in is the tie-break - which is how the precedence the old
+    /// chain encoded survives as one rule here instead of as control flow.
+    ///
+    /// Evidence that names no class is weighed into `overall_confidence` and nowhere else: it says
+    /// how much was observed, not what the device is.
+    pub fn verdict(&self, floor: i32) -> Option<&str> {
+        let mut totals: Vec<(&str, i32)> = Vec::new();
+        for evidence in &self.evidence_summary {
+            let class = match evidence.supports() {
+                Some(class) => class,
+                None => continue,
+            };
+            match totals.iter_mut().find(|(name, _)| *name == class) {
+                Some((_, total)) => *total += evidence.score(),
+                None => totals.push((class, evidence.score())),
+            }
+        }
+        let mut best: Option<(&str, i32)> = None;
+        for (class, total) in totals {
+            if best.map_or(true, |(_, best_total)| total > best_total) {
+                best = Some((class, total));
+            }
+        }
+        match best {
+            Some((class, total)) if total >= floor => Some(class),
+            _ => None,
+        }
     }
 
     pub fn is_confidence_sufficient(&self, threshold: i32) -> bool {
