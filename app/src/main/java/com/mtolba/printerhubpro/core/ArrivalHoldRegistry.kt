@@ -56,7 +56,12 @@ class ArrivalHoldRegistry(
     private val newId: () -> String = { "ARR_" + java.util.UUID.randomUUID().toString().take(12) },
     private val onLiveChanged: (Boolean) -> Unit = {},
 ) {
-    enum class Status { WAITING, NEEDS_DECISION, RELEASED, CANCELED, DROPPED }
+    /**
+     * 51.87: REFUSED is its own state. A claim the device refused is not "waiting for its condition" -
+     * the condition was true and the device said no - and the app could not tell the two apart while
+     * this enum had no third answer for it.
+     */
+    enum class Status { WAITING, NEEDS_DECISION, REFUSED, RELEASED, CANCELED, DROPPED }
 
     class Outcome(val ok: Boolean, val code: String, val holdId: String = "", val message: String = "") {
         fun toMap(): Map<String, Any?> = mapOf("ok" to ok, "code" to code, "holdId" to holdId, "message" to message)
@@ -75,7 +80,9 @@ class ArrivalHoldRegistry(
         @Volatile var status: Status = Status.WAITING
         @Volatile var ssidProblem: String = ""
         val deadlineMs: Long get() = createdMs + timeoutMinutes * 60_000L
-        val live: Boolean get() = status == Status.WAITING || status == Status.NEEDS_DECISION
+        // A refused hold is still live: the job is still held in the queue, it can be cancelled, and a
+        // fresh claim may release it. It is only its word that changes.
+        val live: Boolean get() = status == Status.WAITING || status == Status.NEEDS_DECISION || status == Status.REFUSED
     }
 
     /** Host to app. The Activity forwards each map to the events channel on the UI thread. */
@@ -176,11 +183,19 @@ class ArrivalHoldRegistry(
             return fail(CODE_PERSIST_FAILED, "The release could not be recorded, so nothing was sent.")
         }
         if (!queue.releaseHeldFor(e.jobId, e.reason)) {
-            e.status = Status.DROPPED
+            // 51.87: the device refused this claim. Nothing was sent, and the hold is kept so the app can
+            // say which of the two happened - it is no longer "waiting for its condition": the condition
+            // was true and the device said no. The job itself is stopped below, so it does not sit paused
+            // in the queue until a person cancels it.
+            e.status = Status.REFUSED
+            // The job is stopped: a device that refused this claim will not release it later, and leaving
+            // it paused would keep it in the queue until a person cancelled it. The hold record stays, so
+            // the app can say what happened, and the entry stays live until it is cleared.
             queue.replaceReason(e.jobId, e.reason, STOPPED_REASON)
-            emit(stateEvent(e, "dropped", CODE_JOB_NO_LONGER_HELD))
+            writeAll()
+            emit(stateEvent(e, STATE_REFUSED, CODE_CLAIM_REFUSED))
             refreshLive()
-            return fail(CODE_NOT_HELD, "The queue refused the release. The job stays held until you release it.")
+            return fail(CODE_CLAIM_REFUSED, "The device refused the release. Nothing was sent, and the job is stopped.")
         }
         refreshLive()
         return Outcome(true, CODE_OK, e.holdId)
@@ -191,6 +206,15 @@ class ArrivalHoldRegistry(
     fun cancel(holdId: String): Outcome {
         val e = entries[holdId] ?: return fail(CODE_UNKNOWN_HOLD, "No such hold.")
         if (!e.live) return fail(CODE_NOT_HELD, "This hold is already over.")
+        // 51.87: a refused hold's job is already stopped, so there is nothing left to cancel - this clears
+        // the record, which is what the person is asking for when they dismiss a refusal.
+        if (e.status == Status.REFUSED) {
+            entries.remove(holdId)
+            writeAll()
+            emit(stateEvent(e, STATE_CANCELED, CODE_OK))
+            refreshLive()
+            return Outcome(true, CODE_OK, e.holdId)
+        }
         if (!queue.isHeldFor(e.jobId, e.reason)) {
             drop(e, CODE_JOB_NO_LONGER_HELD)
             return fail(CODE_NOT_HELD, "The job is no longer held by this hold.")
@@ -278,8 +302,12 @@ class ArrivalHoldRegistry(
             return false
         }
         if (!queue.releaseHeldFor(e.jobId, e.reason)) {
-            e.status = Status.DROPPED
-            emit(stateEvent(e, STATE_DROPPED, CODE_JOB_NO_LONGER_HELD))
+            // 51.87: the same refusal, on the path where the clock made the claim. The hold stays and
+            // says the device refused it, instead of reading as one still waiting for its time.
+            e.status = Status.REFUSED
+            queue.replaceReason(e.jobId, e.reason, STOPPED_REASON)
+            writeAll()
+            emit(stateEvent(e, STATE_REFUSED, CODE_CLAIM_REFUSED))
             refreshLive()
             return false
         }
@@ -299,7 +327,13 @@ class ArrivalHoldRegistry(
             "holdKind" to e.kind,
             "holdValue" to e.value,
             "holdAt" to e.atMs,
-            "status" to if (e.status == Status.NEEDS_DECISION) STATE_NEEDS_DECISION else STATE_WAITING,
+            // 51.87: three states, not two. A refused hold used to be reported as waiting, so the app
+            // drew a hold waiting for a condition that had already happened.
+            "status" to when (e.status) {
+                Status.NEEDS_DECISION -> STATE_NEEDS_DECISION
+                Status.REFUSED -> STATE_REFUSED
+                else -> STATE_WAITING
+            },
             "log" to emptyList<Any?>(),
             "ssidReadable" to e.ssidProblem.isEmpty(),
             "ssidProblem" to e.ssidProblem,
@@ -412,6 +446,13 @@ class ArrivalHoldRegistry(
         /** Emitted when a hold stopped applying. The job is still paused and was never sent. */
         const val STATE_DROPPED = "dropped"
 
+        /**
+         * 51.87: the device refused a claim. Nothing was sent, and the job is still held, so this is
+         * neither "waiting" nor "dropped" - it is the one state where the person has to be told that the
+         * machine said no.
+         */
+        const val STATE_REFUSED = "refused"
+
         const val CODE_OK = "OK"
         const val CODE_BAD_CONDITION = "BAD_CONDITION"
         const val CODE_BAD_TIMEOUT = "BAD_TIMEOUT"
@@ -427,6 +468,9 @@ class ArrivalHoldRegistry(
         const val CODE_CONDITION_NOT_MET = "CONDITION_NOT_MET"
         const val CODE_NOT_EXPIRED = "NOT_EXPIRED"
         const val CODE_JOB_NO_LONGER_HELD = "JOB_NO_LONGER_HELD"
+
+        /** 51.87: the queue refused the release. Distinct from NOT_HELD, which means there is no hold. */
+        const val CODE_CLAIM_REFUSED = "CLAIM_REFUSED"
 
         /** The line a job shows in the queue when its hold stopped applying. It is never sent for this. */
         const val STOPPED_REASON =

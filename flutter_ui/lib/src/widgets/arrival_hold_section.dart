@@ -41,6 +41,12 @@ const Map<String, Map<String, String>> _hs = {
     'en': 'Not sent yet. Nothing is on the printer.',
   },
   'cancel': {'ar': 'إلغاء', 'en': 'Cancel'},
+  // 51.87: the device refused the claim. Says what happened, that nothing was sent, and that the hold is
+  // still there - so the person knows the condition is not the thing to wait for any more.
+  'claimRefused': {
+    'ar': 'رفض الجهاز هذا الاستيلاء، فلم يُرسل شيء، وأُوقفت المهمة. اطبعها مرة أخرى حين تشاء.',
+    'en': 'The device refused this claim, so nothing was sent and the job is stopped. Print it again when you are ready.',
+  },
   'metAt': {'ar': 'تحقق الشرط الساعة {v}', 'en': 'Condition met at {v}'},
   'sentAt': {'ar': 'أُرسلت الساعة {v}', 'en': 'Sent at {v}'},
   'canceled': {'ar': 'أُلغيت قبل الإرسال', 'en': 'Canceled before sending'},
@@ -221,6 +227,13 @@ class HeldJobTile extends StatelessWidget {
       // 50.93: "canceled" alone is a state with no consequence. The send was dropped; the document
       // was never the app's to delete, so it is still on the phone.
       lines.add(holdText(l, 'canceledKeeps'));
+    } else if (hold.isRefused) {
+      // 51.87: the device refused the claim. The line says what happened and what is still true: nothing
+      // was sent, the job was stopped, and the person can clear the record or print again.
+      // The state first: the tile's first line is its title, and "Held until you join network X" is not
+      // what happened here - the device refused the claim.
+      lines.add(holdText(l, 'claimRefused'));
+      lines.add(holdReason(l, hold.condition));
     } else {
       lines.add(holdReason(l, hold.condition));
       if (hold.isHeld) lines.add(holdText(l, 'notSent'));
@@ -238,10 +251,15 @@ class HeldJobTile extends StatelessWidget {
         // two-line block. ListTile centres it by default, which reads as a box floating between two
         // sentences.
         titleAlignment: ListTileTitleAlignment.top,
-        leading: Icon(hold.isHeld ? Icons.schedule_rounded : Icons.check_circle_outline),
+        leading: Icon(hold.isRefused
+            ? Icons.error_outline
+            : hold.isHeld
+                ? Icons.schedule_rounded
+                : Icons.check_circle_outline),
         title: Text(lines.first),
         subtitle: Text(lines.skip(1).join('\n')),
-        trailing: hold.isHeld && onCancel != null
+        // 51.87: a refused hold is still held in the queue, so it can still be cancelled.
+        trailing: (hold.isHeld || hold.isRefused) && onCancel != null
             ? TextButton(
                 key: const Key('held-cancel'),
                 onPressed: onCancel,

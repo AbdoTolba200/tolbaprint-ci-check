@@ -377,13 +377,18 @@ class _JobHistoryScreenState extends State<JobHistoryScreen> {
       case 'failed':
         return l10n.statusFailed;
       case 'cancelled':
+      case 'canceled':
         return l10n.statusCancelled;
       // 50.65: the host's UNKNOWN is «النتيجة غير مؤكدة». It used to fall through to the raw token, which is English
       // in an Arabic list and says nothing about what happened.
       case 'unknown':
         return jobUncertainLabel(l10n.localeName);
+      // 51.84: a status this table has no word for was printed as its raw token - "success_legacy",
+      // "duplicate_blocked" - a machine word in the middle of a sentence a person is reading, in both
+      // languages. The list now says it does not know the status, in the screen's own language, and the
+      // token stays out of the row.
       default:
-        return status;
+        return l10n.liveStatusUnknown;
     }
   }
 
@@ -654,9 +659,12 @@ Padding(
                                     applyNumerals('${group.length - 1}',
                                         widget.bridge.numerals.value)),
                               ),
+                              // 51.84: whether the fold holds different results is a question about the
+                              // jobs, not about the words. Comparing the display label made two different
+                              // statuses that now share one word (two unknown tokens) read as one result.
                               subtitle: group.any((j) =>
-                                      _statusLabel(l10n, j.status) !=
-                                      _statusLabel(l10n, group.first.status))
+                                      j.status.trim().toLowerCase() !=
+                                      group.first.status.trim().toLowerCase())
                                   ? Text(historyText(l10n.localeName, 'mixed'))
                                   : null,
                               children: [

@@ -5,11 +5,24 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
 import 'bidi_text.dart';
 import '../models/undo_hold.dart';
+import 'print_refusal.dart';
 import 'undo_hold_strings.dart';
 
 typedef UndoHoldLoad = Future<Map<String, dynamic>?> Function();
 typedef UndoHoldUndo = Future<Map<String, dynamic>?> Function(String holdId);
 typedef UndoHoldInterrupted = Future<void> Function(String failureKey);
+
+/// 51.71: the sentence for a failed hold the host named with a code, or null when it named none.
+///
+/// One table decides, and it is print_refusal.dart's - the same one the confirm screen words a refused
+/// submit from. A code the app has no sentence for still comes back worded ("may have printed, check the
+/// printer"), never as the token itself.
+String? _failureWords(String lang, UndoHoldVm vm) {
+  final code = vm.failureCode;
+  if (code == null || code.isEmpty) return null;
+  final words = printFailureWords(lang, <String, dynamic>{'error': code});
+  return words.text.isEmpty ? null : words.text;
+}
 
 /// The undo window on a submitted job.
 ///
@@ -367,9 +380,12 @@ class _UndoHoldCardState extends State<UndoHoldCard> {
                   // it belongs: the card used to say "The job was not accepted. Nothing changed on the app
                   // side." with no reason at all while the reason sat unread in the engine (gate run
                   // 48218091749). The generic line stays only for a failure that truly carries none.
-                  : vm.failureMessage.isNotEmpty
-                      ? vm.failureMessage
-                      : t('failedGeneric'),
+                  // 51.71: the host names the failure with a code, and the sentence is worded from the
+                  // app's own table in the screen's language. The host's message is Arabic whichever
+                  // language the screen is speaking, so it is the last resort, for a failure that carried
+                  // no code at all.
+                  : _failureWords(lang, vm) ??
+                      (vm.failureMessage.isNotEmpty ? vm.failureMessage : t('failedGeneric')),
       UndoHoldKind.unknownHold => t('unknownHold'),
       UndoHoldKind.other => t('unknownState'),
     };

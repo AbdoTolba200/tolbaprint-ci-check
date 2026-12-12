@@ -47,7 +47,11 @@ class ArrivalHoldRegistryTest {
         override fun isHeldFor(jobId: String, reason: String) =
             state[jobId] == "paused" && reasons[jobId] == reason
 
+        /** 51.87: the device refuses the release while this is true. */
+        var refuseRelease = false
+
         override fun releaseHeldFor(jobId: String, reason: String): Boolean {
+            if (refuseRelease) return false
             if (!isHeldFor(jobId, reason)) return false
             releaseCalls++
             state[jobId] = "running"
@@ -201,6 +205,42 @@ class ArrivalHoldRegistryTest {
         assertFalse(f.registry.release(id, sendNow).ok)
         // Fails if the live check on the entry is removed: the second claim would release again.
         assertEquals(1, f.queue.releaseCalls)
+        assertTrue(f.registry.getHolds().isEmpty())
+    }
+
+    @Test
+    fun `a release the device refuses leaves a refused hold, not a waiting one`() {
+        val f = Fixture()
+        val id = f.network().holdId
+        f.reading = SsidReading.Name("Office")
+        f.queue.refuseRelease = true
+        val o = f.registry.release(id, met)
+        assertFalse(o.ok)
+        assertEquals(ArrivalHoldRegistry.CODE_CLAIM_REFUSED, o.code)
+        // Fails if the refusal is reported as "waiting": the app draws a hold waiting for a condition
+        // that already came true, and the person has no way to tell it from a hold still waiting.
+        assertEquals("refused", f.registry.getHolds().single()["status"])
+        // The job is stopped: a device that refused this claim will not release it later, and a job left
+        // paused would sit in the queue until a person cancelled it.
+        assertEquals(ArrivalHoldRegistry.STOPPED_REASON, f.queue.reasons["j1"])
+        // A second claim cannot send it: there is nothing held to release any more.
+        f.queue.refuseRelease = false
+        assertFalse(f.registry.release(id, met).ok)
+        // The record is still there, saying refused, until the person clears it.
+        assertEquals("refused", f.registry.getHolds().single()["status"])
+        assertTrue(f.registry.cancel(id).ok)
+        assertTrue(f.registry.getHolds().isEmpty())
+    }
+
+    @Test
+    fun `a refused hold can still be cancelled`() {
+        val f = Fixture()
+        val id = f.network().holdId
+        f.reading = SsidReading.Name("Office")
+        f.queue.refuseRelease = true
+        assertFalse(f.registry.release(id, met).ok)
+        // The job is already stopped, so cancelling clears the refusal record rather than the job.
+        assertTrue(f.registry.cancel(id).ok)
         assertTrue(f.registry.getHolds().isEmpty())
     }
 
