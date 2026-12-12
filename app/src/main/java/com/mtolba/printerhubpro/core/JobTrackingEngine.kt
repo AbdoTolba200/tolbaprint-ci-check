@@ -61,7 +61,16 @@ object JobTrackingEngine {
         val updatedAt: Long,
         val message: String,
         /** 11.2: structured error code, only ever set by a failure event. null for every other event. */
-        val errorCode: String? = null
+        val errorCode: String? = null,
+        /**
+         * The name of the line the screen words itself for [message], from [JobMessageKeys], or empty when this
+         * event's sentence is the whole of what the row has to say. It travels with the sentence it keys: an event
+         * that replaces the message without a key clears it, because a key that outlived its sentence would word a
+         * line about something that did not happen.
+         */
+        val messageKey: String = "",
+        /** The values [messageKey]'s sentence speaks, as JSON. Empty when there is no key. */
+        val messageParams: String = ""
     )
 
     private val latestByTrace = ConcurrentHashMap<String, JobEvent>()
@@ -157,8 +166,17 @@ object JobTrackingEngine {
     }
 
     /** Rendering: materializing filtered pages / layout (client-side fact). */
-    fun markRendering(traceId: String, progressPercent: Int = 8, message: String): JobEvent {
-        return update(traceId, JobStatus.SPOOLING, progressPercent, truthfulEstimate = false, source = SOURCE_CLIENT, message = message)
+    fun markRendering(
+        traceId: String,
+        progressPercent: Int = 8,
+        message: String,
+        messageKey: String = "",
+        messageParams: String = ""
+    ): JobEvent {
+        return update(
+            traceId, JobStatus.SPOOLING, progressPercent, truthfulEstimate = false, source = SOURCE_CLIENT,
+            message = message, messageKey = messageKey, messageParams = messageParams
+        )
     }
 
     /** Transport sending — identical semantics to the legacy markSubmitted. */
@@ -178,8 +196,18 @@ object JobTrackingEngine {
      * Printer Accepted (verifiable): IPP returned a job-id, so the printer itself
      * acknowledged the job. Still SUBMITTED — acceptance is not completion.
      */
-    fun markPrinterAccepted(traceId: String, progressPercent: Int = 5, message: String): JobEvent {
-        return update(traceId, JobStatus.SUBMITTED, progressPercent, truthfulEstimate = false, source = SOURCE_PRINTER_ACCEPTED, message = message)
+    fun markPrinterAccepted(
+        traceId: String,
+        progressPercent: Int = 5,
+        message: String,
+        messageKey: String = "",
+        messageParams: String = ""
+    ): JobEvent {
+        return update(
+            traceId, JobStatus.SUBMITTED, progressPercent, truthfulEstimate = false,
+            source = SOURCE_PRINTER_ACCEPTED, message = message,
+            messageKey = messageKey, messageParams = messageParams
+        )
     }
 
     fun markSpooling(traceId: String, progressPercent: Int, truthfulEstimate: Boolean, message: String): JobEvent {
@@ -193,14 +221,23 @@ object JobTrackingEngine {
         )
     }
 
-    fun markPrinting(traceId: String, progressPercent: Int, truthfulEstimate: Boolean, message: String): JobEvent {
+    fun markPrinting(
+        traceId: String,
+        progressPercent: Int,
+        truthfulEstimate: Boolean,
+        message: String,
+        messageKey: String = "",
+        messageParams: String = ""
+    ): JobEvent {
         return update(
             traceId = traceId,
             state = JobStatus.PRINTING,
             progressPercent = progressPercent,
             truthfulEstimate = truthfulEstimate,
             source = if (truthfulEstimate) SOURCE_ESTIMATED else SOURCE_PRINTER,
-            message = message
+            message = message,
+            messageKey = messageKey,
+            messageParams = messageParams
         )
     }
 
@@ -214,8 +251,16 @@ object JobTrackingEngine {
      * or IPP accepted without a job-id). This stays UNKNOWN and non-terminal: it
      * must not enter completed counters, success history, or completion alerts.
      */
-    fun markTransportDeliveredEstimate(traceId: String, message: String): JobEvent {
-        return update(traceId, JobStatus.UNKNOWN, -1, truthfulEstimate = true, source = SOURCE_TRANSPORT_DELIVERED, message = message)
+    fun markTransportDeliveredEstimate(
+        traceId: String,
+        message: String,
+        messageKey: String = "",
+        messageParams: String = ""
+    ): JobEvent {
+        return update(
+            traceId, JobStatus.UNKNOWN, -1, truthfulEstimate = true, source = SOURCE_TRANSPORT_DELIVERED,
+            message = message, messageKey = messageKey, messageParams = messageParams
+        )
     }
 
     /** Completed ONLY with direct printer evidence (IPP job-state completed). */
@@ -227,8 +272,18 @@ object JobTrackingEngine {
      * Purged⇒completed inference (CUPS-style): the printer no longer holds the job.
      * truthfulEstimate=true because it is an inference, not a direct report.
      */
-    fun markCompletedByInference(traceId: String, progressPercent: Int = 100, message: String): JobEvent {
-        return update(traceId, JobStatus.COMPLETED, progressPercent, truthfulEstimate = true, source = SOURCE_PRINTER_INFERENCE, message = message)
+    fun markCompletedByInference(
+        traceId: String,
+        progressPercent: Int = 100,
+        message: String,
+        messageKey: String = "",
+        messageParams: String = ""
+    ): JobEvent {
+        return update(
+            traceId, JobStatus.COMPLETED, progressPercent, truthfulEstimate = true,
+            source = SOURCE_PRINTER_INFERENCE, message = message,
+            messageKey = messageKey, messageParams = messageParams
+        )
     }
 
     fun markFailed(traceId: String, message: String, errorCode: String? = null): JobEvent {
@@ -284,6 +339,11 @@ object JobTrackingEngine {
                 else -> job.completedAt
             },
             message = event.message,
+            // The key travels with the sentence it keys, not with the row: an event that words the message itself
+            // clears it. A key left behind after its sentence was replaced would draw the screen's line for a case
+            // this row is no longer in.
+            messageKey = event.messageKey,
+            messageParams = event.messageParams,
             // Kept across later events. A new failure replaces it, so a retry that fails without a code never shows the old one.
             errorCode = if (event.state == JobStatus.FAILED) event.errorCode else (event.errorCode ?: job.errorCode)
         )
@@ -296,7 +356,9 @@ object JobTrackingEngine {
         truthfulEstimate: Boolean,
         source: String,
         message: String,
-        errorCode: String? = null
+        errorCode: String? = null,
+        messageKey: String = "",
+        messageParams: String = ""
     ): JobEvent {
         val event = JobEvent(
             traceId = traceId,
@@ -306,7 +368,9 @@ object JobTrackingEngine {
             statusSource = source,
             updatedAt = System.currentTimeMillis(),
             message = message,
-            errorCode = errorCode
+            errorCode = errorCode,
+            messageKey = messageKey,
+            messageParams = messageParams
         )
         latestByTrace[traceId] = event
         return event

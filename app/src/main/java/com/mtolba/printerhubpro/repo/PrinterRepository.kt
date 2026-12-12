@@ -34,6 +34,8 @@ import com.mtolba.printerhubpro.core.DiscoveryCoreEngine
 import com.mtolba.printerhubpro.core.DiscoveryFingerprint
 import com.mtolba.printerhubpro.core.IppJobStateMapper
 import com.mtolba.printerhubpro.core.JobCancelMessages
+import com.mtolba.printerhubpro.core.JobDeliveryMessage
+import com.mtolba.printerhubpro.core.JobMessageKeys
 import com.mtolba.printerhubpro.core.JobTrackingEngine
 import com.mtolba.printerhubpro.core.OnlinePrinterIdentityResolver
 import com.mtolba.printerhubpro.core.mergeCatalogClaims
@@ -78,7 +80,6 @@ import com.mtolba.printerhubpro.model.PrinterHealthResult
 import com.mtolba.printerhubpro.model.PrinterOnlineState
 import com.mtolba.printerhubpro.model.ReachabilityTruth
 import com.mtolba.printerhubpro.model.PrinterProtocol
-import com.mtolba.printerhubpro.model.carrierLabelAr
 import com.mtolba.printerhubpro.model.isUsbConnected
 import com.mtolba.printerhubpro.model.jobTransport
 import com.mtolba.printerhubpro.model.protocolReportsJobState
@@ -4024,7 +4025,11 @@ class PrinterRepository(
                     job,
                     JobTrackingEngine.markCompletedByInference(
                         job.traceId,
-                        message = "أفاد استعلام IPP أن الطابعة لم تعد تحتفظ بالمهمة (job-id=${tracking.jobId})؛ اعتُبرت مكتملة وفق السلوك القياسي للطابعات في حذف المهام المنتهية."
+                        message = "أفاد استعلام IPP أن الطابعة لم تعد تحتفظ بالمهمة (job-id=${tracking.jobId})؛ اعتُبرت مكتملة وفق السلوك القياسي للطابعات في حذف المهام المنتهية.",
+                        // The job-id is in the sentence, so it is in the keyed line's values too: the screen says
+                        // which job the printer dropped rather than "the job".
+                        messageKey = JobMessageKeys.JOB_GONE_FROM_QUEUE,
+                        messageParams = "{\"jobId\":\"${tracking.jobId}\"}"
                     )
                 )
             }
@@ -4036,7 +4041,8 @@ class PrinterRepository(
                     job.traceId,
                     job.progressPercent.coerceAtLeast(10).coerceAtMost(95),
                     truthfulEstimate = false,
-                    message = "توقفت المتابعة الفعلية عبر IPP بعد فشل متكرر في الوصول للطابعة؛ تُعرض آخر حالة تم تأكيدها."
+                    message = "توقفت المتابعة الفعلية عبر IPP بعد فشل متكرر في الوصول للطابعة؛ تُعرض آخر حالة تم تأكيدها.",
+                    messageKey = JobMessageKeys.TRACKING_STOPPED
                 )
                 logPipeline(
                     job.traceId,
@@ -4259,7 +4265,8 @@ class PrinterRepository(
                 job.traceId.ifBlank { "JOB-${job.id.take(8)}" },
                 progressPercent = 95,
                 truthfulEstimate = true,
-                message = "لا يمكن تأكيد اكتمال المهمة تلقائيًا لهذا البروتوكول (لا يوجد تقرير من الطابعة)؛ تحقق من الطابعة أو أعد المحاولة يدويًا."
+                message = "لا يمكن تأكيد اكتمال المهمة تلقائيًا لهذا البروتوكول (لا يوجد تقرير من الطابعة)؛ تحقق من الطابعة أو أعد المحاولة يدويًا.",
+                messageKey = JobMessageKeys.COMPLETION_UNCONFIRMED
             )
         }
         return JobTrackingEngine.apply(job, event)
@@ -4789,7 +4796,8 @@ class PrinterRepository(
         if (plan.hasPreparedFilteredDocument) {
             JobTrackingEngine.markRendering(
                 plan.requestId,
-                message = "تم تجهيز المستند بالصفحات المحددة فقط (ترشيح محلي)؛ لن يُرسل وسم نطاق صفحات مكرر معه."
+                message = "تم تجهيز المستند بالصفحات المحددة فقط (ترشيح محلي)؛ لن يُرسل وسم نطاق صفحات مكرر معه.",
+                messageKey = JobMessageKeys.PAGES_FILTERED
             )
         }
         val payload = plan.effectivePayload.copy(
@@ -6289,7 +6297,6 @@ class PrinterRepository(
         val traceId = IppJobIdentity.keyOf(submissionKey, pipelineTrace)
         // 6.3/32.3: when the scaling ladder substituted a mode, the row says so in the app's own words.
         val planSentence = takeIppPlanSentence(pipelineTrace)
-        fun withPlanSentence(base: String): String = if (planSentence.isBlank()) base else "$base $planSentence"
         // 34.1: the same classifier the send dispatch used, on the same printer row.
         val transport = printer.jobTransport()
         // IPP acceptance is not completion: when the printer returned a job-id we keep the
@@ -6300,12 +6307,27 @@ class PrinterRepository(
         // says IPP never spoke IPP, so it must not claim an IPP acceptance it cannot have.
         val ippAcceptedWithoutHandle = protocolReportsJobState(protocol.name, transport.name) &&
             !awaitingPrinterConfirmation
+        // 51: the sentence this row stores and the name of the line the screen words instead of it, composed in one
+        // place so the key cannot drift from its sentence. The plan sentence is handed in rather than appended
+        // afterwards: a substituted scaling mode has to survive the screen's wording too, and when it cannot the key
+        // is withheld instead of dropping it.
+        val deliveryLine = JobDeliveryMessage.compose(
+            awaitingPrinterConfirmation = awaitingPrinterConfirmation,
+            ippJobId = ippTracking?.jobId ?: 0,
+            ippAcceptedWithoutHandle = ippAcceptedWithoutHandle,
+            baseMessage = message,
+            protocolUsed = protocol.name,
+            transport = transport,
+            planSentence = planSentence
+        )
         val effectiveMessage = if (awaitingPrinterConfirmation) {
             // Verifiable printer acceptance: IPP job-id captured; reconciliation polls
             // Get-Job-Attributes for the real state.
             JobTrackingEngine.markPrinterAccepted(
                 traceId,
-                message = "قبلت الطابعة المهمة عبر IPP (job-id=${ippTracking?.jobId}) وجارٍ التحقق من حالتها فعليًا."
+                message = deliveryLine.message,
+                messageKey = deliveryLine.messageKey,
+                messageParams = deliveryLine.messageParams
             )
         } else {
             // No printer-side completion evidence for this path (transport delivery
@@ -6314,13 +6336,11 @@ class PrinterRepository(
             // that the printer printed, NOT a printer report.
             JobTrackingEngine.markTransportDeliveredEstimate(
                 traceId,
-                when {
-                    ippAcceptedWithoutHandle ->
-                        "قبلت الطابعة المهمة عبر IPP دون إرجاع job-id، لذا لا يمكن التحقق التلقائي من الاكتمال."
-                    else -> "$message (تأكيد التسليم عبر المسار فقط؛ ${carrierLabelAr(protocol.name, transport)} لا يوفر إشارة اكتمال من الطابعة)"
-                }
+                message = deliveryLine.message,
+                messageKey = deliveryLine.messageKey,
+                messageParams = deliveryLine.messageParams
             )
-        }.message.let { withPlanSentence(it) }
+        }.message
         val completedEvent = JobTrackingEngine.snapshot(traceId)
         val updatedPrinter = printer.copy(
             // Transport delivery alone never proves a successful physical print.
@@ -6370,6 +6390,9 @@ class PrinterRepository(
                 traceId = traceId,
                 submissionKey = submissionKey,
                 message = effectiveMessage,
+                // The key travels with the sentence it keys, on the row the mapper reads.
+                messageKey = deliveryLine.messageKey,
+                messageParams = deliveryLine.messageParams,
                 fileType = fileType,
                 copies = copies,
                 durationMs = durationMs,

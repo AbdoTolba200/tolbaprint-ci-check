@@ -979,7 +979,16 @@ fun PrinterDevice.jobTransport(): JobTransport = when {
  * the transport is the fact; a network job's protocol (IPP, RAW, LPD) is the fact. A row with no recorded
  * transport shows its protocol, which is what it showed before the column existed.
  */
-fun PrintJob.transportOrProtocolLabel(): String = when (JobTransport.storedOrNull(transport)) {
+fun PrintJob.transportOrProtocolLabel(): String =
+    carrierLabelNeutral(protocolUsed, JobTransport.storedOrNull(transport))
+
+/**
+ * 51: what carried a send, as a value that belongs to no language. The same decision
+ * [PrintJob.transportOrProtocolLabel] makes, for a caller that has the protocol and transport in hand rather than a
+ * row - and it is the value a keyed line travels with, because a phrase like "بروتوكول RAW" in a message param would
+ * put Arabic words on an English screen, which is the defect the keys exist to fix.
+ */
+fun carrierLabelNeutral(protocolUsed: String, transport: JobTransport?): String = when (transport) {
     JobTransport.USB -> "USB"
     JobTransport.BLUETOOTH -> "Bluetooth"
     JobTransport.NETWORK, null -> protocolUsed
