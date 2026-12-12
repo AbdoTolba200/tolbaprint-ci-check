@@ -196,7 +196,7 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('build.gradle', 'settings.gradle', 'gradle.properties', 'app/build.gradle', 'gradle/wrapper/gradle-wrapper.properties', 'flutter_ui/pubspec.yaml', 'flutter_ui/pubspec.lock', '.github/workflows/ci.yml') }}
+          key: gradle-${{ runner.os }}-${{ hashFiles('build.gradle', 'settings.gradle', 'gradle.properties', 'app/build.gradle', 'gradle/wrapper/gradle-wrapper.properties', 'flutter_ui/pubspec.yaml', 'flutter_ui/pubspec.lock') }}
           restore-keys: |
             gradle-${{ runner.os }}-
       # settings.gradle includes flutter_ui/.android/include_flutter.groovy, which only exists after
@@ -309,7 +309,7 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('build.gradle', 'settings.gradle', 'gradle.properties', 'app/build.gradle', 'gradle/wrapper/gradle-wrapper.properties', 'flutter_ui/pubspec.yaml', 'flutter_ui/pubspec.lock', '.github/workflows/ci.yml') }}
+          key: gradle-${{ runner.os }}-${{ hashFiles('build.gradle', 'settings.gradle', 'gradle.properties', 'app/build.gradle', 'gradle/wrapper/gradle-wrapper.properties', 'flutter_ui/pubspec.yaml', 'flutter_ui/pubspec.lock') }}
           restore-keys: |
             gradle-${{ runner.os }}-
       # settings.gradle includes flutter_ui/.android/include_flutter.groovy, which only exists after
@@ -435,7 +435,7 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('build.gradle', 'settings.gradle', 'gradle.properties', 'app/build.gradle', 'gradle/wrapper/gradle-wrapper.properties', 'flutter_ui/pubspec.yaml', 'flutter_ui/pubspec.lock', '.github/workflows/ci.yml') }}
+          key: gradle-${{ runner.os }}-${{ hashFiles('build.gradle', 'settings.gradle', 'gradle.properties', 'app/build.gradle', 'gradle/wrapper/gradle-wrapper.properties', 'flutter_ui/pubspec.yaml', 'flutter_ui/pubspec.lock') }}
           restore-keys: |
             gradle-${{ runner.os }}-
       # settings.gradle includes flutter_ui/.android/include_flutter.groovy, which only
