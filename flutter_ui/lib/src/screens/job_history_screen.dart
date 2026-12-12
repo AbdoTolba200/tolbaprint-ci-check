@@ -35,6 +35,7 @@ import '../widgets/text_column_row.dart';
 import '../widgets/banner.dart';
 import 'print_flow_shared.dart';
 import '../models/file_type_words.dart';
+import '../models/document_name_words.dart';
 
 enum _JobFilter { all, active, completed, failed, cancelled }
 
@@ -909,7 +910,8 @@ class _HistoryJobCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   BidiText(
-                    job.documentName,
+                    // The stored name is worded when it is drawn, never rewritten on the job.
+                    documentNameWord(l10n.localeName, job.documentName),
                     style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,

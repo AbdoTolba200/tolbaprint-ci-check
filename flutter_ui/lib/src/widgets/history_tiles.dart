@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'bidi_text.dart';
+import '../models/document_name_words.dart';
 import '../models/history_query.dart';
 import '../models/job_state_words.dart';
 
@@ -117,7 +118,7 @@ class _HistoryGroupTileState extends State<HistoryGroupTile> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  BidiText(e.documentName,
+                  BidiText(documentNameWord(l, e.documentName),
                       style: Theme.of(context).textTheme.titleMedium),
                   BidiText([e.printerName, ...extra].join(' ')),
                   Text(resultLabel(l, e.result),

@@ -1,3 +1,4 @@
+import '../models/document_name_words.dart';
 import '../models/numeral_style.dart';
 import 'dart:async';
 import 'dart:io' show File;
@@ -1385,7 +1386,7 @@ class _JobsTab extends StatelessWidget {
           child: ListTile(
             onTap: () => onOpenJob(job),
             title: Text(
-              job.documentName,
+              documentNameWord(Localizations.localeOf(context).languageCode, job.documentName),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontWeight: FontWeight.w800),

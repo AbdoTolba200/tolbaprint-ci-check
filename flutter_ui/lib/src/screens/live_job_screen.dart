@@ -30,6 +30,7 @@ import 'print_flow_shared.dart';
 import 'recovery_plan_screen.dart';
 import 'print_readiness.dart';
 import '../models/file_type_words.dart';
+import '../models/document_name_words.dart';
 
 /// Step 5 of the print journey: live job monitor.
 ///
@@ -401,7 +402,7 @@ class _LiveJobScreenState extends State<LiveJobScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             BidiText(
-                              active.documentName,
+                              documentNameWord(l10n.localeName, active.documentName),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17),
