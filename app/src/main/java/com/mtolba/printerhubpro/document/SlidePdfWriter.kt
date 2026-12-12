@@ -56,6 +56,19 @@ object SlidePdfWriter {
         return Composition.Pages(pages)
     }
 
+    /**
+     * Row 8.55: the entry point the print path calls, and the only one it needs.
+     *
+     * A deck's bytes in, an assembled PDF out, one page per slide in deck order - or a [Result] whose `code` says why
+     * it refused, in which case no file is named and the caller must keep saying, in the app's own words, that the
+     * slides are printed as text and not as images. Nothing here is the caller's to know: not page sizes, not
+     * bitmaps, not the output name.
+     */
+    fun convertForPrint(
+        deckBytes: ByteArray,
+        outDir: File = SlideRenderer.outputDir(),
+    ): Result = write(deckBytes, File(outDir, FILE_NAME))
+
     fun write(deckBytes: ByteArray, outFile: File = File(SlideRenderer.outputDir(), FILE_NAME)): Result {
         val pages = when (val composed = compose(deckBytes)) {
             is Composition.Refused -> return Result(false, null, 0, emptyList(), composed.code)

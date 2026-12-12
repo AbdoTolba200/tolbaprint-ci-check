@@ -107,7 +107,7 @@ class Row51_59SlideTabBoundaryTest {
         // The named box is the picture, so its tab exists: a page with no tab at all would pass the two
         // assertions below for the wrong reason.
         assertTrue(
-            "the picture's tab must be drawn somewhere",
+            "the picture's tab is drawn outside its own box: it has entered the box above it",
             markPixels(bitmap, left, pictureTop, right, pictureBottom) > 0,
         )
         // The defect: a tab in the band above the picture is a tab inside the text box above it.
