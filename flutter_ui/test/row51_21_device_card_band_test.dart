@@ -84,9 +84,11 @@ void main() {
     await tester.pumpAndSettle();
     final confirmed = chipTextColour(tester, 'طابعة مؤكدة');
 
+    // Row 51.63: the word on the chip is the app's now, resolved from the band, so this finder asks for the app's
+    // Arabic word rather than the host's label. The assertion is unchanged: the colour still has to follow the band.
     await tester.pumpWidget(harness(device(label: 'مرشّح', band: 'PRINTER_CANDIDATE')));
     await tester.pumpAndSettle();
-    final candidate = chipTextColour(tester, 'مرشّح');
+    final candidate = chipTextColour(tester, 'جهاز محتمل');
 
     expect(confirmed, isNot(equals(candidate)),
         reason: 'two bands must not look identical; the colour carries the band');

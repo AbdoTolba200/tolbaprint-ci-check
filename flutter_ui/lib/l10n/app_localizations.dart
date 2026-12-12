@@ -4465,6 +4465,78 @@ abstract class AppLocalizations {
   /// In ar, this message translates to:
   /// **'كل الأقسام'**
   String get sectionsSheetTitle;
+
+  /// No description provided for @bandConfirmedPrinter.
+  ///
+  /// In ar, this message translates to:
+  /// **'طابعة مؤكدة'**
+  String get bandConfirmedPrinter;
+
+  /// No description provided for @bandPrinterCandidate.
+  ///
+  /// In ar, this message translates to:
+  /// **'جهاز محتمل'**
+  String get bandPrinterCandidate;
+
+  /// No description provided for @bandUnknownDevice.
+  ///
+  /// In ar, this message translates to:
+  /// **'جهاز غير معروف'**
+  String get bandUnknownDevice;
+
+  /// No description provided for @confirmModelTitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'هل {name} هو {model}؟'**
+  String confirmModelTitle(String name, String model);
+
+  /// No description provided for @confirmModelSubtitle.
+  ///
+  /// In ar, this message translates to:
+  /// **'التأكيد يحفظ هذا الطراز لهذه الطابعة فقط.'**
+  String get confirmModelSubtitle;
+
+  /// No description provided for @confirmModelCancel.
+  ///
+  /// In ar, this message translates to:
+  /// **'إلغاء'**
+  String get confirmModelCancel;
+
+  /// No description provided for @confirmModelConfirm.
+  ///
+  /// In ar, this message translates to:
+  /// **'تأكيد'**
+  String get confirmModelConfirm;
+
+  /// No description provided for @confirmModelSaving.
+  ///
+  /// In ar, this message translates to:
+  /// **'جارٍ الحفظ…'**
+  String get confirmModelSaving;
+
+  /// No description provided for @confirmModelRefusedNotShown.
+  ///
+  /// In ar, this message translates to:
+  /// **'لا يمكن تثبيت موديل لم يظهر كاقتراح على شاشة التعرّف.'**
+  String get confirmModelRefusedNotShown;
+
+  /// No description provided for @confirmModelRefusedNotACandidate.
+  ///
+  /// In ar, this message translates to:
+  /// **'الموديل المختار ليس أحد الاقتراحات التي عرضتها الشاشة؛ اعد التعرّف ثم اختر من الاقتراحات.'**
+  String get confirmModelRefusedNotACandidate;
+
+  /// No description provided for @confirmModelRefusedOther.
+  ///
+  /// In ar, this message translates to:
+  /// **'رفضت الطابعة هذا الموديل ({code}).'**
+  String confirmModelRefusedOther(String code);
+
+  /// No description provided for @confirmModelRefusedUnknown.
+  ///
+  /// In ar, this message translates to:
+  /// **'رفضت الطابعة هذا الموديل، ولم تُبيّن السبب.'**
+  String get confirmModelRefusedUnknown;
 }
 
 class _AppLocalizationsDelegate
