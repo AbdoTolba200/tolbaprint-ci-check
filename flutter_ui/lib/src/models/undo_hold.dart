@@ -101,6 +101,7 @@ class UndoHoldVm {
     this.failureCode,
     this.failureKey,
     this.failureMessage = '',
+    this.failureMessageEn = '',
     this.undoPossible = false,
     this.journalStage = '',
     this.journalDetail = '',
@@ -130,6 +131,10 @@ class UndoHoldVm {
   /// the setting that changed), and the card shows it: "the job was not accepted" with no
   /// reason is not something a person can act on.
   final String failureMessage;
+
+  /// 51.71: the same sentence in English, when the host had one. Empty means the screen words the code
+  /// from the app's own table instead of showing a sentence it cannot translate.
+  final String failureMessageEn;
 
   final bool undoPossible;
 
@@ -200,6 +205,7 @@ class UndoHoldVm {
     final code = '${map['failureCode'] ?? ''}'.trim();
     final key = '${map['failureKey'] ?? ''}'.trim();
     final message = '${map['failureMessage'] ?? ''}'.trim();
+    final messageEn = '${map['failureMessageEn'] ?? ''}'.trim();
     return UndoHoldVm(
       kind: kind,
       rawState: raw,
@@ -213,6 +219,7 @@ class UndoHoldVm {
       failureKey: kind == UndoHoldKind.failed && key.isNotEmpty ? key : null,
       // Same rule for the sentence: a state that is not a failure carries no failure text.
       failureMessage: kind == UndoHoldKind.failed ? message : '',
+      failureMessageEn: kind == UndoHoldKind.failed ? messageEn : '',
       undoPossible: map['undoPossible'] == true && kind == UndoHoldKind.held,
       journalStage: '${map['journalStage'] ?? ''}'.trim().toUpperCase(),
       journalDetail: '${map['journalDetail'] ?? ''}'.trim(),

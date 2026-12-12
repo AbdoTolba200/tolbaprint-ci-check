@@ -5389,7 +5389,12 @@ class FlutterFrontendActivity : FlutterActivity() {
                             // act on is what the screen said at the refusal in gate run 48218091749.
                             message = (error as? com.mtolba.printerhubpro.printing.PrintDecisionChangedException)
                                 ?.userMessage
-                                ?: error.message.orEmpty().take(300)
+                                ?: error.message.orEmpty().take(300),
+                            // 51.71: the same reasons in English, so an English screen keeps the specific
+                            // reason instead of falling back to a generic sentence for the code.
+                            messageEn = (error as? com.mtolba.printerhubpro.printing.PrintDecisionChangedException)
+                                ?.userMessageEn
+                                .orEmpty()
                         )
                     } finally {
                         if (!sendMayHaveHappened) cleanupTemp()

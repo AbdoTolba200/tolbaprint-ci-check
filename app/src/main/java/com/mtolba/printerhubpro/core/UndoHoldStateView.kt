@@ -20,7 +20,9 @@ object UndoHoldStateView {
         label: String,
         printerName: String,
         /** 38.21: the sentence to show beside the code. Empty when the failure carries none. */
-        failureMessage: String = ""
+        failureMessage: String = "",
+        /** 51.71: the same sentence in English when the host has one; empty when it has none. */
+        failureMessageEn: String = ""
     ): Map<String, Any?> = mapOf(
         "state" to state,
         "remainingMs" to remainingMs,
@@ -31,6 +33,9 @@ object UndoHoldStateView {
         "failureCode" to failureCode.ifEmpty { null },
         "failureKey" to failureKey.ifEmpty { null },
         "failureMessage" to failureMessage.ifEmpty { null },
+        // 51.71: the English rendering of the same reasons, so an English screen names the tray that
+        // changed instead of the app's generic sentence for the code.
+        "failureMessageEn" to failureMessageEn.ifEmpty { null },
         // true only while undo can still work
         "undoPossible" to (state == "HELD" && (remainingMs ?: 0L) > 0L)
     )

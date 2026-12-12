@@ -222,6 +222,21 @@ String holdStillWaitingText(String lang) => lang == 'en'
     ? 'The job is still waiting on its hold. Nothing was sent, and it will go by itself when the hold releases.'
     : 'المهمة ما زالت في انتظار شرطها، ولم يُرسل شيء. سترسل من تلقاء نفسها حين يتحقق الشرط.';
 
+/// 51.71: the four Office refusals, by the code the host publishes (BridgeErrors.OFFICE_*). Each means
+/// the app refused the file itself, so nothing was sent - a fact the sentence must carry even when the
+/// key that would name the exact case did not travel with it.
+const Set<String> kOfficeRefusalCodes = {
+  'NO_EXTRACTOR_FOR',
+  'POLICY_REFUSES_TEXT_ONLY',
+  'TEXT_ROUTE_NOT_APPROVED',
+  'NO_TEXT_IN',
+};
+
+/// The sentence for an Office refusal whose exact case is not named, in the screen's language.
+String officeRefusalFamilyText(String lang) => lang == 'en'
+    ? 'The app refused this Office file, so it was not sent. Save it as PDF or as a modern format, then print again.'
+    : 'رفض التطبيق ملف Office هذا فلم يُرسل. احفظه بصيغة PDF أو بصيغة حديثة، ثم اطبع مرة أخرى.';
+
 /// Codes the host sends when it refused BEFORE opening a connection, so nothing was sent. Anything not
 /// listed here is NOT claimed to be unsent: the caller keeps its "may have printed" line.
 const Set<String> notSentCodes = {
@@ -418,6 +433,14 @@ PrintFailureWords printFailureWords(String lang, Object? errorOrResult) {
     if (sentence.isNotEmpty) {
       return PrintFailureWords('${_notSent['prefix']![l]}$sentence');
     }
+  }
+
+  // 2a. 51.71: an Office refusal that arrived with its code and no note key. The undo-hold path carries
+  //     the failure as a code, not as the noteKey/params pair, so the branch above cannot word it - and
+  //     without this it fell through to the last branch and was worded as a job that may have printed.
+  //     Every one of these codes means the app refused the file before it opened a connection.
+  if (kOfficeRefusalCodes.contains(code)) {
+    return PrintFailureWords('${_notSent['prefix']![l]}${officeRefusalFamilyText(l)}');
   }
 
   // 2b. 51.69: a plan the host refused before it sent anything. The response is error
