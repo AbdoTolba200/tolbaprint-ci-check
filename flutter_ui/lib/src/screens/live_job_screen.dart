@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
+import '../models/job_explanation_words.dart';
 import '../models/arrival_hold.dart';
 import '../models/failure_reroute.dart';
 import '../models/recovery_plan.dart';
@@ -506,11 +507,13 @@ class _LiveJobScreenState extends State<LiveJobScreen> {
                       ],
                     );
                   }),
-                ] else if (active.explanation.isNotEmpty && !isTerminal) ...[
+                ] else if (jobExplanationText(l10n, active).isNotEmpty && !isTerminal) ...[
                   const SizedBox(height: 24),
+                  // The same wording the history card uses: a keyed line follows the screen's language, an unkeyed one
+                  // keeps the host's sentence as sent, and a row with neither draws nothing.
                   InlineBanner(
                     variant: InlineBannerVariant.info,
-                    message: active.explanation,
+                    message: jobExplanationText(l10n, active),
                     dense: true,
                   ),
                 ],

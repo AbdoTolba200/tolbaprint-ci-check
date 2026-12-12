@@ -66,6 +66,70 @@ const Map<String, Map<String, String>> hostMessageWords = {
     'ar': 'نتيجة الإرسال غير مؤكدة؛ قد تكون الصفحات طُبعت',
     'en': 'The send outcome is unconfirmed; the pages may have printed.',
   },
+
+  // 51.106: the network rows the details screen draws from the printer record. The values are the host's fields; these
+  // are the words around them, so the labels follow the reader's language instead of the English they were built with.
+  'network.title': {'ar': 'الشبكة', 'en': 'Network'},
+  'network.ip': {'ar': 'العنوان', 'en': 'Address'},
+  'network.ipSummary': {'ar': 'العنوان الذي يصل إليه هذا التطبيق', 'en': 'The address this app reaches the printer on'},
+  'network.connectionKind': {'ar': 'طريقة الاتصال', 'en': 'Connection'},
+  'network.connectionKindSummary': {
+    'ar': 'كيف عُثر على الطابعة ووُصل إليها',
+    'en': 'How the printer was found and reached',
+  },
+  'network.protocol': {'ar': 'البروتوكول', 'en': 'Protocol'},
+  'network.protocolSummary': {'ar': 'البروتوكول الذي استخدمه آخر إرسال', 'en': 'The protocol the last send used'},
+  'network.lastSeen': {'ar': 'آخر ظهور', 'en': 'Last seen'},
+  'network.lastSeenSummary': {
+    'ar': 'آخر مرة سمع فيها هذا التطبيق من الطابعة',
+    'en': 'When this app last heard from the printer',
+  },
+  'network.notReported': {'ar': 'لم تُبلّغ الطابعة عنه', 'en': 'Not reported'},
+  // The job messages: the sentences the host writes beside a job row, each with the key the host writes in the same call
+  // (core/JobMessageKeys.kt). The Arabic entries are the host's own sentences, so an Arabic screen reads exactly what it
+  // read before; the English ones are the fix, because the host composes these in Arabic and an English screen used to
+  // show Arabic. `{jobId}` and `{carrier}` are filled from messageParams; `carrier` is the host's neutral token (RAW,
+  // LPD, IPP, USB, Bluetooth) and is never reworded into a phrase this build invents.
+  'job.jobGoneFromQueue': {
+    'ar': 'أفاد استعلام IPP أن الطابعة لم تعد تحتفظ بالمهمة (job-id={jobId})؛ اعتُبرت مكتملة وفق السلوك القياسي '
+        'للطابعات في حذف المهام المنتهية.',
+    'en': 'The printer no longer holds this job (job-id={jobId}), so it is treated as finished, which is what printers '
+        'do with jobs they have already completed.',
+  },
+  'job.trackingStopped': {
+    'ar': 'توقفت المتابعة الفعلية عبر IPP بعد فشل متكرر في الوصول للطابعة؛ تُعرض آخر حالة تم تأكيدها.',
+    'en': 'Live tracking over IPP stopped after repeated failures reaching the printer; the last confirmed state is '
+        'shown.',
+  },
+  'job.completionUnconfirmed': {
+    'ar': 'لا يمكن تأكيد اكتمال المهمة تلقائيًا لهذا البروتوكول (لا يوجد تقرير من الطابعة)؛ تحقق من الطابعة أو أعد '
+        'المحاولة يدويًا.',
+    'en': 'This protocol cannot confirm that the job finished (the printer reports nothing); check the printer, or try '
+        'again by hand.',
+  },
+  'job.pagesFiltered': {
+    'ar': 'تم تجهيز المستند بالصفحات المحددة فقط (ترشيح محلي)؛ لن يُرسل وسم نطاق صفحات مكرر معه.',
+    'en': 'The document was prepared with only the pages you chose (filtered here); no duplicate page-range is sent '
+        'with it.',
+  },
+  'job.acceptedOverIpp': {
+    'ar': 'قبلت الطابعة المهمة عبر IPP (job-id={jobId}) وجارٍ التحقق من حالتها فعليًا.',
+    'en': 'The printer accepted the job over IPP (job-id={jobId}) and its state is being checked.',
+  },
+  // The mirror case: the host writes this one in Arabic only, so an English screen showed Arabic. No params.
+  'job.acceptedWithoutHandle': {
+    'ar': 'قبلت الطابعة المهمة عبر IPP دون إرجاع job-id، لذا لا يمكن التحقق التلقائي من الاكتمال.',
+    'en': 'The printer accepted the job over IPP without returning a job-id, so completion cannot be checked from '
+        'here.',
+  },
+  // The caveat is the sentence, not decoration: this line must not read as "printed". `carrier` is the host's neutral
+  // token, so the English line names RAW, LPD, USB or Bluetooth rather than a phrase lifted from the Arabic.
+  'job.handedToTransport': {
+    'ar': 'أُرسل المستند إلى الطابعة. تأكيد التسليم عبر المسار فقط؛ {carrier} لا يوفر إشارة اكتمال من الطابعة.',
+    'en': 'The document was sent to the printer. Delivery is confirmed on the transport only; {carrier} gives no '
+        'completion signal from the printer.',
+  },
+
 };
 
 /// The sentence for [key] in [lang], or null when this build has no word for that key.
@@ -79,6 +143,24 @@ String? hostMessageWord(String lang, String key) {
 /// The sentence to draw: the keyed one when this build knows the key, the host's own text otherwise.
 String hostMessageText(String lang, String key, String hostText) {
   return hostMessageWord(lang, key) ?? hostText;
+}
+
+/// The same, with the values the sentence speaks filled in from [params].
+///
+/// Three cases and no fourth, the same as [hostMessageText]: a key this build knows is worded and its placeholders are
+/// filled; a key it does not know keeps the host's sentence exactly as sent; and a key whose sentence needs a value the
+/// row did not carry keeps the host's sentence too, because a line with a `{jobId}` left in it is a template on screen
+/// rather than something a person can read.
+String hostMessageTextWith(
+    String lang, String key, Map<String, String> params, String hostText) {
+  final word = hostMessageWord(lang, key);
+  if (word == null) return hostText;
+  var out = word;
+  params.forEach((name, value) {
+    out = out.replaceAll('{$name}', value);
+  });
+  if (out.contains('{')) return hostText;
+  return out;
 }
 
 /// The reader's own notes about a file, worded for the screen.

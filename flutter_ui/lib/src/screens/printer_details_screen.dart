@@ -18,7 +18,7 @@ import '../widgets/empty_state.dart';
 import '../widgets/photo_source_label.dart';
 import '../widgets/live_status_line.dart';
 import '../widgets/printer_card.dart'
-    show PrinterVisual, kPrinterImageAspect, connectionFacetLabel;
+    show PrinterVisual, kPrinterImageAspect;
 import '../widgets/printer_credentials_card.dart';
 import '../widgets/printer_visual_panel.dart';
 import 'camera_error_flow_screen.dart';
@@ -749,12 +749,9 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
                           variant: _onlineVariant(printer.onlineState),
                           dense: true,
                         ),
-                        if (printer.ipAddress.isNotEmpty)
-                          StatusChip(label: printer.ipAddress, kind: 'info'),
-                        if (printer.primaryProtocol.isNotEmpty)
-                          StatusChip(
-                              label: printer.primaryProtocol.toUpperCase(),
-                              kind: 'inferred'),
+                        // 51.106: the address and the protocol are rows in the network section below, drawn from the
+                        // host's record with the words this screen has for them. A field the host recorded nothing for
+                        // says so there instead of vanishing here.
                       ],
                     ),
                   ],
@@ -763,18 +760,64 @@ class _PrinterDetailsScreenState extends State<PrinterDetailsScreen> {
             ],
           ),
           const SizedBox(height: 8),
+          // 51.106: one network section, drawn from the host's own record, instead of a chip and a sentence built here.
+          // Every fact the host recorded is shown, and every one it did not says so: a section that dropped the empty
+          // lines would read as a printer with no network at all.
+          Card(
+            key: const Key('printer-network-section'),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  BidiText(
+                    hostMessageText(Localizations.localeOf(context).languageCode, 'network.title',
+                        'Network'),
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleSmall
+                        ?.copyWith(fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 8),
+                  // One fact per block, each line wrapping on its own: at 320dp and 2x text a row of a label
+                  // beside a chip is wider than the card, and the DiagnosticRow's own layout is built for a
+                  // full-width tab, not for a card inside the hero.
+                  for (final row in TolbaBridge.networkRowsFor(printer)) ...[
+                    Column(
+                      key: ValueKey('printer-network-${row.titleKey}'),
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        BidiText(
+                          hostMessageText(
+                              Localizations.localeOf(context).languageCode, row.titleKey, row.title),
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodyMedium
+                              ?.copyWith(fontWeight: FontWeight.w800),
+                        ),
+                        const SizedBox(height: 2),
+                        BidiText(
+                          hostMessageText(Localizations.localeOf(context).languageCode,
+                              row.technicalValueKey, row.technicalValue),
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          // The refresh clock stays: it is this screen's own reading, not the printer's.
           Row(
             children: [
-              Icon(Icons.lan_rounded,
+              Icon(Icons.schedule_rounded,
                   size: 13, color: Theme.of(context).colorScheme.outline),
               const SizedBox(width: 4),
-              // Expanded: the line wraps on a narrow screen instead of overflowing the row.
               Expanded(
                 child: BidiText(
-                  // The connection as a word, not as the host's key, and no
-                  // separator glyph: the two facts are separated by a space
-                  // because the font has no bullet.
-                  '${connectionFacetLabel(context, printer.connectionKind)} '
                   '${PviStrings.of(context, 'lastUpdate')}: $lastUpdate',
                   style: Theme.of(context).textTheme.labelSmall,
                 ),

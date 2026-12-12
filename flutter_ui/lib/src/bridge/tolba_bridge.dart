@@ -4707,22 +4707,52 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
           .where((job) => job.printerName == printer.displayName)
           .take(5)
           .toList(growable: false),
-      networkRows: [
+      networkRows: networkRowsFor(printer),
+    );
+  }
+
+  /// 51.106: the network rows for one printer, built from the host's own fields and keyed so the screen words them.
+  ///
+  /// One builder, so every surface that draws these rows draws the same ones in the same words. A field the host
+  /// recorded nothing for says so rather than being left out: a missing line reads as a printer with no network at all.
+  static List<DiagnosticVm> networkRowsFor(PrinterSummaryVm printer) => <DiagnosticVm>[
         DiagnosticVm(
           title: 'IP',
-          summary: 'Printer network target',
-          technicalValue: printer.ipAddress,
-          status: 'confirmed',
+          titleKey: 'network.ip',
+          summary: 'The address this app reaches the printer on',
+          summaryKey: 'network.ipSummary',
+          technicalValue: printer.ipAddress.isEmpty ? 'Not reported' : printer.ipAddress,
+          technicalValueKey: printer.ipAddress.isEmpty ? 'network.notReported' : '',
+          status: printer.ipAddress.isEmpty ? 'unavailable' : 'confirmed',
         ),
         DiagnosticVm(
           title: 'Connection Kind',
-          summary: 'Discovery/runtime classification',
-          technicalValue: printer.connectionKind,
-          status: 'info',
+          titleKey: 'network.connectionKind',
+          summary: 'How the printer was found and reached',
+          summaryKey: 'network.connectionKindSummary',
+          technicalValue: printer.connectionKind.isEmpty ? 'Not reported' : printer.connectionKind,
+          technicalValueKey: printer.connectionKind.isEmpty ? 'network.notReported' : '',
+          status: printer.connectionKind.isEmpty ? 'unavailable' : 'info',
         ),
-      ],
-    );
-  }
+        DiagnosticVm(
+          title: 'Protocol',
+          titleKey: 'network.protocol',
+          summary: 'The protocol the last send used',
+          summaryKey: 'network.protocolSummary',
+          technicalValue: printer.primaryProtocol.isEmpty ? 'Not reported' : printer.primaryProtocol,
+          technicalValueKey: printer.primaryProtocol.isEmpty ? 'network.notReported' : '',
+          status: printer.primaryProtocol.isEmpty ? 'unavailable' : 'info',
+        ),
+        DiagnosticVm(
+          title: 'Last seen',
+          titleKey: 'network.lastSeen',
+          summary: 'When this app last heard from the printer',
+          summaryKey: 'network.lastSeenSummary',
+          technicalValue: printer.lastSeenText.isEmpty ? 'Not reported' : printer.lastSeenText,
+          technicalValueKey: printer.lastSeenText.isEmpty ? 'network.notReported' : '',
+          status: printer.lastSeenText.isEmpty ? 'unavailable' : 'confirmed',
+        ),
+      ];
 
   /// The host's "let the printer decide" sentinel, which is not a capability.
   static bool _isUnknownSentinel(String value) =>

@@ -29,7 +29,11 @@ String jobExplanationText(AppLocalizations l10n, JobVm job) {
     final word = hostMessageWord(l10n.localeName, kJobUncertainOutcome);
     if (word != null) return word;
   }
-  return job.explanation;
+  // Then the host's own job messages, which carry their key beside the sentence (core/JobMessageKeys.kt). A key this
+  // build does not know, and a row written before the keys existed, keep the host's sentence exactly as sent; no key is
+  // ever inferred from a sentence, and a keyed sentence whose value the row did not carry keeps it too.
+  return hostMessageTextWith(
+      l10n.localeName, job.messageKey, job.messageParams, job.explanation);
 }
 
 /// The key for the one class this build words from the job's state rather than from a host key.
