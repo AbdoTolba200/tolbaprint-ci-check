@@ -2509,6 +2509,17 @@ object RustNetBridge {
         val reason: String = ""
     )
 
+    /**
+     * 51.49: one port this request asked that produced no answer, and the state its connect
+     * reached. The state is the engine's word ("refused", "timedOut", "unreachable",
+     * "couldNotSend"); the sentence a person reads is built from it where the app words its own
+     * strings, so nothing here is a Rust sentence with braces in it.
+     */
+    data class PortFailure(
+        val port: Int,
+        val state: String
+    )
+
     data class PortProbeResult(
         val host: String,
         val port: Int,
@@ -2603,7 +2614,13 @@ object RustNetBridge {
          * [openPorts] stays the open ones for the readers written for it. Empty when the reply
          * predates the field.
          */
-        val portStates: List<PortProbeResult> = emptyList()
+        val portStates: List<PortProbeResult> = emptyList(),
+        /**
+         * 51.49: every port that produced no answer, with its state. Empty when every port that was
+         * asked answered - which is the usual case, and why the card draws this list only when it
+         * has something to say.
+         */
+        val portFailures: List<PortFailure> = emptyList()
     )
 
     /**
@@ -3107,6 +3124,19 @@ object RustNetBridge {
             // it: a refused port and an unreachable host are different answers and both are absent
             // from openPorts, which is why the two used to be indistinguishable.
             val portStates = mutableListOf<PortProbeResult>()
+            // The reply's key is `portFailures`, the same name this result carries to the screen.
+            // It is not `probeErrors`: this response already has a `probeErrors` of its own, a list
+            // of strings for the probe itself failing to run, and one word for two facts is the
+            // confusion the row exists to remove.
+            val portFailures = mutableListOf<PortFailure>()
+            json.optJSONArray("portFailures")?.let {
+                for (i in 0 until it.length()) {
+                    val p = it.getJSONObject(i)
+                    portFailures.add(
+                        PortFailure(port = p.optInt("port", 0), state = p.optString("state", ""))
+                    )
+                }
+            }
             json.optJSONArray("portStates")?.let {
                 for (i in 0 until it.length()) {
                     val p = it.getJSONObject(i)
@@ -3140,7 +3170,8 @@ object RustNetBridge {
                 interfaceOutcome = interfaceJson?.optString("outcome").orEmpty(),
                 interfaceName = interfaceJson?.optString("name").orEmpty(),
                 localAddress = interfaceJson?.optString("localAddress").orEmpty().ifBlank { null },
-                portStates = portStates
+                portStates = portStates,
+                portFailures = portFailures
             )
         }.getOrElse {
             HostProbeResult(

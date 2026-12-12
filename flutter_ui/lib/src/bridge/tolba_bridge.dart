@@ -4899,6 +4899,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
         available: true,
         reachable: reachable,
         reachableReason: reachableReason,
+        portFailures: ProbePortFailure.list(raw['portFailures']),
         classification: classification,
         protocol: protocol,
         confidence: confidence,
@@ -5464,6 +5465,28 @@ class ProbePortVm {
       : const <ProbePortVm>[];
 }
 
+/// 51.49: one port that produced no answer. The engine sends the state word; the sentence is
+/// worded by the screen, in the language on screen.
+class ProbePortFailure {
+  const ProbePortFailure({required this.port, required this.state});
+
+  final int port;
+  final String state;
+
+  static List<ProbePortFailure> list(Object? raw) {
+    if (raw is! List) return const <ProbePortFailure>[];
+    final out = <ProbePortFailure>[];
+    for (final entry in raw) {
+      if (entry is! Map) continue;
+      final port = entry['port'];
+      final state = entry['state']?.toString() ?? '';
+      if (port is! num || state.isEmpty) continue;
+      out.add(ProbePortFailure(port: port.toInt(), state: state));
+    }
+    return out;
+  }
+}
+
 class HostProbeResult {
   const HostProbeResult({
     required this.available,
@@ -5476,6 +5499,7 @@ class HostProbeResult {
     this.message = '',
     this.reasonKey = '',
     this.reachableReason = '',
+    this.portFailures = const <ProbePortFailure>[],
     this.probedPorts = const <int>[],
     this.openPorts = const <ProbePortVm>[],
     this.evidence = const <String>[],
@@ -5486,6 +5510,10 @@ class HostProbeResult {
   final bool? reachable;
   /// Why [reachable] is null, in the host's words. Empty when the state is known.
   final String reachableReason;
+
+  /// 51.49: the ports that produced no answer, with the engine's state word for each. Empty on the
+  /// usual case, which is why the card draws this list only when it has something to say.
+  final List<ProbePortFailure> portFailures;
   final String classification;
   final String protocol;
   final String confidence;

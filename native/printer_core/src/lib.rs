@@ -2824,6 +2824,18 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
                     "serviceHint": p.service_hint
                 })
             }).collect::<Vec<_>>(),
+            // 51.49: every port this request asked that produced NO answer, with the state its
+            // connect reached, one entry per port. The name is `portFailures` the whole way up to
+            // the screen, so no layer has a `probeErrors` that means something else: this key used
+            // to be called that, and the layer above it already uses `probeErrors` for the probe
+            // failing to run, which is a different fact. The list used to mean "the probe could not
+            // run at all"; it now means "the probe produced no answer", which is wider and says so:
+            // a port that refused the connection is here beside a port the phone could not ask, and
+            // `state` is what tells them apart. The sentence a person reads is built from `state`
+            // where the app words its own strings, not here: this is the fact, not the wording.
+            "portFailures": port_prober.asked().iter().filter(|p| !p.open).map(|p| {
+                json!({ "port": p.port, "state": p.state })
+            }).collect::<Vec<_>>(),
             "detectedProtocols": detected_protocols.iter().map(|p| {
                 json!({
                     "protocol": p.protocol,

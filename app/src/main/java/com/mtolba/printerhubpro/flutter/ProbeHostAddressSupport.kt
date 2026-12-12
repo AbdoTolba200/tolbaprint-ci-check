@@ -169,6 +169,12 @@ object ProbeHostAddressSupport {
                     "serviceHint" to (port.serviceHint ?: "")
                 )
             },
+            // 51.49: the ports that produced no answer, as facts (port and state). The sentence
+            // for each is built where the app words its strings, so this map never carries a
+            // half-sentence from Rust or a fixed language.
+            "portFailures" to (hostResult?.portFailures ?: emptyList()).map { failure ->
+                linkedMapOf("port" to failure.port, "state" to failure.state)
+            },
             // 51.49: how the probe was routed, in the engine's own words. Without this a person
             // who gets "nothing answered" cannot tell a subnet no interface sits on from a port
             // that is simply closed, and the only difference left is the wording of an error.
