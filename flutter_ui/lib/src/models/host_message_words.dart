@@ -58,6 +58,14 @@ const Map<String, Map<String, String>> hostMessageWords = {
     'ar': 'لا توجد مشكلة حرجة مُبلَّغة. إن فشلت الطباعة، أعد الفحص وتحقّق من دعم البروتوكول.',
     'en': 'No critical runtime issue reported. If print fails, run discovery refresh and verify protocol support.',
   },
+  // 50.65: the uncertain outcome is a class this app knows, and the host writes its sentence in English - so an Arabic
+  // row told the reader in English that the pages may have printed, on the row where being understood matters most.
+  // The Arabic is the host's own label for the class (PrintErrorClassifier.UNCERTAIN_OUTCOME.labelAr), so the two sides
+  // agree on the words; the English is this screen's.
+  'job.uncertainOutcome': {
+    'ar': 'نتيجة الإرسال غير مؤكدة؛ قد تكون الصفحات طُبعت',
+    'en': 'The send outcome is unconfirmed; the pages may have printed.',
+  },
 };
 
 /// The sentence for [key] in [lang], or null when this build has no word for that key.

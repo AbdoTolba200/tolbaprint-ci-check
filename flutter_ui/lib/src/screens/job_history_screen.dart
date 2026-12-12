@@ -973,23 +973,11 @@ class _HistoryJobCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   StatusBadge(label: statusLabel, variant: badgeVariant, dense: true),
-                  // 50.65: the short explanation, only for the unconfirmed state. It says why this is neither a
-                  // success nor a failure, and what to do before printing again.
-                  if (jobStatusIsUncertain(job.status)) ...[
-                    const SizedBox(height: 6),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 180),
-                      child: Text(
-                        jobUncertainExplanation(l10n.localeName),
-                        textAlign: TextAlign.end,
-                        style: TextStyle(
-                          fontSize: 11,
-                          height: 1.4,
-                          color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.8),
-                        ),
-                      ),
-                    ),
-                  ],
+                  // 50.65: the short "check the paper before printing again" sentence stood here and is gone on
+                  // purpose. An unconfirmed row now says the class on its own line ("the send outcome is unconfirmed;
+                  // the pages may have printed"), and the two read as two versions of one fact. The class sentence is
+                  // the one that changes what a person does next - reprint and they may get two copies, check the tray
+                  // and they lose nothing - while this line only restated the badge beside it.
                   if (_truthfulChipLabel(l10n, job) != null) ...[
                     const SizedBox(height: 6),
                     Builder(

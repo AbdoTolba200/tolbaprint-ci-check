@@ -74,8 +74,12 @@ void main() {
     await mount(tester, b, 'ar');
     // The mark and the sentence, as drawn: the words a person reads, not the function's return value.
     expect(find.text('النتيجة غير مؤكدة'), findsWidgets);
-    expect(
-        find.text('قد تكون الصفحات خرجت، لكن الطابعة لم تؤكد ذلك. تحقق من الورق قبل إعادة الطباعة.'), findsWidgets);
+    // This assertion used to pin the short "check the paper before printing again" sentence under the badge. That line
+    // was removed on purpose: the class sentence below it is the one that changes what a person does next, and two
+    // versions of one fact on one row read as a defect. The row says it once, and this reads that once.
+    expect(find.text('نتيجة الإرسال غير مؤكدة؛ قد تكون الصفحات طُبعت'), findsWidgets);
+    expect(find.textContaining('تحقق من الورق قبل إعادة الطباعة'), findsNothing,
+        reason: 'the short restatement of the badge is gone by design');
     b.dispose();
   });
 
@@ -83,10 +87,9 @@ void main() {
     final b = await boot([job('u', 'unknown')]);
     await mount(tester, b, 'en');
     expect(find.text('Result not confirmed'), findsWidgets);
-    expect(
-        find.text(
-            'The pages may have printed, but the printer never confirmed it. Check the paper before printing again.'),
-        findsWidgets);
+    // Same removal in English: the class sentence carries the decision, the badge already carries the mark.
+    expect(find.text('The send outcome is unconfirmed; the pages may have printed.'), findsWidgets);
+    expect(find.textContaining('Check the paper before printing again'), findsNothing);
     b.dispose();
   });
 
