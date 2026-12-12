@@ -17,6 +17,12 @@ import 'network_trust_gate.dart';
 const String networkNotConfirmedCode = 'NETWORK_NOT_CONFIRMED';
 const String printerSendsFrozenCode = 'PRINTER_SENDS_FROZEN';
 
+/// Row 51.123: the printer answered a Print-Job with an error status and refused it. The code is the bridge's, and the
+/// RFC 8011 keyword travels in the details, so the reason is worded here instead of the job being called an
+/// unknown outcome. A job the device refused is not a job whose fate is unknown: the first means the person
+/// fixes what the printer named, the second means they walk to the printer and look.
+const String printerRejectedCode = 'PRINTER_REJECTED';
+
 const Map<String, Map<String, String>> _refusal = {
   'plainTitle': {'ar': 'لم يُرسل المستند: الاتصال غير مشفّر', 'en': 'Not sent: the connection is not encrypted'},
   'plainBody': {
@@ -479,6 +485,41 @@ PrintFailureWords printFailureWords(String lang, Object? errorOrResult) {
     return PrintFailureWords('${_notSent['prefix']![l]}$sentence');
   }
 
+  // 2c. Row 51.123: the printer refused the job. Before this branch it fell to the last one and was worded as an
+  //     unknown outcome, so the person was sent to check a printer that had answered and had said why.
+  //     The sentence names the reason the printer gave, worded from the table below rather than shown as
+  //     the host's prose, and whether anything can have printed comes from the keyword's own family:
+  //     client-error-* is the printer refusing the request, server-error-* is the printer failing to
+  //     carry it out, which this side cannot tell apart from "some paper came out".
+  if (_ownCodeOf(errorOrResult) == printerRejectedCode) {
+    final rejected = printerRejectedFactsOf(errorOrResult);
+    final reason = printerRejectedReasonText(l, rejected?.keyword ?? '');
+    final beforePrint = rejected?.rejectedBeforePrint ?? false;
+    final String sentence;
+    if (reason.isEmpty) {
+      sentence = rejected == null
+          ? (l == 'en'
+              ? 'The printer refused the job. Check its panel before sending again.'
+              : 'رفضت الطابعة المهمة. تحقّق من لوحتها قبل الإعادة.')
+          : (l == 'en'
+              ? 'The printer refused the job ($reason). Check its panel before sending again.'
+              : 'رفضت الطابعة المهمة ($reason). تحقّق من لوحتها قبل الإعادة.');
+    } else if (beforePrint) {
+      sentence = l == 'en'
+          ? 'The printer refused the job: $reason. Nothing was printed.'
+          : 'رفضت الطابعة المهمة: $reason. لم تُطبع أي صفحة.';
+    } else {
+      sentence = l == 'en'
+          ? 'The printer refused the job: $reason. Pages may already have come out, so check the printer '
+              'before sending again.'
+          : 'رفضت الطابعة المهمة: $reason. قد تكون صفحات خرجت، فتحقّق من الطابعة قبل الإعادة.';
+    }
+    // Only the family that proves nothing printed lifts the acknowledgement. Everything else keeps it:
+    // an unknown fate is the one thing this branch must not claim to know.
+    return PrintFailureWords(sentence,
+        mayHavePrinted: !beforePrint, needsPrinterAck: !beforePrint);
+  }
+
   // 3. A code in the not-sent family: provably nothing left the app.
   if (notSentCodes.contains(code)) {
     return PrintFailureWords(
@@ -628,6 +669,143 @@ String _hostMessageOf(Object? errorOrResult) {
   if (errorOrResult is PlatformException) return errorOrResult.message ?? '';
   if (errorOrResult is Map) return '${errorOrResult['message'] ?? ''}';
   return '';
+}
+
+/// The failure's own code, before any scanning of the message: the exception's code, or the map's error
+/// field. [_failureCode] searches the text for any code it knows, which is right for a host that withholds
+/// the code - and wrong for telling a refusal apart from a message that merely mentions one.
+String _ownCodeOf(Object? errorOrResult) {
+  if (errorOrResult is PlatformException) return errorOrResult.code.trim();
+  if (errorOrResult is Map) {
+    return '${errorOrResult['errorCode'] ?? errorOrResult['code'] ?? errorOrResult['error'] ?? ''}'.trim();
+  }
+  return '';
+}
+
+/// What the printer's refusal carried: its RFC 8011 keyword, and whether that family proves nothing printed.
+class PrinterRejectedFacts {
+  const PrinterRejectedFacts({required this.keyword, required this.rejectedBeforePrint});
+  final String keyword;
+  final bool rejectedBeforePrint;
+}
+
+/// The refusal facts in a thrown exception or a result map, or null when the host sent none.
+///
+/// Null is not empty: a host that predates this carries no keyword, and the sentence then says the printer
+/// refused the job without inventing a reason for it.
+PrinterRejectedFacts? printerRejectedFactsOf(Object? errorOrResult) {
+  Object? details;
+  if (errorOrResult is PlatformException) details = errorOrResult.details;
+  if (errorOrResult is Map) details = errorOrResult;
+  if (details is! Map) return null;
+  final keyword = '${details['ippKeyword'] ?? ''}'.trim();
+  if (keyword.isEmpty) return null;
+  final flag = details['rejectedBeforePrint'];
+  return PrinterRejectedFacts(
+    keyword: keyword,
+    // A host that sent a keyword but no flag still gets the family's own answer, which is the rule this
+    // file applies everywhere: read what the value means rather than trusting a second field to repeat it.
+    rejectedBeforePrint: flag is bool ? flag : keyword.startsWith('client-error-'),
+  );
+}
+
+/// What the confirm screen says when a multi-document run stopped at a document the printer refused.
+///
+/// Row 51.123's sibling for the job path: the run stops at the first document that does not print, and until
+/// this the screen said which document stopped and how many printed while the reason - "FAILED: <failure text>"
+/// - stayed in the log. The reason is worded here instead, from the printer's keyword, and the two facts the raw
+/// string carried are kept: which document stopped, and how many printed before it.
+///
+/// This is the one place a job can stop part-way, so it never claims nothing was sent: the documents before the
+/// stopped one may already be on paper, and the caller keeps the printer acknowledgement for that reason.
+String jobStoppedRejectedText(
+  String lang, {
+  required String fileName,
+  required String keyword,
+  required int printed,
+  required int total,
+}) {
+  final ar = lang != 'en';
+  final name = fileName.trim();
+  final where = name.isEmpty ? (ar ? 'أحد المستندات' : 'one of the documents') : name;
+  final reason = printerRejectedReasonText(lang, keyword);
+  final why = reason.isEmpty
+      ? (ar ? 'رفضت الطابعة إرساله.' : 'The printer refused it.')
+      : (ar ? 'رفضت الطابعة إرساله: $reason.' : 'The printer refused it: $reason.');
+  final counts = ar ? 'طُبعت $printed من $total.' : '$printed of $total printed.';
+  final rest = ar
+      ? 'والمستندات التي بعده لم تُرسل.'
+      : 'The documents after it were not sent.';
+  return ar
+      ? 'توقّفت المهمة عند $where. $why $counts $rest'
+      : 'The job stopped at $where. $why $counts $rest';
+}
+
+/// The printer's own keyword, worded for the screen's language. Empty when there is no keyword.
+///
+/// A keyword this table does not know is shown as itself: it is a value the person can compare with the
+/// printer's panel, and the alternative - a sentence that says "an error" - is less than the printer said.
+String printerRejectedReasonText(String lang, String keyword) {
+  final k = keyword.trim();
+  if (k.isEmpty) return '';
+  final ar = lang != 'en';
+  const Map<String, Map<String, String>> words = {
+    'client-error-document-format-not-supported': {
+      'en': 'the printer does not take this file format',
+      'ar': 'الطابعة لا تقبل صيغة هذا الملف',
+    },
+    'client-error-document-format-error': {
+      'en': 'the printer could not read this file',
+      'ar': 'الطابعة لم تستطع قراءة هذا الملف',
+    },
+    'client-error-attributes-or-values-not-supported': {
+      'en': 'the printer does not support the settings this job asked for',
+      'ar': 'الطابعة لا تدعم الإعدادات التي طلبتها هذه المهمة',
+    },
+    'client-error-attribute-values-not-supported': {
+      'en': 'the printer does not support the settings this job asked for',
+      'ar': 'الطابعة لا تدعم الإعدادات التي طلبتها هذه المهمة',
+    },
+    'client-error-conflicting-attributes': {
+      'en': 'two of the settings this job asked for cannot be used together',
+      'ar': 'إعدادان في هذه المهمة لا يمكن استخدامهما معًا',
+    },
+    'client-error-not-possible': {
+      'en': 'the printer cannot do this job as asked',
+      'ar': 'الطابعة لا تستطيع تنفيذ هذه المهمة كما طُلبت',
+    },
+    'client-error-compression-not-supported': {
+      'en': 'the printer does not take the compression this job used',
+      'ar': 'الطابعة لا تقبل الضغط الذي استخدمته هذه المهمة',
+    },
+    'server-error-busy': {
+      'en': 'the printer is busy with another job',
+      'ar': 'الطابعة مشغولة بمهمة أخرى',
+    },
+    'server-error-not-accepting-jobs': {
+      'en': 'the printer is not accepting jobs',
+      'ar': 'الطابعة لا تقبل مهامًا الآن',
+    },
+    'server-error-service-unavailable': {
+      'en': 'the printer print service is unavailable',
+      'ar': 'خدمة الطباعة في الطابعة غير متاحة',
+    },
+    'server-error-device-error': {
+      'en': 'the printer reported a device error',
+      'ar': 'الطابعة تُبلغ عن خطأ في الجهاز',
+    },
+    'server-error-internal-error': {
+      'en': 'the printer reported an internal error',
+      'ar': 'الطابعة تُبلغ عن خطأ داخلي',
+    },
+    'server-error-temporary-error': {
+      'en': 'the printer reported a temporary error',
+      'ar': 'الطابعة تُبلغ عن خطأ مؤقت',
+    },
+  };
+  final entry = words[k];
+  if (entry == null) return k;
+  return entry[ar ? 'ar' : 'en']!;
 }
 
 /// The Office note key the host sent with this failure, or ''. Both shapes carry it: details on the
