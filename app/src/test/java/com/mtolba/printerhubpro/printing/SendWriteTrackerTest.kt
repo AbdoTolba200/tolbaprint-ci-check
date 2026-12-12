@@ -49,6 +49,42 @@ class SendWriteTrackerTest {
         assertTrue(out is PrintOutcomeUncertainException)
     }
 
+    /**
+     * 50.13.a: the branch the four tests above never reach. `wrote()` with no argument leaves bytesWritten at
+     * zero, so the cancel they feed the tracker takes the pass-through arm and the non-zero arm is never
+     * entered. This drives a cancel after a known number of bytes and reads both halves of the answer: the
+     * signal type carries the count, and the classifier - which is what the job record's explanationKey comes
+     * from - names it CANCELED_AFTER_DATA rather than CANCELED_BY_USER.
+     */
+    @Test
+    fun aCancelAfterBytesWentOutCarriesTheCountAndClassifiesAsCanceledAfterData() {
+        val t = SendWriteTracker()
+        t.wrote(512) // prefix
+        t.wrote(256) // body: the write that landed last before the cancel
+        assertEquals(768L, t.bytesWritten)
+
+        val out = t.classify("RAW send", PrintJobCanceledSignal("canceled"))
+        assertTrue(out is PrintCanceledAfterDataSignal)
+        val signal = out as PrintCanceledAfterDataSignal
+        assertEquals(768L, signal.bytesWritten)
+        assertTrue(signal.message!!.contains("768 bytes"))
+        assertTrue(signal.message!!.contains("cancelled after"))
+        assertEquals(PrintErrorClass.CANCELED_AFTER_DATA, PrintErrorClassifier.classify(signal))
+        // A cancel that reached the printer's wire is never auto-retried.
+        assertFalse(PrintErrorClass.CANCELED_AFTER_DATA.autoRetrySafe)
+    }
+
+    /** The zero case the existing tests cover, kept beside the one above so the pair cannot drift apart. */
+    @Test
+    fun aCancelWithNoBytesWrittenPassesThroughAndStaysCanceledByUser() {
+        val t = SendWriteTracker()
+        val c = PrintJobCanceledSignal("canceled")
+        assertSame(c, t.classify("RAW send", c))
+        assertEquals(0L, t.bytesWritten)
+        assertEquals(PrintErrorClass.CANCELED_BY_USER, PrintErrorClassifier.classify(c))
+        assertTrue(PrintErrorClass.CANCELED_BY_USER.autoRetrySafe.not())
+    }
+
     @Test
     fun theCancelSignalAndAnAlreadyUncertainExceptionPassThroughUnchanged() {
         val t = SendWriteTracker()

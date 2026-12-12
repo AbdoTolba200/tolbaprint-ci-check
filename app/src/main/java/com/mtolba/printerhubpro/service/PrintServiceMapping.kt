@@ -415,6 +415,29 @@ object PrintServiceMapping {
     }
 
     /**
+     * 34.26: the margin the system print dialog chose, as the whole-millimetre number the app carries.
+     *
+     * [PrintAttributes.Margins] holds four edges in mils, thousandths of an inch. The app carries one number, so the
+     * widest of the four edges is taken: one margin that clears every edge keeps the content inside the page, and a
+     * narrower number would let it run into whichever edge the dialog set widest. Mils become millimetres at 0.0254
+     * each, rounded to the nearest whole millimetre, which is the unit [PrintPayload.marginMm] is documented in.
+     *
+     * Null is "the dialog named no margin": the payload keeps whatever the preset held and the number stays absent,
+     * which is not the same as zero. Zero is a real request for a page with no margin at all.
+     */
+    fun mapFrameworkMarginsMm(margins: PrintAttributes.Margins?): Int? =
+        margins?.let { mapFrameworkMarginsMm(it.leftMils, it.topMils, it.rightMils, it.bottomMils) }
+
+    /** The same rule over the four edges, so the arithmetic can be witnessed without an Android object. */
+    fun mapFrameworkMarginsMm(leftMils: Int, topMils: Int, rightMils: Int, bottomMils: Int): Int {
+        val widest = maxOf(leftMils, topMils, rightMils, bottomMils).coerceAtLeast(0)
+        return Math.round(widest * MILS_TO_MM).toInt()
+    }
+
+    /** Thousandths of an inch to millimetres: one mil is 0.0254 mm. */
+    private const val MILS_TO_MM = 0.0254
+
+    /**
      * The keyword the job puts on the wire for a media id, or null when the engine's own registry
      * table is the whole answer - which is every size [CARRYABLE_MEDIA_IDS] names, because that table
      * knows the registry keyword for each of them.
@@ -460,7 +483,8 @@ object PrintServiceMapping {
         duplexMode: DuplexMode?,
         paperSize: PaperSize?,
         mediaSizeId: String?,
-        orientation: PageOrientation?
+        orientation: PageOrientation?,
+        marginMm: Int? = null
     ): PrintPayload {
         val choseSize = !mediaSizeId.isNullOrBlank()
         return base.copy(
@@ -473,7 +497,9 @@ object PrintServiceMapping {
             // nothing leaves the preset's keyword standing.
             paperSizeWire = if (choseSize) carryableMediaKeyword(mediaSizeId).orEmpty() else base.paperSizeWire,
             orientation = orientation ?: base.orientation,
-            orientationWire = orientation?.name.orEmpty()
+            orientationWire = orientation?.name.orEmpty(),
+            // 34.26: the dialog's own margin, or the preset's when the dialog named none. Absent stays absent.
+            marginMm = marginMm ?: base.marginMm
         )
     }
 }

@@ -4853,7 +4853,13 @@ class PrinterRepository(
         /** The dialog's own media id, so the printer is asked for the size the user saw. */
         mediaSizeId: String?,
         orientation: PageOrientation?,
-        preparedDocument: CanonicalPreparedDocument
+        preparedDocument: CanonicalPreparedDocument,
+        /**
+         * 34.26: the margin the system print dialog chose, in whole millimetres, or null when it named none. The
+         * dialog's own attribute is the only place that number exists for a job that came through the framework, and
+         * without it the plan carried the preset's margin and the dialog's choice was dropped on the floor.
+         */
+        marginMm: Int? = null
     ): CanonicalPrintPlan {
         val payload = PrintServiceMapping.printServicePayload(
             base = printer.buildPayload(copies = copies),
@@ -4861,7 +4867,8 @@ class PrinterRepository(
             duplexMode = duplexMode,
             paperSize = paperSize,
             mediaSizeId = mediaSizeId,
-            orientation = orientation
+            orientation = orientation,
+            marginMm = marginMm
         )
         return buildCanonicalPrintPlan(
             printer = printer,

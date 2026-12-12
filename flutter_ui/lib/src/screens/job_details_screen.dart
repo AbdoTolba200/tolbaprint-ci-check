@@ -10,6 +10,7 @@ import '../widgets/bidi_text.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/job_adjustments_block.dart';
 import '../widgets/section_header.dart';
+import 'recovery_plan_screen.dart';
 
 /// Spec 19.1: the Job Details screen. It is a route from a job card in the jobs list. It shows the
 /// lines the host recorded for the selected job (`getJobDetails`, row 11.2). A line the host never
@@ -29,6 +30,38 @@ class _JobDetailsScreenState extends State<JobDetailsScreen> {
   /// 11.1: what the printer confirmed per copy, from the journal record. Empty means no record.
   Future<List<JobDetailLineVm>>? _copyLines;
   String _loadedFor = '';
+
+  /// The states in which a send is over, so there is nothing left to recover.
+  ///
+  /// The host's own vocabulary is QUEUED, RUNNING, PAUSED, CANCELED, DONE and FAILED (PrintJobQueue.kt), and the
+  /// history adds its confirmed/unconfirmed pair. A job in one of these is finished: its screen offers no recovery,
+  /// whatever key it carries.
+  static const Set<String> _finishedStates = {
+    'done', 'completed', 'canceled', 'cancelled', 'confirmed', 'unconfirmed',
+  };
+
+  /// Whether this job's own screen may offer the recovery entry.
+  ///
+  /// Two facts and no guessing: the job has to carry its own submission key, and it has to be unfinished. The key is
+  /// the one the host gave this job; a job with no key offers nothing, because there is nothing to ask the host under
+  /// and a made-up key would open another job's plan.
+  bool _offersRecovery(JobVm job) {
+    if (job.submissionKey.trim().isEmpty) return false;
+    return !_finishedStates.contains(job.status.trim().toLowerCase());
+  }
+
+  Future<void> _openRecovery(String submissionKey) async {
+    final answered = await showRecoveryPlanSheet(
+      context,
+      bridge: widget.bridge,
+      submissionKey: submissionKey,
+    );
+    if (!mounted || answered != true) return;
+    // The host has just written what the answer did to this job, so the lines are read again rather than left stale.
+    setState(() {
+      _loadedFor = '';
+    });
+  }
 
   JobVm? get _job {
     final id = widget.bridge.selectedJobId ?? '';
@@ -146,6 +179,20 @@ class _JobDetailsScreenState extends State<JobDetailsScreen> {
             spacing: 12,
             runSpacing: 12,
             children: [
+              // 34: the same recovery entry the failure card offers, on the job's own screen. A job that is not the
+              // active one could not be resumed from here at all before this. It is asked under this job's own
+              // submissionKey - never a key built from its id - so the plan the host returns is this job's.
+              if (_offersRecovery(job))
+                FilledButton.tonalIcon(
+                  key: const ValueKey('job-details-recovery'),
+                  onPressed: () => _openRecovery(job.submissionKey),
+                  icon: const Icon(Icons.restore_rounded, size: 18),
+                  label: Text(
+                    Localizations.localeOf(context).languageCode == 'ar'
+                        ? 'استئناف هذا الإرسال'
+                        : 'Resume this send',
+                  ),
+                ),
               OutlinedButton(
                 key: const ValueKey('job-details-live'),
                 onPressed: () => widget.setSection(AppSection.liveJob),

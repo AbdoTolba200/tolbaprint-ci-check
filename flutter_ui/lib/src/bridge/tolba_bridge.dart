@@ -473,6 +473,12 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _startPolling() {
+    // A disposed bridge must not arm a timer. dispose() cancels _ticker once, but anything that
+    // arrives afterwards - an event, a tick already in flight - goes through _setEventsHealth and
+    // back here, which re-armed a 15-second poll on a dead object. Every other re-arming path in
+    // this class already checks _disposed (trackHeldJob :3129, _onHoldFailure :3147); this one did
+    // not, and it is the only one that did not.
+    if (_disposed) return;
     _ticker?.cancel();
     _ticker = Timer.periodic(
       Duration(seconds: _eventsHealthy ? 30 : 15),

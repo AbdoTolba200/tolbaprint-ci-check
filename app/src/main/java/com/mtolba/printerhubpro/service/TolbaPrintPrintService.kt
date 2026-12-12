@@ -189,6 +189,9 @@ class TolbaPrintPrintService : PrintService() {
                 // and the id is what the printer is actually asked for.
                 mediaSizeId = attributes?.mediaSize?.id,
                 orientation = null,
+                // 34.26: the margin the dialog chose. Read from the job's own attributes, converted from mils to whole
+                // millimetres, and absent when the dialog named none - which is not the same as zero.
+                marginMm = PrintServiceMapping.mapFrameworkMarginsMm(attributes?.minMargins),
                 preparedDocument = preparedDocument
             )
             val traceId = PrintServiceMapping.buildTraceId(System.currentTimeMillis())
