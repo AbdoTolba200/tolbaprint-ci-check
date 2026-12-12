@@ -310,6 +310,14 @@ object PrinterNetworkTools {
     var sweepEngine: SweepEngine = RustSweepEngine
 
     /**
+     * 51.2b: the one-port probe the scan asks, in the same shape as [sweepEngine] so a JVM test can
+     * drive the scan without a socket. The real bridge unless a test installs another.
+     */
+    @Volatile
+    internal var portStateProbe: (String, Int, Int, String?) -> Pair<PortAnswer, String?> =
+        { host, port, timeoutMs, localAddress -> portStateAnswer(host, port, timeoutMs, localAddress) }
+
+    /**
      * 51.21/6.20: the one sentence for the state "nothing about this device was confirmed".
      *
      * It was three strings before: this sentence in classifyServiceSummary, and "Unknown device" as the
@@ -340,6 +348,10 @@ object PrinterNetworkTools {
     internal fun candidatePrinterPorts(hintedPort: Int = 0): List<Int> =
         (adaptivePrinterPorts + listOfNotNull(hintedPort.takeIf { it > 0 })).distinct()
 
+    /** 51.2b: the scan, reachable from a JVM test through [portStateProbe]. */
+    internal fun detectOpenPrinterPortsForTest(host: String, timeoutMs: Int): PortScan =
+        detectOpenPrinterPorts(host, timeoutMs)
+
     private fun detectOpenPrinterPorts(
         host: String,
         timeoutMs: Int,
@@ -347,11 +359,17 @@ object PrinterNetworkTools {
         localAddress: String? = null
     ): PortScan {
         val safeTimeout = timeoutMs.coerceAtLeast(150)
-        return PortScan.of(
-            candidatePrinterPorts(hintedPort).map { port ->
-                port to isPortOpenAnswer(host, port, safeTimeout, localAddress)
-            }
-        )
+        // 51.2b: the same answers as before, and the connect state each one came with. No extra
+        // connection is made for this.
+        val answers = candidatePrinterPorts(hintedPort).map { port ->
+            port to portStateProbe(host, port, safeTimeout, localAddress)
+        }
+        return PortScan.of(answers.map { (port, answer) -> port to answer.first })
+            .copy(
+                states = answers.mapNotNull { (port, answer) ->
+                    answer.second?.let { state -> port to state }
+                }.toMap()
+            )
     }
 
     /**
@@ -399,7 +417,13 @@ object PrinterNetworkTools {
     internal data class PortScan(
         val open: List<Int>,
         val asked: Int,
-        val engineFailures: List<String>
+        val engineFailures: List<String>,
+        /**
+         * 51.2b: the engine's connect state per port asked, in its five names. A port with no entry
+         * was not asked, or was asked and the answer could not be read; both are silence, never a
+         * refusal. Empty means this scan recorded nothing.
+         */
+        val states: Map<Int, String> = emptyMap()
     ) {
         val engineFailed: Boolean get() = engineFailures.isNotEmpty()
         val firstFailure: String get() = engineFailures.firstOrNull().orEmpty()
@@ -420,9 +444,21 @@ object PrinterNetworkTools {
         port: Int,
         timeoutMs: Int = 350,
         localAddress: String? = null
-    ): PortAnswer {
-        if (host.isBlank() || port !in 1..65535) return PortAnswer.Closed
-        if (!RustNetBridge.isRuntimeLoaded()) return PortAnswer.EngineFailed("ENGINE_UNAVAILABLE")
+    ): PortAnswer = portStateAnswer(host, port, timeoutMs, localAddress).first
+
+    /**
+     * 51.2b: the same answer, and the engine's connect state it came with. The state is null when
+     * the engine did not answer one, which is unknown and never a refusal. This is the one place
+     * 51.2a's field is read.
+     */
+    private fun portStateAnswer(
+        host: String,
+        port: Int,
+        timeoutMs: Int,
+        localAddress: String?
+    ): Pair<PortAnswer, String?> {
+        if (host.isBlank() || port !in 1..65535) return PortAnswer.Closed to null
+        if (!RustNetBridge.isRuntimeLoaded()) return PortAnswer.EngineFailed("ENGINE_UNAVAILABLE") to null
         return runCatching {
             val probe = RustNetBridge.tcpProbe(
                 host = host,
@@ -430,9 +466,9 @@ object PrinterNetworkTools {
                 timeoutMs = timeoutMs.coerceAtLeast(150),
                 localAddress = localAddress
             )
-            if (probe.portOpen) PortAnswer.Open else PortAnswer.Closed
+            (if (probe.portOpen) PortAnswer.Open else PortAnswer.Closed) to probe.state.ifBlank { null }
         }.getOrElse { error ->
-            PortAnswer.EngineFailed(error.message.orEmpty().ifBlank { error.javaClass.simpleName })
+            PortAnswer.EngineFailed(error.message.orEmpty().ifBlank { error.javaClass.simpleName }) to null
         }
     }
 
@@ -1236,7 +1272,13 @@ object PrinterNetworkTools {
             lastStatusDetails = statusDetails,
             connectionType = if (reverseHost.contains("wifi", true)) "Wi-Fi" else "Ethernet"
         )
-        candidate.copy(deviceKind = classifyDeviceKind(candidate), serviceSummary = classifyServiceSummary(candidate))
+        // 51.2b: classified here, where the port scan is in hand, so the kind can weigh what the
+        // connects actually said. Any other classify call site has no scan and passes no states,
+        // which reads as silence.
+        candidate.copy(
+            deviceKind = classifyDeviceKind(candidate, portScan.states),
+            serviceSummary = classifyServiceSummary(candidate)
+        )
     }.getOrNull()
 
     private fun buildIppEndpointUrl(host: String, port: Int, path: String, protocolGuess: String): String {
@@ -1382,8 +1424,11 @@ object PrinterNetworkTools {
      * outrank the identity text. The correction is only ever read from this one saved printer
      * (51.26), never from a shared store.
      */
-    internal fun classifyDeviceKind(printer: PrinterDevice): String =
-        kindLabel(RustNetBridge.deviceKindKey(kindInputJson(printer)))
+    internal fun classifyDeviceKind(
+        printer: PrinterDevice,
+        printPortStates: Map<Int, String> = emptyMap()
+    ): String =
+        kindLabel(RustNetBridge.deviceKindKey(kindInputJson(printer, printPortStates)))
 
     /**
      * The card's words for an engine key. The three bands keep reading DeviceBand, the one place
@@ -1406,7 +1451,10 @@ object PrinterNetworkTools {
     }
 
     /** Everything the kind and managed questions read, in the shape the engine parses. */
-    private fun kindInputJson(printer: PrinterDevice): String = JSONObject()
+    internal fun kindInputJson(
+        printer: PrinterDevice,
+        printPortStates: Map<Int, String> = emptyMap()
+    ): String = JSONObject()
         .put("notAPrinter", com.mtolba.printerhubpro.core.DeviceOverrides.isNotAPrinter(printer))
         .put("kindOverride", printer.kindOverride)
         .put("diagnosticsJson", printer.diagnosticsJson)
@@ -1421,6 +1469,18 @@ object PrinterNetworkTools {
         .put("modelHint", printer.modelHint)
         .put("webServer", printer.webServer)
         .put("capabilitiesJson", printer.capabilitiesJson)
+        // 51.2b: what the probe's connects said about the print ports, so the engine can tell a
+        // refusal from a silence. Empty when this caller has no scan in hand, which the engine
+        // reads as silence - a device classified from a stored row can never be hidden by a stale
+        // verdict.
+        .put("printPortStates", org.json.JSONArray().apply {
+            printPortStates.toSortedMap().forEach { (port, state) ->
+                put(JSONObject().put("port", port).put("state", state))
+            }
+        })
+        // Patch 3's first job: the sweep does not collect per-host mDNS print services yet, so this
+        // is unknown, and unknown never supports a not-a-printer verdict.
+        .put("printServiceAnnounced", JSONObject.NULL)
         .toString()
 
     fun sendRawText(ip: String, port: Int, text: String, payload: PrintPayload, onProgress: ((Long, Long) -> Unit)? = null) {
