@@ -30,11 +30,16 @@ name: androidtest
 
 on:
   workflow_dispatch:
+  # Every push to the chain, not only the ones that touch app/src/androidTest. Until now a chain push
+  # that changed product code never ran this suite, so its witnesses sat unexecuted while the rows they
+  # belong to were read as proved: run 48741659750 had been red for a day on a probe for a class the app
+  # no longer has, and nothing in the chain's story mentioned it.
+  #
+  # This stays its own workflow rather than a job inside ci.yml, so it is out of the chain's critical
+  # path: the chain's verdict does not wait for an emulator, and a branch push (which is dispatched on
+  # its own ref, never on ci-scratch) does not start it.
   push:
     branches: [ci-scratch]
-    paths:
-      - "app/src/androidTest/**"
-      - ".github/workflows/androidtest.yml"
 
 concurrency:
   group: androidtest-${{ github.ref }}

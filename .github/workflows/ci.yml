@@ -899,36 +899,6 @@ jobs:
           key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
 
 
-  # The instrumented acceptance suite is its own workflow (androidtest.yml) because it needs an emulator
-  # with KVM, and until now it fired only when a push touched app/src/androidTest. A chain push that
-  # changed product code never ran it, so the instrumented witnesses sat unexecuted while the rows they
-  # belong to were read as proved - run 48741659750 had been red for a day on a probe for a class the app
-  # no longer has, and nobody saw it because nothing in the chain's story mentioned it.
-  #
-  # So the chain asks for it once it is green, on the tree it just proved. Nothing needs this job: it is
-  # outside the critical path, and it never runs on a branch push.
-  #
-  # What a green instrumented run does and does not prove: 29 tests, 0 failed, 8 skipped, and the 8
-  # skipped are the device halves of 24.34, 38.16, 38.18, 38.19, 38.20, 38.21, 38.22 and 38.23, whose
-  # @Ignore names hardware a hosted runner does not have. Green here proves the suite runs and the
-  # constructed halves hold. It does not move a device row, and no wiring ever will.
-  #
-  # androidtest.yml keeps its own zero-executed guard: a run that executes nothing is a failure there,
-  # which is the line that stops "instrumented green" from meaning "nothing ran".
-  dispatch-instrumented:
-    needs: done-gate
-    if: github.ref == 'refs/heads/ci-scratch' && github.event_name == 'push'
-    runs-on: ubuntu-latest
-    permissions:
-      actions: write
-      contents: read
-    steps:
-      - name: Ask for the instrumented suite on this tree
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run androidtest.yml -R "${{ github.repository }}" --ref ci-scratch
-
-
   # The printer simulator's own tests: the only python tests in this tree, and until today the package
   # had none. They live here rather than in the rig workflow because the rig only runs when it is
   # dispatched, and a test that runs approximately never is not a test.
