@@ -109,14 +109,63 @@ class Row51_66_51_72SecurePrintOwnershipTest {
         assertTrue(saidYes.printerSupportsPassword)
     }
 
+    /**
+     * 51.66: the app does not answer "how long may the print code be" - the engine does
+     * (native/printer_core/src/ipp.rs, secure_print_capabilities_from).
+     *
+     * This is a SHAPE guard, not a name search. It asserts the exact set of public getters, so any property that comes
+     * back reds it whatever it is called. The version before it searched for one name ("MaxPasswordLength") and had
+     * three ways to stay green while the app answered the question again: a typo in that literal disarmed it
+     * permanently, a private field was invisible to getMethods(), and a @JvmField is not a method at all. The field
+     * check below closes the last two; this closes the first two.
+     *
+     * It needs a deliberate update whenever Declared grows. A red here is that prompt, not a breakage.
+     *
+     * Not executed by the lane that wrote it - there is no Android toolchain there - so android-unit-tests is its
+     * first runner.
+     */
     @Test
     fun theDeclarationCannotAnswerHowLong() {
-        // 51.66: the length field was dead and is deleted. If it comes back, this fails: the app would be
-        // answering "how long" again, beside the engine that answers it for the send path.
-        val members = ReleaseCapabilities.Declared::class.java.methods.map { it.name }
-        assertFalse(
-            "the declaration must not carry a password length again: $members",
-            members.any { it.contains("MaxPasswordLength", ignoreCase = true) }
+        val getters = ReleaseCapabilities.Declared::class.java.methods
+            .map { it.name }
+            .filter { it.startsWith("get") && it != "getClass" }
+            .toSet()
+        assertEquals(
+            "Declared's public getters changed. If a property was added on purpose, add it here deliberately - and if " +
+                "it answers how long a print code may be, it does not belong on this class at all: the engine owns " +
+                "that answer.",
+            setOf(
+                "getRelease",
+                "getAccountId",
+                "getAccountingUserId",
+                "getHoldValues",
+                "getPasswordSupported",
+                "getAccounting",
+                "getHoldsIndefinitely",
+            ),
+            getters,
+        )
+    }
+
+    /**
+     * The half [theDeclarationCannotAnswerHowLong] cannot see: a private backing field and a @JvmField are not methods,
+     * so getMethods() never lists them.
+     *
+     * maxPinLength is the name this tree already uses for the same fact (PrinterRepository.kt:10076), so a regression
+     * could arrive wearing a name that looks native here. A Kotlin property called maxPinLength compiles to a private
+     * field of that name, which this catches - the case is stated rather than added as a redundant test.
+     */
+    @Test
+    fun theDeclarationHoldsNoFieldAboutThePrintCodesSize() {
+        val fields = ReleaseCapabilities.Declared::class.java.declaredFields.map { it.name }
+        val suspicious = fields.filter { name ->
+            val lower = name.lowercase()
+            lower.contains("length") || lower.contains("max") || lower.contains("pin")
+        }
+        assertTrue(
+            "Declared must not hold a field about a print code's size: $suspicious (all fields: $fields). The engine " +
+                "owns that answer; maxPinLength is the name the rest of the tree uses for it.",
+            suspicious.isEmpty(),
         )
     }
 
