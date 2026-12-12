@@ -139,13 +139,6 @@ IconData s1ForwardChevron(BuildContext context) =>
         ? Icons.chevron_left_rounded
         : Icons.chevron_right_rounded;
 
-/// Direction-aware system-back chevron/arrow for affordances that trigger
-/// Navigator-level back: points to the reading-start side.
-IconData s1BackChevron(BuildContext context) =>
-    Directionality.of(context) == TextDirection.rtl
-        ? Icons.arrow_forward_ios_rounded
-        : Icons.arrow_back_ios_new_rounded;
-
 /// Relative "last seen" text from an epoch-milliseconds [raw] value.
 /// Returns the raw string untouched when it is not numeric (some hosts send
 /// pre-formatted text), and null when there is nothing to show at all.

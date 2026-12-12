@@ -1,15 +1,6 @@
 import 'dart:math' as math;
 import 'dart:ui' show Color;
 
-/// Row 73: one cap for motion that responds to a tap. Looping or decorative
-/// motion is separate and is dropped when the system asks for reduced motion.
-const Duration kMaxInteractionMotion = Duration(milliseconds: 250);
-
-Duration capMotion(Duration wanted, {bool reduceMotion = false}) {
-  if (reduceMotion) return Duration.zero;
-  return wanted > kMaxInteractionMotion ? kMaxInteractionMotion : wanted;
-}
-
 /// Row 75: WCAG relative luminance and contrast ratio.
 double _lin(double c) =>
     c <= 0.03928 ? c / 12.92 : math.pow((c + 0.055) / 1.055, 2.4).toDouble();
