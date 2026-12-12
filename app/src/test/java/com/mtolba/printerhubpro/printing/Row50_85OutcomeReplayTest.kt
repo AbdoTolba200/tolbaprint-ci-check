@@ -2,7 +2,6 @@ package com.mtolba.printerhubpro.printing
 
 import com.mtolba.printerhubpro.model.PrinterProtocol
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -82,14 +81,39 @@ class Row50_85OutcomeReplayTest {
         assertTrue(replay.containsKey("noteParams"))
     }
 
+    /**
+     * 8.53: «سبب كل رفض من المستخرِج كود ومعاملات لا جملة، ولكل كود سطح يصوغه.» 19.18: every refusal code the
+     * engine can produce is worded in both languages, and what is not produced is deleted rather than left as
+     * a silent constant. The changed route is a code the engine can produce, so it carries a key and its four
+     * values like every other refusal - the earlier version of this test pinned the gap instead (an empty key
+     * and prose), and 50.85 is why that gap matters: prose composed on the host side is the host's Arabic on
+     * an English screen.
+     *
+     * 50.85's own sentence is about the preset validator's Arabic reasons reaching an English label
+     * (PresetValidator.kt through print_setup_screen.dart), not about office notes. The row number in this
+     * class's name points at that sentence; it does not govern this contract.
+     */
     @Test
-    fun `a changed route has no key, and says so with empty values rather than a placeholder`() {
+    fun `a changed route carries its key and its four values, and the replay keeps them`() {
         val docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         val outcome = recorded("letter.docx", listOf(docx), listOf(PrinterProtocol.IPP, PrinterProtocol.RAW))
         assertTrue("the route has to change for this case to exist", outcome.changed)
-        assertNull(outcome.noteKey)
+        assertEquals("OFFICE_NOTE_ROUTE_CHANGED", outcome.noteKey?.key)
+        val params = outcome.noteKey?.params ?: emptyMap<String, String>()
+        assertEquals(
+            setOf("promised", "actual", "promisedProtocol", "actualProtocol"),
+            params.keys
+        )
+        params.forEach { (name, value) ->
+            assertTrue("$name is a placeholder, not a value: '$value'", value.isNotBlank() && value != "-")
+        }
         val replay = OfficeRouteAttempts.replayPayload(outcome)
-        assertEquals("", replay["noteKey"])
-        assertEquals(emptyMap<String, String>(), replay["noteParams"])
+        assertEquals("OFFICE_NOTE_ROUTE_CHANGED", replay["noteKey"])
+        assertEquals(params, replay["noteParams"])
+        // The invariant a future edit will break, kept from the version of this test that asserted the empty
+        // key: the replay and the live answer name the same key, so the second time a person looks at the same
+        // job the wording cannot change under them.
+        val live = OfficePrintPlan.route("letter.docx", PrinterProtocol.RAW, true, listOf(docx))
+        assertEquals(OfficePrintPlan.noteKeyFor(live)?.key, replay["noteKey"])
     }
 }

@@ -32,9 +32,9 @@ object OfficeRouteAttempts {
         val note: String,
         /**
          * 50.85: the key of [note] and the values it speaks, recorded with the sentence so a replayed
-         * outcome is worded by the app like a live one. Null when the sentence has no key: the changed-route
-         * sentence names two route names and two protocols, and those names have no keys yet, so that one
-         * case still travels as prose.
+         * outcome is worded by the app like a live one. 51.x: the changed-route sentence has a key of its
+         * own now - OFFICE_NOTE_ROUTE_CHANGED with the two route names and the two protocols as values - so
+         * no note this object produces travels as prose alone.
          */
         val noteKey: OfficePrintPlan.NoteKey? = null
     ) {
@@ -70,9 +70,21 @@ object OfficeRouteAttempts {
         // The unchanged sentence is the one the app can word, and [actual] is still the Route here, so the
         // key comes from the same decision the sentence came from.
         val unchanged = promisedName == actualName
+        // 51.x: the changed-route sentence was the one case with no key, so an English screen read the
+        // Arabic sentence composed above. The two routes and the two protocols are values, and the key is
+        // fixed - the same rule the note path already follows.
+        val changedKey = OfficePrintPlan.NoteKey(
+            "OFFICE_NOTE_ROUTE_CHANGED",
+            mapOf(
+                "promised" to promisedName,
+                "actual" to actualName,
+                "promisedProtocol" to first.name,
+                "actualProtocol" to last.name
+            )
+        )
         return Outcome(
             promisedName, actualName, last.name, first.name, note,
-            noteKey = if (unchanged) OfficePrintPlan.noteKeyFor(actual) else null
+            noteKey = if (unchanged) OfficePrintPlan.noteKeyFor(actual) else changedKey
         )
     }
 

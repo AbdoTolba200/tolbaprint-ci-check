@@ -56,6 +56,13 @@ class OfficeNoteText {
   // The four refusals, as the host names them (OfficePrintPlan.refusalKey / Route.Refused.noteKey).
   // Each speaks {ext} - the extension of the file that was refused, upper case - so the sentence names
   // the format the person has in front of them without the host's Arabic label travelling with it.
+  /// 51.x: the route that ran was not the route the screen showed. Two routes and two protocols, all
+  /// values; the key is fixed so an English screen never reads the Arabic sentence the host composes.
+  static const String routeChangedAr =
+      'تغيّر مسار الطباعة: كان المعروض {promised} عبر {promisedProtocol}، ونُفّذ {actual} عبر {actualProtocol}.';
+  static const String routeChangedEn =
+      'The print route changed: the screen showed {promised} over {promisedProtocol}, and the job ran as {actual} over {actualProtocol}.';
+
   static const String noExtractorAr =
       'ملف {ext} غير مدعوم للطباعة داخل التطبيق، والطابعة لم تعلن أنها تقبله - أرسل الملف بصيغة PDF أو احفظه بصيغة حديثة (DOCX/XLSX/PPTX).';
   static const String noExtractorEn =
@@ -69,6 +76,10 @@ class OfficeNoteText {
       'printing the text instead of the file - send the file as PDF or save it in a format the printer '
       'accepts.';
 
+  // 50.85, and the witness that pins it (row50_85_office_note_key_path_test.dart): this refusal does not name
+  // the format, because the file was not refused for its type - nobody agreed to print its text. The three
+  // refusals above do name it, for the same reason in reverse. The host still sends {ext} here; the sentence
+  // simply has no use for it, and the drift test is written to allow exactly that.
   static const String notApprovedAr =
       'لم يوافق المستخدم على طباعة نص الملف بدلًا من الملف نفسه، فلن يُطبع شيء. افتح شاشة التأكيد واختر طباعة النص أو احفظ الملف بصيغة PDF.';
   static const String notApprovedEn =
@@ -200,6 +211,9 @@ class OfficeNoteText {
         break;
       case 'OFFICE_NOTE_NO_TEXT':
         template = ar ? noTextAr : noTextEn;
+        break;
+      case 'OFFICE_NOTE_ROUTE_CHANGED':
+        template = ar ? routeChangedAr : routeChangedEn;
         break;
       default:
         return null;
