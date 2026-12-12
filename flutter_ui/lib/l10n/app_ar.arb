@@ -1236,5 +1236,12 @@
   "finishingEdgeStitch": "خياطة الحافة",
   "finishingFold": "طي",
   "finishingTrim": "قص",
-  "finishingBooklet": "كتيّب"
+  "finishingBooklet": "كتيّب",
+  "confirmModelRefusedModelEmpty": "لم يُختَر أي موديل.",
+  "confirmModelRefusedReadFailed": "تعذّرت قراءة الجهاز.",
+  "confirmModelRefusedNotFound": "هذا الجهاز لم يبقَ محفوظًا.",
+  "confirmModelRefusedWriteFailed": "تعذّر حفظ الموديل.",
+  "confirmModelRefusedReadbackFailed": "تعذّر التأكد من الموديل المحفوظ.",
+  "confirmModelRefusedReadbackMissing": "اختفى الجهاز بعد الحفظ.",
+  "confirmModelRefusedReadbackMismatch": "لم يحتفظ التطبيق بالموديل المختار."
 }

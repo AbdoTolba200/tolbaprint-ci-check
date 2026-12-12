@@ -4711,6 +4711,48 @@ abstract class AppLocalizations {
   /// In ar, this message translates to:
   /// **'كتيّب'**
   String get finishingBooklet;
+
+  /// No description provided for @confirmModelRefusedModelEmpty.
+  ///
+  /// In ar, this message translates to:
+  /// **'لم يُختَر أي موديل.'**
+  String get confirmModelRefusedModelEmpty;
+
+  /// No description provided for @confirmModelRefusedReadFailed.
+  ///
+  /// In ar, this message translates to:
+  /// **'تعذّرت قراءة الجهاز.'**
+  String get confirmModelRefusedReadFailed;
+
+  /// No description provided for @confirmModelRefusedNotFound.
+  ///
+  /// In ar, this message translates to:
+  /// **'هذا الجهاز لم يبقَ محفوظًا.'**
+  String get confirmModelRefusedNotFound;
+
+  /// No description provided for @confirmModelRefusedWriteFailed.
+  ///
+  /// In ar, this message translates to:
+  /// **'تعذّر حفظ الموديل.'**
+  String get confirmModelRefusedWriteFailed;
+
+  /// No description provided for @confirmModelRefusedReadbackFailed.
+  ///
+  /// In ar, this message translates to:
+  /// **'تعذّر التأكد من الموديل المحفوظ.'**
+  String get confirmModelRefusedReadbackFailed;
+
+  /// No description provided for @confirmModelRefusedReadbackMissing.
+  ///
+  /// In ar, this message translates to:
+  /// **'اختفى الجهاز بعد الحفظ.'**
+  String get confirmModelRefusedReadbackMissing;
+
+  /// No description provided for @confirmModelRefusedReadbackMismatch.
+  ///
+  /// In ar, this message translates to:
+  /// **'لم يحتفظ التطبيق بالموديل المختار.'**
+  String get confirmModelRefusedReadbackMismatch;
 }
 
 class _AppLocalizationsDelegate

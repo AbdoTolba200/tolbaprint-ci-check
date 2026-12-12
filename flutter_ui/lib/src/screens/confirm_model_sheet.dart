@@ -83,6 +83,22 @@ class _ConfirmModelSheetState extends State<ConfirmModelSheet> {
         return l10n.confirmModelRefusedNotShown;
       case 'MODEL_NOT_A_CANDIDATE':
         return l10n.confirmModelRefusedNotACandidate;
+      // The seven the binder can answer with. With these every code this sheet can receive is worded in both
+      // languages, so the sentence below is a last resort for a code from a newer host, not a placeholder.
+      case 'MODEL_EMPTY':
+        return l10n.confirmModelRefusedModelEmpty;
+      case 'READ_FAILED':
+        return l10n.confirmModelRefusedReadFailed;
+      case 'PRINTER_NOT_FOUND':
+        return l10n.confirmModelRefusedNotFound;
+      case 'WRITE_FAILED':
+        return l10n.confirmModelRefusedWriteFailed;
+      case 'READBACK_FAILED':
+        return l10n.confirmModelRefusedReadbackFailed;
+      case 'READBACK_MISSING':
+        return l10n.confirmModelRefusedReadbackMissing;
+      case 'READBACK_MISMATCH':
+        return l10n.confirmModelRefusedReadbackMismatch;
       case '':
         return l10n.confirmModelRefusedUnknown;
       default:

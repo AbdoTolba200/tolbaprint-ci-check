@@ -1007,5 +1007,12 @@
   "finishingEdgeStitch": "Edge stitch",
   "finishingFold": "Fold",
   "finishingTrim": "Trim",
-  "finishingBooklet": "Booklet"
+  "finishingBooklet": "Booklet",
+  "confirmModelRefusedModelEmpty": "No model was chosen.",
+  "confirmModelRefusedReadFailed": "Could not read the device.",
+  "confirmModelRefusedNotFound": "This device is no longer saved.",
+  "confirmModelRefusedWriteFailed": "The model could not be saved.",
+  "confirmModelRefusedReadbackFailed": "Could not confirm the saved model.",
+  "confirmModelRefusedReadbackMissing": "The device vanished after saving.",
+  "confirmModelRefusedReadbackMismatch": "The app did not keep the chosen model."
 }

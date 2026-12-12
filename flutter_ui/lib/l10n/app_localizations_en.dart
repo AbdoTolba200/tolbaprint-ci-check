@@ -2631,4 +2631,28 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get finishingBooklet => 'Booklet';
+
+  @override
+  String get confirmModelRefusedModelEmpty => 'No model was chosen.';
+
+  @override
+  String get confirmModelRefusedReadFailed => 'Could not read the device.';
+
+  @override
+  String get confirmModelRefusedNotFound => 'This device is no longer saved.';
+
+  @override
+  String get confirmModelRefusedWriteFailed => 'The model could not be saved.';
+
+  @override
+  String get confirmModelRefusedReadbackFailed =>
+      'Could not confirm the saved model.';
+
+  @override
+  String get confirmModelRefusedReadbackMissing =>
+      'The device vanished after saving.';
+
+  @override
+  String get confirmModelRefusedReadbackMismatch =>
+      'The app did not keep the chosen model.';
 }
