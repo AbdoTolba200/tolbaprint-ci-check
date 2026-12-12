@@ -178,15 +178,26 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Cache Gradle dependencies
-        uses: actions/cache@v4
+      # Restore and save are separate steps on purpose: actions/cache saves only when the job
+      # succeeds, so a job that dies on a Maven 429 never warms the cache it just needed, and the next
+      # run pays the same full resolve. The save step below runs with if: always(), so a failed
+      # resolve still leaves the next attempt warmer than a cold runner.
+      #
+      # The key is the hash of the files that declare the toolchain and nothing typed by hand. It used
+      # to carry literal kotlin1.9.24 / agp8.13.2 / gradle8.14.3, which went stale the moment the
+      # toolchain moved (the versions being resolved are kotlin-gradle-plugin 2.2.20 and stdlib
+      # 2.0.21) and restored a cache built by a toolchain nobody uses. ci.yml is in the hash because it
+      # pins the Flutter version, and the generated flutter_ui/.android build files are produced from
+      # that pin, so a Flutter bump has to invalidate this cache too.
+      - name: Restore Gradle dependencies
+        id: gradle-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-kotlin1.9.24-agp8.13.2-gradle8.14.3-${{ hashFiles('build.gradle', 'settings.gradle', 'gradle.properties', 'app/build.gradle', 'gradle/wrapper/gradle-wrapper.properties') }}
+          key: gradle-${{ runner.os }}-${{ hashFiles('build.gradle', 'settings.gradle', 'gradle.properties', 'app/build.gradle', 'gradle/wrapper/gradle-wrapper.properties', 'flutter_ui/pubspec.yaml', 'flutter_ui/pubspec.lock', '.github/workflows/ci.yml') }}
           restore-keys: |
-            gradle-${{ runner.os }}-kotlin1.9.24-agp8.13.2-gradle8.14.3-
             gradle-${{ runner.os }}-
       # settings.gradle includes flutter_ui/.android/include_flutter.groovy, which only exists after
       # `flutter pub get` (the folder is gitignored).
@@ -244,6 +255,16 @@ jobs:
             fi
             exit "$status"
           done
+      - name: Save Gradle dependencies
+        # Saved even when the compile failed: a 429 during resolution is exactly the run whose partial
+        # cache is worth keeping, and an existing entry is never overwritten.
+        if: always() && steps.gradle-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
 
   # The compile half of androidtest.yml, without the emulator. Ten files sit under
   # app/src/androidTest and, until this job, nothing compiled them on a push: androidtest.yml does
@@ -270,15 +291,26 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      # Restore and save are separate steps on purpose: actions/cache saves only when the job
+      # succeeds, so a job that dies on a Maven 429 never warms the cache it just needed, and the next
+      # run pays the same full resolve. The save step below runs with if: always(), so a failed
+      # resolve still leaves the next attempt warmer than a cold runner.
+      #
+      # The key is the hash of the files that declare the toolchain and nothing typed by hand. It used
+      # to carry literal kotlin1.9.24 / agp8.13.2 / gradle8.14.3, which went stale the moment the
+      # toolchain moved (the versions being resolved are kotlin-gradle-plugin 2.2.20 and stdlib
+      # 2.0.21) and restored a cache built by a toolchain nobody uses. ci.yml is in the hash because it
+      # pins the Flutter version, and the generated flutter_ui/.android build files are produced from
+      # that pin, so a Flutter bump has to invalidate this cache too.
       - name: Restore Gradle dependencies
-        uses: actions/cache@v4
+        id: gradle-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-kotlin1.9.24-agp8.13.2-gradle8.14.3-${{ hashFiles('build.gradle', 'settings.gradle', 'gradle.properties', 'app/build.gradle', 'gradle/wrapper/gradle-wrapper.properties') }}
+          key: gradle-${{ runner.os }}-${{ hashFiles('build.gradle', 'settings.gradle', 'gradle.properties', 'app/build.gradle', 'gradle/wrapper/gradle-wrapper.properties', 'flutter_ui/pubspec.yaml', 'flutter_ui/pubspec.lock', '.github/workflows/ci.yml') }}
           restore-keys: |
-            gradle-${{ runner.os }}-kotlin1.9.24-agp8.13.2-gradle8.14.3-
             gradle-${{ runner.os }}-
       # settings.gradle includes flutter_ui/.android/include_flutter.groovy, which only exists after
       # `flutter pub get` (the folder is gitignored).
@@ -360,6 +392,16 @@ jobs:
           name: app-debug-androidTest-${{ github.sha }}
           path: app/build/outputs/apk/androidTest/debug/*.apk
           if-no-files-found: error
+      - name: Save Gradle dependencies
+        # Saved even when the build failed: a 429 during resolution is exactly the run whose partial
+        # cache is worth keeping, and an existing entry is never overwritten.
+        if: always() && steps.gradle-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
 
   android-unit-tests:
     runs-on: ubuntu-latest
@@ -375,15 +417,26 @@ jobs:
       # The runner has no Gradle cache, so every run re-downloads the Kotlin/AGP toolchain
       # and a Maven Central 429 turns the whole job into zero tests. Cache the dependency
       # cache and the wrapper, keyed on the build files and the pinned toolchain versions.
-      - name: Cache Gradle dependencies
-        uses: actions/cache@v4
+      # Restore and save are separate steps on purpose: actions/cache saves only when the job
+      # succeeds, so a job that dies on a Maven 429 never warms the cache it just needed, and the next
+      # run pays the same full resolve. The save step below runs with if: always(), so a failed
+      # resolve still leaves the next attempt warmer than a cold runner.
+      #
+      # The key is the hash of the files that declare the toolchain and nothing typed by hand. It used
+      # to carry literal kotlin1.9.24 / agp8.13.2 / gradle8.14.3, which went stale the moment the
+      # toolchain moved (the versions being resolved are kotlin-gradle-plugin 2.2.20 and stdlib
+      # 2.0.21) and restored a cache built by a toolchain nobody uses. ci.yml is in the hash because it
+      # pins the Flutter version, and the generated flutter_ui/.android build files are produced from
+      # that pin, so a Flutter bump has to invalidate this cache too.
+      - name: Restore Gradle dependencies
+        id: gradle-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-kotlin1.9.24-agp8.13.2-gradle8.14.3-${{ hashFiles('build.gradle', 'settings.gradle', 'gradle.properties', 'app/build.gradle', 'gradle/wrapper/gradle-wrapper.properties') }}
+          key: gradle-${{ runner.os }}-${{ hashFiles('build.gradle', 'settings.gradle', 'gradle.properties', 'app/build.gradle', 'gradle/wrapper/gradle-wrapper.properties', 'flutter_ui/pubspec.yaml', 'flutter_ui/pubspec.lock', '.github/workflows/ci.yml') }}
           restore-keys: |
-            gradle-${{ runner.os }}-kotlin1.9.24-agp8.13.2-gradle8.14.3-
             gradle-${{ runner.os }}-
       # settings.gradle includes flutter_ui/.android/include_flutter.groovy, which only
       # exists after `flutter pub get` (the folder is gitignored).
@@ -831,6 +884,16 @@ jobs:
         with:
           name: app-debug-${{ github.sha }}
           path: /tmp/app-debug-*.apk
+      - name: Save Gradle dependencies
+        # Saved even when the build failed: a 429 during resolution is exactly the run whose partial
+        # cache is worth keeping, and an existing entry is never overwritten.
+        if: always() && steps.gradle-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
           # A run that built no APK must fail here rather than upload nothing and look successful. That is
           # how a tree that had not compiled since R3 kept reporting on tests that never executed.
           if-no-files-found: error
