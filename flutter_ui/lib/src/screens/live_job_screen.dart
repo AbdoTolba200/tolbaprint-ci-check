@@ -29,6 +29,7 @@ import '../widgets/section_header.dart';
 import 'print_flow_shared.dart';
 import 'recovery_plan_screen.dart';
 import 'print_readiness.dart';
+import '../models/file_type_words.dart';
 
 /// Step 5 of the print journey: live job monitor.
 ///
@@ -352,9 +353,11 @@ class _LiveJobScreenState extends State<LiveJobScreen> {
                     Expanded(
                       child: _StatTile(
                         label: l10n.liveStatFileType,
+                        // The row carries the host's own English type; the tile shows the word for it in the
+                        // language on screen, and the host's value when this build has no word for it.
                         value: active.fileType.isEmpty
                             ? l10n.genericUnknown
-                            : active.fileType.toUpperCase(),
+                            : fileTypeWord(l10n.localeName, active.fileType),
                         icon: Icons.token_rounded,
                       ),
                     ),

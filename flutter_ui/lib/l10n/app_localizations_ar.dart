@@ -2343,7 +2343,8 @@ class AppLocalizationsAr extends AppLocalizations {
       'الهاتف على بيانات الجوال، فلا توجد شبكة محلية تُفحص. اتصل بشبكة واي فاي ثم أعد المحاولة.';
 
   @override
-  String get discoveryCovIpv6OnlyTitle => 'هذه الشبكة لا تعطي عنوان IPv4 للبحث فيه';
+  String get discoveryCovIpv6OnlyTitle =>
+      'هذه الشبكة لا تعطي عنوان IPv4 للبحث فيه';
 
   @override
   String get discoveryCovIpv6OnlyBody =>

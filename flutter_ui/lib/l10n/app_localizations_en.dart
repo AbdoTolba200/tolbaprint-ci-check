@@ -2384,7 +2384,8 @@ class AppLocalizationsEn extends AppLocalizations {
       'The phone is on mobile data, so there is no local network to search. Connect to Wi-Fi, then try again.';
 
   @override
-  String get discoveryCovIpv6OnlyTitle => 'This network has no IPv4 address to search';
+  String get discoveryCovIpv6OnlyTitle =>
+      'This network has no IPv4 address to search';
 
   @override
   String get discoveryCovIpv6OnlyBody =>
