@@ -36,7 +36,7 @@ class Row8_46FormatSentenceTableTest {
     private val sentenceOf = mapOf(
         Kind.WORD to "مستند Word: يُطبع النص فقط، بدون التنسيق أو الصور.",
         Kind.SHEET to "جدول بيانات: يُطبع النص صفًا في سطر، بدون تنسيق أو ألوان أو صور.",
-        Kind.SLIDES to "عرض شرائح: يُطبع نص كل شريحة بالترتيب، بدون تخطيط أو خلفيات أو صور.",
+        Kind.SLIDES to "عرض شرائح: تُرسم كل شريحة كصورة على صفحة مستقلة، والصور داخل الشرائح لا تُرسم بعد.",
         Kind.OPEN_DOCUMENT to "مستند OpenDocument: يُطبع النص فقط، بدون تنسيق أو صور.",
         Kind.RTF to "نص RTF: يُطبع النص فقط، بدون تنسيق."
     )

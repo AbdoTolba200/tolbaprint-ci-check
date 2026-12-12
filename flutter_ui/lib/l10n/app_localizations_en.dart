@@ -1071,6 +1071,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get liveStatPages => 'Pages';
 
   @override
+  String liveStatPagesValue(Object printed, Object total) {
+    return '$printed of $total';
+  }
+
+  @override
   String get liveStatFileType => 'File format';
 
   @override
@@ -1372,7 +1377,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get confirmLoadFailed => 'Couldn\'t load the confirmation screen.';
 
   @override
-  String get confirmTitle => 'Step 5: confirm printing';
+  String get confirmTitle => 'Step 4: confirm printing';
 
   @override
   String get confirmSubtitle => 'Review the job summary, then tap Print';

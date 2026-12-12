@@ -465,6 +465,14 @@
   "liveCancelFailed": "تعذر إلغاء المهمة.",
   "liveRetryUnavailable": "إعادة المحاولة غير متاحة لهذه المهمة.",
   "liveStatPages": "عدد الصفحات",
+  "liveStatPagesValue": "{printed} من {total}",
+  "@liveStatPagesValue": {
+    "description": "The pages card on the live job: pages printed of pages planned. Two numbers around a slash reverse on an Arabic screen, so the sentence carries the order.",
+    "placeholders": {
+      "printed": {},
+      "total": {}
+    }
+  },
   "liveStatFileType": "تنسيق الملف",
   "livePercentDone": "مكتمل",
   "liveSourceConfirmed": "مؤكدة من الطابعة",
@@ -602,7 +610,7 @@
   "setupConfirmPrint": "تأكيد الطباعة",
   "confirmNoPrinter": "اختر طابعة أولًا.",
   "confirmLoadFailed": "تعذر تحميل شاشة التأكيد.",
-  "confirmTitle": "الخطوة 5: تأكيد الطباعة",
+  "confirmTitle": "الخطوة 4: تأكيد الطباعة",
   "confirmSubtitle": "راجع ملخص المهمة، ثم ابدأ الطباعة.",
   "confirmSummaryTitle": "ملخص المهمة",
   "confirmLabelFile": "الملف",

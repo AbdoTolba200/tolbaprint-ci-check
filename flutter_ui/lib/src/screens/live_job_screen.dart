@@ -346,7 +346,10 @@ class _LiveJobScreenState extends State<LiveJobScreen> {
                     Expanded(
                       child: _StatTile(
                         label: l10n.liveStatPages,
-                        value: widget.bridge.numeralText('${active.pagesPrinted} / ${active.totalPages}'),
+                        // Two numbers around a slash are laid out by direction rules and reverse on an Arabic
+                        // screen: a job three pages into six read "6 / 3". The sentence carries the order.
+                        value: widget.bridge.numeralText(l10n.liveStatPagesValue(
+                            '${active.pagesPrinted}', '${active.totalPages}')),
                         icon: Icons.auto_stories_rounded,
                       ),
                     ),
@@ -435,6 +438,7 @@ class _LiveJobScreenState extends State<LiveJobScreen> {
                   statusColor: statusColor,
                   statusLabel: _statusLabel(l10n, active.status),
                   statusSource: statusSource,
+                  statusSourceText: statusSourceWord(l10n.localeName, statusSource),
                   statusSourceLabel: pfs(l10n.localeName, 'liveStatusSourceLabel'),
                   timelineTitle: pfs(l10n.localeName, 'liveTimelineTitle'),
                   stepLabel: (s) => _statusLabel(l10n, s),
@@ -922,9 +926,9 @@ class _StatusCenter extends StatelessWidget {
   }
 }
 
-/// Status timeline: the canonical lifecycle with the real current state
-/// highlighted, plus the statusSource provenance chip (raw code surfaced so
-/// CLIENT/TRANSPORT/PRINTER/ESTIMATED/USER stays distinguishable).
+/// Status timeline: the canonical lifecycle with the real current state highlighted, plus the provenance chip that
+/// says where the status came from. The chip words the source ("reported by the printer") instead of printing the
+/// host's token: where a status came from is information, and "PRINTER" is a machine's word for the same fact.
 class _StatusTimeline extends StatelessWidget {
   const _StatusTimeline({
     required this.active,
@@ -932,6 +936,7 @@ class _StatusTimeline extends StatelessWidget {
     required this.statusColor,
     required this.statusLabel,
     required this.statusSource,
+    required this.statusSourceText,
     required this.statusSourceLabel,
     required this.timelineTitle,
     required this.stepLabel,
@@ -948,6 +953,10 @@ class _StatusTimeline extends StatelessWidget {
   final Color statusColor;
   final String statusLabel;
   final String statusSource;
+
+  /// The same source as a sentence in the language on screen; [statusSource] stays the host's token, which is what
+  /// decides whether there is a chip at all.
+  final String statusSourceText;
   final String statusSourceLabel;
   final String timelineTitle;
   final String Function(String) stepLabel;
@@ -976,14 +985,20 @@ class _StatusTimeline extends StatelessWidget {
               color: muted,
               fontFamily: 'monospace',
             );
-            final chipLabel = '$statusSourceLabel: $statusSource';
+            final chipLabel = '$statusSourceLabel: $statusSourceText';
             final chip = Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
                 color: muted.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(100),
               ),
-              child: Text(chipLabel, style: chipStyle),
+              // The chip carries a sentence now, not a token, and at 1.6x text scale a sentence beside a title does
+              // not fit on one line: it wraps to two and the row gives it the leftover width instead of overflowing.
+              child: Text(chipLabel,
+                  style: chipStyle,
+                  maxLines: 2,
+                  softWrap: true,
+                  textAlign: TextAlign.end),
             );
             final title = Text(timelineTitle,
                 style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15));
@@ -999,8 +1014,14 @@ class _StatusTimeline extends StatelessWidget {
               return Row(
                 children: [
                   title,
-                  const Spacer(),
-                  if (statusSource.isNotEmpty) chip,
+                  const SizedBox(width: 8),
+                  if (statusSource.isNotEmpty)
+                    Expanded(
+                      child: Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: chip,
+                      ),
+                    ),
                 ],
               );
             }

@@ -1061,6 +1061,11 @@ class AppLocalizationsAr extends AppLocalizations {
   String get liveStatPages => 'عدد الصفحات';
 
   @override
+  String liveStatPagesValue(Object printed, Object total) {
+    return '$printed من $total';
+  }
+
+  @override
   String get liveStatFileType => 'تنسيق الملف';
 
   @override
@@ -1358,7 +1363,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get confirmLoadFailed => 'تعذر تحميل شاشة التأكيد.';
 
   @override
-  String get confirmTitle => 'الخطوة 5: تأكيد الطباعة';
+  String get confirmTitle => 'الخطوة 4: تأكيد الطباعة';
 
   @override
   String get confirmSubtitle => 'راجع ملخص المهمة، ثم ابدأ الطباعة.';

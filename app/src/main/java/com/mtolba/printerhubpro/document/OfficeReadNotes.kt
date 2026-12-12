@@ -31,7 +31,11 @@ object OfficeReadNotes {
                 // pages says so; a deck that could not be turned says why it could not, in the app's words - the
                 // failure code is a code and never reaches a screen.
                 val tail = when {
-                    slideConversion?.ok == true -> " وتُطبع كصور، كل شريحة صفحة."
+                    // The pictures caveat lives inside the success branch on purpose: one note, one conversion, so
+                    // there is never a second sentence about the same deck to disagree with this one. It is one
+                    // clause, deleted when PptxSlideMedia's pictures are drawn by the renderer.
+                    slideConversion?.ok == true ->
+                        " وتُطبع كصور، كل شريحة صفحة، والصور داخل الشرائح لا تُرسم بعد."
                     slideConversion == null -> " لا تُرسم الشرائح كصور."
                     else -> " لا تُرسم الشرائح كصور، وتعذّر تحويلها إلى صور."
                 }

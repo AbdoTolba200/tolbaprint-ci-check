@@ -3,6 +3,8 @@ import '../models/office_note_text.dart';
 import '../models/reader_layout.dart';
 import '../models/printer_name_collision.dart';
 import '../models/short_mime.dart';
+import '../models/app_models.dart';
+import '../models/host_message_words.dart';
 import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -148,6 +150,11 @@ class _PrintSourceScreenState extends State<PrintSourceScreen> {
     }
   }
 
+  /// The preview's own sentence, in the language on screen: the host sends a key and this words it, so an Arabic
+  /// screen never shows the host's English sentence. A key this build does not know falls back to what the host sent.
+  String _previewMessage(PreviewStateVm preview, AppLocalizations l10n) =>
+      hostMessageText(l10n.localeName, preview.userMessageKey, preview.userMessage);
+
   String _formatSize(int bytes) {
     if (bytes < 0) return '';
     if (bytes < 1024) return '$bytes B';
@@ -262,10 +269,10 @@ class _PrintSourceScreenState extends State<PrintSourceScreen> {
                           ),
                       ],
                     ),
-                    if (preview.userMessage.isNotEmpty) ...[
+                    if (_previewMessage(preview, l10n).isNotEmpty) ...[
                       const SizedBox(height: 12),
                       Text(
-                        preview.userMessage,
+                        _previewMessage(preview, l10n),
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ],
@@ -284,8 +291,8 @@ class _PrintSourceScreenState extends State<PrintSourceScreen> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              preview.userMessage.isNotEmpty
-                                  ? preview.userMessage
+                              _previewMessage(preview, l10n).isNotEmpty
+                                  ? _previewMessage(preview, l10n)
                                   : l10n.sourceErrorBody,
                               style: Theme.of(context)
                                   .textTheme

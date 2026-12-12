@@ -1075,6 +1075,7 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                                     DocFactsLine(
                                       facts: widget.bridge.preview.documentFacts,
                                       locale: Localizations.localeOf(context).languageCode,
+                                      formatNote: widget.bridge.preview.formatNote,
                                     ),
                                   ],
                                 ),

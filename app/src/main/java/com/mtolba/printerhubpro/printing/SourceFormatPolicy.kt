@@ -69,7 +69,10 @@ object SourceFormatPolicy {
         DocumentTypeRouter.Kind.SVG_IMAGE -> "SVG: يُطبع النص فقط، والرسم نفسه لا يُطبع."
         DocumentTypeRouter.Kind.WORD -> "مستند Word: يُطبع النص فقط، بدون التنسيق أو الصور."
         DocumentTypeRouter.Kind.SHEET -> "جدول بيانات: يُطبع النص صفًا في سطر، بدون تنسيق أو ألوان أو صور."
-        DocumentTypeRouter.Kind.SLIDES -> "عرض شرائح: يُطبع نص كل شريحة بالترتيب، بدون تخطيط أو خلفيات أو صور."
+        // 8.55b: each slide is converted to its own page image, so this can no longer say the deck prints without
+        // them. The pictures inside a slide are not drawn yet; that clause goes when the finishing row lands.
+        DocumentTypeRouter.Kind.SLIDES ->
+            "عرض شرائح: تُرسم كل شريحة كصورة على صفحة مستقلة، والصور داخل الشرائح لا تُرسم بعد."
         DocumentTypeRouter.Kind.OPEN_DOCUMENT -> "مستند OpenDocument: يُطبع النص فقط، بدون تنسيق أو صور."
         DocumentTypeRouter.Kind.EPUB -> "كتاب إلكتروني: يُطبع النص فصلًا بعد فصل، بدون تنسيق أو صور."
         DocumentTypeRouter.Kind.RTF -> "نص RTF: يُطبع النص فقط، بدون تنسيق."

@@ -36,6 +36,7 @@ import '../widgets/print_refusal.dart';
 import '../widgets/supplies_panel.dart';
 import '../widgets/held_jobs_section.dart';
 import '../widgets/tls_pin_card.dart';
+import '../models/host_message_words.dart';
 import 'live_job_screen.dart';
 import 'preview_screen.dart';
 import 'print_confirm_screen.dart';
@@ -1157,7 +1158,12 @@ class _DiagnosticsTabState extends State<_DiagnosticsTab> {
   @override
   Widget build(BuildContext context) {
     final diagnostics = widget.diagnostics;
-    final userMessage = diagnostics?['userMessage']?.toString() ?? '';
+    // Worded here rather than in the host: the host sends the key, this screen knows the language.
+    final userMessage = hostMessageText(
+      Localizations.localeOf(context).languageCode,
+      diagnostics?['userMessageKey']?.toString() ?? '',
+      diagnostics?['userMessage']?.toString() ?? '',
+    );
     final likelyCause = diagnostics?['likelyCause']?.toString() ?? '';
     final suggestedSteps =
         ((diagnostics?['suggestedSteps'] as List?) ?? const [])

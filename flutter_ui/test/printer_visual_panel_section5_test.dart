@@ -155,8 +155,10 @@ void main() {
 
     expect(find.text('0%'), findsNothing);
     expect(find.text('100%'), findsNothing);
-    // All four channels are unreported, so all four say so.
-    expect(find.textContaining('لم تُبلّغ'), findsWidgets);
+    // All four channels are unreported, so all four say so. The panel is worded from its own table now, and this host
+    // is English, so the words are English: the Arabic sentence appearing here whatever the screen's language was the
+    // defect the table removed.
+    expect(find.textContaining('reported no ink levels'), findsWidgets);
   });
 
   // §5.12 — trays are shown, and a silent tray is not an empty one.

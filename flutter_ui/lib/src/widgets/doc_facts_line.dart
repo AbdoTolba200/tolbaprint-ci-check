@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/app_models.dart';
+import '../models/host_message_words.dart';
 
 /// Row 8.14: what the reader read off the document, on the print setup screen.
 ///
@@ -14,10 +15,13 @@ import '../models/app_models.dart';
 ///  * An unreadable document gets one honest sentence and no sizes or colours at all, so the page
 ///    count above it stays what it is: the printer's number, not the file's.
 class DocFactsLine extends StatelessWidget {
-  const DocFactsLine({super.key, required this.facts, required this.locale});
+  const DocFactsLine({super.key, required this.facts, required this.locale, this.formatNote = ''});
 
   final DocumentFactsVm? facts;
   final String locale;
+
+  /// The preview's own limitation sentence for this file, when the host sent one.
+  final String formatNote;
 
   static const Map<String, Map<String, String>> _strings = {
     'unread': {
@@ -74,12 +78,32 @@ class DocFactsLine extends StatelessWidget {
       _sides(f.duplexRelevant),
       if (f.blankPages != null) _blanks(f.blankPages!),
     ];
-    return Text(
-      parts.join(' · '),
-      key: const ValueKey('doc-facts-line'),
-      style: style,
-      maxLines: 3,
-      overflow: TextOverflow.ellipsis,
+    // The reader's own notes: what it could not do with this file, and what the app did to it instead. Worded here, in
+    // the language on screen; a note this build cannot word is not drawn at all, because the alternative is an Arabic
+    // sentence under an English screen. A deck is the case that matters: it is printed as one image per slide, and
+    // without this line the screen would never say so.
+    final notes = <String>[
+      for (final note in f.notes)
+        if (documentNoteText(locale, note) != null) documentNoteText(locale, note)!,
+      if (formatNote.isNotEmpty)
+        if (documentNoteText(locale, formatNote) != null) documentNoteText(locale, formatNote)!,
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          parts.join(' · '),
+          key: const ValueKey('doc-facts-line'),
+          style: style,
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+        ),
+        for (final note in notes)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(note, key: const ValueKey('doc-facts-note'), style: style),
+          ),
+      ],
     );
   }
 }

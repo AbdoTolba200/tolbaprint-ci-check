@@ -596,9 +596,15 @@ void main() {
 
       await pumpScreen(tester, bridge);
 
-      // Honest availability banner with the real error code.
-    expect(find.ancestor(of: find.textContaining('UNAVAILABLE'), matching: find.byType(InlineBanner)), findsOneWidget);
-      expect(find.textContaining('UNAVAILABLE'), findsOneWidget);
+      // The banner says what the app is doing instead, in the screen's language. The host's code goes to the log: it
+      // used to be appended to this sentence as "[UNAVAILABLE]", which is machinery on a person's screen.
+      expect(
+          find.descendant(
+              of: find.byType(InlineBanner),
+              matching: find.textContaining('الملف المرئي للموديل غير متاح')),
+          findsOneWidget);
+      expect(find.textContaining('UNAVAILABLE'), findsNothing,
+          reason: 'the host code belongs in the log, not in the sentence');
       // 46.1: with no profile there is no image the catalog vouches for, so the hotspot is NOT a dot over a
       // catalog candidate photo. It stays reachable as the honest list entry instead, and the sheet still opens.
       expect(find.byTooltip('حاضنة التونر'), findsNothing);

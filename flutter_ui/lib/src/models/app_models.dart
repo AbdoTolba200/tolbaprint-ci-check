@@ -884,12 +884,21 @@ class DiagnosticVm {
     required this.summary,
     required this.technicalValue,
     required this.status,
+    this.titleKey = '',
+    this.summaryKey = '',
+    this.technicalValueKey = '',
   });
 
   final String title;
   final String summary;
   final String technicalValue;
   final String status;
+
+  /// Keys for the three lines above, or '' where the line is not this build's sentence. The row words the key in the
+  /// language on screen (host_message_words.dart) and falls back to the text as sent.
+  final String titleKey;
+  final String summaryKey;
+  final String technicalValueKey;
 }
 
 class PrinterDetailsVm {
@@ -1005,6 +1014,8 @@ class PreviewStateVm {
     required this.canSubmit,
     required this.previewAvailable,
     required this.userMessage,
+    this.userMessageKey = '',
+    this.formatNote = '',
     required this.technicalMessage,
     this.error,
     this.rotationDegrees = 0,
@@ -1031,6 +1042,14 @@ class PreviewStateVm {
   final bool canSubmit;
   final bool previewAvailable;
   final String userMessage;
+
+  /// The key for the sentence this preview should show, or '' when the message is the host's own words.
+  /// The screen words the key (host_message_words.dart); an unknown key falls back to [userMessage].
+  final String userMessageKey;
+
+  /// The host's own limitation sentence for this file's format, worded on screen by documentNoteText and left
+  /// unrendered when this build has no words for it. It used to be sent and never parsed.
+  final String formatNote;
   final String technicalMessage;
   final String? error;
 
@@ -1069,6 +1088,8 @@ class PreviewStateVm {
         canSubmit: map['canSubmit'] == true,
         previewAvailable: map['previewAvailable'] == true,
         userMessage: map['userMessage']?.toString() ?? '',
+        userMessageKey: map['userMessageKey']?.toString() ?? '',
+        formatNote: map['formatNote']?.toString() ?? '',
         technicalMessage: map['technicalMessage']?.toString() ?? '',
         error: map['error']?.toString(),
         rotationDegrees: (map['rotationDegrees'] as num?)?.toInt() ?? 0,
