@@ -17,10 +17,11 @@ What each case would catch if the listener regressed:
 """
 
 import socket
+import time
+from contextlib import closing
 import unittest
 import urllib.request
 
-from tolbaprint_sim import harness as harness_mod
 from tolbaprint_sim import harness as harness_mod
 from tolbaprint_sim import ssdp
 
@@ -41,28 +42,60 @@ def parse_response(payload):
     return lines[0], headers
 
 
+LOOPBACK = "127.0.0.1"
+REPLY_BUDGET = 3.0  # MX=2 plus time for the test runner to schedule both threads.
+QUIET_WINDOW = 0.5  # Preserve the existing observation window for extra replies.
+
+
 def m_search(port, st, man='"ssdp:discover"', mx="2"):
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.settimeout(0.5)
     lines = ["M-SEARCH * HTTP/1.1", "HOST: 239.255.255.250:1900"]
     if man is not None:
         lines.append("MAN: %s" % man)
     lines.append('MX: %s' % mx)
     lines.append("ST: %s" % st)
     payload = ("\r\n".join(lines) + "\r\n\r\n").encode("utf-8")
-    sock.sendto(payload, ("127.0.0.1", port))
+    try:
+        sock.sendto(payload, (LOOPBACK, port))
+    except OSError:
+        sock.close()
+        raise
     return sock
 
 
-def drain(sock, limit=5):
-    out = []
-    for _ in range(limit):
+def wait_for_replies(sock, port, target, *, expected, timeout=REPLY_BUDGET,
+                     limit=5):
+    """Wait for the expected count under one deadline; do not retry M-SEARCH."""
+    deadline = time.monotonic() + timeout
+    answers = []
+    # Once the expected replies arrive, still listen for extras. For a search
+    # that should get none, observe the whole caller-supplied window instead.
+    finish = deadline
+    while len(answers) < limit:
+        remaining = finish - time.monotonic()
+        if remaining <= 0:
+            break
+        sock.settimeout(remaining)
         try:
             data, _addr = sock.recvfrom(9000)
         except socket.timeout:
             break
-        out.append(data)
-    return out
+        answers.append(data)
+        if expected > 0 and len(answers) == expected:
+            finish = min(deadline, time.monotonic() + QUIET_WINDOW)
+    if len(answers) < expected:
+        raise AssertionError(
+            f"SSDP M-SEARCH ST={target!r} at {LOOPBACK}:{port}: timed out after "
+            f"{timeout:g}s waiting for {expected} UDP reply(s); received {len(answers)}"
+        )
+    return answers
+
+
+def search_replies(port, target, *, expected=1, timeout=REPLY_BUDGET,
+                   limit=5, man='"ssdp:discover"'):
+    with closing(m_search(port, target, man=man)) as sock:
+        return wait_for_replies(sock, port, target, expected=expected,
+                                timeout=timeout, limit=limit)
 
 
 class SsdpListenerTest(unittest.TestCase):
@@ -82,9 +115,7 @@ class SsdpListenerTest(unittest.TestCase):
         self.responder.stop()
 
     def test_a_printer_search_gets_a_200_ok_naming_the_device_type(self):
-        sock = m_search(self.responder.port, ssdp.DEFAULT_DEVICE_TYPE)
-        answers = drain(sock)
-        sock.close()
+        answers = search_replies(self.responder.port, ssdp.DEFAULT_DEVICE_TYPE)
 
         self.assertEqual(1, len(answers), "one search target, one answer")
         status, headers = parse_response(answers[0])
@@ -100,18 +131,15 @@ class SsdpListenerTest(unittest.TestCase):
                                .split("=")[-1]), 0)
 
     def test_ssdp_all_answers_once_per_target(self):
-        sock = m_search(self.responder.port, ssdp.SSDP_ALL)
-        answers = drain(sock, limit=6)
-        sock.close()
+        answers = search_replies(self.responder.port, ssdp.SSDP_ALL,
+                                 expected=len(self.responder.targets()), limit=6)
 
         seen = sorted(parse_response(a)[1].get("st", "") for a in answers)
         self.assertEqual(sorted(self.responder.targets()), seen,
                          "ssdp:all must answer for every target, once each")
 
     def test_the_location_resolves_to_the_description_with_manufacturer_and_model(self):
-        sock = m_search(self.responder.port, ssdp.DEFAULT_DEVICE_TYPE)
-        answers = drain(sock)
-        sock.close()
+        answers = search_replies(self.responder.port, ssdp.DEFAULT_DEVICE_TYPE)
         _status, headers = parse_response(answers[0])
 
         with urllib.request.urlopen(headers["location"], timeout=3) as response:
@@ -124,16 +152,15 @@ class SsdpListenerTest(unittest.TestCase):
         self.assertEqual(1, self.responder.describe()["description_fetched"])
 
     def test_a_search_for_something_this_device_is_not_gets_no_answer(self):
-        sock = m_search(self.responder.port, "urn:schemas-upnp-org:device:MediaRenderer:1")
-        answers = drain(sock)
-        sock.close()
+        answers = search_replies(self.responder.port,
+                                 "urn:schemas-upnp-org:device:MediaRenderer:1",
+                                 expected=0, timeout=QUIET_WINDOW)
 
         self.assertEqual([], answers, "a device must not answer a target it is not")
 
     def test_a_search_without_man_ssdp_discover_gets_no_answer(self):
-        sock = m_search(self.responder.port, ssdp.DEFAULT_DEVICE_TYPE, man=None)
-        answers = drain(sock)
-        sock.close()
+        answers = search_replies(self.responder.port, ssdp.DEFAULT_DEVICE_TYPE,
+                                 man=None, expected=0, timeout=QUIET_WINDOW)
 
         self.assertEqual([], answers, "without MAN: ssdp:discover it is not a search")
 
@@ -175,9 +202,7 @@ class HarnessStartsTheSsdpListenerTest(unittest.TestCase):
         self.assertIsInstance(port, int, "the harness must report the SSDP port it bound")
         self.assertNotEqual(0, port, "a caller that asked for 0 reads the real port back")
 
-        sock = m_search(port, ssdp.DEFAULT_DEVICE_TYPE)
-        answers = drain(sock)
-        sock.close()
+        answers = search_replies(port, ssdp.DEFAULT_DEVICE_TYPE)
 
         self.assertEqual(1, len(answers), "the scenario must answer a printer M-SEARCH")
         _status, headers = parse_response(answers[0])
@@ -189,9 +214,7 @@ class HarnessStartsTheSsdpListenerTest(unittest.TestCase):
         self.assertGreaterEqual(snapshot["ssdp"]["responses_sent"], 1)
 
     def test_the_description_the_harness_serves_names_the_scenario_device(self):
-        sock = m_search(self.run.ports["ssdp"], ssdp.DEFAULT_DEVICE_TYPE)
-        answers = drain(sock)
-        sock.close()
+        answers = search_replies(self.run.ports["ssdp"], ssdp.DEFAULT_DEVICE_TYPE)
         _status, headers = parse_response(answers[0])
 
         with urllib.request.urlopen(headers["location"], timeout=3) as response:
@@ -199,6 +222,25 @@ class HarnessStartsTheSsdpListenerTest(unittest.TestCase):
 
         self.assertIn("<manufacturer>HP</manufacturer>", body)
         self.assertIn("<modelName>LaserJet M404dn</modelName>", body)
+
+
+class SsdpReplyDeadlineTest(unittest.TestCase):
+    def test_silent_socket_reports_what_it_waited_for(self):
+        # Bind a real receiver but do not answer. Confirm it received the query
+        # so the test measures silence, not a bad destination or network route.
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as silent:
+            silent.bind((LOOPBACK, 0))
+            silent.settimeout(1)
+            port = silent.getsockname()[1]
+            target = ssdp.DEFAULT_DEVICE_TYPE
+            with closing(m_search(port, target)) as client:
+                query, _ = silent.recvfrom(9000)
+                self.assertTrue(query.startswith(b"M-SEARCH "))
+                with self.assertRaises(AssertionError) as exc:
+                    wait_for_replies(client, port, target, expected=1, timeout=0.05)
+                self.assertEqual(
+                    f"SSDP M-SEARCH ST={target!r} at {LOOPBACK}:{port}: timed out after "
+                    "0.05s waiting for 1 UDP reply(s); received 0", str(exc.exception))
 
 
 if __name__ == "__main__":
