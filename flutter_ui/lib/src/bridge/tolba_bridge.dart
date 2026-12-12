@@ -1614,6 +1614,25 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// Row 51.63: the same four choices as KEYS (CONFIRMED_PRINTER, PRINTER_CANDIDATE, UNKNOWN_DEVICE,
+  /// NOT_A_PRINTER), so the picker can word them in the screen's language. Empty for an older host, which is why
+  /// the caller falls back to its own key list rather than offering nothing.
+  Future<List<String>> getCorrectionKeys() async {
+    if (kIsWeb) return const [];
+    try {
+      final raw = await _channel.invokeMethod<Object?>('getDeviceClassifications');
+      if (raw is! Map) return const [];
+      final keys = raw['validKeys'];
+      if (keys is! List) return const [];
+      return [
+        for (final e in keys)
+          if (e != null && e.toString().trim().isNotEmpty) e.toString().trim()
+      ];
+    } catch (_) {
+      return const [];
+    }
+  }
+
   /// Row 51.22: the evidence behind one classification. Null when the host has none.
   Future<ClassificationExplanationVm?> getClassificationExplanation(String printerId) async {
     if (kIsWeb || printerId.isEmpty) return null;

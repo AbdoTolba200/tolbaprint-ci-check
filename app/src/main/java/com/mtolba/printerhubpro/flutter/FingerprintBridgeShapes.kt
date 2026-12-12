@@ -67,7 +67,10 @@ object FingerprintBridgeShapes {
         // §51.24: the labels a correction may use, sent with the rows rather than only after a
         // correction was attempted. The picker had its own copy of this list, so a label the host
         // stopped accepting was still offered and the correction came back refused.
-        "validLabels" to correctionLabels()
+        "validLabels" to correctionLabels(),
+        // 51.63: the same four choices as keys, so the screen words them in its own language instead of showing
+        // the host's Arabic labels on an English screen. validLabels stays for a client that still reads it.
+        "validKeys" to com.mtolba.printerhubpro.core.DeviceOverrides.validKeys()
     )
 
     /**
@@ -253,7 +256,10 @@ object FingerprintBridgeShapes {
             "kindLabel" to (band?.arabicLabel ?: ""),
             "band" to band?.name,
             "correctedAtMs" to correctedAtMs,
-            "validLabels" to correctionLabels()
+            "validLabels" to correctionLabels(),
+            // 51.63: the same four choices as keys, so the screen words them in its own language instead of showing
+            // the host's Arabic labels on an English screen. validLabels stays for a client that still reads it.
+            "validKeys" to com.mtolba.printerhubpro.core.DeviceOverrides.validKeys()
         )
     }
 

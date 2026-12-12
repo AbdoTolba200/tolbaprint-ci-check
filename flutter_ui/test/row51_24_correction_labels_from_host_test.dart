@@ -12,6 +12,10 @@ import 'package:tolbaprint_flutter_ui/src/widgets/device_classifications_panel.d
 /// list. The built-in list survives only as the fallback for a host that sends none, which is why the
 /// negative cases below matter as much as the positive one: a merge, or a fallback that wins over the
 /// host, would put the refused label back on screen.
+///
+/// 51.63 moved the picker onto `validKeys`, the same four choices as keys, so the screen can word them
+/// in its own language. `validLabels` is still read (a host that sends only it is still understood) and
+/// the host still stores a label; only what the picker offers and sends changed.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('com.mtolba.printerhubpro/flutter_bridge');
@@ -44,20 +48,41 @@ void main() {
       expect(await TolbaBridge().getCorrectionLabels(), isEmpty);
     });
 
-    test('the host list is used as sent, never merged with the built-in one', () {
-      const hostOnly = <String>['طابعة مؤكدة', 'ليست طابعة'];
+    test('the host key list is used as sent, never merged with the built-in one', () {
+      const hostOnly = <String>['CONFIRMED_PRINTER', 'NOT_A_PRINTER'];
       expect(correctionChoicesFor(hostOnly), hostOnly);
       // The negative that keeps the refused labels off the screen: two labels means two options,
       // not two plus the three the built-in list would have added back.
       expect(correctionChoicesFor(hostOnly).length, 2);
-      for (final builtInOnly in <String>['جهاز محتمل', 'جهاز غير معروف']) {
+      for (final builtInOnly in <String>['PRINTER_CANDIDATE', 'UNKNOWN_DEVICE']) {
         expect(correctionChoicesFor(hostOnly), isNot(contains(builtInOnly)));
       }
     });
 
     test('a host that sends nothing falls back to the built-in list', () {
-      expect(correctionChoicesFor(const <String>[]), correctionLabelChoices);
+      expect(correctionChoicesFor(const <String>[]), correctionKeyChoices);
       expect(correctionChoicesFor(const <String>[]), isNotEmpty);
+    });
+
+    // 51.63: the keys the picker reads, and the old reader kept alive beside them.
+    test('the host key list is read in its order, with blanks dropped', () async {
+      reply(<String, dynamic>{
+        'devices': const <dynamic>[],
+        'count': 0,
+        'validKeys': <dynamic>['CONFIRMED_PRINTER', 'UNKNOWN_DEVICE', '', '  ', 'NOT_A_PRINTER'],
+      });
+      expect(await TolbaBridge().getCorrectionKeys(),
+          <String>['CONFIRMED_PRINTER', 'UNKNOWN_DEVICE', 'NOT_A_PRINTER']);
+    });
+
+    test('an older host that sends only validLabels still yields no keys, which is the fallback cue', () async {
+      reply(<String, dynamic>{
+        'devices': const <dynamic>[],
+        'count': 0,
+        'validLabels': <dynamic>['طابعة مؤكدة', 'ليست طابعة'],
+      });
+      expect(await TolbaBridge().getCorrectionKeys(), isEmpty);
+      expect(await TolbaBridge().getCorrectionLabels(), <String>['طابعة مؤكدة', 'ليست طابعة']);
     });
   });
 }
