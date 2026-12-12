@@ -1781,13 +1781,13 @@ abstract class AppLocalizations {
   /// No description provided for @settingsVersionLine.
   ///
   /// In ar, this message translates to:
-  /// **'الإصدار {version} (AI Expanded)'**
+  /// **'الإصدار {version} — نسخة موسّعة بالذكاء الاصطناعي'**
   String settingsVersionLine(String version);
 
   /// No description provided for @settingsVersionPlain.
   ///
   /// In ar, this message translates to:
-  /// **'AI Expanded'**
+  /// **'نسخة موسّعة بالذكاء الاصطناعي'**
   String get settingsVersionPlain;
 
   /// No description provided for @detailsNoPrinterSelected.
@@ -2363,7 +2363,7 @@ abstract class AppLocalizations {
   /// No description provided for @previewRangeHint.
   ///
   /// In ar, this message translates to:
-  /// **'All أو 1-3,6'**
+  /// **'«الكل» أو 1-3,6، ويُقبل أيضًا \"All\"'**
   String get previewRangeHint;
 
   /// No description provided for @previewCurrentlySelected.
@@ -2531,7 +2531,7 @@ abstract class AppLocalizations {
   /// No description provided for @setupRangeHint.
   ///
   /// In ar, this message translates to:
-  /// **'مثال: All أو 1-3,6'**
+  /// **'مثال: «الكل» أو 1-3,6، ويُقبل أيضًا \"All\"'**
   String get setupRangeHint;
 
   /// No description provided for @setupAdvancedTitle.
@@ -2585,7 +2585,7 @@ abstract class AppLocalizations {
   /// No description provided for @confirmSubtitle.
   ///
   /// In ar, this message translates to:
-  /// **'راجع ملخص المهمة ثم اضغط Print'**
+  /// **'راجع ملخص المهمة، ثم ابدأ الطباعة.'**
   String get confirmSubtitle;
 
   /// No description provided for @confirmSummaryTitle.

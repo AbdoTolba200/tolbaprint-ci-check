@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
 import '../bridge/tolba_bridge.dart';
@@ -67,9 +69,31 @@ class _CameraCopyScreenState extends State<CameraCopyScreen> {
           paperSizes: paper,
           colorModes: colour,
           duplexOffered: duplexModes.any((m) => m != 'none' && m != 'simplex'),
+          maxCopies: _maxCopiesIn(caps?['capabilitiesJson']),
           mediaTypes: mediaTypes,
           qualities: qualities,
         ));
+  }
+
+  /// The printer's own copy ceiling, read from the one place that writes it.
+  ///
+  /// `ippCopiesSupportedMax` is derived in core/TruthfulStateEngine.kt from the copies string the printer reported
+  /// ("1-99", "99", "NOT_REPORTED") and published inside `capabilitiesJson`. This reads that key and does not parse
+  /// the range again: the engine is the single writer, and a second parser of "1-99" is how two rules drift.
+  ///
+  /// Null means the printer did not say, which is not a ceiling: a ceiling of zero would disable the plus button on
+  /// every printer whose snapshot is missing or unreadable, and that is the app inventing a limit.
+  int? _maxCopiesIn(Object? capabilitiesJson) {
+    if (capabilitiesJson is! String || capabilitiesJson.trim().isEmpty) return null;
+    try {
+      final decoded = jsonDecode(capabilitiesJson);
+      if (decoded is! Map) return null;
+      final raw = decoded['ippCopiesSupportedMax'];
+      final parsed = raw is int ? raw : int.tryParse('${raw ?? ''}');
+      return (parsed != null && parsed > 0) ? parsed : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> _capture() async {
@@ -117,6 +141,9 @@ class _CameraCopyScreenState extends State<CameraCopyScreen> {
       paperSizes: _options.paperSizes.isEmpty ? null : _options.paperSizes,
       colorModes: _options.colorModes.isEmpty ? null : _options.colorModes,
       duplexSupported: _options.duplexOffered,
+      // The host refuses a count above the printer's ceiling with COPIES_UNSUPPORTED; it can only do that when it is
+      // told the ceiling, and until now this call never passed one, so the refusal could not fire.
+      maxCopies: _options.maxCopies,
       mediaType: choice.mediaType,
       quality: choice.quality,
     );
