@@ -6,6 +6,7 @@ import com.mtolba.printerhubpro.printing.NoDocumentToSendRefused
 import com.mtolba.printerhubpro.printing.OfficeRefused
 import com.mtolba.printerhubpro.printing.PrintDecisionChangedException
 import com.mtolba.printerhubpro.printing.PrintRefused
+import com.mtolba.printerhubpro.printing.PrinterRejectedJob
 import com.mtolba.printerhubpro.printing.PrintOutcomeUncertainException
 import com.mtolba.printerhubpro.printing.InterruptedSendException
 import com.mtolba.printerhubpro.repo.UnidentifiedPrinterRefused
@@ -27,6 +28,14 @@ object BridgeErrors {
 
     /** C4: the plan carried no prepared document, so the door refused and nothing was sent. */
     const val NO_DOCUMENT_TO_SEND = "NO_DOCUMENT_TO_SEND"
+
+    /**
+     * The printer answered a Print-Job with an error status: it refused the job, and its own RFC 8011
+     * keyword travels in the details so the screen can word the reason instead of saying "unconfirmed".
+     * A job the device refused is not a job whose fate is unknown, and the difference is what the person
+     * does next.
+     */
+    const val PRINTER_REJECTED = PrinterRejectedJob.CODE
 
     /**
      * 38.21: the four Office refusals, one code each, so a screen can name a next step instead of only
@@ -88,6 +97,11 @@ object BridgeErrors {
             // the message stays for the log and is never put on screen.
             is PrintRefused -> return error.code
             is DocumentUnreadable -> return DOCUMENT_UNREADABLE_BEFORE_SEND
+            // A Print-Job the printer refused keeps its own code. Before this it fell through to
+            // GENERIC, and GENERIC is worded as "the outcome is unconfirmed" - which sent a person to
+            // check a printer that had answered and had said why it said no. A failure that names no
+            // keyword is not this case and still falls through, on purpose.
+            is PrinterRejectedJob -> return PRINTER_REJECTED
         }
         val msg = error.message.orEmpty()
         CODES_IN_MESSAGES.firstOrNull { msg.contains(it) }?.let { return it }
@@ -121,6 +135,14 @@ object BridgeErrors {
     fun detailsFor(error: Throwable): Map<String, Any?>? = when (error) {
         is UsbPermissionRefused -> mapOf("printerName" to error.printerName, "code" to error.code)
         is OfficeRefused -> officeDetails(error)
+        // The printer's own keyword, as a value the screen words in its language, and the one fact that
+        // decides whether this refusal can have printed anything. No sentence here: the host's prose is
+        // Arabic whatever language the screen is speaking.
+        is PrinterRejectedJob -> mapOf(
+            "ippKeyword" to error.keyword,
+            "ippStatus" to error.statusCode,
+            "rejectedBeforePrint" to error.rejectedBeforePrint
+        )
         else -> detailsOf(error)
     }
 

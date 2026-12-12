@@ -28,6 +28,9 @@ class _FakeHost {
   final List<Map<dynamic, dynamic>> jobSubmits = <Map<dynamic, dynamic>>[];
   final List<Map<dynamic, dynamic>> planSubmits = <Map<dynamic, dynamic>>[];
   final List<Map<dynamic, dynamic>> documentOptionCalls = <Map<dynamic, dynamic>>[];
+  /// When set, submitPrintJob answers with this instead of a complete run: the shape a run that
+  /// stopped at a document comes back in.
+  Map<String, dynamic>? stopResponse;
 
   Map<String, dynamic> jobState() {
     final rows = <Map<String, dynamic>>[];
@@ -270,6 +273,9 @@ void main() {
           return host.jobState();
         case 'submitPrintJob':
           host.jobSubmits.add(Map<dynamic, dynamic>.from(args));
+          if (host.stopResponse != null) {
+            return <String, dynamic>{...host.jobState(), ...host.stopResponse!};
+          }
           return <String, dynamic>{
             ...host.jobState(),
             'printedDocuments': host.documents.length,
@@ -516,5 +522,45 @@ void main() {
     expect(host.documents[1]['copies'], 2);
     expect(host.documents[0].containsKey('copies'), isFalse,
         reason: 'the first document still takes the job\'s count');
+  });
+
+  // 51.123, second part: a run that stops at a document the printer refused says why, in the app's words,
+  // and keeps the two facts the raw reason carried - which document stopped and how many printed.
+  //
+  // The pure sentence is tested in job_stopped_rejected_words_test.dart. This test is about the decision
+  // that calls it: the screen has to choose it for a refusal, and it has to keep the printer
+  // acknowledgement, because a job that stopped part-way may already have put paper out.
+  testWidgets('a job that stops at a refused document says why and keeps the acknowledgement', (tester) async {
+    host.stopResponse = <String, dynamic>{
+      'printedDocuments': 1,
+      'complete': false,
+      'stoppedAtIndex': 1,
+      'stoppedAtFileName': 'second.pdf',
+      'stoppedReason': 'FAILED: IPP Print-Job failed: refused '
+          '[class=PRINTER_REJECTED, http=200, ipp=1030:client-error-document-format-not-supported]',
+      'stoppedCode': 'PRINTER_REJECTED',
+      'stoppedKeyword': 'client-error-document-format-not-supported',
+      'lastJobId': '',
+    };
+    await pumpScreen(tester, documents: const <String>['first.pdf', 'second.pdf']);
+
+    await tapPrint(tester);
+
+    // The sentence the screen shows: the document, the reason, and the count.
+    expect(find.textContaining('The job stopped at second.pdf'), findsOneWidget);
+    expect(find.textContaining('does not take this file format'), findsOneWidget);
+    expect(find.textContaining('1 of 2 printed'), findsOneWidget);
+    expect(find.textContaining('The documents after it were not sent'), findsOneWidget);
+    // And not the host's transport prose, which is the defect this replaces.
+    expect(find.textContaining('IPP Print-Job failed'), findsNothing);
+
+    // The acknowledgement survived: the next Print asks about the printer first, because a document
+    // before the stopped one may already be on paper.
+    await tester.tap(find.byKey(const Key('confirm-submit')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(AlertDialog), findsOneWidget,
+        reason: '51.123: a job that stopped part-way must ask about the printer before sending again');
+    expect(host.jobSubmits, hasLength(1), reason: 'nothing is sent while the question is open');
   });
 }

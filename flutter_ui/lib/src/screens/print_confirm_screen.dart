@@ -1232,13 +1232,25 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
       _submitting = false;
       // A document may already have printed: the next Print asks about the printer first.
       _needsPrinterAck = true;
-      _submitError = stopped.isEmpty
-          ? pfs(l10n.localeName, 'jobStoppedUnknown')
-          : pfsFmt(l10n.localeName, 'jobStoppedAt', values: {
-              'name': stopped,
-              'printed': '${printed ?? 0}',
-              'total': '$total',
-            });
+      // 51.123's sibling on the job path: a document the printer refused is worded from the printer's own
+      // keyword, and the line keeps the two facts the raw reason carried - which document stopped and how
+      // many printed. A failure that named no code keeps the sentence it always had.
+      final stoppedCode = '${response['stoppedCode'] ?? ''}'.trim();
+      _submitError = stoppedCode == printerRejectedCode
+          ? jobStoppedRejectedText(
+              l10n.localeName,
+              fileName: stopped,
+              keyword: '${response['stoppedKeyword'] ?? ''}'.trim(),
+              printed: printed is int ? printed : 0,
+              total: total is int ? total : _jobDocuments().length,
+            )
+          : (stopped.isEmpty
+              ? pfs(l10n.localeName, 'jobStoppedUnknown')
+              : pfsFmt(l10n.localeName, 'jobStoppedAt', values: {
+                  'name': stopped,
+                  'printed': '${printed ?? 0}',
+                  'total': '$total',
+                }));
     });
     return false;
   }
