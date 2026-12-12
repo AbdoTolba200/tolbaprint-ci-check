@@ -986,6 +986,14 @@ class FlutterFrontendActivity : FlutterActivity() {
                     return@respondAsync PrintSubmitResults.interruptedSendDecisionRequired(interrupted.key, interrupted.message)
                         .toMutableMap().apply { put("ok", false) }
                 }
+                val deferred = retry.exceptionOrNull() as? com.mtolba.printerhubpro.printing.SendDeferredWhileHeld
+                if (deferred != null) {
+                    // Still waiting on its hold: nothing was sent, nothing failed, and the job keeps its place.
+                    val settings = repo.settings.first()
+                    return@respondAsync PrintSubmitResults.deferredWhileHeld(deferred.jobId).toMutableMap().apply {
+                        put("job", mapJobsWithRetryEligibility(repo.jobs.first(), settings, limit = 1).firstOrNull())
+                    }
+                }
                 retry.getOrThrow()
                 val settings = repo.settings.first()
                 val latestMapped = mapJobsWithRetryEligibility(repo.jobs.first(), settings, limit = 1).firstOrNull()

@@ -2302,14 +2302,18 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     final ok = await releaseHeldPrintJob(hold.id, holdMode: mode);
     if (ok) {
       hold.markSent(DateTime.now().toUtc());
+      _forgetArrivalHold(hold.id);
     } else {
-      // Refused: nothing was sent, and the model withdraws the claim it made. The hold is dropped
-      // rather than left in "sending", because there is nothing left to wait for.
+      // Nothing was sent. The hold is KEPT and re-armed: a refused claim is a deferral, not a deletion, and
+      // deleting it here is what left a transient refusal with nothing to retry. The bridge answers one boolean
+      // for both "not yet" and "no", so the two cannot be told apart here - the reason is kept with the hold and
+      // the card shows it is still waiting.
       hold.claimRefused(DateTime.now().toUtc());
+      hold.rearm(DateTime.now().toUtc());
       lastBridgeError =
-          'The printer host refused the release of hold ${hold.id}. Nothing was sent.';
+          'The printer host did not release hold ${hold.id}. Nothing was sent; the hold is still waiting.';
+      _arrivalHoldNetworkProblem[hold.id] = lastBridgeError;
     }
-    _forgetArrivalHold(hold.id);
     _scheduleNotify();
     return ok;
   }
@@ -5547,9 +5551,14 @@ class _OpOutcome {
 
 /// Result of `retryJob`. [interruptedSubmissionKey] is set only for INTERRUPTED_SEND_DECISION_REQUIRED.
 class RetryOutcome {
-  const RetryOutcome({required this.ok, this.interruptedSubmissionKey});
+  const RetryOutcome({required this.ok, this.interruptedSubmissionKey, this.deferred = false, this.code = ''});
   final bool ok;
   final String? interruptedSubmissionKey;
+
+  /// C6: true when the retry was handled and NOTHING was sent, because the job is still waiting on its hold.
+  /// [ok] stays true: nothing failed. The screen says it is still waiting rather than showing a failure.
+  final bool deferred;
+  final String code;
 
   static RetryOutcome fromMap(Map<dynamic, dynamic>? map) {
     if (map != null && map['error'] == kInterruptedSendDecisionRequired) {
@@ -5558,8 +5567,10 @@ class RetryOutcome {
       return RetryOutcome(ok: false, interruptedSubmissionKey: key.isEmpty ? null : key);
     }
     final ok = map?['ok'];
+    final deferred = map?['deferred'] == true;
+    final code = '${map?['code'] ?? ''}';
     // Only an explicit false fails; an absent key keeps the historical success semantics.
-    return RetryOutcome(ok: ok is bool ? ok : true);
+    return RetryOutcome(ok: ok is bool ? ok : true, deferred: deferred, code: code);
   }
 }
 

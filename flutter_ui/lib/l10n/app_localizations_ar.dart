@@ -2336,12 +2336,18 @@ class AppLocalizationsAr extends AppLocalizations {
       'لم يُفحص أي عنوان لأن النطاق المُعطى غير مقبول. صحّح النطاق ثم أعد المحاولة.';
 
   @override
-  String get discoveryCovMobileDataTitle =>
-      'لا توجد شبكة محلية للبحث فيها';
+  String get discoveryCovMobileDataTitle => 'لا توجد شبكة محلية للبحث فيها';
 
   @override
   String get discoveryCovMobileDataBody =>
       'الهاتف على بيانات الجوال، فلا توجد شبكة محلية تُفحص. اتصل بشبكة واي فاي ثم أعد المحاولة.';
+
+  @override
+  String get discoveryCovIpv6OnlyTitle => 'هذه الشبكة لا تعطي عنوان IPv4 للبحث فيه';
+
+  @override
+  String get discoveryCovIpv6OnlyBody =>
+      'هذه الشبكة تعطي الهاتف عنوان IPv6 فقط، والبحث يعمل بعنوان IPv4. اتصل بشبكة تمنح عنوان IPv4 ثم أعد المحاولة.';
 
   @override
   String get discoveryCovVpnOnlySuffix =>

@@ -138,6 +138,9 @@ class SweepCoveragePayloadTest {
         val unavailable = listOf(
             "noActiveInterfaceNamed",
             "activeInterfaceHasNoSweepableAddress",
+            // A network that hands out only IPv6. Unavailable, not refused: the person did nothing
+            // wrong, and the sentence they get is about the network's address family.
+            "activeInterfaceIsIpv6Only",
             "engineUnavailable",
             "subnetChoiceFailed",
             "unknown"

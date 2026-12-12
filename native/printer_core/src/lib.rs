@@ -2392,6 +2392,7 @@ fn choose_subnet_json(
                 NoUsableInterfaceReason::ActiveInterfaceHasNoSweepableAddress { name } => {
                     Some(name.clone())
                 }
+                NoUsableInterfaceReason::ActiveInterfaceIsIpv6Only { name } => Some(name.clone()),
                 NoUsableInterfaceReason::NoActiveInterfaceNamed => None,
             };
             json!({

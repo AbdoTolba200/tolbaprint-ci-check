@@ -228,6 +228,8 @@ class ArrivalHold {
     if (condition.kind == HoldKind.time && now.isBefore(condition.at!)) {
       return false;
     }
+    // A fresh signal is a new attempt, so a hold that was re-armed after a refusal may be claimed again.
+    _releaseOnlyOnFreshSignal = false;
     return _release(now, 'condition_met');
   }
 
@@ -235,7 +237,12 @@ class ArrivalHold {
   /// that is still unmet at the deadline asks the user (50.35).
   bool tick(DateTime now) {
     if (_status != HoldStatus.waiting) return false;
-    if (condition.kind == HoldKind.time && !now.isBefore(condition.at!)) {
+    // A re-armed hold is released only by a fresh signal. Its own time passing is not an attempt: the
+    // clock ticks on every live-state refresh, so releasing here would turn one refusal into a stream
+    // of claims the host already said no to.
+    if (condition.kind == HoldKind.time &&
+        !_releaseOnlyOnFreshSignal &&
+        !now.isBefore(condition.at!)) {
       return _release(now, 'condition_met');
     }
     if (condition.kind != HoldKind.time && !now.isBefore(deadline)) {
@@ -258,6 +265,7 @@ class ArrivalHold {
   /// caller must send, once.
   bool sendNow(DateTime now) {
     if (_status != HoldStatus.needsDecision) return false;
+    _releaseOnlyOnFreshSignal = false;
     _status = HoldStatus.sending;
     _log
       ..add(HoldLogEntry(now, 'send_now'))
@@ -283,6 +291,25 @@ class ArrivalHold {
     _log.add(HoldLogEntry(now, 'claim_refused'));
     return true;
   }
+
+  /// A claim the host did not accept leaves the hold where it was: still waiting for its condition.
+  ///
+  /// C6: the hold used to be deleted on a refused claim, so a transient refusal did not defer the hold - it
+  /// destroyed the record of it, and there was nothing left to retry. The bridge answers one boolean for both "not
+  /// yet" and "no", so the hold is re-armed rather than judged, and the reason is kept where the card reads it.
+  bool rearm(DateTime now) {
+    if (_status != HoldStatus.refused && _status != HoldStatus.sending) return false;
+    _status = HoldStatus.waiting;
+    _releaseOnlyOnFreshSignal = true;
+    _log.add(HoldLogEntry(now, 'rearmed'));
+    return true;
+  }
+
+  /// Set by a re-arm and cleared only by a fresh signal or by the user's own "send now".
+  ///
+  /// C6: the guard that keeps a refused claim from becoming a refusal loop. Nothing but a new attempt
+  /// releases a re-armed hold.
+  bool _releaseOnlyOnFreshSignal = false;
 
   void markSent(DateTime now) {
     if (_status != HoldStatus.sending) return;

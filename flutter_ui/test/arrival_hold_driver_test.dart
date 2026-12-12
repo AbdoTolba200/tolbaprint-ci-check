@@ -15,6 +15,18 @@ import 'package:tolbaprint_flutter_ui/src/widgets/arrival_hold_section.dart';
 /// 2. The hold is offered only on a job that has not started. A control that is offered where the host
 ///    will refuse it is a promise the engine cannot keep; the line that replaces it is information.
 ///
+/// Changed for C6 (row 51.86). Two assertions in "a refused claim is not a send" were rewritten because
+/// they pinned the defect the row fixes: the status was asserted `refused` (terminal), and the log was
+/// asserted to end at `claim_refused` with no re-arm. Both encoded "a refusal ends the hold", which is
+/// what left a transient refusal with nothing to retry. They now assert what the test is named for -
+/// nothing was sent - and that the hold is waiting again with its re-arm recorded.
+///
+/// The third assertion was kept and strengthened rather than dropped. It used to assert that the hold
+/// was gone; it now guards the retry the re-arm could have broken: a re-armed hold is released only by
+/// a fresh signal from the host, never by the refresh tick, including when its own time has passed. A
+/// re-arm that let the clock release it would turn one refusal into a stream of claims, which is worse
+/// than the terminality this row set out to fix.
+///
 /// Written, not run: there is no Dart toolchain where this was written, so the first execution is CI's.
 final t0 = DateTime.utc(2026, 12, 9, 9, 0);
 
@@ -110,17 +122,42 @@ void main() {
     expect(await bridge.claimArrivalHold(hold, 'condition_met'), isFalse);
     expect(bridge.releaseCalls, 1);
 
-    // Fails if markSent runs on a refusal: the status would read sent and the screen would say the
-    // document went to the printer.
-    expect(hold.status, HoldStatus.refused);
-    // Fails if the claim is left standing: the log would still say send_claimed after a host said no.
+    // Fails if markSent runs on a refusal: the log would say sent and the screen would say the
+    // document went to the printer. The status is not asserted refused: terminality was the defect.
+    expect(hold.log.any((e) => e.event == 'sent'), isFalse,
+        reason: 'nothing was sent, so nothing may be recorded as sent');
+    expect(hold.status, HoldStatus.waiting,
+        reason: 'a refused claim defers the hold; it does not end it');
+    // Fails if the claim is left standing: the log would still read as a send that did not happen, and
+    // it would not say the hold came back.
     expect(hold.log.map((e) => e.event),
-        ['held', 'condition_met', 'claim_refused'],
-        reason: 'the claim is withdrawn, not left standing as a send');
-    expect(hold.log.any((e) => e.event == 'sent'), isFalse);
+        ['held', 'condition_met', 'claim_refused', 'rearmed'],
+        reason: 'the claim is withdrawn, and the hold is re-armed rather than dropped');
     expect(bridge.lastBridgeError, contains('Nothing was sent'));
-    // Fails if a refused hold is kept: it would be offered a second claim the host would refuse again.
-    expect(bridge.arrivalHoldOn('j1'), isNull);
+    // Kept and strengthened: the hold is still driven, so it can be retried, and it must never be
+    // retried by itself. This fails if the re-arm lets the refresh tick release a hold whose own time
+    // has passed - one refusal would then become a stream of claims the host already refused.
+    final kept = bridge.arrivalHoldOn('j1');
+    expect(kept, isNotNull,
+        reason: 'a refused claim defers the hold instead of destroying the record');
+    expect(bridge.releaseCalls, 1, reason: 'one attempt was made, and only one');
+    final timed = ArrivalHold(
+      id: 'h2',
+      condition: HoldCondition.time(t0.subtract(const Duration(minutes: 1))),
+      createdAt: t0.subtract(const Duration(minutes: 30)),
+    );
+    expect(timed.onSignal(const HoldSignal.time(), t0), isTrue,
+        reason: 'its own time releases it the first time, which is what makes the next step mean something');
+    expect(timed.claimRefused(t0), isTrue);
+    expect(timed.rearm(t0), isTrue);
+    expect(timed.tick(t0.add(const Duration(minutes: 1))), isFalse,
+        reason: 'the refresh tick must not offer a second claim to a hold the host already refused');
+    expect(timed.status, HoldStatus.waiting,
+        reason: 'it waits for a fresh signal, not for the clock');
+    expect(timed.log.any((e) => e.event == 'sent'), isFalse);
+    // The other direction: a fresh signal is a new attempt, so it may be claimed.
+    expect(kept!.onSignal(const HoldSignal.network('Office'), t0), isTrue,
+        reason: 'a fresh signal is the one thing that may release a re-armed hold');
   });
 
   testWidgets('the hold is offered only on a job that has not started',

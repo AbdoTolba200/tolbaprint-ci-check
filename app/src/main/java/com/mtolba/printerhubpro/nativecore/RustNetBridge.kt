@@ -2688,8 +2688,8 @@ object RustNetBridge {
 
     /**
      * The engine's answer to "which range". A null [range] is a real answer ("there is no network to
-     * sweep") and [noRangeReason] says which one: "noActiveInterfaceNamed" or
-     * "activeInterfaceHasNoSweepableAddress". [engineUnavailable] and [failure] are the states where the
+     * sweep") and [noRangeReason] says which one: "noActiveInterfaceNamed",
+     * "activeInterfaceHasNoSweepableAddress" or "activeInterfaceIsIpv6Only". [engineUnavailable] and [failure] are the states where the
      * question could not be asked at all; neither is ever reported as an empty network.
      */
     data class SubnetChoice(

@@ -335,6 +335,9 @@ object FlutterUiBridgeMapper {
         return when (code) {
             "noActiveInterfaceNamed" -> "noActiveInterfaceNamed"
             "activeInterfaceHasNoSweepableAddress" -> "activeInterfaceHasNoSweepableAddress"
+            // A network that hands out only IPv6. Its own token, so the screen can say that rather
+            // than "no interface", which is a device problem the person cannot fix.
+            "activeInterfaceIsIpv6Only" -> "activeInterfaceIsIpv6Only"
             // Mobile data: the phone is on the carrier's network, so there is no LAN to sweep. Its
             // own code, because "no interface" reads as a device problem.
             "MOBILE_DATA", "mobileData" -> "mobileData"

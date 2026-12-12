@@ -180,6 +180,9 @@ fn no_range_note(reason: &super::subnet_choice::NoUsableInterfaceReason) -> Stri
         super::subnet_choice::NoUsableInterfaceReason::ActiveInterfaceHasNoSweepableAddress {
             name,
         } => format!("{} has no address on this network that may be swept", name),
+        super::subnet_choice::NoUsableInterfaceReason::ActiveInterfaceIsIpv6Only { name } => {
+            format!("{} has only an IPv6 address on this network, and the sweep is IPv4", name)
+        }
     }
 }
 

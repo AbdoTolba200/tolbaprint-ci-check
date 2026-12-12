@@ -210,6 +210,18 @@ class _PlaintextAllowanceTileState extends State<PlaintextAllowanceTile> {
 }
 
 
+/// C6: the send was deferred, not refused - the job is still waiting on its hold.
+///
+/// Deliberately not in [notSentCodes] and not in the refusal table: a deferral is not a refusal, and a reader who
+/// found it in that table would treat the two as one thing. The sentence says the app is doing what it was told -
+/// nothing was sent, nothing failed, and the job goes by itself when the hold releases. It must not say "try
+/// again", because there is nothing for the person to do.
+const String kHoldStillWaitingCode = 'HOLD_STILL_WAITING';
+
+String holdStillWaitingText(String lang) => lang == 'en'
+    ? 'The job is still waiting on its hold. Nothing was sent, and it will go by itself when the hold releases.'
+    : 'المهمة ما زالت في انتظار شرطها، ولم يُرسل شيء. سترسل من تلقاء نفسها حين يتحقق الشرط.';
+
 /// Codes the host sends when it refused BEFORE opening a connection, so nothing was sent. Anything not
 /// listed here is NOT claimed to be unsent: the caller keeps its "may have printed" line.
 const Set<String> notSentCodes = {
