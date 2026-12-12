@@ -85,4 +85,37 @@ void main() {
     expect(find.textContaining('boom'), findsNothing,
         reason: 'the exception message reached the card');
   });
+
+  // 51.90: the class of defect here is a sentence in the wrong language, so a witness that only ever checks Arabic
+  // would pass for a table that had no English at all. This drives every code the sheet can word through an English
+  // screen and asserts the English sentence is the one on it - and that it is not the Arabic one, which is the check
+  // that would fail for an Arabic-only table.
+  testWidgets('every refusal code reads English on an English screen, and not the Arabic line', (t) async {
+    final en = await AppLocalizations.delegate.load(const Locale('en'));
+    final ar = await AppLocalizations.delegate.load(const Locale('ar'));
+    final expected = <String, String>{
+      'MODEL_CONFIRM_REQUIRED': en.confirmModelRefusedNotShown,
+      'MODEL_NOT_A_CANDIDATE': en.confirmModelRefusedNotACandidate,
+      '': en.confirmModelRefusedUnknown,
+    };
+    final arabic = <String>{
+      ar.confirmModelRefusedNotShown,
+      ar.confirmModelRefusedNotACandidate,
+      ar.confirmModelRefusedUnknown,
+    };
+    for (final entry in expected.entries) {
+      await _open(t, (_, __) async => entry.key.isEmpty ? (throw Exception('boom')) : entry.key, []);
+      await t.tap(find.byKey(const Key('confirm-model-confirm')));
+      await t.pumpAndSettle();
+      expect(find.text(entry.value), findsOneWidget,
+          reason: 'code "${entry.key}" did not read the English sentence');
+      for (final other in arabic) {
+        expect(find.text(other), findsNothing,
+            reason: 'code "${entry.key}" showed an Arabic sentence on an English screen');
+      }
+      // Reset the tree between codes: the sheet is a route and each case opens its own.
+      await t.pumpWidget(const SizedBox());
+      await t.pumpAndSettle();
+    }
+  });
 }
