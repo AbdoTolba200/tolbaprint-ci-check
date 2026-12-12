@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
+import '../models/printer_name_collision.dart';
 import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
 import '../widgets/banner.dart';
@@ -593,6 +594,13 @@ class _DiscoveryResultsScreenState extends State<DiscoveryResultsScreen> {
           key: ValueKey('printer-${printer.id}'),
           printer: printer,
           simple: true,
+          // 50.26: this is the print flow's own chooser - the "Change" chip on the first screen lands here - so the
+          // collision is said on the card that is tapped, not only on the Printers tab.
+          nameCollision: printerNameCollisionText(
+            Localizations.localeOf(context).languageCode,
+            printer,
+            widget.bridge.printers,
+          ),
           // A printer tap inside the print journey must advance the flow.
           // With a document loaded we enter setup immediately; otherwise show
           // the selected printer's details.

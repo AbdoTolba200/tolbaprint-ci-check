@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
+import '../models/printer_name_collision.dart';
 import '../navigation/app_destinations.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/pill_selector.dart';
@@ -382,6 +383,12 @@ class _SavedPrintersScreenState extends State<SavedPrintersScreen> {
             key: ValueKey('$keyPrefix-${printer.id}'),
             printer: printer,
             compact: true,
+            // 50.26: two printers can share a name, and this list is where the choice is made by tapping a card.
+            nameCollision: printerNameCollisionText(
+              Localizations.localeOf(context).languageCode,
+              printer,
+              widget.bridge.printers,
+            ),
             // A tap opens the printer, exactly as it does on the Printers tab;
             // the menu's Details item stays for people who look there.
             onTap: () {
