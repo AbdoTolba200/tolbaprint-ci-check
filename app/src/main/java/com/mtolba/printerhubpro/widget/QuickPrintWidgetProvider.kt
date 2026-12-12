@@ -73,7 +73,21 @@ class QuickPrintWidgetProvider : AppWidgetProvider() {
         state: QuickPrintWidgetState,
         recentJobs: List<QuickPrintWidgetJob>?
     ) {
-        val views = RemoteViews(context.packageName, R.layout.widget_quick_print).apply {
+        appWidgetManager.updateAppWidget(appWidgetId, widgetViews(context, appWidgetId, state, recentJobs))
+    }
+
+    /**
+     * Row 51.51.f1: the views the widget is painted with, split out of [paint] so a test can read what reaches the
+     * home screen instead of reading the state object it came from. Nothing about the painting changes; the only
+     * difference is that the RemoteViews can be built without an AppWidgetManager.
+     */
+    internal fun widgetViews(
+        context: Context,
+        appWidgetId: Int,
+        state: QuickPrintWidgetState,
+        recentJobs: List<QuickPrintWidgetJob>?
+    ): RemoteViews {
+        return RemoteViews(context.packageName, R.layout.widget_quick_print).apply {
             setOnClickPendingIntent(R.id.widget_quick_print_button, quickPrintIntent(context, appWidgetId))
             // 50.53: the third thing the row asks for - the last three jobs, each with the printer it went to
             // and what happened. Null is "the store could not be read", which is not the same as "no jobs".
@@ -86,7 +100,6 @@ class QuickPrintWidgetProvider : AppWidgetProvider() {
                 state.text(context.getString(conditionStringRes(state.condition) ?: factStringRes(state.reason)))
             )
         }
-        appWidgetManager.updateAppWidget(appWidgetId, views)
     }
 
     private fun quickPrintIntent(context: Context, appWidgetId: Int): PendingIntent {
