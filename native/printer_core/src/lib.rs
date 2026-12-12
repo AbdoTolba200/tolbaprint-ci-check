@@ -1391,34 +1391,6 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeConnectOutcome(
-    mut env: JNIEnv,
-    _class: JClass,
-    host: JString,
-    port: jint,
-    timeout_ms: jint,
-) -> jstring {
-    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
-        let host_value = to_rust_string(env, host);
-        let result = probe::connect_outcome(&host_value, port, timeout_ms);
-        let json = serde_json::to_string(&result).unwrap_or_else(|_| {
-            safe_json_string(json!({
-                "host": host_value,
-                "port": port,
-                "timeoutMs": timeout_ms,
-                "outcome": "error",
-                "reachable": false,
-                "portOpen": false,
-                "latencyMs": 0,
-                "reason": "Rust JSON serialization failed for the connect outcome.",
-                "error": "serialization_failed"
-            }))
-        });
-        env.new_string(json).unwrap().into_raw()
-    })
-}
-
-#[no_mangle]
 pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeResolveHost(
     mut env: JNIEnv,
     _class: JClass,
