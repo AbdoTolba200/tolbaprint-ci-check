@@ -349,9 +349,27 @@ String notSentText(
 Map<String, String> notSentParamsOf(Object? errorOrResult) {
   if (errorOrResult is PlatformException) {
     final d = errorOrResult.details;
-    return vocab.refusalParamsOf(d is Map ? d['params'] : null);
+    if (d is! Map) return const <String, String>{};
+    // 51.70: an Office refusal carries its values under noteParams, beside noteKey - not under the
+    // "params" the job-settings refusal uses. Reading only "params" left the sentence's {ext} empty,
+    // so the refusal named no format at all.
+    final office = d['noteParams'];
+    if (office is Map) {
+      final out = <String, String>{};
+      office.forEach((k, v) => out['$k'] = '$v');
+      if (out.isNotEmpty) return out;
+    }
+    return vocab.refusalParamsOf(d['params']);
   }
-  if (errorOrResult is Map) return vocab.refusalParamsOf(errorOrResult['params']);
+  if (errorOrResult is Map) {
+    final office = errorOrResult['noteParams'];
+    if (office is Map) {
+      final out = <String, String>{};
+      office.forEach((k, v) => out['$k'] = '$v');
+      if (out.isNotEmpty) return out;
+    }
+    return vocab.refusalParamsOf(errorOrResult['params']);
+  }
   return const <String, String>{};
 }
 
@@ -567,6 +585,13 @@ const Set<String> _hostMessageNeverShown = {
 
 /// Every code this file can word. Longest first, so DOCUMENT_PAGES_MISSING is not shadowed by a prefix.
 const List<String> _knownCodes = [
+  // 51.70: the four Office refusals. Without them a thrown PlatformException's code arrives as the
+  // whole "CODE message" string, no set membership matches it, and the family fallback never fires -
+  // the refusal then fell to the last branch and was worded as a job that may have printed.
+  'POLICY_REFUSES_TEXT_ONLY',
+  'TEXT_ROUTE_NOT_APPROVED',
+  'NO_EXTRACTOR_FOR',
+  'NO_TEXT_IN',
   'PRINT_SETTINGS_INCOMPATIBLE',
   'DOCUMENT_UNREADABLE_BEFORE_SEND',
   'DOCUMENT_PAGES_MISSING',
@@ -603,8 +628,24 @@ String _officeKeyOf(Object? errorOrResult) {
   Object? details;
   if (errorOrResult is PlatformException) details = errorOrResult.details;
   if (errorOrResult is Map) details = errorOrResult;
-  if (details is! Map) return '';
-  return '${details['noteKey'] ?? ''}'.trim();
+  if (details is Map) {
+    final direct = '${details['noteKey'] ?? ''}'.trim();
+    if (direct.isNotEmpty) return direct;
+    // 51.70: the same pair nested one level down. A details map assembled for the exception shape
+    // carries it under params when a host adds keys beside it, and the key must not be lost to the
+    // nesting - that is how the refusal fell back to the host's Arabic sentence on an English screen.
+    final nested = details['params'];
+    if (nested is Map) {
+      final key = '${nested['noteKey'] ?? ''}'.trim();
+      if (key.isNotEmpty) return key;
+    }
+  }
+  // 51.70: a host that named the key in the code or the message rather than in details. The key is a
+  // stable name, so finding it is enough to word the sentence; the rest of that message is never shown.
+  final text = errorOrResult is PlatformException
+      ? '${errorOrResult.code} ${errorOrResult.message ?? ''}'
+      : '$errorOrResult';
+  return RegExp(r'OFFICE_NOTE_[A-Z_]+').firstMatch(text)?.group(0) ?? '';
 }
 
 /// Said when the engine sent over a different protocol than the one the user chose.
