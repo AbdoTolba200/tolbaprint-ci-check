@@ -2360,6 +2360,14 @@ class AppLocalizationsAr extends AppLocalizations {
       'هذه الشبكة تعطي الهاتف عنوان IPv6 فقط، والبحث يعمل بعنوان IPv4. اتصل بشبكة تمنح عنوان IPv4 ثم أعد المحاولة.';
 
   @override
+  String get discoveryCovPublicOnlyTitle =>
+      'هذه الشبكة لا تعطي عنوانًا خاصًّا للفحص';
+
+  @override
+  String get discoveryCovPublicOnlyBody =>
+      'عنوان الهاتف على هذه الشبكة عام، والفحص يغطي الشبكات المحلية الخاصة وحدها. اتصل بشبكة تعطي الهاتف عنوانًا خاصًّا ثم أعد المحاولة.';
+
+  @override
   String get discoveryCovVpnOnlySuffix =>
       'هذه شبكة الـ VPN، وليست الشبكة المحلية.';
 
@@ -2625,4 +2633,97 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get confirmModelRefusedReadbackMismatch =>
       'لم يحتفظ التطبيق بالموديل المختار.';
+
+  @override
+  String get planLinePrinter => 'الطابعة';
+
+  @override
+  String get planLineTray => 'درج الورق';
+
+  @override
+  String get planLineMediaSize => 'مقاس الورق';
+
+  @override
+  String get planLineMediaType => 'نوع الورق';
+
+  @override
+  String get planLineColour => 'اللون';
+
+  @override
+  String get planLineQuality => 'الجودة';
+
+  @override
+  String get planLineDuplex => 'الوجهان';
+
+  @override
+  String get planLineFinishing => 'التشطيب';
+
+  @override
+  String get planLineCopies => 'النسخ';
+
+  @override
+  String get planLinePages => 'الصفحات';
+
+  @override
+  String get planLineMargin => 'الهوامش';
+
+  @override
+  String get planLineScaling => 'التحجيم';
+
+  @override
+  String get planValueNotChosen => 'غير محدد';
+
+  @override
+  String get planValueYes => 'نعم';
+
+  @override
+  String get planValueNo => 'لا';
+
+  @override
+  String get planColourColour => 'ملون';
+
+  @override
+  String get planColourMono => 'أبيض وأسود';
+
+  @override
+  String get planQualityDraft => 'مسودة';
+
+  @override
+  String get planQualityNormal => 'عادي';
+
+  @override
+  String get planQualityHigh => 'جودة عالية';
+
+  @override
+  String get planFinishingNone => 'بدون';
+
+  @override
+  String get planPagesAllUnknown => 'كل الصفحات (العدد غير معروف)';
+
+  @override
+  String get planPagesNone => 'لا صفحات محددة';
+
+  @override
+  String planPagesAll(String total) {
+    return 'كل الصفحات ($total)';
+  }
+
+  @override
+  String planPagesMore(String listed, String count) {
+    return '$listed… ($count صفحة)';
+  }
+
+  @override
+  String planMarginMm(String mm) {
+    return '$mm مم';
+  }
+
+  @override
+  String get planScalingFit => 'ملاءمة الصفحة';
+
+  @override
+  String get planScalingFill => 'تعبئة الصفحة';
+
+  @override
+  String get planScalingActual => 'الحجم الفعلي';
 }
