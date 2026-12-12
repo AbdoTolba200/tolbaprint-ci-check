@@ -18,6 +18,7 @@ import '../models/engine_flags.dart';
 import '../models/interrupted_send.dart';
 import '../models/lost_waiting_jobs.dart';
 import '../models/network_trust.dart';
+import '../models/preview_summary.dart';
 import '../models/printer_location.dart';
 import '../models/reader_layout.dart';
 import '../models/last_document.dart';
@@ -1233,6 +1234,21 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       }
     }
     _scheduleNotify();
+  }
+
+  /// `getPreviewSummary` (row 51.99): the host's own summary of the job's source,
+  /// the same answer it composes for the preview step: the page count, the count
+  /// the selection covers, the size, and the pages its blank-page scan found.
+  ///
+  /// Null when the host does not answer at all (an older build, no plugin, a
+  /// platform error). The screen then draws no summary instead of an empty one.
+  /// Nothing here is computed from the preview state: the host's numbers are the
+  /// only numbers that reach the screen.
+  Future<PreviewSummaryVm?> getPreviewSummary() async {
+    if (kIsWeb) return null;
+    final outcome = await _invokeOp('getPreviewSummary');
+    if (!outcome.available || outcome.error.isNotEmpty) return null;
+    return PreviewSummaryVm.fromHost(outcome.payload);
   }
 
   Future<void> setPreviewPageRange(String rangeText) async {

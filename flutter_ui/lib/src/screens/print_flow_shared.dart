@@ -45,6 +45,29 @@ const Map<String, Map<String, String>> _pfs = {
     'ar': 'قرّب بإصبعين أو بنقرة مزدوجة لرؤية التفاصيل',
     'en': 'Pinch or double-tap to see details',
   },
+  // Row 51.99: the host's own summary of the file. The card carries only what the
+  // rest of the preview does not hold (the size, and the blank pages the host's scan
+  // found), so the title names the source of those facts and not a new calculation.
+  'previewSummaryTitle': {
+    'ar': 'ملخص الملف من الجهاز',
+    'en': "The device's summary of the file",
+  },
+  'previewSummaryBlankOne': {
+    'ar': 'صفحة واحدة فاضية في الملف',
+    'en': '1 blank page in the file',
+  },
+  'previewSummaryBlankTwo': {
+    'ar': 'صفحتين فاضيتين في الملف',
+    'en': '2 blank pages in the file',
+  },
+  'previewSummaryBlankFew': {
+    'ar': '{n} صفحات فاضية في الملف',
+    'en': '{n} blank pages in the file',
+  },
+  'previewSummaryBlankMany': {
+    'ar': '{n} صفحة فاضية في الملف',
+    'en': '{n} blank pages in the file',
+  },
   // The bar's action is disabled only when the host refuses the job. The why sits
   // in the banner directly above the button, never in the button alone.
   'previewBlockedReason': {

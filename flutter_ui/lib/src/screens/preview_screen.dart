@@ -7,6 +7,7 @@ import '../../l10n/app_localizations.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
 import '../models/host_message_words.dart';
+import '../models/preview_summary.dart';
 import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
 import '../widgets/section_header.dart';
@@ -116,6 +117,11 @@ class _PreviewScreenState extends State<PreviewScreen> {
   /// Re-entrancy guard for the refresh button.
   bool _syncing = false;
 
+  /// Row 51.99: the host's own summary of this source. Asked once per preview
+  /// session and never built here from state the screen already holds.
+  PreviewSummaryVm? _summary;
+  String _summaryKey = '';
+
   /// Panning follows the zoom: it is on only while the page is larger than the
   /// viewport. The controller is the only thing that knows the scale, so the
   /// flag is read from it rather than set anywhere else.
@@ -151,6 +157,22 @@ class _PreviewScreenState extends State<PreviewScreen> {
     _pageImage = null;
   }
 
+  /// Row 51.99: one ask per preview session. The host's answer is the only source
+  /// for the numbers the summary card shows, and a host that does not answer
+  /// leaves no card at all rather than an empty one.
+  Future<void> _loadSummary() async {
+    PreviewSummaryVm? summary;
+    try {
+      summary = await widget.bridge
+          .getPreviewSummary()
+          .timeout(const Duration(seconds: 20), onTimeout: () => null);
+    } catch (_) {
+      summary = null;
+    }
+    if (!mounted) return;
+    setState(() => _summary = summary);
+  }
+
   Future<void> _syncState() async {
     if (_syncing) return;
     _syncing = true;
@@ -168,6 +190,11 @@ class _PreviewScreenState extends State<PreviewScreen> {
     if (!mounted) return;
     final preview = widget.bridge.preview;
     _ensurePreviewSession(preview);
+    final summaryKey = _previewKey(preview);
+    if (summaryKey != _summaryKey) {
+      _summaryKey = summaryKey;
+      await _loadSummary();
+    }
     _rangeController.text = preview.pageRange;
     if (preview.previewAvailable && preview.totalPages > 0) {
       if (_currentPage < 1 || _currentPage > preview.totalPages) {
@@ -403,6 +430,15 @@ class _PreviewScreenState extends State<PreviewScreen> {
                 ),
               ),
               const SizedBox(height: 24),
+              // Row 51.99: the host's own summary, drawn only when it answered with
+              // something this screen does not already hold.
+              if (_summary?.hasSomethingToShow ?? false) ...[
+                _PreviewSummaryCard(
+                  summary: _summary!,
+                  formatNumeral: widget.bridge.numeralText,
+                ),
+                const SizedBox(height: 24),
+              ],
               if (!preview.hasSource)
                 FadeSlideIn(
                   child: EmptyState(
@@ -734,8 +770,96 @@ class _PreviewScreenState extends State<PreviewScreen> {
   }
 }
 
+/// Row 51.99: the host's own summary of the file, drawn only from the answer to
+/// `getPreviewSummary`. It carries the two facts the rest of this screen does not
+/// hold, the source's size and the blank pages the host's scan found, and it is not
+/// drawn at all when the host gave neither: an empty panel reads as a failure.
+///
+/// Nothing in here is computed from another field. A size read off the preview state,
+/// or a blank count worked out from the page list, would be a second summary that can
+/// disagree with the host's, and two answers are worse than one.
+class _PreviewSummaryCard extends StatelessWidget {
+  const _PreviewSummaryCard({
+    required this.summary,
+    required this.formatNumeral,
+  });
+
+  final PreviewSummaryVm summary;
+
+  /// The app's numeral style, so the digits here are the digits the rest of the
+  /// screen shows.
+  final String Function(String) formatNumeral;
+
+  /// The host's byte count, said the same way the source screen says it.
+  String _sizeText(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final size = summary.sizeBytes;
+    return GlassCard(
+      key: const Key('preview-summary'),
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          BidiText(
+            pfs(l10n.localeName, 'previewSummaryTitle'),
+            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (size != null)
+                _InfoChip(
+                  key: const Key('preview-summary-size'),
+                  label: formatNumeral(_sizeText(size)),
+                ),
+              // Only when the scan ran and found pages. A scan that found none is
+              // not the same fact as "this file has no blank pages", so it says
+              // nothing rather than a zero.
+              if (summary.blankPages.isNotEmpty)
+                _InfoChip(
+                  key: const Key('preview-summary-blanks'),
+                  label: _blankPagesText(
+                    l10n.localeName,
+                    summary.blankPages.length,
+                    formatNumeral,
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The count of blank pages in the Arabic the app speaks: one, two, a few, many.
+String _blankPagesText(
+  String localeName,
+  int count,
+  String Function(String) formatNumeral,
+) {
+  final key = count == 1
+      ? 'previewSummaryBlankOne'
+      : count == 2
+          ? 'previewSummaryBlankTwo'
+          : count <= 10
+              ? 'previewSummaryBlankFew'
+              : 'previewSummaryBlankMany';
+  return pfsFmt(localeName, key, values: {'n': formatNumeral('$count')});
+}
+
 class _InfoChip extends StatelessWidget {
-  const _InfoChip({required this.label});
+  const _InfoChip({super.key, required this.label});
 
   final String label;
 
