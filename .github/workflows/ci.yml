@@ -242,15 +242,20 @@ jobs:
         run: |
           set +e
           attempt=1
-          while [ "$attempt" -le 2 ]; do
+          while [ "$attempt" -le 3 ]; do
             ./gradlew :app:compileDebugKotlin --console=plain --no-daemon 2>&1 | tee /tmp/kotlin-compile.log
             status=${PIPESTATUS[0]}
             if [ "$status" -eq 0 ]; then exit 0; fi
-            if [ "$attempt" -eq 2 ]; then exit "$status"; fi
+            if [ "$attempt" -eq 3 ]; then exit "$status"; fi
             if grep -qE "status code 429|Too Many Requests" /tmp/kotlin-compile.log; then
-              echo "::warning title=Retrying the Kotlin compile::Maven Central answered 429 while resolving the toolchain, which is infrastructure and not a compile error; retrying once after 30s."
-              attempt=2
-              sleep 30
+              case "$attempt" in
+                1) pause=30 ;;
+                2) pause=90 ;;
+                *) pause=180 ;;
+              esac
+              echo "::warning title=Retrying the Kotlin compile::Maven Central answered 429 while resolving the toolchain, which is infrastructure and not a compile error; attempt $attempt of 3, pausing ${pause}s before the next attempt."
+              sleep "$pause"
+              attempt=$((attempt + 1))
               continue
             fi
             exit "$status"
@@ -361,15 +366,20 @@ jobs:
         run: |
           set +e
           attempt=1
-          while [ "$attempt" -le 2 ]; do
+          while [ "$attempt" -le 3 ]; do
             ./gradlew :app:assembleDebugAndroidTest --console=plain --no-daemon 2>&1 | tee /tmp/androidtest-compile.log
             status=${PIPESTATUS[0]}
             if [ "$status" -eq 0 ]; then exit 0; fi
-            if [ "$attempt" -eq 2 ]; then exit "$status"; fi
+            if [ "$attempt" -eq 3 ]; then exit "$status"; fi
             if grep -qE "status code 429|Too Many Requests" /tmp/androidtest-compile.log; then
-              echo "::warning title=Retrying the androidTest compile::Maven Central answered 429, which is infrastructure and not a compile error; retrying once after 30s."
-              attempt=2
-              sleep 30
+              case "$attempt" in
+                1) pause=30 ;;
+                2) pause=90 ;;
+                *) pause=180 ;;
+              esac
+              echo "::warning title=Retrying the androidTest compile::Maven Central answered 429, which is infrastructure and not a compile error; attempt $attempt of 3, pausing ${pause}s before the next attempt."
+              sleep "$pause"
+              attempt=$((attempt + 1))
               continue
             fi
             exit "$status"
