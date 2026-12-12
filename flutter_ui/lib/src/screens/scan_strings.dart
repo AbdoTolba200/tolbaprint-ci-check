@@ -22,6 +22,11 @@ const Map<String, Map<String, String>> _scan = {
     'en': 'The printer did not confirm scanning over eSCL/AirScan.',
   },
   'found': {'ar': 'تم اكتشاف ماسح حقيقي عبر', 'en': 'A real scanner was found over'},
+  'sourcesHeading': {'ar': 'الماسحات المتاحة', 'en': 'Available scanners'},
+  'sourcesNoneYet': {
+    'ar': 'لسه مفيش ماسح محفوظ أكد إنه بيمسح. الكاميرا متاحة كبديل.',
+    'en': 'No saved printer has confirmed it scans yet. The camera is available as an alternative.',
+  },
   'dpi': {'ar': 'الدقة (DPI)', 'en': 'Resolution (DPI)'},
   'colorModes': {'ar': 'أوضاع الألوان', 'en': 'Color modes'},
   'pageSizes': {'ar': 'أحجام الصفحات', 'en': 'Page sizes'},

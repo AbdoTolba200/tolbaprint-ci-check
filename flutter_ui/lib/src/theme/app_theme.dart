@@ -173,14 +173,6 @@ class TolbaShadows {
   ];
 }
 
-/// Named elevation levels for cards/overlays.
-class TolbaElevation {
-  static const double none = 0;
-  static const double low = 2;
-  static const double medium = 6;
-  static const double high = 12;
-}
-
 /// Responsive breakpoints (Part: navigation shell).
 /// compact <600 / medium <1100 / extended >=1100.
 class TolbaBreakpoints {

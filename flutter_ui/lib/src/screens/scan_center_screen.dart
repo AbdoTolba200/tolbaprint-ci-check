@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../bridge/tolba_bridge.dart';
@@ -11,6 +13,126 @@ import 'camera_copy_screen.dart';
 import 'camera_scan_review_screen.dart';
 import 'camera_strings.dart';
 import 'scan_strings.dart';
+
+/// Spec 16.3: a scanner is listed only when it was really discovered, and the camera is an
+/// alternative, never a stand-in for a scanner that did not answer.
+///
+/// This rule used to live in `camera/ScanSources.kt`, a Kotlin object with no caller: a listing rule
+/// parked in the layer the project keeps for the network bridge, with a green test on the dead side.
+/// It lives here because this is the file that enforces it, and the Kotlin object and its test were
+/// retired with this change instead of left to drift into a second answer.
+class ScanSourceEntry {
+  const ScanSourceEntry.network({required this.printerId, required this.name, required this.protocol})
+      : isCamera = false;
+
+  const ScanSourceEntry.camera()
+      : isCamera = true,
+        printerId = '',
+        name = '',
+        protocol = '';
+
+  final bool isCamera;
+  final String printerId;
+  final String name;
+  final String protocol;
+}
+
+/// The list a screen may show: the scanners that proved themselves, in the order they are saved, then
+/// the camera. Empty with no camera is a screen with nothing to offer, which is an answer and not an
+/// error.
+List<ScanSourceEntry> scanSources({
+  required List<ScanSourceEntry> discovered,
+  required bool cameraAvailable,
+}) =>
+    <ScanSourceEntry>[
+      ...discovered.where((source) => !source.isCamera),
+      if (cameraAvailable) const ScanSourceEntry.camera(),
+    ];
+
+/// How long one printer gets to prove it can scan before the screen stops waiting for it.
+const Duration scanSourceProbeDeadline = Duration(seconds: 4);
+
+/// One printer's answer. [answered] is false when it missed the deadline, and an unanswered printer is
+/// never cached: it may answer next time, and recording "cannot scan" would be a claim nobody made.
+class ScanProbeAnswer {
+  const ScanProbeAnswer({required this.answered, this.source});
+
+  final bool answered;
+  final ScanSourceEntry? source;
+}
+
+/// Probes the saved printers for a scanner, all at once, and remembers the answers for the session.
+///
+/// Three rules, and they are the row:
+///  - the screen never waits on the whole set: [probeAll] emits each answer the moment it lands;
+///  - one slow printer cannot delay the others, because every probe carries its own deadline;
+///  - an answer is kept for the session, so coming back to this screen does not ask the network again.
+///    A printer that timed out is not kept, because it did not answer.
+class ScanSourceProbe {
+  ScanSourceProbe({required this.probe, this.deadline = scanSourceProbeDeadline});
+
+  final Future<Map<String, dynamic>?> Function(String printerId) probe;
+  final Duration deadline;
+
+  /// printerId -> the source it proved, or null when it answered and cannot scan. Session-wide on
+  /// purpose: the cache is what keeps a second visit from re-probing every device.
+  static final Map<String, ScanSourceEntry?> _sessionAnswers = {};
+
+  /// Clears what this session knows. For tests only: the cache is the point of the class.
+  static void forgetSession() => _sessionAnswers.clear();
+
+  /// What this session already knows, without touching the network. Unanswered printers are absent.
+  List<ScanSourceEntry> known(Iterable<String> printerIds) => <ScanSourceEntry>[
+        for (final id in printerIds)
+          if (_sessionAnswers[id] != null) _sessionAnswers[id]!,
+      ];
+
+  /// Emits each printer's source as it answers, and closes when every probe has settled.
+  Stream<ScanSourceEntry> probeAll(List<({String printerId, String name})> printers) {
+    final controller = StreamController<ScanSourceEntry>();
+    var pending = 0;
+    for (final printer in printers) {
+      if (_sessionAnswers.containsKey(printer.printerId)) {
+        final known = _sessionAnswers[printer.printerId];
+        if (known != null) controller.add(known);
+        continue;
+      }
+      pending++;
+      _ask(printer).then((answer) {
+        if (answer.answered) _sessionAnswers[printer.printerId] = answer.source;
+        final source = answer.source;
+        if (source != null && !controller.isClosed) controller.add(source);
+      }).whenComplete(() {
+        pending--;
+        if (pending == 0 && !controller.isClosed) controller.close();
+      });
+    }
+    if (pending == 0) controller.close();
+    return controller.stream;
+  }
+
+  Future<ScanProbeAnswer> _ask(({String printerId, String name}) printer) async {
+    try {
+      final caps = await probe(printer.printerId).timeout(deadline);
+      if (caps == null || caps['available'] != true) {
+        return const ScanProbeAnswer(answered: true);
+      }
+      return ScanProbeAnswer(
+        answered: true,
+        source: ScanSourceEntry.network(
+          printerId: printer.printerId,
+          name: printer.name,
+          protocol: (caps['protocol'] ?? '').toString(),
+        ),
+      );
+    } on TimeoutException {
+      return const ScanProbeAnswer(answered: false);
+    } catch (_) {
+      // A failed probe is not an answer: it is not cached, and the printer is simply not listed yet.
+      return const ScanProbeAnswer(answered: false);
+    }
+  }
+}
 
 /// Truthful scanner surface. It exposes only capabilities returned by the
 /// native eSCL/AirScan probe. Single-page acquisition, ADF selection, camera
@@ -51,6 +173,13 @@ class _ScanCenterScreenState extends State<ScanCenterScreen> {
   ScanChoices _choices = const ScanChoices();
   ScanSelection _sel = const ScanSelection(useAdf: false);
 
+  // Spec 16.3: the scanners that proved themselves, filled as answers land. The camera is not in
+  // here on purpose - it is an alternative and it is drawn whether or not a scanner exists.
+  List<ScanSourceEntry> _provenScanners = const [];
+  late final ScanSourceProbe _sourceProbe =
+      ScanSourceProbe(probe: widget.bridge.getScannerCapabilities);
+  StreamSubscription<ScanSourceEntry>? _sourceSub;
+
   String _t(String key) =>
       scanText(Localizations.localeOf(context).languageCode, key);
 
@@ -61,12 +190,37 @@ class _ScanCenterScreenState extends State<ScanCenterScreen> {
         (widget.bridge.printers.isNotEmpty ? widget.bridge.printers.first.id : null);
     _load();
     _probeDocScanner();
+    _startSourceProbes();
   }
 
   Future<void> _probeDocScanner() async {
     final ok = await widget.bridge.isDocumentScannerAvailable();
     if (!mounted) return;
     setState(() => _docScannerAvailable = ok);
+  }
+
+  /// Fills the source list as answers arrive. Nothing here holds the screen: the list starts from what
+  /// this session already knows and grows by one row each time a printer answers.
+  void _startSourceProbes() {
+    final targets = <({String printerId, String name})>[
+      for (final printer in widget.bridge.printers)
+        (printerId: printer.id, name: printer.displayName),
+    ];
+    final known = _sourceProbe.known(targets.map((target) => target.printerId));
+    if (known.isNotEmpty) setState(() => _provenScanners = known);
+    _sourceSub?.cancel();
+    _sourceSub = _sourceProbe.probeAll(targets).listen((source) {
+      if (!mounted) return;
+      setState(() => _provenScanners = [..._provenScanners, source]);
+    });
+  }
+
+  /// Picking a source is picking the printer this screen scans from. The options below already read
+  /// whichever printer [_printerId] names, so nothing else has to change.
+  void _selectSource(ScanSourceEntry source) {
+    if (source.isCamera || source.printerId == _printerId) return;
+    setState(() => _printerId = source.printerId);
+    _load();
   }
 
   String _tc(String key) => cameraText(Localizations.localeOf(context).languageCode, key);
@@ -138,6 +292,7 @@ class _ScanCenterScreenState extends State<ScanCenterScreen> {
     // Walking away with the card still up is the same as continuing: the page
     // files were only ever there for a removal that will now never happen.
     _discardPendingPageFiles();
+    _sourceSub?.cancel();
     super.dispose();
   }
 
@@ -505,6 +660,20 @@ class _ScanCenterScreenState extends State<ScanCenterScreen> {
               const SizedBox(height: 12),
               _StatusCard(icon: Icons.info_outline, text: _t('storageNote')),
             ],
+            const SizedBox(height: TolbaSpacing.xl),
+            // The list of scanners sits under the action, not over it. The action is what the screen
+            // is for, and a section above it pushes it off a normal phone: a fold test at 390x844
+            // went red the first time this list was placed above the button.
+            _ScanSourcesSection(
+              // The camera member of the rule is what the camera entries below are gated on; they
+              // are unconditional on this screen today, so it is always true here.
+              scanners: scanSources(discovered: _provenScanners, cameraAvailable: true)
+                  .where((source) => !source.isCamera)
+                  .toList(growable: false),
+              selectedPrinterId: _printerId,
+              t: _t,
+              onPick: _selectSource,
+            ),
             const SizedBox(height: 10),
             // The phone's camera entries do not need a network scanner, so they sit outside the
             // "scanner found" block above. Inside it they were unreachable for anyone without one.
@@ -735,4 +904,49 @@ String scanSavedName(Object? hostName, String path) {
       : last(path.trim());
   final clean = raw.replaceAll(RegExp(r'[\u0000-\u001F\u007F]'), '').trim();
   return clean.length > 80 ? clean.substring(0, 80) : clean;
+}
+
+/// The scanners that proved themselves, one row each, plus the honest line when none has answered yet.
+class _ScanSourcesSection extends StatelessWidget {
+  const _ScanSourcesSection({
+    required this.scanners,
+    required this.selectedPrinterId,
+    required this.t,
+    required this.onPick,
+  });
+
+  final List<ScanSourceEntry> scanners;
+  final String? selectedPrinterId;
+  final String Function(String key) t;
+  final void Function(ScanSourceEntry source) onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          header: true,
+          child: Text(t('sourcesHeading'), style: theme.textTheme.titleMedium),
+        ),
+        const SizedBox(height: TolbaSpacing.sm),
+        if (scanners.isEmpty)
+          _StatusCard(icon: Icons.document_scanner_outlined, text: t('sourcesNoneYet'))
+        else
+          for (final source in scanners)
+            Padding(
+              padding: const EdgeInsets.only(bottom: TolbaSpacing.sm),
+              child: OutlinedButton.icon(
+                key: ValueKey('scan-source-${source.printerId}'),
+                onPressed: source.printerId == selectedPrinterId ? null : () => onPick(source),
+                icon: const Icon(Icons.document_scanner_outlined),
+                label: Text(source.protocol.isEmpty
+                    ? source.name
+                    : '${source.name} · ${source.protocol}'),
+              ),
+            ),
+      ],
+    );
+  }
 }

@@ -106,10 +106,6 @@ DashboardStats computeDashboardStats(List<PrinterSummaryVm> printers, List<JobVm
 /// Morning before noon (local time), evening otherwise.
 bool greetingIsMorning(int hourOfDay) => hourOfDay < 12;
 
-/// Jobs that belong in the "active" (live) strip. The rule itself lives in
-/// models/job_result_presentation.dart, so this name and the stat strip cannot disagree.
-bool isActiveJobStatus(String status) => jobStatusIsActive(status);
-
 class _DashboardScreenState extends State<DashboardScreen> {
   @override
   Widget build(BuildContext context) {

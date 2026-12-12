@@ -1,8 +1,5 @@
 package com.mtolba.printerhubpro.document
 
-import com.mtolba.printerhubpro.camera.DiscoveredScanner
-import com.mtolba.printerhubpro.camera.ScanSource
-import com.mtolba.printerhubpro.camera.ScanSources
 import com.mtolba.printerhubpro.printing.DocumentFacts
 import com.mtolba.printerhubpro.printing.DocumentPlanEstimator
 import com.mtolba.printerhubpro.printing.DocumentTypeRouter
@@ -168,16 +165,5 @@ class Row38_7DocumentAnalysisTest {
     fun unknownBlankCountSaysNothingAboutBlankPages() {
         val codes = DocumentPlanEstimator.estimate(DocumentFacts(totalPages = 4)).warnings.map { it.code }
         assertFalse("BLANK_PAGES" in codes)
-    }
-}
-
-class Row16_3CameraScanSourceTest {
-    @Test
-    fun noScannerIsListedUnlessDiscoveredAndTheCameraIsNeverAScanner() {
-        assertEquals(listOf<ScanSource>(ScanSource.Camera), ScanSources.list(emptyList(), true))
-        assertTrue(ScanSources.list(emptyList(), false).isEmpty())
-        val l = ScanSources.list(listOf(DiscoveredScanner("s1", "HP")), true)
-        assertEquals(2, l.size)
-        assertEquals(1, l.count { it is ScanSource.Network })
     }
 }

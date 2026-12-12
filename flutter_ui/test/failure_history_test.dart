@@ -96,7 +96,16 @@ void main() {
       he('3', 'c', 'P1', HistoryResult.failed, DateTime(2026, 12, 3, 9),
           type: 'docx'),
     ];
-    ids(HistoryFilter f) => applyFilter(all, f).map((e) => e.id).toList();
+    // 50.66: the filter itself, which is what the app's own history screen keeps. applyFilter and
+    // groupSimilar were removed - nothing in lib called them, and the screen groups JobVm by its own,
+    // more careful rule (job_history_screen.dart _groupSimilarJobs).
+    // applyFilter did two things, not one: it kept the entries filter.matches accepts AND put them newest
+    // first. The order was part of what this case asserts (the empty filter expects 3, 2, 1), so the sort
+    // stays here; only the filtering moves onto matches.
+    ids(HistoryFilter f) => (all.where(f.matches).toList()
+          ..sort((a, b) => b.at.compareTo(a.at)))
+        .map((e) => e.id)
+        .toList();
     expect(ids(const HistoryFilter()), ['3', '2', '1']);
     expect(ids(const HistoryFilter(printer: 'P1')), ['3', '1']);
     expect(ids(const HistoryFilter(docType: 'DOCX')), ['3']);
@@ -106,21 +115,6 @@ void main() {
             from: DateTime(2026, 12, 2), to: DateTime(2026, 12, 2, 23))),
         ['2']);
     expect(ids(const HistoryFilter(text: 'B')), ['2']);
-  });
-
-  test('row 65: similar jobs group, results stay honest', () {
-    final day = DateTime(2026, 12, 4);
-    final list = applyFilter([
-      he('1', 'cv', 'P1', HistoryResult.confirmed, day.add(const Duration(hours: 9))),
-      he('2', 'cv', 'P1', HistoryResult.failed, day.add(const Duration(hours: 10))),
-      he('3', 'cv', 'P2', HistoryResult.confirmed, day.add(const Duration(hours: 11))),
-    ], const HistoryFilter());
-    final g = groupSimilar(list);
-    expect(g.length, 2);
-    final p1 = g.firstWhere((x) => x.latest.printerName == 'P1');
-    expect(p1.count, 2);
-    expect(p1.hasMixedResults, isTrue);
-    expect(p1.latest.id, '2');
   });
 
   test('row 67: reprint re-check never treats unknown as ready', () {

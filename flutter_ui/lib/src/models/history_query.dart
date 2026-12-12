@@ -65,14 +65,6 @@ class HistoryFilter {
   }
 }
 
-/// Newest first, filtered.
-List<HistoryEntry> applyFilter(
-    Iterable<HistoryEntry> all, HistoryFilter filter) {
-  final out = all.where(filter.matches).toList()
-    ..sort((a, b) => b.at.compareTo(a.at));
-  return out;
-}
-
 /// Jobs of the same document on the same printer on the same day are one
 /// group (50.65). Results are never merged: one failed run among successes
 /// still shows its own result.
@@ -83,16 +75,6 @@ class HistoryGroup {
   HistoryEntry get latest => entries.first;
   int get count => entries.length;
   bool get hasMixedResults => entries.any((e) => e.result != latest.result);
-}
-
-List<HistoryGroup> groupSimilar(List<HistoryEntry> sortedNewestFirst) {
-  final groups = <String, List<HistoryEntry>>{};
-  for (final e in sortedNewestFirst) {
-    final key =
-        '${e.documentName}|${e.printerName}|${e.at.year}-${e.at.month}-${e.at.day}';
-    groups.putIfAbsent(key, () => []).add(e);
-  }
-  return [for (final g in groups.values) HistoryGroup(g)];
 }
 
 /// What the app currently knows about a printer, for the reprint re-check.
