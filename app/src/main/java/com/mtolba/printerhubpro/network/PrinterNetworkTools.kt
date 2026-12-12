@@ -1507,7 +1507,10 @@ object PrinterNetworkTools {
         bytes: ByteArray,
         payload: PrintPayload,
         language: DocumentLanguage = DocumentLanguage.UNKNOWN,
-        onProgress: ((Long, Long) -> Unit)? = null
+        onProgress: ((Long, Long) -> Unit)? = null,
+        // 50.13: the job's cancel flag, when the caller has one. The Rust write loop asks it between socket
+        // writes, so a cancel accepted mid-payload stops the send at that boundary.
+        cancel: com.mtolba.printerhubpro.printing.SendCancelFlag? = null
     ) {
         if (!RustNetBridge.isRuntimeLoaded()) error("Rust runtime is required for RAW transport.")
         val framed = frameRawJobPayload(bytes, payload, language)
@@ -1516,7 +1519,8 @@ object PrinterNetworkTools {
             host = ip,
             port = port,
             timeoutMs = 8000,
-            payload = framed
+            payload = framed,
+            cancel = cancel
         )
         onProgress?.invoke(framed.size.toLong(), framed.size.toLong())
         if (!result.ok) {

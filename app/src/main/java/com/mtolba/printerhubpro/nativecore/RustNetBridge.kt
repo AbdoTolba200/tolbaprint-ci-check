@@ -772,6 +772,23 @@ object RustNetBridge {
         timeoutMs: Int,
         payload: ByteArray
     ): String
+
+    /**
+     * 50.13: the same send, with the flag the Rust write loop asks between socket writes. The flag is a Rust
+     * AtomicBool whose pointer Kotlin holds; 0 means no flag and behaves exactly like [nativeTcpSend].
+     */
+    private external fun nativeTcpSendCancelable(
+        host: String,
+        port: Int,
+        timeoutMs: Int,
+        payload: ByteArray,
+        cancelPointer: Long
+    ): String
+
+    /** 50.13: the flag itself. Created here, set from the cancel path, freed by the owner of the send. */
+    internal external fun nativeCancelFlagNew(): Long
+    internal external fun nativeCancelFlagSet(pointer: Long)
+    internal external fun nativeCancelFlagFree(pointer: Long)
     private external fun nativeResolveHost(host: String): String
     private external fun nativeReverseDns(host: String): String
     private external fun nativeReachability(host: String, timeoutMs: Int): String
@@ -1523,15 +1540,31 @@ object RustNetBridge {
         host: String,
         port: Int,
         timeoutMs: Int,
-        payload: ByteArray
+        payload: ByteArray,
+        /**
+         * 50.13: the cancel flag for this job, when the caller has one. Null keeps the old call - a caller with
+         * no job to cancel (a probe, a preview) does not pay for a flag it will never set.
+         */
+        cancel: com.mtolba.printerhubpro.printing.SendCancelFlag? = null
     ): TcpSendResult {
         requireRuntimeActive()
-        val rawJson = nativeTcpSend(
-            host = host,
-            port = port,
-            timeoutMs = timeoutMs,
-            payload = payload
-        )
+        val pointer = cancel?.pointer ?: 0L
+        val rawJson = if (pointer != 0L) {
+            nativeTcpSendCancelable(
+                host = host,
+                port = port,
+                timeoutMs = timeoutMs,
+                payload = payload,
+                cancelPointer = pointer
+            )
+        } else {
+            nativeTcpSend(
+                host = host,
+                port = port,
+                timeoutMs = timeoutMs,
+                payload = payload
+            )
+        }
         val obj = runCatching { JSONObject(rawJson) }.getOrNull()
         if (obj == null) {
             return TcpSendResult(

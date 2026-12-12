@@ -128,10 +128,30 @@ object JobTrackingEngine {
     private val cancelRequestedByTrace: MutableSet<String> =
         ConcurrentHashMap.newKeySet<String>()
 
+    /**
+     * 50.13: the flag a send in flight is watching, when it has one. Registered by the sender for the length of
+     * its call and removed in its `finally`, so the map never holds a pointer after the send returns.
+     */
+    private val cancelFlags = ConcurrentHashMap<String, com.mtolba.printerhubpro.printing.CancelSignal>()
+
+    /** Register the flag this trace's send is watching, so a cancel accepted now reaches the write loop. */
+    fun attachCancelFlag(traceId: String, flag: com.mtolba.printerhubpro.printing.CancelSignal) {
+        if (traceId.isNotBlank()) cancelFlags[traceId] = flag
+    }
+
+    /** Remove it. The flag itself is closed by its owner, not here. */
+    fun detachCancelFlag(traceId: String) {
+        if (traceId.isNotBlank()) cancelFlags.remove(traceId)
+    }
+
     /** @return true when this call newly requested the cancel. */
     fun requestCancel(traceId: String): Boolean {
         if (traceId.isBlank()) return false
-        return cancelRequestedByTrace.add(traceId)
+        val added = cancelRequestedByTrace.add(traceId)
+        // 50.13: the send in flight is told at the same moment the flag is recorded, so a cancel accepted
+        // between two socket writes stops the payload instead of waiting for the next copy to be checked.
+        cancelFlags[traceId]?.cancel()
+        return added
     }
 
     fun isCancelRequested(traceId: String): Boolean {

@@ -115,11 +115,14 @@ fn tls_status_export_exists_under_the_full_jni_symbol() {
 /// somebody has to write down.
 ///
 /// The list is the 97 symbols at head 1dfd728f (mirror 635d5121), in name order.
-const PINNED_EXPORTS: [&str; 96] = [
+const PINNED_EXPORTS: [&str; 100] = [
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeAdaptiveProbe",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeAdaptiveProbeMany",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeAnalyzeIdentity",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeAnalyzeIdentityWithPjl",
+    "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeCancelFlagFree",
+    "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeCancelFlagNew",
+    "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeCancelFlagSet",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeChooseSubnet",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeClassifyEndpoint",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeCollectPrinterIntelligence",
@@ -210,6 +213,7 @@ const PINNED_EXPORTS: [&str; 96] = [
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeStoredMarkerSupplies",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeTcpProbe",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeTcpSend",
+    "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeTcpSendCancelable",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeTlsIdentityOf",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeTlsSubjectIdentity",
 ];
@@ -233,7 +237,7 @@ fn the_export_inventory_is_pinned_so_a_new_export_cannot_arrive_silently() {
         removed.is_empty(),
         "pinned exports that are gone: {removed:?}. Remove them here in the same change."
     );
-    assert_eq!(found.len(), 96, "the count is part of the pin, not a comment on it");
+    assert_eq!(found.len(), 100, "the count is part of the pin, not a comment on it");
 }
 
 /// The Kotlin side of the same list.

@@ -8199,8 +8199,26 @@ class PrinterRepository(
                     "تم قبول الإلغاء محليًا — توقف الإرسال قبل دفع نسخة إضافية (${i + 1}/$copies)."
                 )
                 JobTrackingEngine.copyPush(submissionId, i + 1, copies, { it is PrintOutcomeUncertainException }) {
-                    PrinterNetworkTools.sendRawBytes(printer.ip, printer.rawPort, bytes, payload.copy(copies = 1)) { curr, total ->
-                        progressCallback(i, curr, total)
+                    // 50.13: the flag this send watches. Created here, registered so a cancel accepted now
+                    // reaches the Rust write loop, and closed in the finally when the call returns - one owner,
+                    // one lifetime, and the byte count in the result is what 50.13.a reports.
+                    val cancelFlag = com.mtolba.printerhubpro.printing.SendCancelFlag.create()
+                    try {
+                        if (cancelFlag != null) {
+                            JobTrackingEngine.attachCancelFlag(submissionId, cancelFlag)
+                            if (JobTrackingEngine.isCancelRequested(submissionId)) cancelFlag.cancel()
+                        }
+                        PrinterNetworkTools.sendRawBytes(
+                            printer.ip,
+                            printer.rawPort,
+                            bytes,
+                            payload.copy(copies = 1),
+                            onProgress = { curr, total -> progressCallback(i, curr, total) },
+                            cancel = cancelFlag
+                        )
+                    } finally {
+                        JobTrackingEngine.detachCancelFlag(submissionId)
+                        cancelFlag?.close()
                     }
                 }
                 journalCopiesSubmitted(unitsAreWholeSubmission, submissionKey, i + 1)

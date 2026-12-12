@@ -120,7 +120,7 @@ use ipp::{
 use jni::objects::{JByteArray, JClass, JString};
 use jni::sys::{jboolean, jint, jlong, jstring};
 use jni::JNIEnv;
-use net::{lpd_send, tcp_probe, tcp_probe_from, tcp_send};
+use net::{lpd_send, tcp_probe, tcp_probe_from, tcp_send, tcp_send_with_cancel};
 use serde_json::{json, Value};
 
 /// A Rust panic that unwinds out of an `extern "system"` function aborts the whole
@@ -1639,6 +1639,86 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
             "false"
         };
         env.new_string(answer).unwrap().into_raw()
+    })
+}
+
+/// 50.13: the cancel flag a LAN send asks between socket writes.
+///
+/// The flag is owned by Rust and handed to Kotlin as an opaque pointer, because a Kotlin AtomicBoolean is not a
+/// `&AtomicBool` and reading one across the bridge would mean an upcall per write. Kotlin creates one per
+/// submission, sets it when the person cancels, and frees it when the send returns - one owner, one lifetime.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeCancelFlagNew(
+    _env: JNIEnv,
+    _class: JClass,
+) -> jlong {
+    let flag = Box::new(std::sync::atomic::AtomicBool::new(false));
+    Box::into_raw(flag) as jlong
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeCancelFlagSet(
+    _env: JNIEnv,
+    _class: JClass,
+    pointer: jlong,
+) {
+    if pointer == 0 {
+        return;
+    }
+    // Safety: the pointer came from nativeCancelFlagNew and Kotlin frees it only after the send returns.
+    let flag = unsafe { &*(pointer as *const std::sync::atomic::AtomicBool) };
+    flag.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeCancelFlagFree(
+    _env: JNIEnv,
+    _class: JClass,
+    pointer: jlong,
+) {
+    if pointer == 0 {
+        return;
+    }
+    // Safety: one free per pointer, by the owner that created it.
+    unsafe {
+        drop(Box::from_raw(pointer as *mut std::sync::atomic::AtomicBool));
+    }
+}
+
+/// 50.13: the LAN send, with the flag that stops it. Same answer shape as nativeTcpSend - `bytesSent` is how
+/// much reached the socket before the cancel, which is the count 50.13.a needs to say "cancelled after N bytes".
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeTcpSendCancelable(
+    mut env: JNIEnv,
+    _class: JClass,
+    host: JString,
+    port: jint,
+    timeout_ms: jint,
+    payload: JByteArray,
+    cancel_pointer: jlong,
+) -> jstring {
+    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
+        let host_value = to_rust_string(env, host);
+        let payload_bytes = load_binary(env, payload);
+        let cancel = if cancel_pointer == 0 {
+            None
+        } else {
+            // Safety: the pointer is the owner's, alive for the whole call.
+            Some(unsafe { &*(cancel_pointer as *const std::sync::atomic::AtomicBool) })
+        };
+        let result = tcp_send_with_cancel(&host_value, port, &payload_bytes, timeout_ms, cancel);
+        let json = serde_json::to_string(&result).unwrap_or_else(|_| {
+            safe_json_string(json!({
+                "ok": false,
+                "host": host_value,
+                "port": port,
+                "timeoutMs": timeout_ms,
+                "bytesSent": 0,
+                "reason": "Rust JSON serialization failed for TCP send.",
+                "error": "serialization_failed"
+            }))
+        });
+        env.new_string(json).unwrap().into_raw()
     })
 }
 
