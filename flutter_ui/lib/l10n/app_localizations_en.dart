@@ -2658,4 +2658,97 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get confirmModelRefusedReadbackMismatch =>
       'The app did not keep the chosen model.';
+
+  @override
+  String get planLinePrinter => 'Printer';
+
+  @override
+  String get planLineTray => 'Paper tray';
+
+  @override
+  String get planLineMediaSize => 'Paper size';
+
+  @override
+  String get planLineMediaType => 'Paper type';
+
+  @override
+  String get planLineColour => 'Colour';
+
+  @override
+  String get planLineQuality => 'Quality';
+
+  @override
+  String get planLineDuplex => 'Two-sided';
+
+  @override
+  String get planLineFinishing => 'Finishing';
+
+  @override
+  String get planLineCopies => 'Copies';
+
+  @override
+  String get planLinePages => 'Pages';
+
+  @override
+  String get planLineMargin => 'Margins';
+
+  @override
+  String get planLineScaling => 'Scaling';
+
+  @override
+  String get planValueNotChosen => 'Not chosen';
+
+  @override
+  String get planValueYes => 'Yes';
+
+  @override
+  String get planValueNo => 'No';
+
+  @override
+  String get planColourColour => 'Colour';
+
+  @override
+  String get planColourMono => 'Black and white';
+
+  @override
+  String get planQualityDraft => 'Draft';
+
+  @override
+  String get planQualityNormal => 'Normal';
+
+  @override
+  String get planQualityHigh => 'High';
+
+  @override
+  String get planFinishingNone => 'None';
+
+  @override
+  String get planPagesAllUnknown => 'All pages (count unknown)';
+
+  @override
+  String get planPagesNone => 'No pages selected';
+
+  @override
+  String planPagesAll(String total) {
+    return 'All pages ($total)';
+  }
+
+  @override
+  String planPagesMore(String listed, String count) {
+    return '$listed… ($count pages)';
+  }
+
+  @override
+  String planMarginMm(String mm) {
+    return '$mm mm';
+  }
+
+  @override
+  String get planScalingFit => 'Fit to page';
+
+  @override
+  String get planScalingFill => 'Fill the page';
+
+  @override
+  String get planScalingActual => 'Actual size';
 }
