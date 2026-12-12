@@ -526,11 +526,11 @@ jobs:
         run: |
           set +e
           attempt=1
-          while [ "$attempt" -le 2 ]; do
+          while [ "$attempt" -le 3 ]; do
             ./gradlew :app:testDebugUnitTest --console=plain --no-daemon 2>&1 | tee /tmp/kotlin-tests.log
             status=${PIPESTATUS[0]}
             if [ "$status" -eq 0 ]; then exit 0; fi
-            if [ "$attempt" -eq 2 ]; then exit "$status"; fi
+            if [ "$attempt" -eq 3 ]; then exit "$status"; fi
             # A 429 from Maven Central is the third signature, and the one that has cost the most.
             # It arrives while resolving a POM at :app:processDebugUnitTestManifest - before any test
             # runs, with no MavenArtifactFetcher line and no IOException - so the fetch signature above
@@ -541,13 +541,22 @@ jobs:
             if grep -q "MavenArtifactFetcher" /tmp/kotlin-tests.log && grep -q "java.io.IOException" /tmp/kotlin-tests.log; then
               fetch_fault=1
             fi
-            if grep -q "Received status code 429 from server: Too Many Requests" /tmp/kotlin-tests.log; then
+            # Match the status alone. The full sentence is Gradle's rendering, not a contract, and a
+            # wording change would silently switch this retry off - which is how it first read as a test
+            # failure with zero tests executed. Every log we hold shows one wording and one only, so this
+            # is a guard against a future rendering change, not a fix for a variant anyone has seen.
+            if grep -qE "Received status code 429" /tmp/kotlin-tests.log; then
               fetch_fault=1
             fi
             if [ "$fetch_fault" -eq 1 ]; then
-              echo "::warning title=Retrying Kotlin unit tests::the first attempt failed resolving a dependency from Maven (an artifact fetch fault or a 429), which is infrastructure and not a test failure; retrying once after a pause."
-              attempt=2
-              sleep 30
+              case "$attempt" in
+                1) pause=30 ;;
+                2) pause=90 ;;
+                *) pause=180 ;;
+              esac
+              echo "::warning title=Retrying Kotlin unit tests::attempt $attempt of 3 failed resolving a dependency from Maven (an artifact fetch fault or a 429), which is infrastructure and not a test failure; pausing ${pause}s before the next attempt."
+              sleep "$pause"
+              attempt=$((attempt + 1))
               continue
             fi
             exit "$status"
