@@ -300,31 +300,6 @@ object RustNetBridge {
     )
 
     /**
-     * The five-way answer to a connect attempt. The engine decides which of the five it is: a caller
-     * that had to read [reason] to tell "refused" from "timed out" was still making the decision in
-     * Kotlin, which is the thing item 4 of the migration moved out.
-     */
-    data class ConnectOutcomeResult(
-        val host: String,
-        val port: Int,
-        val timeoutMs: Int,
-        val outcome: String,
-        val reachable: Boolean,
-        val portOpen: Boolean,
-        val latencyMs: Int,
-        val reason: String,
-        val error: String
-    ) {
-        companion object {
-            const val OPEN = "open"
-            const val REFUSED = "refused"
-            const val TIMEOUT = "timeout"
-            const val UNREACHABLE = "unreachable"
-            const val ERROR = "error"
-        }
-    }
-
-    /**
      * Three answers, not two: true the name resolves, false it does not, null the lookup itself could
      * not be made. The connection test shows those differently, so a Boolean would lose a case.
      */
@@ -789,11 +764,6 @@ object RustNetBridge {
         port: Int,
         timeoutMs: Int,
         payload: ByteArray
-    ): String
-    private external fun nativeConnectOutcome(
-        host: String,
-        port: Int,
-        timeoutMs: Int
     ): String
     private external fun nativeResolveHost(host: String): String
     private external fun nativeReverseDns(host: String): String
@@ -1322,44 +1292,6 @@ object RustNetBridge {
     fun fieldLogRecord(requestJson: String): String {
         requireRuntimeActive()
         return nativeFieldLogRecord(requestJson)
-    }
-
-    fun connectOutcome(
-        host: String,
-        port: Int,
-        timeoutMs: Int
-    ): ConnectOutcomeResult {
-        requireRuntimeActive()
-        val rawJson = nativeConnectOutcome(
-            host = host,
-            port = port,
-            timeoutMs = timeoutMs
-        )
-        val obj = runCatching { JSONObject(rawJson) }.getOrNull()
-        if (obj == null) {
-            return ConnectOutcomeResult(
-                host = host,
-                port = port,
-                timeoutMs = timeoutMs,
-                outcome = ConnectOutcomeResult.ERROR,
-                reachable = false,
-                portOpen = false,
-                latencyMs = 0,
-                reason = "Rust connect outcome returned malformed JSON.",
-                error = "Malformed JSON"
-            )
-        }
-        return ConnectOutcomeResult(
-            host = obj.optString("host", host),
-            port = obj.optInt("port", port),
-            timeoutMs = obj.optInt("timeoutMs", timeoutMs),
-            outcome = obj.optString("outcome", ConnectOutcomeResult.ERROR),
-            reachable = obj.optBoolean("reachable", false),
-            portOpen = obj.optBoolean("portOpen", false),
-            latencyMs = obj.optInt("latencyMs", 0),
-            reason = obj.optString("reason"),
-            error = obj.optString("error")
-        )
     }
 
     fun resolveHost(host: String): HostResolutionResult {
