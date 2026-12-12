@@ -156,6 +156,9 @@ class ArrivalHold {
       'needsDecision' => HoldStatus.needsDecision,
       'canceled' => HoldStatus.canceled,
       'sent' => HoldStatus.sent,
+      // 51.87: the host's third state. Without this case the record is refused as unreadable and the
+      // hold disappears from the queue exactly when the person needs to see that the device said no.
+      'refused' => HoldStatus.refused,
       _ => null,
     };
     if (status == null) return null;
@@ -201,6 +204,10 @@ class ArrivalHold {
   bool get isHeld =>
       _status == HoldStatus.waiting || _status == HoldStatus.needsDecision;
 
+  /// 51.87: the device refused the claim. Nothing was sent, and the hold is still there - this is a
+  /// state the person has to see, not one that folds back into "waiting".
+  bool get isRefused => _status == HoldStatus.refused;
+
   bool _matches(HoldSignal s) {
     if (s.kind != condition.kind) return false;
     switch (condition.kind) {
@@ -218,6 +225,8 @@ class ArrivalHold {
   /// Feed a signal. Returns true when this call released the job and the
   /// caller must now send it. It returns true at most once (50.37).
   bool onSignal(HoldSignal s, DateTime now) {
+    // 51.87: a refused hold is not claimed again. Its job was stopped when the device refused, so there is
+    // nothing held to release; the person prints again rather than waiting for a signal that would fail.
     if (_status != HoldStatus.waiting) return false;
     // The deadline is authoritative: a signal at or after it is not a signal. Only the user's
     // "send now" releases the job then (50.35). A time hold is not capped this way - its own time is
@@ -275,7 +284,9 @@ class ArrivalHold {
 
   /// Cancel while held. Once a send was claimed it is too late.
   bool cancel(DateTime now) {
-    if (!isHeld) return false;
+    // 51.87: a refused hold's job is already stopped, so this clears the record rather than cancelling a
+    // job - which is what the person is doing when they dismiss a refusal.
+    if (!isHeld && !isRefused) return false;
     _status = HoldStatus.canceled;
     _log.add(HoldLogEntry(now, 'canceled'));
     return true;
@@ -292,13 +303,29 @@ class ArrivalHold {
     return true;
   }
 
-  /// A claim the host did not accept leaves the hold where it was: still waiting for its condition.
+  /// 51.87: the host reported that the device refused a claim. Set from the host's own state event,
+  /// because the auto-release of a time hold is claimed by the host and this app never saw a "no".
+  bool markRefused(DateTime now) {
+    if (_status != HoldStatus.waiting &&
+        _status != HoldStatus.needsDecision &&
+        _status != HoldStatus.sending) {
+      return false;
+    }
+    _status = HoldStatus.refused;
+    if (_log.isNotEmpty && _log.last.event == 'send_claimed') _log.removeLast();
+    _log.add(HoldLogEntry(now, 'claim_refused'));
+    return true;
+  }
+
+  /// A claim the host did not accept keeps the hold, and says so.
   ///
   /// C6: the hold used to be deleted on a refused claim, so a transient refusal did not defer the hold - it
-  /// destroyed the record of it, and there was nothing left to retry. The bridge answers one boolean for both "not
-  /// yet" and "no", so the hold is re-armed rather than judged, and the reason is kept where the card reads it.
+  /// destroyed the record of it, and there was nothing left to retry. The hold is therefore kept; it used to be
+  /// re-armed to "waiting" here, which is 51.87: a hold whose device said no read exactly like one still waiting
+  /// for its condition, and the person had no way to tell which had happened. It now stays [HoldStatus.refused]
+  /// until a fresh signal claims it again or the person cancels.
   bool rearm(DateTime now) {
-    if (_status != HoldStatus.refused && _status != HoldStatus.sending) return false;
+    if (_status != HoldStatus.sending) return false;
     _status = HoldStatus.waiting;
     _releaseOnlyOnFreshSignal = true;
     _log.add(HoldLogEntry(now, 'rearmed'));

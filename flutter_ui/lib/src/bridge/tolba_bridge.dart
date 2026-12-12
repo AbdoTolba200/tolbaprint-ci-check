@@ -2323,14 +2323,13 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       hold.markSent(DateTime.now().toUtc());
       _forgetArrivalHold(hold.id);
     } else {
-      // Nothing was sent. The hold is KEPT and re-armed: a refused claim is a deferral, not a deletion, and
-      // deleting it here is what left a transient refusal with nothing to retry. The bridge answers one boolean
-      // for both "not yet" and "no", so the two cannot be told apart here - the reason is kept with the hold and
-      // the card shows it is still waiting.
+      // Nothing was sent. The hold is KEPT - a refused claim is a deferral, not a deletion, and deleting it
+      // here is what left a transient refusal with nothing to retry. 51.87: it is kept as REFUSED, not
+      // re-armed to "waiting". The host now says which of the two happened, and a hold whose device said no
+      // must not read like one still waiting for a condition that already came true.
       hold.claimRefused(DateTime.now().toUtc());
-      hold.rearm(DateTime.now().toUtc());
       lastBridgeError =
-          'The printer host did not release hold ${hold.id}. Nothing was sent; the hold is still waiting.';
+          'The printer host refused to release hold ${hold.id}. Nothing was sent; the hold is still there.';
       _arrivalHoldNetworkProblem[hold.id] = lastBridgeError;
     }
     _scheduleNotify();
@@ -2385,6 +2384,10 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     if (hold != null && status == 'needsDecision') {
       // The host's deadline is the same one this side computes, so the model makes the same move.
       hold.tick(DateTime.now().toUtc());
+    } else if (hold != null && status == 'refused') {
+      // 51.87: a time hold is released by the host itself, so its refusal never comes back through this
+      // app's own claim. Without this the row would stay drawn as waiting for a time that already passed.
+      hold.markRefused(DateTime.now().toUtc());
     }
     _scheduleNotify();
   }
