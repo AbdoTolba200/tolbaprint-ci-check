@@ -25,6 +25,27 @@ void main() {
     expect(pr.notSentCodes, isNot(contains(pr.kHoldStillWaitingCode)));
   });
 
+  test('a deferred send is worded as waiting, and not as a job that may have printed', () {
+    // The defect this closes: the code was in no branch of printFailureWords, so a deferred held job fell
+    // to the last branch - "it may have printed, check the printer" - which is false for a job the host
+    // never sent. The negative half is the point: the fallback must not win.
+    for (final lang in const ['en', 'ar']) {
+      final words = pr.printFailureWords(lang, <String, Object?>{'error': pr.kHoldStillWaitingCode});
+      expect(words.text, pr.holdStillWaitingText(lang));
+      expect(words.mayHavePrinted, isFalse, reason: 'nothing left the app, so nothing may have printed');
+      expect(words.needsPrinterAck, isFalse, reason: 'there is nothing for the person to check');
+      expect(words.refusalDialogCode, isEmpty, reason: 'a deferral is not a refusal with a choice');
+      // The negative half, compared against the branch that would have won: a code no branch knows
+      // falls through to the last one, which says the job may have printed. The deferral must not be
+      // that sentence. Comparing against printFailureWords itself rather than against a copy of its
+      // wording means this stays true if that sentence is ever reworded.
+      final fallback =
+          pr.printFailureWords(lang, <String, Object?>{'error': 'A_CODE_NO_BRANCH_KNOWS'});
+      expect(fallback.mayHavePrinted, isTrue, reason: 'this is the branch the deferral used to reach');
+      expect(words.text, isNot(fallback.text));
+    }
+  });
+
   test('a refused claim re-arms the hold instead of ending it', () {
     final now = DateTime.utc(2026, 12, 11, 9);
     final hold = ArrivalHold(
