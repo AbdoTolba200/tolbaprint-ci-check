@@ -449,6 +449,14 @@
   "liveCancelFailed": "Couldn't cancel the job.",
   "liveRetryUnavailable": "Retry isn't available for this job.",
   "liveStatPages": "Pages",
+  "liveStatPagesValue": "{printed} of {total}",
+  "@liveStatPagesValue": {
+    "description": "The pages card on the live job: pages printed of pages planned.",
+    "placeholders": {
+      "printed": {},
+      "total": {}
+    }
+  },
   "liveStatFileType": "File format",
   "livePercentDone": "done",
   "liveSourceConfirmed": "Confirmed by printer",
@@ -541,7 +549,7 @@
   "setupConfirmPrint": "Confirm printing",
   "confirmNoPrinter": "Choose a printer first.",
   "confirmLoadFailed": "Couldn't load the confirmation screen.",
-  "confirmTitle": "Step 5: confirm printing",
+  "confirmTitle": "Step 4: confirm printing",
   "confirmSubtitle": "Review the job summary, then tap Print",
   "confirmSummaryTitle": "Job summary",
   "confirmLabelFile": "File",

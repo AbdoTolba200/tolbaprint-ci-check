@@ -346,7 +346,10 @@ class _LiveJobScreenState extends State<LiveJobScreen> {
                     Expanded(
                       child: _StatTile(
                         label: l10n.liveStatPages,
-                        value: widget.bridge.numeralText('${active.pagesPrinted} / ${active.totalPages}'),
+                        // Two numbers around a slash are laid out by direction rules and reverse on an Arabic
+                        // screen: a job three pages into six read "6 / 3". The sentence carries the order.
+                        value: widget.bridge.numeralText(l10n.liveStatPagesValue(
+                            '${active.pagesPrinted}', '${active.totalPages}')),
                         icon: Icons.auto_stories_rounded,
                       ),
                     ),

@@ -2024,6 +2024,12 @@ abstract class AppLocalizations {
   /// **'عدد الصفحات'**
   String get liveStatPages;
 
+  /// The pages card on the live job: pages printed of pages planned. Two numbers around a slash reverse on an Arabic screen, so the sentence carries the order.
+  ///
+  /// In ar, this message translates to:
+  /// **'{printed} من {total}'**
+  String liveStatPagesValue(Object printed, Object total);
+
   /// No description provided for @liveStatFileType.
   ///
   /// In ar, this message translates to:
@@ -2579,7 +2585,7 @@ abstract class AppLocalizations {
   /// No description provided for @confirmTitle.
   ///
   /// In ar, this message translates to:
-  /// **'الخطوة 5: تأكيد الطباعة'**
+  /// **'الخطوة 4: تأكيد الطباعة'**
   String get confirmTitle;
 
   /// No description provided for @confirmSubtitle.
