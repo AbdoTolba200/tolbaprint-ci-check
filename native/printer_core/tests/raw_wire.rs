@@ -22,7 +22,7 @@ pub mod probe_guard;
 #[path = "../src/duplicate_suppression.rs"]
 pub mod duplicate_suppression;
 
-use support::{tcp_probe, tcp_send, ByteServerBehavior};
+use support::{tcp_probe, tcp_send, tcp_send_with_cancel, ByteServerBehavior};
 
 /// tcp_send must deliver the exact payload over the wire and report
 /// ok=true with bytes_sent = payload length.
@@ -221,4 +221,90 @@ fn tcp_send_result_serializes_outcome_under_the_key_the_bridge_reads() {
         object.contains_key("confirmationLevel"),
         "the camelCased neighbours must stay camelCased"
     );
+}
+
+/// Row 50.13: a cancel that lands between two socket writes stops the payload at that boundary.
+///
+/// The case that matters is not "cancelled before the first write" (nothing was on the wire, so nothing is
+/// proved) and not "cancelled after the last one" (the payload went out whole, so the flag was never asked).
+/// It is a cancel accepted while the loop is still writing: the byte count then has to stop at a write
+/// boundary, the outcome has to be "uncertain" rather than "failed" because part of the document is on the
+/// wire, and the listener must receive less than the payload.
+///
+/// The flag is set by the reader, from inside the same connection, after its first read - so the cancel is
+/// accepted by someone who has already seen bytes arrive, which is exactly the race a real cancel has.
+#[test]
+fn a_cancel_between_writes_stops_the_payload_at_a_write_boundary() {
+    use std::io::Read;
+    use std::net::TcpListener;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+    let port = listener.local_addr().expect("local addr").port();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&cancel);
+
+    let reader = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("accept");
+        let mut buf = [0u8; 8192];
+        let mut total = 0usize;
+        let mut signalled = false;
+        loop {
+            match stream.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    total += n;
+                    if !signalled {
+                        // The cancel is accepted now, while the sender still has payload left.
+                        flag.store(true, Ordering::Relaxed);
+                        signalled = true;
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        total
+    });
+
+    // Larger than any socket buffer, so the loop is still writing when the flag is set.
+    let payload = vec![0x5Au8; 4 * 1024 * 1024];
+    let result = tcp_send_with_cancel("127.0.0.1", port as i32, &payload, 5000, Some(&cancel));
+    let received = reader.join().expect("reader thread");
+
+    assert!(!result.ok, "a cancelled send must not report ok: {}", result.reason);
+    assert!(
+        (result.bytes_sent as usize) < payload.len(),
+        "the loop wrote the whole payload after the cancel: {} of {}",
+        result.bytes_sent,
+        payload.len()
+    );
+    assert!(
+        received < payload.len(),
+        "the listener received the whole payload, so nothing was stopped: {received} bytes"
+    );
+    assert!(
+        result.reason.contains("cancelled"),
+        "the reason must say it was cancelled, not that it failed: {}",
+        result.reason
+    );
+    // Part of the document is on the wire, so the outcome is uncertain - never "failed", which would invite a
+    // retry that prints it twice.
+    assert_eq!(result.outcome, "uncertain", "reason={}", result.reason);
+    assert_eq!(result.confirmation_level, "unknown");
+}
+
+/// The control: the same call with no flag writes the payload whole, so the case above is about the flag and
+/// not about the transport having stopped for its own reasons.
+#[test]
+fn without_a_flag_the_same_payload_is_written_whole() {
+    let payload: Vec<u8> = vec![0x5Au8; 262_144];
+    let mut server = support::spawn_fake_byte_server(ByteServerBehavior::ReadExactThenClose {
+        expected: payload.len(),
+    });
+    let result = tcp_send_with_cancel("127.0.0.1", server.port as i32, &payload, 5000, None);
+    server.join();
+    assert!(result.ok, "reason={} error={}", result.reason, result.error);
+    assert_eq!(result.bytes_sent as usize, payload.len());
+    assert_eq!(server.received(), payload);
 }

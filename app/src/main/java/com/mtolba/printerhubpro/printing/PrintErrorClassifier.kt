@@ -15,6 +15,8 @@ enum class PrintErrorClass(val autoRetrySafe: Boolean, val labelAr: String) {
     PRINTER_CONDITION(false, "حالة في الطابعة تمنع الطباعة"),
     SECURITY(false, "فشل الاتصال الآمن"),
     CANCELED_BY_USER(false, "ألغاها المستخدم"),
+    /** 50.13.a: a cancel that stopped the send after part of the job was already on the wire. */
+    CANCELED_AFTER_DATA(false, "أُلغي بعد إرسال جزء من البيانات؛ قد تكون صفحات طُبعت"),
     UNKNOWN(false, "سبب غير معروف")
 }
 
@@ -27,6 +29,7 @@ object PrintErrorClassifier {
         val text = (message ?: error?.message ?: "").lowercase()
         val name = error?.javaClass?.simpleName.orEmpty()
         return when {
+            error is PrintCanceledAfterDataSignal -> PrintErrorClass.CANCELED_AFTER_DATA
             error is PrintJobCanceledSignal -> PrintErrorClass.CANCELED_BY_USER
             error is PrintOutcomeUncertainException -> PrintErrorClass.UNCERTAIN_OUTCOME
             "uncertain" in text -> PrintErrorClass.UNCERTAIN_OUTCOME

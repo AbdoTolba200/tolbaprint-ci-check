@@ -182,7 +182,29 @@ fn write_outcome(bytes_written: usize) -> &'static str {
     }
 }
 
+/// 50.13: the send every existing caller uses, with no cancellation channel. Kept as its own name so the JNI
+/// export and every Rust caller stay untouched.
 pub fn tcp_send(host: &str, port: i32, payload: &[u8], timeout_ms: i32) -> TcpSendResult {
+    tcp_send_with_cancel(host, port, payload, timeout_ms, None)
+}
+
+/// 50.13: the same send, asking `cancel` before every socket write.
+///
+/// Why a flag and not a callback: a callback would be a JNI upcall per write, and at this granularity that is
+/// thousands of transitions for one job - cost added to the hot path to make cancellation observable. A relaxed
+/// atomic load between writes is nearly free, and it is enough, because the question is only "was a cancel
+/// accepted since the last write".
+///
+/// The answer is the same shape as every other early stop here: `bytes_sent` says how much landed, and the
+/// outcome comes from [write_outcome], so a cancel after the first byte is "uncertain" rather than "failed" -
+/// part of the document is on the wire and a retry could print it twice.
+pub fn tcp_send_with_cancel(
+    host: &str,
+    port: i32,
+    payload: &[u8],
+    timeout_ms: i32,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
+) -> TcpSendResult {
     let safe_host = host.trim().trim_end_matches('.').to_string();
     let safe_port = port.clamp(1, 65535);
     let safe_timeout = timeout_ms.max(100);
@@ -233,13 +255,39 @@ pub fn tcp_send(host: &str, port: i32, payload: &[u8], timeout_ms: i32) -> TcpSe
     let _ = stream.set_read_timeout(Some(Duration::from_millis(safe_timeout as u64)));
     let _ = stream.set_write_timeout(Some(Duration::from_millis(safe_timeout as u64)));
 
+    // 50.13: how much of the payload one write call is allowed to take. See the loop below for why.
+    const TCP_SEND_CHUNK: usize = 64 * 1024;
+
     // A counted loop, not write_all: write_all cannot say how much landed, and a raw send that
     // stopped mid-payload has put part of the document on the wire. Reporting that as a plain
     // failure is the app telling itself nothing was delivered at the moment a retry would print
     // the job twice.
     let mut written: usize = 0;
     while written < payload.len() {
-        match stream.write(&payload[written..]) {
+        // 50.13: asked before each write, so a cancel accepted between two writes stops the payload at the
+        // boundary rather than after it.
+        if let Some(flag) = cancel {
+            if flag.load(std::sync::atomic::Ordering::Relaxed) {
+                result.bytes_sent = written.min(i32::MAX as usize) as i32;
+                result.reason = format!(
+                    "TCP send cancelled after {} of {} bytes",
+                    written,
+                    payload.len()
+                );
+                result.error = result.reason.clone();
+                result.outcome = write_outcome(written).to_string();
+                if written > 0 {
+                    result.confirmation_level = "unknown".to_string();
+                }
+                return result;
+            }
+        }
+        // 50.13: a bounded slice, not "whatever the socket takes". One write call can accept the whole
+        // payload - on loopback it does - and then there is no second boundary for the flag to be asked at,
+        // which is exactly how this witness failed: 4 MB went out in a single write and the loop ended before
+        // the cancel was set. 64 KiB is the granularity the cancel is observed at.
+        let end = (written + TCP_SEND_CHUNK).min(payload.len());
+        match stream.write(&payload[written..end]) {
             Ok(0) => break,
             Ok(count) => written += count,
             Err(error) => {

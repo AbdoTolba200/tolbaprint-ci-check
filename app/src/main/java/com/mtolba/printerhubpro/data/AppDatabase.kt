@@ -45,7 +45,7 @@ import com.mtolba.printerhubpro.model.SupplySnapshotEntity
  * The database version, in one place: the annotation reads it, and the migration-chain tests
  * assert their chain reaches it instead of a literal that goes stale the next time a migration lands.
  */
-const val DATABASE_VERSION = 27
+const val DATABASE_VERSION = 28
 
 @Database(
     entities = [
@@ -406,6 +406,24 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * 28: the keyed lines a job can carry - 50.13.a's explanation and the job-message channel's own. Additive
+         * only: four columns with a NOT NULL default, no rename, no rebuild, no table touched but print_jobs. Every
+         * row written before this version keeps all four empty, which reads as "no key" and renders the host's
+         * sentence for it exactly as it did before these columns existed.
+         *
+         * The two message columns are here rather than in a second migration a day later: the same shape, one
+         * version bump, and an app that upgrades once instead of twice for one idea.
+         */
+        val MIGRATION_27_28 = object : Migration(27, 28) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE print_jobs ADD COLUMN explanationKey TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE print_jobs ADD COLUMN explanationParams TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE print_jobs ADD COLUMN messageKey TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE print_jobs ADD COLUMN messageParams TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         const val SQL_16_17_CREATE_PRINTER_PROFILES =
             "CREATE TABLE IF NOT EXISTS `printer_profiles` (`printerId` TEXT NOT NULL, `placePhotoPath` TEXT, " +
                 "`note` TEXT, `roomOrRole` TEXT, `modelImagePath` TEXT, `updatedAt` INTEGER NOT NULL, " +
@@ -443,7 +461,8 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_23_24,
             MIGRATION_24_25,
             MIGRATION_25_26,
-            MIGRATION_26_27
+            MIGRATION_26_27,
+            MIGRATION_27_28
         )
 
         @Volatile

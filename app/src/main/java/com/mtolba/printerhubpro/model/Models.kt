@@ -595,7 +595,26 @@ data class PrintJob(
      * of those cannot be computed where the row is created (a change in the bytes between the spool and the
      * send is invisible from here - see the note on DOCUMENT_BYTES_CHANGED in DocumentSendPolicy).
      */
-    val documentCheck: String? = null
+    val documentCheck: String? = null,
+    /**
+     * 50.13.a: the key of a line the screen words itself, beside [message] which stays the host's sentence.
+     * Empty means the row carries no key and the card shows the host's sentence exactly as before.
+     */
+    val explanationKey: String = "",
+    /** 50.13.a: the values that key's sentence speaks, as JSON. Empty when there is no key. */
+    val explanationParams: String = "",
+    /**
+     * The key of a line the screen words itself for [message], the host-side job message declared above. Empty
+     * means the row carries no key and nothing about it changes.
+     *
+     * This is the same shape as [explanationKey] in a second place, not a new idea: the host composes those
+     * sentences in English, and a host-composed sentence cannot follow the app's language. The row keeps the
+     * sentence it was written with and gains a key beside it, so the screen words the line in its own language
+     * and the record still says what the host said.
+     */
+    val messageKey: String = "",
+    /** The values [messageKey]'s sentence speaks, as JSON. Empty when there is no key. */
+    val messageParams: String = ""
 )
 
 @Entity(

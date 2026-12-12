@@ -20,7 +20,7 @@ pub mod engine_net;
 #[allow(unused_imports)] // each test binary uses a different subset
 pub use engine_ipp::{get_job_attributes, get_printer_attributes, print_job, IppEndpointInput, IppJobOptions};
 #[allow(unused_imports)]
-pub use engine_net::{lpd_send, set_test_lpd_port, tcp_probe, tcp_send};
+pub use engine_net::{lpd_send, set_test_lpd_port, tcp_probe, tcp_send, tcp_send_with_cancel};
 
 use socket2::{Domain, Protocol, Socket, Type};
 use std::io::{Read, Write};

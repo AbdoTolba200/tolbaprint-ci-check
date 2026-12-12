@@ -764,6 +764,12 @@
   "jobsConfirmDeleteJob": "This job will be permanently removed from the history.",
   "jobsConfirmClearJobs": "All jobs will be permanently cleared from the history.",
   "jobsDeleteSuccess": "Job deleted.",
+  "jobsExplanationCanceledAfterData": "The send was cancelled after {bytes} bytes reached the printer, so part of the job may have printed. Check the printer before trying again.",
+  "@jobsExplanationCanceledAfterData": {
+    "placeholders": {
+      "bytes": {"type": "String"}
+    }
+  },
   "jobsClearSuccess": "Cleared {count} jobs.",
   "jobsDeleteFailed": "Couldn't delete the job.",
   "jobsRetryDisabledReason": "Retry isn't available for this job in its current state.",

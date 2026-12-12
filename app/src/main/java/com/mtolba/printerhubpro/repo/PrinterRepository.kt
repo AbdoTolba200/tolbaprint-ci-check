@@ -136,6 +136,7 @@ import com.mtolba.printerhubpro.printing.PresetValidator
 import com.mtolba.printerhubpro.printing.PrinterCapabilityStrings
 import com.mtolba.printerhubpro.printing.ResolvedPreset
 import com.mtolba.printerhubpro.printing.PrintExecutionPath
+import com.mtolba.printerhubpro.printing.PrintCanceledAfterDataSignal
 import com.mtolba.printerhubpro.printing.PrintJobCanceledSignal
 import com.mtolba.printerhubpro.printing.FileCheckpointStore
 import com.mtolba.printerhubpro.printing.JobCheckpointJournal
@@ -4654,6 +4655,9 @@ class PrinterRepository(
                     // honest CANCELED row (never FAILED).
                     is PrintJobCanceledSignal -> {
                         logPipeline(submissionId, "submission finished status=CANCELLED mid-send")
+                        // 50.13.a: a cancel that stopped the send after bytes went out is not the clean cancel.
+                        // The row carries the key and the count, so the card can warn instead of saying "cancelled".
+                        val afterData = cause as? PrintCanceledAfterDataSignal
                         registerCanceled(
                             submissionKey = submissionKey,
                             printer = printer,
@@ -4662,7 +4666,10 @@ class PrinterRepository(
                             fileType = "text/plain",
                             copies = trackedPayload.copies,
                             payload = trackedPayload,
-                            fileSizeBytes = text.toByteArray().size.toLong()
+                            fileSizeBytes = text.toByteArray().size.toLong(),
+                            explanationKey = if (afterData != null) "CANCELED_AFTER_DATA" else "",
+                            explanationParams = if (afterData != null)
+                                "{\"bytes\":\"${afterData.bytesWritten}\"}" else ""
                         )
                     }
                     // Body reached the printer but the outcome is unverifiable: stays
@@ -6554,7 +6561,14 @@ class PrinterRepository(
          */
         submissionKey: String = "",
         /** Where this job came from, from [com.mtolba.printerhubpro.printing.JobOrigin]. Blank records none. */
-        origin: String = ""
+        origin: String = "",
+        /**
+         * 50.13.a: the key of a line the screen words itself. Empty for the ordinary cancel, which says the job
+         * was cancelled and nothing more; "CANCELED_AFTER_DATA" when part of the job may have printed.
+         */
+        explanationKey: String = "",
+        /** The values that key's sentence speaks, as JSON. */
+        explanationParams: String = ""
     ) {
         val traceId = payload.requestTraceId.ifBlank { nextSubmissionId("JOB_TRACE") }
         // 34.1: the same classifier the send dispatch used, on the same printer row.
@@ -6595,6 +6609,8 @@ class PrinterRepository(
                 traceId = traceId,
                 submissionKey = submissionKey,
                 message = cancelMessage,
+                explanationKey = explanationKey,
+                explanationParams = explanationParams,
                 fileType = fileType,
                 copies = copies,
                 durationMs = 0,
@@ -8009,9 +8025,22 @@ class PrinterRepository(
                     "تم قبول الإلغاء محليًا — توقف الإرسال قبل دفع نسخة إضافية (${i + 1}/$copies)."
                 )
                 JobTrackingEngine.copyPush(submissionId, i + 1, copies) {
-                    PrinterNetworkTools.sendUsbBytes(context, target.vendorId, target.productId, target.deviceId, bytes, payload.copy(copies = 1)) { curr, total ->
-                        progressCallback(i, curr, total)
-                    }
+                    // 50.13: same check on the USB bulk loop, which writes 4 KB at a time.
+                    PrinterNetworkTools.sendUsbBytes(
+                        context,
+                        target.vendorId,
+                        target.productId,
+                        target.deviceId,
+                        bytes,
+                        payload.copy(copies = 1),
+                        onProgress = { curr, total -> progressCallback(i, curr, total) },
+                        writeTracker = com.mtolba.printerhubpro.printing.SendWriteTracker {
+                            JobTrackingEngine.throwIfCancelRequested(
+                                submissionId,
+                                "تم قبول الإلغاء محليًا — توقف دفع البيانات عند حدّ القطعة."
+                            )
+                        }
+                    )
                 }
                 journalCopiesSubmitted(unitsAreWholeSubmission, submissionKey, i + 1)
             }
@@ -8030,9 +8059,21 @@ class PrinterRepository(
                     "تم قبول الإلغاء محليًا — توقف الإرسال قبل دفع نسخة إضافية (${i + 1}/$copies)."
                 )
                 JobTrackingEngine.copyPush(submissionId, i + 1, copies) {
-                    PrinterNetworkTools.sendBluetoothBytes(address, bytes, payload.copy(copies = 1)) { curr, total ->
-                        progressCallback(i, curr, total)
-                    }
+                    // 50.13: the chunk loop asks this before every 8 KB it writes, so a cancel accepted
+                    // between two chunks stops the payload at that boundary instead of after it. The check
+                    // rides on the tracker, which is the object the loop already speaks.
+                    PrinterNetworkTools.sendBluetoothBytes(
+                        address,
+                        bytes,
+                        payload.copy(copies = 1),
+                        onProgress = { curr, total -> progressCallback(i, curr, total) },
+                        writeTracker = com.mtolba.printerhubpro.printing.SendWriteTracker {
+                            JobTrackingEngine.throwIfCancelRequested(
+                                submissionId,
+                                "تم قبول الإلغاء محليًا — توقف دفع البيانات عند حدّ القطعة."
+                            )
+                        }
+                    )
                 }
                 journalCopiesSubmitted(unitsAreWholeSubmission, submissionKey, i + 1)
             }
