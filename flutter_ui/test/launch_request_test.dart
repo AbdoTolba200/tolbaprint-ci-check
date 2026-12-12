@@ -141,4 +141,42 @@ void main() {
       isNull,
     );
   });
+
+  // 51.61: the rule the shell asks before it decides a landing. A launch that names a printer the shell
+  // has never read has to be answered by the host first; one that names nothing, or names a printer the
+  // shell already holds, asks nothing.
+  test('51.61: a launch refreshes only for a printer the shell has not read', () {
+    expect(
+      launchNeedsPrinterRefresh(printerId: 'p1', printerKnown: false),
+      isTrue,
+      reason: 'the quick-print door resolves its printer from the host store, so a printer saved since '
+          'the shell bootstrapped is named by the launch and unknown here',
+    );
+    expect(
+      launchNeedsPrinterRefresh(printerId: 'p1', printerKnown: true),
+      isFalse,
+      reason: 'a printer the shell already holds needs no round trip',
+    );
+    expect(
+      launchNeedsPrinterRefresh(printerId: '', printerKnown: false),
+      isFalse,
+      reason: 'a door that names no printer has nothing to ask for',
+    );
+  });
+
+  test('51.61: an unread printer must not land the launch on a screen the gate cannot answer for', () {
+    // What the landing rule does with the snapshot, which is why the refresh has to come first: with the
+    // printer unknown the flow opens on the document step, and nothing there can say which printer is
+    // about to print. The refresh turns printerKnown true, and the same launch lands on the setup.
+    final LaunchRequestVm door = LaunchRequestVm.fromMap(
+        const <String, dynamic>{'section': 'printSource', 'printerId': 'p1'});
+    expect(
+      landingSectionFor(request: door, hasSource: true, printerKnown: false),
+      AppSection.printSource,
+    );
+    expect(
+      landingSectionFor(request: door, hasSource: true, printerKnown: true),
+      AppSection.printSetup,
+    );
+  });
 }
