@@ -470,6 +470,14 @@ PrintFailureWords printFailureWords(String lang, Object? errorOrResult) {
     );
   }
 
+  // 3b. C6: the host deferred the job because its hold has not released. Nothing was sent and nothing
+  //     failed - the job goes by itself when the condition is met - so it is worded as the deferral it is.
+  //     Without this branch it fell through to the last one and was reported as a job that MAY HAVE
+  //     PRINTED, which sends the person to check a printer nothing was sent to.
+  if (code == kHoldStillWaitingCode) {
+    return PrintFailureWords(holdStillWaitingText(l));
+  }
+
   // 4. The B4 refusals: the screen's dialog carries their choice, so it is named here rather than worded.
   if (code == plaintextBlockedCode ||
       code == networkNotConfirmedCode ||
