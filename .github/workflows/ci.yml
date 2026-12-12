@@ -394,7 +394,7 @@ jobs:
           set +e
           attempt=1
           while [ "$attempt" -le 3 ]; do
-            ./gradlew :app:assembleDebugAndroidTest --console=plain --no-daemon --info 2>&1 | tee /tmp/androidtest-compile.log
+            ./gradlew :app:assembleDebugAndroidTest --console=plain --no-daemon 2>&1 | tee /tmp/androidtest-compile.log
             status=${PIPESTATUS[0]}
             if [ "$status" -eq 0 ]; then exit 0; fi
             if [ "$attempt" -eq 3 ]; then exit "$status"; fi
