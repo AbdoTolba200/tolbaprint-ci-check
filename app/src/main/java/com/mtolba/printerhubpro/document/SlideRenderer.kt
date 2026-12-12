@@ -1,6 +1,7 @@
 package com.mtolba.printerhubpro.document
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -11,12 +12,15 @@ import java.io.FileOutputStream
 /**
  * Draws a slide into a bitmap and writes one PNG per slide. Row 8.55, patch 1b.
  *
- * It draws only what [SlideGeometry] understood: a box, a solid fill, paragraphs and runs. Three things it cannot
- * draw yet, and each is marked on the page rather than left silently blank:
- *  - a picture: the model keeps a relationship id, and resolving that to bytes out of the zip is not done here;
+ * It draws only what [SlideGeometry] understood: a box, a solid fill, paragraphs, runs, and now the pictures whose
+ * relationship ids resolve to bytes in the deck (row 8.37.m). Two things it cannot draw yet, and each is marked on
+ * the page rather than left silently blank:
  *  - a group, a table or a chart frame: the text it carried is drawn, the shape itself is not;
  *  - a shape whose geometry lives in the slide layout: it is placed in a fallback box under the mark. Reading the
  *    layout chain is named as still missing, not guessed at.
+ *
+ * A picture is drawn into its own box when the deck still carries its media part; when it does not, the box is marked
+ * and the page's gap line says which of the two reasons it was, instead of one sentence covering every picture.
  *
  * The output directory comes from the system property [OUT_DIR_PROPERTY], so a CI step can point it at a directory
  * it uploads, and [outputDir] is the one place that reads it.
@@ -54,9 +58,10 @@ object SlideRenderer {
         }
         if (!outDir.isDirectory && !outDir.mkdirs()) return Result(false, emptyList(), "OUT_DIR_UNWRITABLE")
 
+        val media = SlidePictures.bySlide(deckBytes)
         val pages = ArrayList<Page>(deck.slides.size)
         for ((index, slide) in deck.slides.withIndex()) {
-            val rendered = renderSlide(slide, scale)
+            val rendered = renderSlide(slide, scale, media[slide.number].orEmpty())
             val file = File(outDir, "slide-%02d.png".format(index + 1))
             FileOutputStream(file).use { out -> rendered.bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) }
             rendered.bitmap.recycle()
@@ -66,22 +71,65 @@ object SlideRenderer {
     }
 
     /** One slide as pixels, plus what it lost. The PDF carrier uses this, so both paths draw the same page. */
-    internal fun renderSlide(slide: SlidePage, scale: Float = DEFAULT_SCALE): RenderedSlide {
+    internal fun renderSlide(
+        slide: SlidePage,
+        scale: Float = DEFAULT_SCALE,
+        pictures: Map<String, ByteArray?> = emptyMap(),
+    ): RenderedSlide {
         val width = px(slide.widthEmu, scale)
         val height = px(slide.heightEmu, scale)
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val gaps = ArrayList<String>(slide.unmodelled)
-        val pictures = slide.shapes.count { it is SlideShape.Picture }
-        if (pictures > 0) gaps.add("$pictures picture(s) not drawn: media parts are not resolved yet")
-        drawSlide(Canvas(bitmap), slide, scale, width, height, gaps.isNotEmpty())
+        val undrawn = undrawnPictures(slide, pictures)
+        if (undrawn.isNotEmpty()) gaps.add(undrawn)
+        drawSlide(Canvas(bitmap), slide, scale, width, height, gaps.isNotEmpty(), pictures)
         return RenderedSlide(bitmap, gaps)
+    }
+
+    /**
+     * The picture shapes this page could not draw, counted by the reason, in one line. Empty when every picture on the
+     * slide was drawn, which is the only case where the page is complete as far as its pictures go.
+     */
+    private fun undrawnPictures(slide: SlidePage, pictures: Map<String, ByteArray?>): String {
+        var noRelationship = 0
+        var mediaMissing = 0
+        var unreadable = 0
+        for (shape in slide.shapes) {
+            if (shape !is SlideShape.Picture) continue
+            val relId = shape.relId?.takeIf { it.isNotBlank() }
+            if (relId == null || !pictures.containsKey(relId)) {
+                noRelationship++
+                continue
+            }
+            val bytes = pictures[relId]
+            if (bytes == null) mediaMissing++ else if (!canDecode(bytes)) unreadable++
+        }
+        val parts = ArrayList<String>(3)
+        if (noRelationship > 0) parts.add("$noRelationship picture(s) not drawn: the slide names no media part this deck holds")
+        if (mediaMissing > 0) parts.add("$mediaMissing picture(s) not drawn: the deck no longer carries their media parts")
+        if (unreadable > 0) parts.add("$unreadable picture(s) not drawn: their media parts are not an image this build can read")
+        return parts.joinToString("; ")
+    }
+
+    private fun canDecode(bytes: ByteArray): Boolean = try {
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size) != null
+    } catch (_: Throwable) {
+        false
     }
 
     internal data class RenderedSlide(val bitmap: Bitmap, val gaps: List<String>)
 
     private fun px(emu: Int, scale: Float): Int = (emu / SlideRect.EMU_PER_POINT * scale).toInt().coerceAtLeast(1)
 
-    internal fun drawSlide(canvas: Canvas, slide: SlidePage, scale: Float, width: Int, height: Int, marked: Boolean) {
+    internal fun drawSlide(
+        canvas: Canvas,
+        slide: SlidePage,
+        scale: Float,
+        width: Int,
+        height: Int,
+        marked: Boolean,
+        pictures: Map<String, ByteArray?> = emptyMap(),
+    ) {
         canvas.drawColor(Color.WHITE)
         val rects = layoutShapes(slide, scale, width)
         // Names are placed before anything is drawn, because where a name may go depends on the boxes around it.
@@ -94,8 +142,15 @@ object SlideRenderer {
                     drawParagraphs(canvas, shape.paragraphs, rect, scale)
                 }
                 is SlideShape.Picture -> {
-                    drawMissingBox(canvas, rect, scale)
-                    tabs[index]?.let { drawTab(canvas, it, scale) }
+                    // The picture goes in its own box, fitted and centred the way the slide places it. A shape whose
+                    // media part is gone keeps the marked box and its name tab, and the page's gap line says which
+                    // reason it was. A picture that was drawn is not labelled as approximate: nothing about it was lost.
+                    val bytes = shape.relId?.takeIf { it.isNotBlank() }?.let { pictures[it] }
+                    val drawn = bytes != null && drawPicture(canvas, rect, bytes)
+                    if (!drawn) {
+                        drawMissingBox(canvas, rect, scale)
+                        tabs[index]?.let { drawTab(canvas, it, scale) }
+                    }
                 }
                 is SlideShape.Unmodelled -> {
                     drawMissingBox(canvas, rect, scale)
@@ -263,6 +318,36 @@ object SlideRenderer {
      * A shape the renderer cannot draw: the box it occupies. The name is drawn separately, by [drawTab], because where
      * it may go depends on the boxes around it.
      */
+    /**
+     * Draws one picture into the box the slide gives it, keeping its aspect ratio and centring it, and returns false
+     * when the bytes are not an image this build can read. The box is the slide's, not the picture's: a picture that
+     * does not fill it is centred inside it rather than stretched over it, because a stretched picture misreports the
+     * shape of what is on the page.
+     */
+    private fun drawPicture(canvas: Canvas, rect: RectF, bytes: ByteArray): Boolean {
+        val source = try {
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        } catch (_: Throwable) {
+            null
+        } ?: return false
+        if (source.width <= 0 || source.height <= 0 || rect.width() <= 0f || rect.height() <= 0f) {
+            source.recycle()
+            return false
+        }
+        val factor = minOf(rect.width() / source.width, rect.height() / source.height)
+        val drawnWidth = source.width * factor
+        val drawnHeight = source.height * factor
+        val dst = RectF(
+            rect.left + (rect.width() - drawnWidth) / 2f,
+            rect.top + (rect.height() - drawnHeight) / 2f,
+            rect.left + (rect.width() + drawnWidth) / 2f,
+            rect.top + (rect.height() + drawnHeight) / 2f,
+        )
+        canvas.drawBitmap(source, null, dst, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+        source.recycle()
+        return true
+    }
+
     private fun drawMissingBox(canvas: Canvas, rect: RectF, scale: Float) {
         val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE

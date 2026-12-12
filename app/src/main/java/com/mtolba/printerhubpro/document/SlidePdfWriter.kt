@@ -77,12 +77,17 @@ object SlidePdfWriter {
             is SlideGeometry.Failed -> return Composition.Refused(parsed.reason)
             is SlideGeometry.Deck -> parsed
         }
-        return composeDeck(deck, perSheet, sheet)
+        return composeDeck(deck, perSheet, sheet, SlidePictures.bySlide(deckBytes))
     }
 
     /** [compose] once the bytes are already a deck. Separated so the layout can be witnessed without a zip. */
-    internal fun composeDeck(deck: SlideGeometry.Deck, perSheet: Int = 1, sheet: Sheet? = null): Composition {
-        if (perSheet == 1) return Composition.Pages(onePagePerSlide(deck))
+    internal fun composeDeck(
+        deck: SlideGeometry.Deck,
+        perSheet: Int = 1,
+        sheet: Sheet? = null,
+        pictures: Map<Int, Map<String, ByteArray?>> = emptyMap(),
+    ): Composition {
+        if (perSheet == 1) return Composition.Pages(onePagePerSlide(deck, pictures))
         if (perSheet !in SlideSheetLayout.ALLOWED_PER_SHEET) return Composition.Refused("PER_SHEET_NOT_OFFERED")
         val paper = sheet ?: return Composition.Refused("SHEET_REQUIRED")
         val landscape = deck.widthEmu > deck.heightEmu
@@ -100,7 +105,7 @@ object SlidePdfWriter {
             val gaps = ArrayList<String>()
             for ((slot, number) in group.withIndex()) {
                 val slide = byNumber[number] ?: continue
-                val rendered = SlideRenderer.renderSlide(slide)
+                val rendered = SlideRenderer.renderSlide(slide, pictures = pictures[number].orEmpty())
                 gaps.addAll(rendered.gaps.map { "slide $number: $it" })
                 val column = slot % grid.columns
                 val row = slot / grid.columns
@@ -116,12 +121,15 @@ object SlidePdfWriter {
     }
 
     /** One page per slide, the bitmap filling the page: the 8.55 composition, unchanged. */
-    private fun onePagePerSlide(deck: SlideGeometry.Deck): List<Page> {
+    private fun onePagePerSlide(
+        deck: SlideGeometry.Deck,
+        pictures: Map<Int, Map<String, ByteArray?>> = emptyMap(),
+    ): List<Page> {
         val pages = ArrayList<Page>(deck.slides.size)
         for ((index, slide) in deck.slides.withIndex()) {
             val widthPt = (slide.widthEmu / SlideRect.EMU_PER_POINT).toInt().coerceAtLeast(1)
             val heightPt = (slide.heightEmu / SlideRect.EMU_PER_POINT).toInt().coerceAtLeast(1)
-            val rendered = SlideRenderer.renderSlide(slide)
+            val rendered = SlideRenderer.renderSlide(slide, pictures = pictures[slide.number].orEmpty())
             pages.add(
                 Page(
                     number = index + 1,

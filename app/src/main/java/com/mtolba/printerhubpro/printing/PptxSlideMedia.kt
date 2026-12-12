@@ -4,8 +4,9 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipInputStream
 
-/** One picture a slide carries: the part it came from, and its bytes when the deck still holds them. */
-data class SlidePicture(val path: String, val bytes: ByteArray?) {
+/** One picture a slide carries: the part it came from, its bytes when the deck still holds them, and the
+ * relationship id the slide's own shape names it by - the only key that joins a picture to the box it sits in. */
+data class SlidePicture(val path: String, val bytes: ByteArray?, val relId: String? = null) {
     // ByteArray in a data class: equals/hashCode by content, so two decks that hold the same picture compare
     // equal and a test can assert on the bytes rather than on identity.
     override fun equals(other: Any?): Boolean {
@@ -109,7 +110,7 @@ object PptxSlideMedia {
             val target = attrs["Target"].orEmpty()
             val path = resolve(target)
             if (path.isEmpty()) continue
-            out += SlidePicture(path, media[path])
+            out += SlidePicture(path, media[path], attrs["Id"])
         }
         return out
     }
