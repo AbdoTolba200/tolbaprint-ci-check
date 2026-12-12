@@ -64,13 +64,12 @@ void main() {
   });
 
   testWidgets('a code this build does not know is named, in the screen language', (tester) async {
-    await refuse(tester, const Locale('en'), 'READBACK_MISMATCH');
-    expect(
-        tester.widget<Text>(find.byKey(const Key('confirm-model-error'))).data,
-        contains('READBACK_MISMATCH'));
-    expect(
-        tester.widget<Text>(find.byKey(const Key('confirm-model-error'))).data,
-        contains('refused this model'));
+    // Not one of the nine this build words: this is the last resort, for a code from a newer host. READBACK_MISMATCH
+    // used to be the example here and it is worded now, which is why the example had to change.
+    await refuse(tester, const Locale('en'), 'SOMETHING_NEW');
+    final text = tester.widget<Text>(find.byKey(const Key('confirm-model-error'))).data!;
+    expect(text, contains('SOMETHING_NEW'));
+    expect(text, contains('refused this model'));
   });
 
   testWidgets('a refusal that named no reason says so instead of printing a developer string', (tester) async {
@@ -79,6 +78,41 @@ void main() {
     expect(
         tester.widget<Text>(find.byKey(const Key('confirm-model-error'))).data,
         contains('did not say why'));
+  });
+
+
+  // The seven codes the binder can answer with. With these, every code this sheet can receive is worded in both
+  // languages, and the generic sentence becomes a last resort for a code from a newer host.
+  const binderCodes = <String, List<String>>{
+    // code: [English fragment, Arabic fragment]
+    'MODEL_EMPTY': ['No model was chosen.', 'لم يُختَر أي موديل'],
+    'READ_FAILED': ['Could not read the device.', 'تعذّرت قراءة الجهاز'],
+    'PRINTER_NOT_FOUND': ['no longer saved', 'لم يبقَ محفوظًا'],
+    'WRITE_FAILED': ['could not be saved', 'تعذّر حفظ الموديل'],
+    'READBACK_FAILED': ['Could not confirm the saved model.', 'تعذّر التأكد من الموديل المحفوظ'],
+    'READBACK_MISSING': ['vanished after saving', 'اختفى الجهاز بعد الحفظ'],
+    'READBACK_MISMATCH': ['The app did not keep the chosen model.', 'لم يحتفظ التطبيق بالموديل المختار'],
+  };
+
+  testWidgets('every binder code is worded in English on an English screen', (tester) async {
+    for (final entry in binderCodes.entries) {
+      await refuse(tester, const Locale('en'), entry.key);
+      final text = tester.widget<Text>(find.byKey(const Key('confirm-model-error'))).data!;
+      expect(text.toLowerCase(), contains(entry.value[0].toLowerCase()),
+          reason: '${entry.key} must be worded in English, not left to the generic sentence');
+      expect(text.contains(entry.key), isFalse, reason: '${entry.key} must not show its raw code');
+      expect(RegExp(r'[\u0600-\u06FF]').hasMatch(text), isFalse,
+          reason: '${entry.key} on an English screen must not contain Arabic: $text');
+    }
+  });
+
+  testWidgets('every binder code is worded in Arabic on an Arabic screen', (tester) async {
+    for (final entry in binderCodes.entries) {
+      await refuse(tester, const Locale('ar'), entry.key);
+      final text = tester.widget<Text>(find.byKey(const Key('confirm-model-error'))).data!;
+      expect(text, contains(entry.value[1]), reason: '${entry.key} must be worded in Arabic');
+      expect(text.contains(entry.key), isFalse, reason: '${entry.key} must not show its raw code');
+    }
   });
 
   testWidgets('the sheet speaks the screen language on its own chrome too', (tester) async {

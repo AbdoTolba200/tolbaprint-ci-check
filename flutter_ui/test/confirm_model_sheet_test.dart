@@ -3,13 +3,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tolbaprint_flutter_ui/l10n/app_localizations.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/confirm_model_sheet.dart';
 
-Future<bool?> _open(WidgetTester t, BindModel bind, List<String> calls) async {
+Future<bool?> _open(WidgetTester t, BindModel bind, List<String> calls,
+    {Locale locale = const Locale('en')}) async {
   bool? result;
   await t.pumpWidget(MaterialApp(
     // 51.57: the sheet words its refusal from the code the host sent, so it reads the app's own table. The harness
     // therefore has to give it the app's own delegates, not a stub: a missing key then fails here exactly as it would
     // in the app, instead of throwing a null check before anything is tapped.
-    locale: const Locale('en'),
+    locale: locale,
     supportedLocales: AppLocalizations.supportedLocales,
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     home: Builder(
@@ -49,18 +50,27 @@ void main() {
   // 51.57: the refusal is worded by the app from the code, so the assertion is the app's own line and the host's
   // sentence is asserted absent. It used to assert 'Binding failed: READBACK_MISMATCH', which is the host string the
   // patch removed on purpose - a witness for the behaviour rather than against it.
-  testWidgets('a refused bind stays open and is named in the screen own words', (t) async {
-    final l10n = await AppLocalizations.delegate.load(const Locale('en'));
-    await _open(t, (_, __) async => 'READBACK_MISMATCH', []);
+  // 51.57/51.90, fix-mine on the seven binder codes: the sheet now words READBACK_MISMATCH with its own
+  // sentence rather than the catch-all that printed the code inside the sentence. The claim is unchanged -
+  // a refused bind stays open and is named in the screen's own words - and it is now asserted in both
+  // languages, because a table that only had English would pass an English-only test.
+  for (final lang in const ['ar', 'en']) {
+  testWidgets('a refused bind stays open and is named in the screen own words ($lang)',
+      (t) async {
+    final l10n = await AppLocalizations.delegate.load(Locale(lang));
+    await _open(t, (_, __) async => 'READBACK_MISMATCH', [], locale: Locale(lang));
     await t.tap(find.byKey(const Key('confirm-model-confirm')));
     await t.pumpAndSettle();
     expect(find.byKey(const Key('confirm-model-title')), findsOneWidget,
         reason: 'a refused bind must leave the sheet open');
-    expect(find.text(l10n.confirmModelRefusedOther('READBACK_MISMATCH')),
-        findsOneWidget);
+    expect(find.text(l10n.confirmModelRefusedReadbackMismatch), findsOneWidget,
+        reason: 'the sheet names this refusal in its own words');
+    expect(find.textContaining('READBACK_MISMATCH'), findsNothing,
+        reason: 'a developer code reached the person');
     expect(find.textContaining('Binding failed'), findsNothing,
         reason: 'the host sentence reached the card');
   });
+  }
 
   testWidgets('a known refusal code gets its own line, not the catch-all', (t) async {
     final l10n = await AppLocalizations.delegate.load(const Locale('en'));

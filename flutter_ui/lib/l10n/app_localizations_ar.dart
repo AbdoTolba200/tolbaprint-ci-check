@@ -2599,4 +2599,27 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get finishingBooklet => 'كتيّب';
+
+  @override
+  String get confirmModelRefusedModelEmpty => 'لم يُختَر أي موديل.';
+
+  @override
+  String get confirmModelRefusedReadFailed => 'تعذّرت قراءة الجهاز.';
+
+  @override
+  String get confirmModelRefusedNotFound => 'هذا الجهاز لم يبقَ محفوظًا.';
+
+  @override
+  String get confirmModelRefusedWriteFailed => 'تعذّر حفظ الموديل.';
+
+  @override
+  String get confirmModelRefusedReadbackFailed =>
+      'تعذّر التأكد من الموديل المحفوظ.';
+
+  @override
+  String get confirmModelRefusedReadbackMissing => 'اختفى الجهاز بعد الحفظ.';
+
+  @override
+  String get confirmModelRefusedReadbackMismatch =>
+      'لم يحتفظ التطبيق بالموديل المختار.';
 }
