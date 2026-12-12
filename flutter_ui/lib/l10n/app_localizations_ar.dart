@@ -2407,4 +2407,48 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get sectionsSheetTitle => 'كل الأقسام';
+
+  @override
+  String get bandConfirmedPrinter => 'طابعة مؤكدة';
+
+  @override
+  String get bandPrinterCandidate => 'جهاز محتمل';
+
+  @override
+  String get bandUnknownDevice => 'جهاز غير معروف';
+
+  @override
+  String confirmModelTitle(String name, String model) {
+    return 'هل $name هو $model؟';
+  }
+
+  @override
+  String get confirmModelSubtitle =>
+      'التأكيد يحفظ هذا الطراز لهذه الطابعة فقط.';
+
+  @override
+  String get confirmModelCancel => 'إلغاء';
+
+  @override
+  String get confirmModelConfirm => 'تأكيد';
+
+  @override
+  String get confirmModelSaving => 'جارٍ الحفظ…';
+
+  @override
+  String get confirmModelRefusedNotShown =>
+      'لا يمكن تثبيت موديل لم يظهر كاقتراح على شاشة التعرّف.';
+
+  @override
+  String get confirmModelRefusedNotACandidate =>
+      'الموديل المختار ليس أحد الاقتراحات التي عرضتها الشاشة؛ اعد التعرّف ثم اختر من الاقتراحات.';
+
+  @override
+  String confirmModelRefusedOther(String code) {
+    return 'رفضت الطابعة هذا الموديل ($code).';
+  }
+
+  @override
+  String get confirmModelRefusedUnknown =>
+      'رفضت الطابعة هذا الموديل، ولم تُبيّن السبب.';
 }

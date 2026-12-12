@@ -1880,15 +1880,15 @@ class FlutterFrontendActivity : FlutterActivity() {
                     }
                 }
                 when (val decision = ModelConfirmGate.confirm(printerId, modelName.trim(), shown)) {
+                    // 51.57: the reason is a CODE and the sentence is the screen's. This used to answer with an Arabic
+                    // sentence written here, which an English screen printed after its own English words.
                     ModelConfirmGate.Outcome.NothingWasShown -> mapOf(
                         "ok" to false,
-                        "error" to "MODEL_CONFIRM_REQUIRED",
-                        "message" to "لا يمكن تثبيت موديل لم يظهر كاقتراح على شاشة التعرّف."
+                        "error" to "MODEL_CONFIRM_REQUIRED"
                     )
                     ModelConfirmGate.Outcome.NotACandidate -> mapOf(
                         "ok" to false,
-                        "error" to "MODEL_NOT_A_CANDIDATE",
-                        "message" to "الموديل المختار ليس أحد الاقتراحات التي عرضتها الشاشة؛ اعد التعرّف ثم اختر من الاقتراحات."
+                        "error" to "MODEL_NOT_A_CANDIDATE"
                     )
                     is ModelConfirmGate.Outcome.Linked -> when (
                         val r = repo.bindPrinterModel(decision.deviceId, decision.modelId, modelKey)
@@ -1899,8 +1899,9 @@ class FlutterFrontendActivity : FlutterActivity() {
                         )
                         is com.mtolba.printerhubpro.repo.ModelBindResult.Failed -> mapOf(
                             "ok" to false,
+                            // 51.57: the code is the answer. The binder's own sentence stays inside the app, because
+                            // a sentence composed on this side is in this side's language, not the screen's.
                             "error" to r.code,
-                            "message" to r.message,
                         )
                     }
                 }

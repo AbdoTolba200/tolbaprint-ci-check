@@ -124,11 +124,12 @@ class _ModelFromPhotoScreenState extends State<ModelFromPhotoScreen> {
     }
   }
 
+  /// Row 51.57: null on a confirmed write, else the host's reason CODE. The host's sentence is deliberately not
+  /// used even when one arrives: it is composed in the host's language, and this screen has its own.
   Future<String?> _bind(String printerId, String model) async {
     final r = await widget.bridge.bindPrinterModel(printerId, model, candidates: _shown);
     if (r.ok) return null;
-    if (r.message.isNotEmpty) return r.message;
-    return r.error.isEmpty ? 'unknown' : r.error;
+    return r.error;
   }
 
   Future<void> _pick(ModelCandidate c) async {

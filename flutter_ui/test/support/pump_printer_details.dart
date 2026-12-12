@@ -34,6 +34,10 @@ Future<PumpedPrinterDetails> pumpPrinterDetails(
   WidgetTester tester, {
   Map<String, Object? Function(MethodCall)> answers = const {},
   ModelMatcher? modelMatcher,
+  /// Row 51.57: the language the screen speaks, explicit at every call site that asserts a sentence. Left null,
+  /// MaterialApp uses the test default, which is English, and a test that asserts an Arabic sentence then proves
+  /// the wrong thing about an English screen.
+  Locale? locale,
 }) async {
   final calls = <String>[];
   // The real bridge subscribes to the host's event stream during bootstrap. With no host behind it
@@ -67,6 +71,7 @@ Future<PumpedPrinterDetails> pumpPrinterDetails(
   await tester.runAsync(() => bridge.bootstrap());
   bridge.selectPrinter('p1');
   await tester.pumpWidget(MaterialApp(
+    locale: locale,
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
     home: PrinterDetailsScreen(bridge: bridge, modelMatcher: modelMatcher),

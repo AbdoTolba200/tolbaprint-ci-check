@@ -572,12 +572,14 @@ class PrinterCard extends StatelessWidget {
                                 variant: _onlineVariant,
                               ),
                               if (!simple) ...[
-                                // §51.21: the wording is the core band's label, verbatim, and the
-                                // colour keys off the band. No label means no chip: the card says
-                                // nothing rather than guessing a confidence.
-                                if (printer.confidenceLabel.trim().isNotEmpty)
+                                // 51.21/51.63: the wording is the app's, resolved from the band the host names. The
+                                // host used to send only an Arabic label, so an English card showed an Arabic word. The
+                                // band name is in the payload already, so the card translates it; an older host that
+                                // sends no band keeps its label rather than losing the chip entirely.
+                                if (printer.confidenceLabel.trim().isNotEmpty ||
+                                    printer.confidenceBand.trim().isNotEmpty)
                                   StatusChip(
-                                    label: printer.confidenceLabel,
+                                    label: _bandWord(l10n),
                                     kind: printer.confidenceBand,
                                   ),
                                 // The protocol the card names is the one the job will use. "auto" is
@@ -725,6 +727,25 @@ class PrinterCard extends StatelessWidget {
 
   String _friendlyReadiness(AppLocalizations l10n, String raw) =>
       printerReadinessLabel(l10n, raw);
+
+  /// 51.63: the band chip's word, in the screen's language.
+  ///
+  /// The host names the band (CONFIRMED_PRINTER, PRINTER_CANDIDATE, UNKNOWN_DEVICE) and used to send only an
+  /// Arabic sentence for it, so an English card read an Arabic word. The band name was already in the payload, so
+  /// the card resolves it here. A band this build does not know, or an older host that sends no band at all, keeps
+  /// the host's label: a card with no chip would hide the state instead of translating it.
+  String _bandWord(AppLocalizations l10n) {
+    switch (printer.confidenceBand.trim().toLowerCase()) {
+      case 'confirmed_printer':
+        return l10n.bandConfirmedPrinter;
+      case 'printer_candidate':
+        return l10n.bandPrinterCandidate;
+      case 'unknown_device':
+        return l10n.bandUnknownDevice;
+      default:
+        return printer.confidenceLabel;
+    }
+  }
 
   /// The status pill's word and its colour come from ONE field: the online
   /// state the app was actually told. Readiness only refines what a printer

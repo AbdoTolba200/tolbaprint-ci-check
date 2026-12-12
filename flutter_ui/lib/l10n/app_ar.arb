@@ -1129,5 +1129,41 @@
   "modelPhotoNoMatch": "لم يتطابق أي موديل مرشح مع هذه الصورة.",
   "modelPhotoNothingIdentified": "لم يتم التعرّف على أي شيء. هذه الشاشة لا تحدد الموديل.",
   "sectionsMore": "المزيد",
-  "sectionsSheetTitle": "كل الأقسام"
+  "sectionsSheetTitle": "كل الأقسام",
+  "bandConfirmedPrinter": "طابعة مؤكدة",
+  "bandPrinterCandidate": "جهاز محتمل",
+  "bandUnknownDevice": "جهاز غير معروف",
+  "confirmModelTitle": "هل {name} هو {model}؟",
+  "confirmModelSubtitle": "التأكيد يحفظ هذا الطراز لهذه الطابعة فقط.",
+  "confirmModelCancel": "إلغاء",
+  "confirmModelConfirm": "تأكيد",
+  "confirmModelSaving": "جارٍ الحفظ…",
+  "confirmModelRefusedNotShown": "لا يمكن تثبيت موديل لم يظهر كاقتراح على شاشة التعرّف.",
+  "confirmModelRefusedNotACandidate": "الموديل المختار ليس أحد الاقتراحات التي عرضتها الشاشة؛ اعد التعرّف ثم اختر من الاقتراحات.",
+  "confirmModelRefusedOther": "رفضت الطابعة هذا الموديل ({code}).",
+  "@confirmModelRefusedOther": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "@confirmModelTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "model": {
+        "type": "String"
+      }
+    }
+  },
+  "@confirmModelRefusedOther": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "confirmModelRefusedUnknown": "رفضت الطابعة هذا الموديل، ولم تُبيّن السبب."
 }
