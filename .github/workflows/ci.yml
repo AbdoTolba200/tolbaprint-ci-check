@@ -143,6 +143,33 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-flutter
+      # The generated l10n files are committed, so they can disagree with the arb that generates them, and a
+      # tree can be green while the app shows a sentence its arb does not have. Regenerating first makes the
+      # build deterministic - the same tree cannot build one file or another depending on checkout mtimes -
+      # and the comparison turns a silent disagreement into a named failure that says which file was stale
+      # and how far behind the arb it was. The person committing fixes it; the job does not paper over it.
+      - name: The generated l10n is what the arb says it is
+        working-directory: flutter_ui
+        run: |
+          set -euo pipefail
+          flutter gen-l10n
+          files="lib/l10n/app_localizations.dart lib/l10n/app_localizations_en.dart lib/l10n/app_localizations_ar.dart"
+          stale=""
+          for f in $files; do
+            if [ -n "$(git status --porcelain -- "$f")" ]; then
+              stale="$stale $f"
+            fi
+          done
+          if [ -n "$stale" ]; then
+            echo "::error title=Generated l10n was stale::flutter gen-l10n changed the checked-in generated files, so this tree carried a copy that disagreed with its arb. Run flutter gen-l10n in flutter_ui and commit the result."
+            for f in $stale; do
+              numstat=$(git diff --numstat -- "$f" | awk '{print $1" added, "$2" removed"}')
+              arb_lines=$(wc -l < lib/l10n/app_ar.arb)
+              echo "  $f disagreed with lib/l10n/app_ar.arb ($arb_lines lines in the arb): $numstat"
+            done
+            exit 1
+          fi
+          echo "generated l10n matches the arb"
       - name: Flutter tests
         working-directory: flutter_ui
         run: flutter test --no-pub
