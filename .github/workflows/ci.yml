@@ -640,6 +640,19 @@ jobs:
                     'and NOT a test failure. Check the Gradle step for a build/dependency failure.')
               sys.exit(1)
           PYEOF
+      # The XML is the only form in which a Kotlin witness can be cited. The log names individual tests
+      # only when one fails, so a green run leaves nothing a reader can open - which is why a row in the
+      # citation queue had a class name and no evidence. One artifact per run, the whole directory, so a
+      # reader finds the class by file name instead of unpacking a zip of zips. Uploaded on failure too:
+      # a red run is exactly when someone needs to see which tests ran and which were skipped.
+      - name: Keep the Kotlin test results where a reader can open them
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kotlin-unit-test-xml
+          path: app/build/test-results/testDebugUnitTest/*.xml
+          if-no-files-found: warn
+          retention-days: 14
       # The skip rule turns a missing engine into a skip, which is honest triage but proves nothing, so
       # this step holds the number to account: engine-backed tests must run, and a skip is a failure
       # unless it is one of the known Robolectric classes below.
