@@ -63,7 +63,7 @@ shot "02-capabilities-read"
 
 # Paper size is a setting the device does model, so it has to be reachable on a device
 # that refused other things. If this is not tappable, that is the finding.
-if tap_scrolling "حجم الورق" "Paper size"; then
+if tap_scrolling "$L10N_setupPaperSize_ar" "$L10N_setupPaperSize_en"; then
   sleep 1
   shot "03-paper-size"
   pass unsupported-attributes-soft "the paper size control is reachable on a device that answered 0x0001"

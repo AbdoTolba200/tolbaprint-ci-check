@@ -29,7 +29,7 @@ fi
 save_printer out-of-range-values
 
 open_capabilities out-of-range-values
-require_text out-of-range-values "خيارات الطباعة المدعومة" "Supported printing options" \
+require_text out-of-range-values "$L10N_detailsCapabilitiesTitle_ar" "$L10N_detailsCapabilitiesTitle_en" \
   "the capability panel's option list, so the panel is not blank"
 pass out-of-range-values "the capability panel rendered instead of blanking on bad numbers"
 assert_percentages_in_range out-of-range-values capabilities

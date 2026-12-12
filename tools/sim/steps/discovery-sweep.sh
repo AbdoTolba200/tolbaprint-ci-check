@@ -129,7 +129,7 @@ open_discovery() {
   local f v
   f=$(dump_screen "discovery-probe")
   if discovery_marker "$f"; then note "discovery: the discovery surface was already on screen"; return 0; fi
-  for v in "الطابعات" "Printers" "Tab 2 of 5"; do
+  for v in "$L10N_navPrinters_ar" "$L10N_navPrinters_en" "Tab 2 of 5"; do
     if ui tap-desc "$v" --exact > /dev/null 2>&1 || ui tap-text "$v" --exact > /dev/null 2>&1; then
       sleep 2
       f=$(dump_screen "discovery-probe-after")
@@ -143,7 +143,7 @@ start_scan() {
   # start_scan: the app's own discovery control. Labels seen on this app: "Refresh search" on
   # the Printers screen, and "اكتشف الطابعات"/"Discover printers" as the section entry.
   local v
-  for v in "Refresh search" "تحديث البحث" "اكتشف الطابعات" "Discover printers"; do
+  for v in "Refresh search" "تحديث البحث" "$L10N_dashDiscoverAction_ar" "$L10N_dashDiscoverAction_en"; do
     if ui tap-desc "$v" > /dev/null 2>&1 || ui tap-text "$v" > /dev/null 2>&1; then
       note "discovery: started the scan with '$v'"
       return 0

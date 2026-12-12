@@ -64,7 +64,7 @@ fi
 # Edit is the card's own route to the preview: share_confirm_screen._edit opens the file and then
 # sets the preview section. So the preview is still asserted below, through the path a user takes.
 tap_label file-preview "تعديل" "Edit" "the card's Edit control"
-require_text file-preview "معاينة المستند" "Document preview" "the preview screen after Edit"
+require_text file-preview "$L10N_previewTitle_ar" "$L10N_previewTitle_en" "the preview screen after Edit"
 pass file-preview "Edit opens the document preview"
 if has_text "صفحة 1" > /dev/null 2>&1 || has_text "Page 1" > /dev/null 2>&1; then
   pass file-preview "preview answer: a page position is shown"

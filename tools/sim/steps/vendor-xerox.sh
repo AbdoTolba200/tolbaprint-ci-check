@@ -79,7 +79,7 @@ for word in "${FORBIDDEN[@]}"; do
   assert_no_text xerox "$word" "this machine reports four toners and no drum, so a drum row on this screen is a supply the device never reported" "${SUPPLIES[0]}"
 done
 
-tap_label xerox "المميزات" "Capabilities" "the Capabilities tab"
+tap_label xerox "$L10N_detailsTabCapabilities_ar" "$L10N_detailsTabCapabilities_en" "the Capabilities tab"
 sleep 2
 shot "xerox-2-capabilities"
 screen_selectors "xerox-2-capabilities" > /dev/null

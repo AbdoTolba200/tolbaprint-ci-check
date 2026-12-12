@@ -48,7 +48,7 @@ fi
 shot "04-setup"
 
 # The paper size control has to be live and carry the device's own label.
-if ! tap_scrolling "حجم الورق" "Paper size"; then
+if ! tap_scrolling "$L10N_setupPaperSize_ar" "$L10N_setupPaperSize_en"; then
   fail healthy "the paper size control is not tappable on a healthy printer, so it is \
 disabled for a device that reported A4 ready"
 fi

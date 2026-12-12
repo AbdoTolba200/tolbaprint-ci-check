@@ -79,7 +79,7 @@ for word in "${FORBIDDEN[@]}"; do
   assert_no_text brother "$word" "this machine reports toner and drum and no colour, so a colour cartridge on this screen is a supply the device never reported" "${SUPPLIES[0]}"
 done
 
-tap_label brother "المميزات" "Capabilities" "the Capabilities tab"
+tap_label brother "$L10N_detailsTabCapabilities_ar" "$L10N_detailsTabCapabilities_en" "the Capabilities tab"
 sleep 2
 shot "brother-2-capabilities"
 screen_selectors "brother-2-capabilities" > /dev/null

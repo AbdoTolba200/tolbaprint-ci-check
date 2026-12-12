@@ -34,8 +34,8 @@ IPP but reports no media. The scenario needs the setup screen: a load failure he
 the app refusing to configure a job for a label-style device"
 fi
 
-assert_single_printer_default_entry no-media "حجم الورق" "Paper size" setup-paper-size
-assert_single_printer_default_entry no-media "مصدر الورق (الدرج)" "Paper source (tray)" setup-paper-source
+assert_single_printer_default_entry no-media "$L10N_setupPaperSize_ar" "$L10N_setupPaperSize_en" setup-paper-size
+assert_single_printer_default_entry no-media "$L10N_setupPaperSource_ar" "$L10N_setupPaperSource_en" setup-paper-source
 assert_no_text no-media "A4" "this device lists no media, so A4 cannot come from it"
 assert_no_text no-media "Letter" "this device lists no media, so Letter cannot come from it"
 

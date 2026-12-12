@@ -307,11 +307,11 @@ nav_try() {
   ui tap-desc "Tab $index of" > /dev/null 2>&1 && return 0
   local labels=()
   case "$index" in
-    1) labels=("الرئيسية" "Home") ;;
-    2) labels=("الطابعات" "Printers") ;;
+    1) labels=("$L10N_navHome_ar" "$L10N_navHome_en") ;;
+    2) labels=("$L10N_navPrinters_ar" "$L10N_navPrinters_en") ;;
     3) labels=("الوظائف" "Jobs" "طباعة" "Print") ;;
     4) labels=("الملفات" "Files" "المهام" "Jobs") ;;
-    5) labels=("الإعدادات" "Settings") ;;
+    5) labels=("$L10N_navSettings_ar" "$L10N_navSettings_en") ;;
     6) labels=("المزيد" "More") ;;
     *) return 1 ;;
   esac
@@ -717,7 +717,7 @@ watch_save() {
   # can come and go between two dumps, and the 04:49 run lost the confirmation that way.
   local i f
   SAVE_CONFIRM=none
-  if ! tap_label "حفظ الطابعة" "Save printer"; then
+  if ! tap_label "$L10N_manualAddSave_ar" "$L10N_manualAddSave_en"; then
     SAVE_CONFIRM=no-button
     return 1
   fi
@@ -1068,7 +1068,7 @@ share_card() {
   fi
   screen_has "$f" ".pdf" || return 1
   if screen_has "$f" "معاينة المستند" || screen_has "$f" "Document preview"; then return 1; fi
-  if screen_has "$f" "الخطوة 1" || screen_has "$f" "Step 1"; then return 1; fi
+  if screen_has "$f" "$SOURCE_STEP_AR" || screen_has "$f" "$SOURCE_STEP_EN"; then return 1; fi
   screen_has "$f" "Print" || screen_has "$f" "طباعة" || return 1
   screen_has "$f" "Edit" || screen_has "$f" "تحرير" || return 1
   SHARE_CARD_SELECTORS="$f"
@@ -1379,7 +1379,7 @@ landing_state() {
      && { screen_has "$f" "Edit" || screen_has "$f" "تحرير"; }; then
     printf 'card'; return 0
   fi
-  if screen_has "$f" "الخطوة 1" || screen_has "$f" "Step 1"; then printf 'source'; return 0; fi
+  if screen_has "$f" "$SOURCE_STEP_AR" || screen_has "$f" "$SOURCE_STEP_EN"; then printf 'source'; return 0; fi
   printf 'other'
 }
 

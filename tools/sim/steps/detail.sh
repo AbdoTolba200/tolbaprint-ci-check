@@ -50,7 +50,7 @@ sleep 2
 shot "detail-1-supplies"
 screen_selectors "detail-1-supplies" > /dev/null
 pass detail "captured the Supplies screen: artifacts/detail-1-supplies.png"
-tap_label detail "المميزات" "Capabilities" "the Capabilities tab"
+tap_label detail "$L10N_detailsTabCapabilities_ar" "$L10N_detailsTabCapabilities_en" "the Capabilities tab"
 sleep 2
 shot "detail-2-capabilities"
 screen_selectors "detail-2-capabilities" > /dev/null

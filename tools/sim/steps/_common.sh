@@ -30,23 +30,23 @@ PDF_REMOTE="/sdcard/Download/tolba-sim.pdf"
 
 # Strings that are only ever true of a terminal job state, kept short on purpose
 # because ui.py matches a substring, case-insensitively.
-JOB_COMPLETED_AR="اكتملت الطباعة"
-JOB_COMPLETED_EN="Printing completed successfully"
-JOB_FAILED_AR="تعذر إكمال المهمة"
-JOB_FAILED_EN="Couldn't finish the job"
-JOB_UNREACHABLE_AR="لا يمكن الوصول للطابعة"
-JOB_UNREACHABLE_EN="printer can't be reached"
-JOB_TIMEOUT_AR="انتهت مهلة الاتصال"
-JOB_TIMEOUT_EN="Connection timed out"
-JOB_PAPEROUT_AR="المزيد من الورق"
-JOB_PAPEROUT_EN="asking for more paper"
-JOB_CONFIRMED_AR="مؤكدة من الطابعة"
-JOB_CONFIRMED_EN="Confirmed by printer"
-JOB_ESTIMATED_AR="تقديري"
-JOB_ESTIMATED_EN="Estimated"
+_l10n_assign_prefix JOB_COMPLETED_AR ar liveStatusCompleted 2
+_l10n_assign JOB_COMPLETED_EN en liveStatusCompleted
+_l10n_assign JOB_FAILED_AR ar liveStatusFailed
+_l10n_assign JOB_FAILED_EN en liveStatusFailed
+_l10n_assign_prefix JOB_UNREACHABLE_AR ar liveErrUnreachable 3
+_l10n_assign_prefix JOB_UNREACHABLE_EN en liveErrUnreachable 5
+_l10n_assign_prefix JOB_TIMEOUT_AR ar liveErrTimeout 3
+_l10n_assign_prefix JOB_TIMEOUT_EN en liveErrTimeout 3
+_l10n_assign_prefix JOB_PAPEROUT_AR ar liveErrPaperOut 3
+_l10n_assign_prefix JOB_PAPEROUT_EN en liveErrPaperOut 5
+_l10n_assign JOB_CONFIRMED_AR ar liveSourceConfirmed
+_l10n_assign JOB_CONFIRMED_EN en liveSourceConfirmed
+_l10n_assign JOB_ESTIMATED_AR ar liveSourceEstimated
+_l10n_assign JOB_ESTIMATED_EN en liveSourceEstimated
 # The Settings row that opens the network scan card (app_en.arb settingsLanDiscovery).
-LAN_DISCOVERY_AR="اكتشاف الشبكة المحلية"
-LAN_DISCOVERY_EN="Local network discovery"
+_l10n_assign LAN_DISCOVERY_AR ar settingsLanDiscovery
+_l10n_assign LAN_DISCOVERY_EN en settingsLanDiscovery
 # A node shorter than this is a sliver of a control, not a control: run 64 measured the Discovery
 # row at bounds=[24,554][296,560] on a 320x640 screen - six pixels of header under the tab bar.
 TAPPABLE_MIN_HEIGHT="${TAPPABLE_MIN_HEIGHT:-32}"
@@ -598,11 +598,14 @@ _on_home_surface() {
   # with "neither on its onboarding nor on its home surface" while the dump showed the six-tab bar,
   # the discovery panel and the empty state. ui.py matches text then desc, case-insensitively.
   local marker
-  for marker in "الرئيسية" "Home" "الطابعات" "Printers" "الوظائف" "Jobs" \
-                "الملفات" "Files" "الإعدادات" "Settings" \
+  for marker in "$L10N_navHome_ar" "$L10N_navHome_en" \
+                "$L10N_navPrinters_ar" "$L10N_navPrinters_en" \
+                "$L10N_navJobs_ar" "$L10N_navJobs_en" \
+                "$L10N_navFiles_ar" "$L10N_navFiles_en" \
+                "$L10N_navSettings_ar" "$L10N_navSettings_en" \
                 "Tab 1 of 6" "Tab 2 of 6" \
-                "لا توجد طابعات محفوظة بعد" "No printers yet" \
-                "إدارة الطابعات المحفوظة" "Manage saved printers"; do
+                "$L10N_dashEmptyPrintersTitle_ar" "$L10N_dashEmptyPrintersTitle_en" \
+                "$L10N_savedTitle_ar" "$L10N_savedTitle_en"; do
     if has_text "$marker" > /dev/null 2>&1; then return 0; fi
   done
   return 1
@@ -1151,8 +1154,8 @@ add_printer() {
   open_printers
   open_manual_add
   require_manual_add_screen "$step"
-  fill_field "$step" "IP أو Hostname" "IP or hostname" "$host" 1
-  fill_field "$step" "المنفذ" "Port" "$port" 3
+  fill_field "$step" "$L10N_hostLabel_ar" "$L10N_hostLabel_en" "$host" 1
+  fill_field "$step" "$L10N_portLabel_ar" "$L10N_portLabel_en" "$port" 3
   set_protocol "$step" "$proto" 2
   if [ "$probe" = "probe" ]; then
     hide_keyboard
@@ -1165,7 +1168,7 @@ add_printer() {
   # the host, port and protocol filled and got "Please enter a printer name" instead of a verdict, so
   # the walk stopped there. A person filling this form types a name before saving it; so does the
   # harness.
-  fill_field "$step" "الاسم الودي" "Friendly name" "${PRINTER_NAME:-Runner printer}" 0
+  fill_field "$step" "$L10N_friendlyNameLabel_ar" "$L10N_friendlyNameLabel_en" "${PRINTER_NAME:-Runner printer}" 0
   adb shell input keyevent 111 > /dev/null 2>&1 || true   # ESC: close the keyboard
   sleep 1
 }
@@ -1174,7 +1177,7 @@ test_connection() {
   # test_connection <step>: runs the probe and returns once a verdict is on screen.
   # 0 responds, 1 does not respond, 2 probe unavailable on this build.
   local step="$1" i f
-  tap_label "$step" "اختبار الاتصال" "Test connection" "Test connection"
+  tap_label "$step" "$L10N_testConnection_ar" "$L10N_testConnection_en" "Test connection"
   for i in $(seq 1 30); do
     f=$(dump_screen probe-check)
     if grep -qE "يستجيب|responds" "$f" 2>/dev/null; then
@@ -1235,7 +1238,7 @@ try_save_printer() {
   # able to stop the whole step, which a subshell would swallow.
   local step="$1" i
   SAVED=no
-  tap_label "$step" "حفظ الطابعة" "Save printer" "Save printer"
+  tap_label "$step" "$L10N_manualAddSave_ar" "$L10N_manualAddSave_en" "Save printer"
   for i in $(seq 1 15); do
     if saved_check; then SAVED=yes; return 0; fi
     sleep 1
@@ -1394,17 +1397,17 @@ enter_print_flow() {
     else
       pass "$step" "the shared PDF reached the share confirm card"
       tap_label "$step" "تعديل" "Edit" "the card's Edit control"
-      require_text "$step" "معاينة المستند" "Document preview" "the preview screen after Edit"
+      require_text "$step" "$L10N_previewTitle_ar" "$L10N_previewTitle_en" "the preview screen after Edit"
       pass "$step" "the card's Edit opened the document preview"
     fi
-  elif wait_text "الخطوة 1: اختيار الملف" 15 > /dev/null 2>&1 || wait_text "Step 1: choose a file" 15 > /dev/null 2>&1; then
+  elif wait_text "$L10N_sourceTitle_ar" 15 > /dev/null 2>&1 || wait_text "$L10N_sourceTitle_en" 15 > /dev/null 2>&1; then
     pass "$step" "the shared PDF landed on the print-source screen"
     if ! has_text "المستند المحدد" > /dev/null 2>&1 && ! has_text "Selected document" > /dev/null 2>&1; then
       fail "$step" "the print-source screen shows no selected document, so the shared \
 PDF was not picked up: the SEND intent was accepted and then dropped"
     fi
-    tap_label "$step" "متابعة إلى المعاينة" "Continue to preview" "Continue to preview"
-    require_text "$step" "معاينة المستند" "Document preview" "the preview screen"
+    tap_label "$step" "$L10N_sourceContinuePreview_ar" "$L10N_sourceContinuePreview_en" "Continue to preview"
+    require_text "$step" "$L10N_previewTitle_ar" "$L10N_previewTitle_en" "the preview screen"
   else
     fail "$step" "the SEND intent started the app but neither the share card, the preview \
 nor the print-source screen appeared: the app accepts the share and shows nothing"
@@ -1417,7 +1420,7 @@ nor the print-source screen appeared: the app accepts the share and shows nothin
   local label tapped=1 i swipes=0
   for i in 1 2 3 4 5 6 7 8 9 10; do
     for label in "اختيار الطابعة الآن" "Choose a printer now" \
-        "المتابعة للطباعة" "Continue to print"; do
+        "$L10N_previewContinueToPrint_ar" "$L10N_previewContinueToPrint_en"; do
       if ui tap-desc "$label" > /dev/null 2>&1; then
         tapped=0
         pass "$step" "took the preview's way forward ($label). Scroll: ${PREVIEW_SCROLL_HOW}"
@@ -1609,21 +1612,21 @@ confirm_and_start() {
   local step="$1"
   # The confirm row is pinned above the tab bar (print_setup_screen.dart's _setupActionBar), so it is
   # on screen without a scroll; the scroll stays for a layout that puts it back in the list.
-  tap_label_scrolling "$step" "تأكيد الطباعة" "Confirm printing" "Confirm printing"
+  tap_label_scrolling "$step" "$L10N_setupConfirmPrint_ar" "$L10N_setupConfirmPrint_en" "Confirm printing"
   # A refusal is a SnackBar: on screen for a few seconds and then gone. Run 48209415241 tapped a
   # visible, clickable Confirm printing, the screen did not change, and the artifacts could not say
   # why because the step only waited. Read the screen one second after the tap and carry what it said
   # into the failure line.
   sleep 1
   dump_screen "after-confirm" > /dev/null 2>&1 || true
-  require_text "$step" "الخطوة 5" "Step 5" "the confirmation screen (one second after the tap the \
+  require_text "$step" "$CONFIRM_STEP_AR" "$CONFIRM_STEP_EN" "the confirmation screen (one second after the tap the \
 screen said: $(_short_texts after-confirm); dump: artifacts/ui-after-confirm.selectors.txt)"
   pass "$step" "the confirmation screen opened"
   if has_text "جارٍ التواصل مع الطابعة" > /dev/null 2>&1 \
      || has_text "Talking to the printer" > /dev/null 2>&1; then
     pass "$step" "the app said it was talking to the printer rather than claiming a send"
   fi
-  tap_label_scrolling "$step" "ابدأ الطباعة" "Start printing" "Start printing"
+  tap_label_scrolling "$step" "$L10N_confirmStartPrint_ar" "$L10N_confirmStartPrint_en" "Start printing"
 }
 
 wait_job_outcome() {
@@ -1827,7 +1830,7 @@ open_capabilities() {
 capability panel cannot be read"
   fi
   sleep 1
-  tap_label "$step" "المميزات" "Capabilities" "the Capabilities tab"
+  tap_label "$step" "$L10N_detailsTabCapabilities_ar" "$L10N_detailsTabCapabilities_en" "the Capabilities tab"
   sleep 1
 }
 

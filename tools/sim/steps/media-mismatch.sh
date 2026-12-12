@@ -36,9 +36,9 @@ shot_verified "20-setup" "Print setup" "إعدادات الطباعة" "Supporte
 # supported and Letter ready, so moving the source has to make the app re-read something.
 before="$ARTIFACTS/ui-setup-before.selectors.txt"
 dump_screen "tray-before" > /dev/null
-if tap_scrolling "مصدر الورق (الدرج)" "Paper source (tray)"; then
+if tap_scrolling "$L10N_setupPaperSource_ar" "$L10N_setupPaperSource_en"; then
   sleep 1
-  shot_verified "21-paper-source" "مصدر الورق (الدرج)" "Paper source (tray)" "Letter" "A4"
+  shot_verified "21-paper-source" "$L10N_setupPaperSource_ar" "$L10N_setupPaperSource_en" "Letter" "A4"
   dump_screen "tray-after" > /dev/null
   record_new_texts media-mismatch "tray-reread" "$ARTIFACTS/ui-tray-before.selectors.txt" \
     "$ARTIFACTS/ui-tray-after.selectors.txt" "the paper source was opened on a device whose ready media disagrees with the request"

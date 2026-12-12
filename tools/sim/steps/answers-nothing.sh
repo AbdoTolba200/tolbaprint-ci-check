@@ -75,8 +75,8 @@ never answered"
   setup_rc=0
   goto_setup answers-nothing || setup_rc=$?
   if [ "$setup_rc" -eq 0 ]; then
-    assert_single_printer_default_entry answers-nothing "حجم الورق" "Paper size" setup-paper-size
-    assert_single_printer_default_entry answers-nothing "مصدر الورق (الدرج)" "Paper source (tray)" setup-paper-source
+    assert_single_printer_default_entry answers-nothing "$L10N_setupPaperSize_ar" "$L10N_setupPaperSize_en" setup-paper-size
+    assert_single_printer_default_entry answers-nothing "$L10N_setupPaperSource_ar" "$L10N_setupPaperSource_en" setup-paper-source
     confirm_and_start answers-nothing
     outcome=$(wait_job_outcome answers-nothing 120)
     if [ "$outcome" = completed ]; then

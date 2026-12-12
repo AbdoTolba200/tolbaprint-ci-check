@@ -317,11 +317,11 @@ nav_try() {
   ui tap-desc "Tab $index of" > /dev/null 2>&1 && return 0
   local labels=()
   case "$index" in
-    1) labels=("الرئيسية" "Home") ;;
-    2) labels=("الطابعات" "Printers") ;;
+    1) labels=("$L10N_navHome_ar" "$L10N_navHome_en") ;;
+    2) labels=("$L10N_navPrinters_ar" "$L10N_navPrinters_en") ;;
     3) labels=("الوظائف" "Jobs" "طباعة" "Print") ;;
     4) labels=("الملفات" "Files" "المهام" "Jobs") ;;
-    5) labels=("الإعدادات" "Settings") ;;
+    5) labels=("$L10N_navSettings_ar" "$L10N_navSettings_en") ;;
     6) labels=("المزيد" "More") ;;
     *) return 1 ;;
   esac
@@ -682,7 +682,7 @@ watch_save() {
   # can come and go between two dumps, and the 04:49 run lost the confirmation that way.
   local i f
   SAVE_CONFIRM=none
-  if ! tap_label "حفظ الطابعة" "Save printer"; then
+  if ! tap_label "$L10N_manualAddSave_ar" "$L10N_manualAddSave_en"; then
     SAVE_CONFIRM=no-button
     return 1
   fi
@@ -1135,7 +1135,7 @@ visit_tab "نظرة عامة" "Overview" overview
 overview="$TAB_SELECTORS"
 visit_tab "المستهلكات" "Supplies" supplies
 supplies="$TAB_SELECTORS"
-visit_tab "المميزات" "Capabilities" capabilities
+visit_tab "$L10N_detailsTabCapabilities_ar" "$L10N_detailsTabCapabilities_en" capabilities
 capabilities="$TAB_SELECTORS"
 
 # 5. Ink and toner. [source] supplies_strings inkTitle "الحبر والتونر" / "Ink and toner".

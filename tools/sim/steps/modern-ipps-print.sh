@@ -299,11 +299,11 @@ nav_try() {
   ui tap-desc "Tab $index of" > /dev/null 2>&1 && return 0
   local labels=()
   case "$index" in
-    1) labels=("الرئيسية" "Home") ;;
-    2) labels=("الطابعات" "Printers") ;;
+    1) labels=("$L10N_navHome_ar" "$L10N_navHome_en") ;;
+    2) labels=("$L10N_navPrinters_ar" "$L10N_navPrinters_en") ;;
     3) labels=("الوظائف" "Jobs" "طباعة" "Print") ;;
     4) labels=("الملفات" "Files" "المهام" "Jobs") ;;
-    5) labels=("الإعدادات" "Settings") ;;
+    5) labels=("$L10N_navSettings_ar" "$L10N_navSettings_en") ;;
     6) labels=("المزيد" "More") ;;
     *) return 1 ;;
   esac
@@ -709,7 +709,7 @@ watch_save() {
   # can come and go between two dumps, and the 04:49 run lost the confirmation that way.
   local i f
   SAVE_CONFIRM=none
-  if ! tap_label "حفظ الطابعة" "Save printer"; then
+  if ! tap_label "$L10N_manualAddSave_ar" "$L10N_manualAddSave_en"; then
     SAVE_CONFIRM=no-button
     return 1
   fi
@@ -1520,7 +1520,7 @@ elif [ "$landing" = source ] && wait_any "الخطوة 1" "Step 1" 10 source; th
     fail modern-ipps-print "the print-source screen shows no selected document: the SEND \
 intent was accepted and then dropped"
   fi
-  tap_label "متابعة إلى المعاينة" "Continue to preview" \
+  tap_label "$L10N_sourceContinuePreview_ar" "$L10N_sourceContinuePreview_en" \
     || fail modern-ipps-print "the Continue to preview button could not be tapped"
   wait_preview "$PREVIEW_WAIT" preview \
     || fail modern-ipps-print "Continue to preview produced no preview screen"
@@ -1538,7 +1538,7 @@ shot "modern-ipps-print-preview"
 #    "إعدادات الطباعة" (Print settings), so a substring test for success alone would read a
 #    load failure as a working settings screen and then fail further down for the wrong
 #    reason.
-tap_label "المتابعة للطباعة" "Continue to print" \
+tap_label "$L10N_previewContinueToPrint_ar" "$L10N_previewContinueToPrint_en" \
   || fail modern-ipps-print "the Continue to print button could not be tapped"
 setup_state=none
 i=0
@@ -1571,7 +1571,7 @@ setup=$(screen_selectors print-setup)
 
 # 3. Paper size. The device reports A4 as its default and ready in Tray 1, so A4 has to be
 #    offerable. The field is a dropdown whose entries are the device's own labels.
-if ! tap_label "حجم الورق" "Paper size"; then
+if ! tap_label "$L10N_setupPaperSize_ar" "$L10N_setupPaperSize_en"; then
   fail modern-ipps-print "the paper size control is not tappable on a device that reports \
 A4 default and ready"
 fi
@@ -1590,7 +1590,7 @@ sleep 1
 
 # 4. Paper source. The device reports two trays; at least one has to be offerable, and the
 #    labels are recorded rather than asserted by name.
-if tap_label "مصدر الورق (الدرج)" "Paper source (tray)"; then
+if tap_label "$L10N_setupPaperSource_ar" "$L10N_setupPaperSource_en"; then
   sleep 1
   source=$(screen_selectors print-source)
   shot "modern-ipps-print-source"
@@ -1610,9 +1610,9 @@ fi
 summary "colour control on a no-colour device: $(sed -n "s/.*desc='\([^']*\)'.*/\1/p" "$setup" | grep -iE 'الألوان|color' | head -1)"
 
 # 5. Confirm and start.
-tap_label "تأكيد الطباعة" "Confirm printing" \
+tap_label "$L10N_setupConfirmPrint_ar" "$L10N_setupConfirmPrint_en" \
   || fail modern-ipps-print "the Confirm printing button could not be tapped"
-wait_any "الخطوة 5" "Step 5" 20 confirm \
+wait_any "$CONFIRM_STEP_AR" "$CONFIRM_STEP_EN" 20 confirm \
   || fail modern-ipps-print "Confirm printing produced no confirmation screen"
 pass modern-ipps-print "the confirmation screen opened"
 shot "modern-ipps-print-confirm"
@@ -1621,7 +1621,7 @@ jobmark=$(sim_traffic mark)
 if [ "${jobmark:-0}" = 0 ]; then
   note "job traffic: no wire-log line existed before Start printing, so the window below is the whole log"
 fi
-tap_label "ابدأ الطباعة" "Start printing" \
+tap_label "$L10N_confirmStartPrint_ar" "$L10N_confirmStartPrint_en" \
   || fail modern-ipps-print "the Start printing button could not be tapped"
 
 # 6. The job's own status. One dump per second, and the terminal line decides.

@@ -12,6 +12,11 @@ What it checks:
     render - the corpus is every value in the app's ARB files plus every string literal in the
     app's Dart sources (l10n lookups resolve to ARB values, and the screens carry their own small
     string maps, so both are needed);
+  * every selector a step names by l10n key ($L10N_<key>_ar / $L10N_<key>_en, or an
+    _l10n_assign line) resolves in both languages from the ARB files, is not empty, and is not a
+    template with placeholders the step cannot fill (tools/sim/l10n.py owns those rules);
+  * the shell's key registry in tools/sim/lib.sh matches the keys the steps name, so a step cannot
+    read an unset variable and a dead key cannot hide in the list (tools/sim/l10n-registry.py);
   * nothing else.
 
 What it does NOT check, and says so in the summary rather than implying otherwise:
@@ -34,6 +39,9 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import l10n  # noqa: E402  (the resolver the harness itself uses; one set of rules, not two)
+
 ARB_DIR = os.path.join("flutter_ui", "lib", "l10n")
 DART_ROOT = os.path.join("flutter_ui", "lib")
 STEP_DIR = os.path.join("tools", "sim", "steps")
@@ -47,6 +55,11 @@ TWO_ARG = re.compile(r'\b(require_text|tap_label|tap_label_scrolling)\s+\S+\s+"(
 # the count when the setup and preview controls started being scrolled to.
 VARARG = re.compile(r'\b(tap_scrolling)\s+((?:"[^"$]+"\s*)+)')
 RAW_TAP = re.compile(r'\bui\s+tap-(?:text|desc)\s+"([^"$]+)"')
+
+# A selector named by l10n key, and the assignments that fill the shell variables. The words are
+# the app's own: these are checked by resolving the key, not by looking for a substring.
+KEYED = re.compile(r"\$L10N_([A-Za-z][A-Za-z0-9]*)_(ar|en)\b")
+ASSIGN = re.compile(r"_l10n_assign(?:_prefix)?\s+(\w+)\s+(ar|en)\s+(\w+)(?:\s+(\d+))?\s*$")
 
 DART_LITERAL = re.compile(r"'([^'\\\n]{1,300})'|\"([^\"\\\n]{1,300})\"")
 
@@ -147,6 +160,46 @@ def resolves(selector: str, corpus: set[str], folded: str) -> bool:
     return any(selector.lower() in value.lower() for value in corpus)
 
 
+def registry_module(root: str):
+    """tools/sim/l10n-registry.py, loaded by path (its name is not an importable identifier)."""
+    import importlib.util
+    path = os.path.join(root, "tools", "sim", "l10n-registry.py")
+    spec = importlib.util.spec_from_file_location("l10n_registry", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def check_keys(root: str, files: list[str]) -> tuple[int, list[str]]:
+    """Resolve every l10n key a step names. Returns (references checked, failures)."""
+    checked = 0
+    failures: list[str] = []
+    for name in files:
+        path = os.path.join(root, STEP_DIR, name)
+        with open(path, encoding="utf-8") as handle:
+            for number, line in enumerate(handle, start=1):
+                if line.lstrip().startswith("#"):
+                    continue
+                for key, lang in KEYED.findall(line):
+                    checked += 1
+                    try:
+                        l10n.value(root, lang, key)
+                    except l10n.Unresolved as exc:
+                        failures.append("%s:%d l10n key %r (%s): %s"
+                                        % (name, number, key, lang, exc.message))
+                for var, lang, key, words in ASSIGN.findall(line):
+                    checked += 1
+                    try:
+                        if words:
+                            l10n.prefix(root, lang, key, int(words))
+                        else:
+                            l10n.value(root, lang, key)
+                    except l10n.Unresolved as exc:
+                        failures.append("%s:%d %s <- %r (%s): %s"
+                                        % (name, number, var, key, lang, exc.message))
+    return checked, failures
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -200,23 +253,33 @@ def main(argv=None) -> int:
             else:
                 failures.append((name, line, call, text))
 
+    keyed, key_failures = check_keys(root, files)
+    for message in key_failures:
+        print("FAIL %s" % message)
+    stale_ok, stale_message = registry_module(root).check(root)
+    if not stale_ok:
+        print("FAIL %s" % stale_message)
+
     for name, line, call, text in failures:
         print("FAIL %s:%d %s %r is not a substring of any string the app can render"
               % (name, line, call, text))
 
     print()
-    print("checked %d selector string(s) in %d step file(s) against %d app string(s); "
-          "%d unresolved; %d unchecked"
-          % (checked, len(files), len(corpus), len(failures), len(unchecked)))
+    print("checked %d literal selector string(s) in %d step file(s) against %d app string(s); "
+          "%d unresolved; %d unchecked; %d l10n-keyed selector reference(s) resolved, %d unresolved"
+          % (checked, len(files), len(corpus), len(failures), len(unchecked),
+             keyed, len(key_failures)))
     for note in unchecked:
         print("  unchecked: %s" % note)
     print("not checked, by design: whether a node carrying the string takes a tap (a runtime "
           "question - the harness prefers clickable matches), and whether the step's route reaches "
           "the screen at all (the corpus proves the string exists somewhere in the app). Of %d "
           "selector string(s) seen, %d resolved, %d were external and are listed above, %d did not "
-          "resolve." % (checked + len(unchecked), checked - len(failures), len(unchecked),
-                        len(failures)))
-    return 1 if failures else 0
+          "resolve. A keyed selector is the app's own string, so it cannot drift from a label "
+          "change; it still says nothing about whether the control is on the screen."
+          % (checked + len(unchecked), checked - len(failures), len(unchecked),
+             len(failures)))
+    return 1 if (failures or key_failures or not stale_ok) else 0
 
 
 if __name__ == "__main__":

@@ -79,7 +79,7 @@ for word in "${FORBIDDEN[@]}"; do
   assert_no_text canon "$word" "this machine is monochrome with one all-in-one cartridge, so a colour cartridge on this screen is a supply the device never reported" "${SUPPLIES[0]}"
 done
 
-tap_label canon "المميزات" "Capabilities" "the Capabilities tab"
+tap_label canon "$L10N_detailsTabCapabilities_ar" "$L10N_detailsTabCapabilities_en" "the Capabilities tab"
 sleep 2
 shot "canon-2-capabilities"
 screen_selectors "canon-2-capabilities" > /dev/null
