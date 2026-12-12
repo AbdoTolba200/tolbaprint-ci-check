@@ -8,7 +8,6 @@ import '../../l10n/app_localizations.dart';
 import '../widgets/waste_check_section.dart';
 import '../bridge/tolba_bridge.dart';
 import 'document_finding_strings.dart';
-import 'plan_line_strings.dart';
 import '../models/app_models.dart';
 import '../models/release_words.dart';
 import '../models/printer_print_gate.dart';
@@ -1628,18 +1627,6 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     }
   }
 
-  /// 51.96: one plan line, worded in this screen's language, or the host's own line for a code this build does
-  /// not know. The key names the line rather than its position, so a test can find it by what it is.
-  Widget _planLine(AppLocalizations l10n, Map line) {
-    final code = '${line['code'] ?? ''}';
-    final text = planLineText(l10n, code, (line['params'] as Map?) ?? const {});
-    final label = text?.label ?? '${line['label']}';
-    final value = text?.value ?? '${line['value']}';
-    // The key names the line only when the host sent a code: a payload from an older host has none, and two
-    // lines without a code would then share one key and Flutter refuses the Column (duplicate keys).
-    return Text('$label: $value', key: code.isEmpty ? null : Key('documentPlan.line.$code'));
-  }
-
   /// 51.68: one finding line, worded in this screen's language. A code this build cannot word produces no line at
   /// all: the host's sentence is in the host's language, so printing it would be the defect this row is about.
   Widget? _findingLine(AppLocalizations l10n, Map finding) {
@@ -1923,9 +1910,8 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
                       key: const Key('documentPlan.review'),
                       title: l10n.localeName == 'ar' ? 'خطة المستند والتوافق' : 'Document plan and compatibility',
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        // 51.96: the line is worded here, from its code and the values it names. The host's own
-                        // label and value are the fallback only for a code this build does not know.
-                        for (final line in lines) _planLine(l10n, line as Map),
+                        for (final line in lines)
+                          Text('${(line as Map)['label']}: ${line['value']}'),
                         // 51.68: each finding is worded here, in this screen's language, from the code and the
                         // parameters the host sent. It used to print the host's own sentence and fix, which are
                         // composed on the host in the host's language, with the code used only as this key.

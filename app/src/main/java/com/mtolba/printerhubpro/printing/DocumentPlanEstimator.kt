@@ -496,17 +496,7 @@ data class PlanLine(
     val label: String,
     val value: String,
     val chosen: Boolean,
-    val required: Boolean = true,
-    /**
-     * 51.96: what this line is, and the values its sentence names, so the screen can word it in its own
-     * language. [label] and [value] stay because the send path and the missing-settings list read them;
-     * they are the host's own words and the card no longer shows them.
-     *
-     * Defaulted so the call sites that build a line for their own reasons keep compiling; every line the
-     * plan sheet shows is built by [PrintPlanBuilder] and carries a code.
-     */
-    val code: String = "",
-    val params: Map<String, String> = emptyMap()
+    val required: Boolean = true
 )
 
 data class PrintPlan(
@@ -579,72 +569,22 @@ object PrintPlanBuilder {
             )
         )
         val pages = settings.selectedPages ?: facts.selectedPages
-        // 51.96: each line carries a code and the values its sentence names, and the screen words both
-        // from them. The label and value below are the host's own words, kept for the send path and for
-        // the missing-settings list; the card does not print them.
         val lines = listOf(
-            line("PRINTER", "الطابعة", settings.printerName),
-            line("TRAY", "درج الورق", settings.trayName),
-            line("MEDIA_SIZE", "مقاس الورق", settings.mediaSize),
-            line("MEDIA_TYPE", "نوع الورق", settings.mediaType),
-            PlanLine(
-                "اللون",
-                settings.colour?.label ?: NOT_CHOSEN,
-                settings.colour != null,
-                code = "COLOUR",
-                params = mapOf("value" to (settings.colour?.name?.lowercase() ?: "")),
-            ),
-            PlanLine(
-                "الجودة",
-                settings.quality?.label ?: NOT_CHOSEN,
-                settings.quality != null,
-                code = "QUALITY",
-                params = mapOf("value" to (settings.quality?.name?.lowercase() ?: "")),
-            ),
-            PlanLine(
-                "الوجهان",
-                if (settings.duplex) "نعم" else "لا",
-                true,
-                code = "DUPLEX",
-                params = mapOf("on" to settings.duplex.toString()),
-            ),
-            PlanLine(
-                "التشطيب",
-                finishingText(settings.finishing),
-                true,
-                code = "FINISHING",
-                params = mapOf(
-                    "key" to settings.finishing?.trim()?.lowercase().orEmpty(),
-                    "name" to settings.finishing?.trim().orEmpty(),
-                ),
-            ),
-            PlanLine("النسخ", copies.toString(), true, code = "COPIES", params = mapOf("count" to copies.toString())),
-            PlanLine(
-                "الصفحات",
-                pagesText(pages, facts.totalPages),
-                true,
-                code = "PAGES",
-                params = pagesParams(pages, facts.totalPages),
-            ),
+            line("الطابعة", settings.printerName),
+            line("درج الورق", settings.trayName),
+            line("مقاس الورق", settings.mediaSize),
+            line("نوع الورق", settings.mediaType),
+            line("اللون", settings.colour?.label),
+            line("الجودة", settings.quality?.label),
+            PlanLine("الوجهان", if (settings.duplex) "نعم" else "لا", true),
+            PlanLine("التشطيب", finishingText(settings.finishing), true),
+            PlanLine("النسخ", copies.toString(), true),
+            PlanLine("الصفحات", pagesText(pages, facts.totalPages), true),
             // 32.3: margins and scaling are part of what the file needs, so they belong on the sheet.
             // They are optional rows: a printer that decides its own margin is a real answer, so an
             // unset margin or scaling never blocks the send, it just says "not chosen".
-            PlanLine(
-                "الهوامش",
-                marginText(settings.marginMm),
-                settings.marginMm != null,
-                required = false,
-                code = "MARGIN",
-                params = mapOf("mm" to (settings.marginMm?.toString() ?: "")),
-            ),
-            PlanLine(
-                "التحجيم",
-                scalingText(settings.scaling),
-                settings.scaling != null,
-                required = false,
-                code = "SCALING",
-                params = mapOf("mode" to scalingKey(settings.scaling)),
-            )
+            PlanLine("الهوامش", marginText(settings.marginMm), settings.marginMm != null, required = false),
+            PlanLine("التحجيم", scalingText(settings.scaling), settings.scaling != null, required = false)
         )
         val warnings = estimate.warnings.toMutableList()
         if (settings.copies < 1) {
@@ -675,41 +615,12 @@ object PrintPlanBuilder {
         )
     }
 
-    private fun line(code: String, label: String, value: String?): PlanLine {
+    private fun line(label: String, value: String?): PlanLine {
         val trimmed = value?.trim().orEmpty()
-        return if (trimmed.isEmpty()) {
-            PlanLine(label, NOT_CHOSEN, false, code = code, params = mapOf("value" to ""))
-        } else {
-            PlanLine(label, trimmed, true, code = code, params = mapOf("value" to trimmed))
-        }
+        return if (trimmed.isEmpty()) PlanLine(label, NOT_CHOSEN, false) else PlanLine(label, trimmed, true)
     }
 
     /** The margin as a person reads it. Null is "not chosen", never "zero". */
-    /**
-     * 51.96: the page selection as values rather than a sentence. A list stays a list and is joined on the
-     * screen, because a string joined here carries this side's separator into every language.
-     */
-    private fun pagesParams(pages: List<Int>?, totalPages: Int?): Map<String, String> {
-        if (pages == null) {
-            return mapOf("all" to "true", "total" to (totalPages?.toString() ?: ""))
-        }
-        val distinct = pages.distinct().sorted()
-        if (distinct.isEmpty()) return mapOf("all" to "false", "none" to "true")
-        val listed = distinct.take(MAX_LISTED_PAGES).joinToString(",")
-        return mapOf(
-            "all" to "false",
-            "none" to "false",
-            "listed" to listed,
-            "count" to distinct.size.toString(),
-        )
-    }
-
-    /** The scaling mode as the key the screen words, or the caller's own name when it is one this table does not know. */
-    private fun scalingKey(scaling: String?): String {
-        val key = scaling?.trim()?.lowercase().orEmpty()
-        return if (key == "fit" || key == "fill" || key == "actual") key else scaling?.trim().orEmpty()
-    }
-
     private fun marginText(marginMm: Int?): String = marginMm?.let { "$it مم" } ?: NOT_CHOSEN
 
     /**

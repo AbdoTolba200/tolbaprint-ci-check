@@ -231,9 +231,12 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
       // whether it works. The preview wins; onboarding waits for a session that is not a share,
       // and hasSeenOnboarding is left alone so it still runs next time.
       _showOnboarding = !hasSeenOnboarding && pendingSharedFile.value == null;
-      if (!_showOnboarding) {
-        _doorSection = null;
-      } else if (launchedSection != null) {
+      // The scan shortcut's cold start: a door delivered while this bootstrap was still awaiting is taken by the
+      // listener, which parks it in _doorSection because !_ready (:121). Clearing it here is what dropped that
+      // door - the extra was read all the way through the activity and the bridge, honoured for one frame, and
+      // then overwritten by the default landing. So when onboarding is off the parked door is left alone and the
+      // landing below prefers it; only a door this bootstrap read itself is copied in here.
+      if (_showOnboarding && launchedSection != null) {
         _doorSection = launchedSection;
       }
       _ready = true;
@@ -244,7 +247,11 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
       // file is the thing the user was doing, the door is where they wanted to be when nothing else arrived.
       _section = pendingSharedFile.value != null
           ? AppSection.shareConfirm
-          : (launchedSection ??
+          // A parked door outranks the default landing for the same reason a door read here does: the user asked
+          // for that screen before the shell was ready. It is only ever non-null when a door arrived during this
+          // bootstrap - it starts null on a fresh AppState and is set nowhere else before this line.
+          : (_doorSection ??
+              launchedSection ??
               (_bridge.preview.hasSource
                   ? AppSection.preview
                   : AppSection.dashboard));

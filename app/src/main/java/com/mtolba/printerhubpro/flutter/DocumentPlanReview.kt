@@ -18,18 +18,7 @@ object DocumentPlanReview {
         // drift - and on an English screen it was the copy a person actually read. The send keeps a fallback:
         // FlutterFrontendActivity names the reason and every code when this map has no sentence to read.
         return mapOf(
-            // 51.96: the line's code and the values its sentence names travel with it, so the screen can word
-            // the line in its own language. label and value still travel: they are the host's own words, and
-            // the card shows them only for a code this build does not know.
-            "lines" to plan.lines.map {
-                mapOf(
-                    "code" to it.code,
-                    "label" to it.label,
-                    "value" to it.value,
-                    "chosen" to it.chosen,
-                    "params" to it.params
-                )
-            },
+            "lines" to plan.lines.map { mapOf("label" to it.label, "value" to it.value, "chosen" to it.chosen) },
             "missing" to plan.missing,
             "impressions" to plan.impressions,
             "sheets" to plan.sheets,
