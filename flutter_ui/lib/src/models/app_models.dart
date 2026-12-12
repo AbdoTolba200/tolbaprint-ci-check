@@ -696,6 +696,10 @@ class JobVm {
     required this.progress,
     required this.explanation,
     required this.failureReason,
+    this.explanationKey = '',
+    this.explanationParams = const <String, String>{},
+    this.messageKey = '',
+    this.messageParams = const <String, String>{},
     this.submissionKey = '',
     this.printerId = '',
     this.createdAtMs = 0,
@@ -725,6 +729,20 @@ class JobVm {
   final double? progress;
   final String explanation;
   final String failureReason;
+
+  /// 50.13.a: the key of a line the app words itself, beside [explanation] which stays the host's sentence.
+  /// Empty means no key, and the card shows the host's sentence exactly as it did before this field existed.
+  final String explanationKey;
+
+  /// The values [explanationKey]'s sentence speaks. Empty when there is no key.
+  final Map<String, String> explanationParams;
+
+  /// The key of the line the app words itself for the host's job message. Empty means the row carries no key,
+  /// which is every row written before the column existed: those read exactly as they did.
+  final String messageKey;
+
+  /// The values [messageKey]'s sentence speaks. Empty when there is no key.
+  final Map<String, String> messageParams;
 
   /// 50.45: the key this job was journaled under, as the host recorded it. The failure block hands it to
   /// getRecoveryPlan, so the plan it opens is this job's own. Empty means the row recorded none: no recovery
@@ -771,6 +789,31 @@ class JobVm {
   /// is past the window the host reads). Not "none saved", not "failed".
   final bool thumbnailNotLoaded;
 
+  /// The params of a keyed line - the explanation's and the job message's alike - from the JSON string the host
+  /// sends. An unreadable value is no params rather than a thrown job row: the line then falls back to the
+  /// host's own sentence.
+  static Map<String, String> _keyParamsFromMap(Object? raw) {
+    if (raw == null) return const <String, String>{};
+    if (raw is Map) {
+      return <String, String>{
+        for (final entry in raw.entries) '${entry.key}': '${entry.value}',
+      };
+    }
+    final text = raw.toString().trim();
+    if (text.isEmpty) return const <String, String>{};
+    try {
+      final decoded = jsonDecode(text);
+      if (decoded is Map) {
+        return <String, String>{
+          for (final entry in decoded.entries) '${entry.key}': '${entry.value}',
+        };
+      }
+    } catch (_) {
+      // Not JSON: no params, and the card falls back rather than inventing one.
+    }
+    return const <String, String>{};
+  }
+
   static (Uint8List?, bool) _thumbnailFromMap(Map<dynamic, dynamic> map) {
     final raw = map['thumbnail'];
     // The host sets 'thumbnailError' when it tried to keep or read this job's
@@ -803,6 +846,10 @@ class JobVm {
         totalPages: (map['totalPages'] as num?)?.toInt() ?? 1,
         progress: jobProgressFromMap(map),
         explanation: map['explanation']?.toString() ?? '',
+        explanationKey: map['explanationKey']?.toString() ?? '',
+        explanationParams: _keyParamsFromMap(map['explanationParams']),
+        messageKey: map['messageKey']?.toString() ?? '',
+        messageParams: _keyParamsFromMap(map['messageParams']),
         failureReason: map['failureReason']?.toString() ?? '',
         // 50.45: the key the host journaled this job under. Without this the field stayed empty for every job and
         // the failure block never offered the recovery button, because it is gated on the key being present.

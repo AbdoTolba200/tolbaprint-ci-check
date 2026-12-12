@@ -2098,6 +2098,11 @@ class AppLocalizationsAr extends AppLocalizations {
   String get jobsDeleteSuccess => 'تم حذف المهمة.';
 
   @override
+  String jobsExplanationCanceledAfterData(String bytes) {
+    return 'أُلغي الإرسال بعد وصول $bytes بايت إلى الطابعة، فقد تكون بعض الصفحات طُبعت. تحقّق من الطابعة قبل إعادة المحاولة.';
+  }
+
+  @override
   String jobsClearSuccess(int count) {
     return 'تم مسح $count مهمة.';
   }

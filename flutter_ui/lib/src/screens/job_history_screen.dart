@@ -19,6 +19,7 @@ import '../widgets/print_plan_section.dart';
 import '../models/print_plan_record.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
+import '../models/job_explanation_words.dart';
 import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
 import '../widgets/confirm_sheet.dart';
@@ -1092,7 +1093,9 @@ class _HistoryJobCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  job.explanation.isNotEmpty ? job.explanation : l10n.qualityMonitorNote,
+                  // 50.13.a: a keyed line is worded here, in the screen's language; an unkeyed one keeps the
+                  // host's sentence exactly as before.
+                  jobExplanationText(l10n, job),
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.bold,

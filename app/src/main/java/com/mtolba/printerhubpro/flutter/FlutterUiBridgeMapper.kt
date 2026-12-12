@@ -168,6 +168,15 @@ object FlutterUiBridgeMapper {
             // made the table unreachable for exactly the rows that need it. A failed row therefore
             // carries no explanation; every other row keeps its status line.
             "explanation" to if (normalizedStatus == "failed") "" else job.message,
+            // 50.13.a: the keyed form of the same line. The names are new and attach to `explanation`; failureKey
+            // on the undo hold is a different concept (the recovery plan's key) and was not reused.
+            "explanationKey" to job.explanationKey,
+            "explanationParams" to job.explanationParams,
+            // The keyed form of the job's own message, carried unconditionally because it is a fact about the row
+            // rather than a render decision: a failed row hands its message over as failureReason and the key
+            // travels beside it, so the screen can word the line instead of showing the host's English.
+            "messageKey" to job.messageKey,
+            "messageParams" to job.messageParams,
             "failureReason" to if (normalizedStatus == "failed") job.message else "",
             "canRetry" to (normalizedStatus == "failed"),
             "canCancel" to canCancel,

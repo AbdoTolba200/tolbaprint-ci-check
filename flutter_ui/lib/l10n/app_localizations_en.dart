@@ -2127,6 +2127,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get jobsDeleteSuccess => 'Job deleted.';
 
   @override
+  String jobsExplanationCanceledAfterData(String bytes) {
+    return 'The send was cancelled after $bytes bytes reached the printer, so part of the job may have printed. Check the printer before trying again.';
+  }
+
+  @override
   String jobsClearSuccess(int count) {
     return 'Cleared $count jobs.';
   }

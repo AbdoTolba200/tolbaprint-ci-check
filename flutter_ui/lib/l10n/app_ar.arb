@@ -973,6 +973,12 @@
   "jobsConfirmDeleteJob": "سيتم حذف هذه المهمة من السجل نهائيًا.",
   "jobsConfirmClearJobs": "سيتم مسح جميع المهام من السجل نهائيًا.",
   "jobsDeleteSuccess": "تم حذف المهمة.",
+  "jobsExplanationCanceledAfterData": "أُلغي الإرسال بعد وصول {bytes} بايت إلى الطابعة، فقد تكون بعض الصفحات طُبعت. تحقّق من الطابعة قبل إعادة المحاولة.",
+  "@jobsExplanationCanceledAfterData": {
+    "placeholders": {
+      "bytes": {"type": "String"}
+    }
+  },
   "jobsClearSuccess": "تم مسح {count} مهمة.",
   "@jobsClearSuccess": {
     "placeholders": {

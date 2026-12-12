@@ -1533,7 +1533,12 @@ object PrinterNetworkTools {
         if (!result.ok) throw com.mtolba.printerhubpro.printing.RawSendFailure.of("Thermal LAN send failed", result.outcome, result.reason.ifBlank { result.error })
     }
 
-    fun sendThermalBluetooth(address: String, bytes: ByteArray, onProgress: ((Long, Long) -> Unit)? = null) {
+    fun sendThermalBluetooth(
+        address: String,
+        bytes: ByteArray,
+        onProgress: ((Long, Long) -> Unit)? = null,
+        writeTracker: com.mtolba.printerhubpro.printing.SendWriteTracker? = null
+    ) {
         val adapter = BluetoothAdapter.getDefaultAdapter() ?: error("Bluetooth not supported")
         val device = adapter.getRemoteDevice(address)
         if (adapter.isDiscovering) adapter.cancelDiscovery()
@@ -1545,7 +1550,7 @@ object PrinterNetworkTools {
             .getOrElse { throw IllegalStateException("Unable to create Bluetooth socket: ${it.message}", it) }
         socket.use { bt ->
             bt.connect()
-            val tracker = com.mtolba.printerhubpro.printing.SendWriteTracker()
+            val tracker = writeTracker ?: com.mtolba.printerhubpro.printing.SendWriteTracker()
             try {
                 bt.outputStream.use { os ->
                     writeChunked(os, bytes, onProgress, tracker)
@@ -1557,7 +1562,15 @@ object PrinterNetworkTools {
         }
     }
 
-    fun sendThermalUsb(context: Context, vendorId: Int, productId: Int, deviceId: Int?, bytes: ByteArray, onProgress: ((Long, Long) -> Unit)? = null) {
+    fun sendThermalUsb(
+        context: Context,
+        vendorId: Int,
+        productId: Int,
+        deviceId: Int?,
+        bytes: ByteArray,
+        onProgress: ((Long, Long) -> Unit)? = null,
+        writeTracker: com.mtolba.printerhubpro.printing.SendWriteTracker? = null
+    ) {
         val manager = context.getSystemService(Context.USB_SERVICE) as? UsbManager ?: error("USB host not available")
         val device = resolveUsbDevice(manager, vendorId, productId, deviceId) ?: error("USB printer is not connected")
         if (!manager.hasPermission(device)) error("USB permission not granted for ${device.deviceName}")
@@ -1566,7 +1579,7 @@ object PrinterNetworkTools {
         val connection = manager.openDevice(device) ?: error("Unable to open USB printer connection")
         try {
             if (!connection.claimInterface(usbInterface, true)) error("Unable to claim USB printer interface")
-            val tracker = com.mtolba.printerhubpro.printing.SendWriteTracker()
+            val tracker = writeTracker ?: com.mtolba.printerhubpro.printing.SendWriteTracker()
             try {
                 writeUsbBuffer(connection, endpoint, bytes, onProgress, tracker)
             } catch (e: Exception) {
@@ -1588,7 +1601,8 @@ object PrinterNetworkTools {
         bytes: ByteArray,
         payload: PrintPayload,
         language: DocumentLanguage = DocumentLanguage.UNKNOWN,
-        onProgress: ((Long, Long) -> Unit)? = null
+        onProgress: ((Long, Long) -> Unit)? = null,
+        writeTracker: com.mtolba.printerhubpro.printing.SendWriteTracker? = null
     ) {
         val adapter = BluetoothAdapter.getDefaultAdapter() ?: error("Bluetooth not supported")
         val device = adapter.getRemoteDevice(address)
@@ -1601,7 +1615,7 @@ object PrinterNetworkTools {
             .getOrElse { throw IllegalStateException("Unable to create Bluetooth socket: ${it.message}", it) }
         socket.use { bt ->
             bt.connect()
-            val tracker = com.mtolba.printerhubpro.printing.SendWriteTracker()
+            val tracker = writeTracker ?: com.mtolba.printerhubpro.printing.SendWriteTracker()
             try {
                 bt.outputStream.use { os ->
                     val totalCopies = payload.copies.coerceAtLeast(1)
@@ -1635,7 +1649,8 @@ object PrinterNetworkTools {
         bytes: ByteArray,
         payload: PrintPayload,
         language: DocumentLanguage = DocumentLanguage.UNKNOWN,
-        onProgress: ((Long, Long) -> Unit)? = null
+        onProgress: ((Long, Long) -> Unit)? = null,
+        writeTracker: com.mtolba.printerhubpro.printing.SendWriteTracker? = null
     ) {
         val manager = context.getSystemService(Context.USB_SERVICE) as? UsbManager ?: error("USB host not available")
         val device = resolveUsbDevice(manager, vendorId, productId, deviceId) ?: error("USB printer is not connected")
@@ -1651,7 +1666,7 @@ object PrinterNetworkTools {
             // Same framing builder as the RAW path: UNKNOWN derives the document
             // language from the payload bytes (PDF payloads are never framed as PCL).
             val resolvedLanguage = resolveDocumentLanguage(language, bytes)
-            val tracker = com.mtolba.printerhubpro.printing.SendWriteTracker()
+            val tracker = writeTracker ?: com.mtolba.printerhubpro.printing.SendWriteTracker()
             try {
                 repeat(totalCopies) {
                     writeUsbBuffer(connection, endpoint, buildPjlPrefix(payload.copy(copies = 1), resolvedLanguage), null, tracker)
@@ -1772,16 +1787,18 @@ object PrinterNetworkTools {
     ) {
         var offset = 0
         while (offset < bytes.size) {
+            // 50.13: a cancel accepted since the last chunk stops the payload here, at the boundary.
+            tracker?.checkCancel()
             val chunkSize = min(4096, bytes.size - offset)
             val sent = connection.bulkTransfer(endpoint, bytes, offset, chunkSize, 7000)
             if (sent <= 0) error("USB bulk transfer failed")
-            tracker?.wrote()
+            tracker?.wrote(sent)
             offset += sent
             onProgress?.invoke(offset.toLong(), bytes.size.toLong())
         }
     }
 
-    private fun writeChunked(
+    internal fun writeChunked(
         os: java.io.OutputStream,
         bytes: ByteArray,
         onProgress: ((Long, Long) -> Unit)? = null,
@@ -1790,9 +1807,11 @@ object PrinterNetworkTools {
         val chunkSize = 8192
         var sent = 0
         while (sent < bytes.size) {
+            // 50.13: a cancel accepted since the last chunk stops the payload here, at the boundary.
+            tracker?.checkCancel()
             val toWrite = min(chunkSize, bytes.size - sent)
             os.write(bytes, sent, toWrite)
-            tracker?.wrote()
+            tracker?.wrote(toWrite)
             sent += toWrite
             onProgress?.invoke(sent.toLong(), bytes.size.toLong())
         }
