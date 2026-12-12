@@ -2469,6 +2469,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get bandUnknownDevice => 'Unknown device';
 
   @override
+  String get notAPrinter => 'Not a printer';
+
+  @override
   String confirmModelTitle(String name, String model) {
     return 'Is $name a $model?';
   }
