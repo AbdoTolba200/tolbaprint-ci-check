@@ -5,6 +5,7 @@ import 'package:tolbaprint_flutter_ui/l10n/app_localizations.dart';
 import 'package:tolbaprint_flutter_ui/src/bridge/tolba_bridge.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/manual_add_printer_screen.dart';
 import 'package:tolbaprint_flutter_ui/src/screens/s1_strings.dart';
+import 'package:tolbaprint_flutter_ui/src/widgets/bidi_text.dart';
 
 /// Row 50.85 on the manual add screen: when the connection check cannot run at all, the bridge
 /// reports a key and the screen words it in the language on screen. Before this the bridge built an
@@ -204,6 +205,57 @@ void main() {
       find.descendant(of: card, matching: find.byIcon(Icons.help_outline_rounded)),
       findsNothing,
       reason: 'the help icon now means "we do not know", which is not what a refusal says',
+    );
+
+    bridge.dispose();
+  });
+
+  /// 51.49: a port that produced no answer is named, with the state the engine gave it, in the
+  /// language on screen. The phone-side failure gets its own fragment: telling someone their printer
+  /// refused when their phone could not send is the defect the row exists to remove.
+  testWidgets('a port the phone could not send to is named, and not as a refusal', (tester) async {
+    tester.view.physicalSize = const Size(800, 2800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'probeHostAddress') {
+        return <String, dynamic>{
+          'ok': true,
+          'host': '192.168.1.77',
+          'reachable': null,
+          'portFailures': <Map<String, dynamic>>[
+            <String, dynamic>{'port': 8080, 'state': 'couldNotSend'},
+            <String, dynamic>{'port': 9100, 'state': 'refused'},
+          ],
+        };
+      }
+      return null;
+    });
+    final bridge = TolbaBridge();
+    await bridge.bootstrap();
+
+    await tester.pumpWidget(harness(bridge));
+    await tester.pumpAndSettle();
+    await fillForm(tester);
+
+    final testConnection = find.text('اختبار الاتصال');
+    await tester.ensureVisible(testConnection);
+    await tester.pumpAndSettle();
+    await tester.tap(testConnection);
+    await tester.pumpAndSettle();
+
+    final card = find.byType(ProbeResultCard);
+    expect(
+      find.descendant(of: card, matching: find.text(isolateBidiRuns('8080: لم يستطع الهاتف الإرسال'))),
+      findsOneWidget,
+      reason: 'the phone-side failure is named as the phone\'s, for that port',
+    );
+    expect(
+      find.descendant(of: card, matching: find.text(isolateBidiRuns('9100: رفض الجهاز الاتصال'))),
+      findsOneWidget,
+      reason: 'a refused port is named as a refusal, for that port',
     );
 
     bridge.dispose();

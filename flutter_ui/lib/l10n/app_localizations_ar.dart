@@ -422,6 +422,15 @@ class AppLocalizationsAr extends AppLocalizations {
       'لم يستطع التطبيق إجراء الفحص، فلم يُسأل الجهاز. تأكد من أن الهاتف على شبكة الطابعة.';
 
   @override
+  String get probePortRefused => 'رفض الجهاز الاتصال';
+
+  @override
+  String get probePortSilent => 'لا جواب';
+
+  @override
+  String get probePortCouldNotSend => 'لم يستطع الهاتف الإرسال';
+
+  @override
   String get probeClassification => 'التصنيف';
 
   @override

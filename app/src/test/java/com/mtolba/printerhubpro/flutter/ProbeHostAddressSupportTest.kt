@@ -435,6 +435,38 @@ class ProbeHostAddressSupportTest {
         )
     }
 
+    // ---- 51.49: the ports that produced no answer reach the response ----
+
+    @Test
+    fun thePortsThatProducedNoAnswerAreCarriedWithTheirState() {
+        val hostResult = hostProbeResult(
+            ok = true,
+            openPorts = emptyList(),
+            portStates = listOf(
+                portResult(9100, open = false, state = "refused"),
+                portResult(8080, open = false, state = "couldNotSend")
+            ),
+            portFailures = listOf(
+                RustNetBridge.PortFailure(port = 9100, state = "refused"),
+                RustNetBridge.PortFailure(port = 8080, state = "couldNotSend")
+            )
+        )
+        val response = ProbeHostAddressSupport.buildResponse(
+            host = "192.168.1.42",
+            requestedPort = 0,
+            probeHost = { hostResult },
+            probePorts = { emptyList() }
+        )
+
+        @Suppress("UNCHECKED_CAST")
+        val failures = response["portFailures"] as List<Map<String, Any?>>
+        assertEquals(2, failures.size)
+        assertEquals(9100, failures[0]["port"])
+        assertEquals("refused", failures[0]["state"])
+        assertEquals(8080, failures[1]["port"])
+        assertEquals("couldNotSend", failures[1]["state"])
+    }
+
     // ---- helpers: fake Rust results (plain data classes, no native calls) ----
 
     private fun adaptiveReport(
@@ -470,7 +502,8 @@ class ProbeHostAddressSupportTest {
         interfaceOutcome: String = "",
         interfaceName: String = "",
         localAddress: String? = null,
-        portStates: List<RustNetBridge.PortProbeResult> = emptyList()
+        portStates: List<RustNetBridge.PortProbeResult> = emptyList(),
+        portFailures: List<RustNetBridge.PortFailure> = emptyList()
     ): RustNetBridge.HostProbeResult = RustNetBridge.HostProbeResult(
         ok = ok,
         host = "fake-host",
@@ -483,7 +516,8 @@ class ProbeHostAddressSupportTest {
         interfaceOutcome = interfaceOutcome,
         interfaceName = interfaceName,
         localAddress = localAddress,
-        portStates = portStates
+        portStates = portStates,
+        portFailures = portFailures
     )
 
     private fun portResult(
