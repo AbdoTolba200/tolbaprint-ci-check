@@ -80,21 +80,21 @@ class Row8_55SlidePdfTest {
             // page that lost something, same band along the bottom. One drawing path, so the two cannot disagree.
             for ((index, page) in pages.withIndex()) {
                 val png = BitmapFactory.decodeFile(rendered.pages[index].file.absolutePath)
-                assertEquals(png.width, page.bitmap.width)
-                assertEquals(png.height, page.bitmap.height)
+                assertEquals(png.width, page.cells.single().bitmap.width)
+                assertEquals(png.height, page.cells.single().bitmap.height)
                 assertEquals(
                     "page ${index + 1} does not carry the title box's fill",
                     png.getPixel(400, 200),
-                    page.bitmap.getPixel(400, 200),
+                    page.cells.single().bitmap.getPixel(400, 200),
                 )
                 assertEquals(
                     "page ${index + 1} does not carry the same bottom band",
                     png.getPixel(4, png.height - 4),
-                    page.bitmap.getPixel(4, page.bitmap.height - 4),
+                    page.cells.single().bitmap.getPixel(4, page.cells.single().bitmap.height - 4),
                 )
             }
         } finally {
-            pages.forEach { it.bitmap.recycle() }
+            pages.forEach { page -> page.cells.forEach { cell -> cell.bitmap.recycle() } }
         }
     }
 
