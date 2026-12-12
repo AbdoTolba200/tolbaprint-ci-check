@@ -4465,6 +4465,162 @@ abstract class AppLocalizations {
   /// In ar, this message translates to:
   /// **'كل الأقسام'**
   String get sectionsSheetTitle;
+
+  /// No description provided for @findingMediaSizeMessage.
+  ///
+  /// In ar, this message translates to:
+  /// **'الطابعة لا تدعم مقاس الورق {size}.'**
+  String findingMediaSizeMessage(String size);
+
+  /// No description provided for @findingMediaSizeFixOther.
+  ///
+  /// In ar, this message translates to:
+  /// **'اختر مقاسًا آخر.'**
+  String get findingMediaSizeFixOther;
+
+  /// No description provided for @findingMediaSizeFixList.
+  ///
+  /// In ar, this message translates to:
+  /// **'اختر أحد المقاسات: {sizes}.'**
+  String findingMediaSizeFixList(String sizes);
+
+  /// No description provided for @findingTrayMessage.
+  ///
+  /// In ar, this message translates to:
+  /// **'الدرج \"{tray}\" غير موجود في هذه الطابعة.'**
+  String findingTrayMessage(String tray);
+
+  /// No description provided for @findingTrayFixAuto.
+  ///
+  /// In ar, this message translates to:
+  /// **'اختر الدرج التلقائي.'**
+  String get findingTrayFixAuto;
+
+  /// No description provided for @findingTrayFixList.
+  ///
+  /// In ar, this message translates to:
+  /// **'اختر أحد الأدراج: {trays}.'**
+  String findingTrayFixList(String trays);
+
+  /// No description provided for @findingColourMessage.
+  ///
+  /// In ar, this message translates to:
+  /// **'الطابعة أبيض وأسود فقط.'**
+  String get findingColourMessage;
+
+  /// No description provided for @findingColourFix.
+  ///
+  /// In ar, this message translates to:
+  /// **'اختر أبيض وأسود، أو اختر طابعة ملونة.'**
+  String get findingColourFix;
+
+  /// No description provided for @findingDuplexMessage.
+  ///
+  /// In ar, this message translates to:
+  /// **'الطابعة لا تطبع على الوجهين.'**
+  String get findingDuplexMessage;
+
+  /// No description provided for @findingDuplexFix.
+  ///
+  /// In ar, this message translates to:
+  /// **'أوقف الوجهين، أو اطبع الصفحات الفردية ثم الزوجية يدويًا.'**
+  String get findingDuplexFix;
+
+  /// No description provided for @findingFinishingMessage.
+  ///
+  /// In ar, this message translates to:
+  /// **'الطابعة لا تدعم {finishing} للتشطيب.'**
+  String findingFinishingMessage(String finishing);
+
+  /// No description provided for @findingFinishingFix.
+  ///
+  /// In ar, this message translates to:
+  /// **'أوقف {finishing}، أو اطبع بدون تشطيب.'**
+  String findingFinishingFix(String finishing);
+
+  /// No description provided for @findingCopiesMessage.
+  ///
+  /// In ar, this message translates to:
+  /// **'تقبل الطابعة {max, plural, zero{لا نسخ} one{نسخة واحدة} two{نسختين} few{{max} نسخ} many{{max} نسخة} other{{max} نسخة}} كحد أقصى في المرة الواحدة، والمطلوب {copies, plural, zero{لا نسخ} one{نسخة واحدة} two{نسختين} few{{copies} نسخ} many{{copies} نسخة} other{{copies} نسخة}}.'**
+  String findingCopiesMessage(int max, int copies);
+
+  /// No description provided for @findingCopiesFix.
+  ///
+  /// In ar, this message translates to:
+  /// **'خفّض عدد النسخ إلى {max, plural, one{نسخة واحدة} two{نسختين} few{{max} نسخ} many{{max} نسخة} other{{max} نسخة}} أو أرسل المهمة أكثر من مرة.'**
+  String findingCopiesFix(int max);
+
+  /// No description provided for @findingColourPagesMessage.
+  ///
+  /// In ar, this message translates to:
+  /// **'{colourPages, plural, zero{لا صفحات ملونة ستُطبع بالأبيض والأسود.} one{صفحة ملونة واحدة ستُطبع بالأبيض والأسود.} two{صفحتان ملونتان ستُطبعان بالأبيض والأسود.} few{{colourPages} صفحات ملونة ستُطبع بالأبيض والأسود.} many{{colourPages} صفحة ملونة ستُطبع بالأبيض والأسود.} other{{colourPages} صفحة ملونة ستُطبع بالأبيض والأسود.}}'**
+  String findingColourPagesMessage(int colourPages);
+
+  /// No description provided for @findingColourPagesFix.
+  ///
+  /// In ar, this message translates to:
+  /// **'اختر الطباعة الملونة إن أردت الألوان.'**
+  String get findingColourPagesFix;
+
+  /// No description provided for @findingFileSizeMessage.
+  ///
+  /// In ar, this message translates to:
+  /// **'مقاس صفحات الملف ({known}) يختلف عن الورق المختار ({size}).'**
+  String findingFileSizeMessage(String known, String size);
+
+  /// No description provided for @findingFileSizeFix.
+  ///
+  /// In ar, this message translates to:
+  /// **'اختر ورقًا بمقاس الملف، أو فعّل ملاءمة الصفحة للورق.'**
+  String get findingFileSizeFix;
+
+  /// No description provided for @finishingStaple.
+  ///
+  /// In ar, this message translates to:
+  /// **'تدبيس'**
+  String get finishingStaple;
+
+  /// No description provided for @finishingPunch.
+  ///
+  /// In ar, this message translates to:
+  /// **'تخريم'**
+  String get finishingPunch;
+
+  /// No description provided for @finishingBind.
+  ///
+  /// In ar, this message translates to:
+  /// **'تجليد'**
+  String get finishingBind;
+
+  /// No description provided for @finishingSaddleStitch.
+  ///
+  /// In ar, this message translates to:
+  /// **'تجليد سلكي'**
+  String get finishingSaddleStitch;
+
+  /// No description provided for @finishingEdgeStitch.
+  ///
+  /// In ar, this message translates to:
+  /// **'خياطة الحافة'**
+  String get finishingEdgeStitch;
+
+  /// No description provided for @finishingFold.
+  ///
+  /// In ar, this message translates to:
+  /// **'طي'**
+  String get finishingFold;
+
+  /// No description provided for @finishingTrim.
+  ///
+  /// In ar, this message translates to:
+  /// **'قص'**
+  String get finishingTrim;
+
+  /// No description provided for @finishingBooklet.
+  ///
+  /// In ar, this message translates to:
+  /// **'كتيّب'**
+  String get finishingBooklet;
 }
 
 class _AppLocalizationsDelegate

@@ -2407,4 +2407,143 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get sectionsSheetTitle => 'كل الأقسام';
+
+  @override
+  String findingMediaSizeMessage(String size) {
+    return 'الطابعة لا تدعم مقاس الورق $size.';
+  }
+
+  @override
+  String get findingMediaSizeFixOther => 'اختر مقاسًا آخر.';
+
+  @override
+  String findingMediaSizeFixList(String sizes) {
+    return 'اختر أحد المقاسات: $sizes.';
+  }
+
+  @override
+  String findingTrayMessage(String tray) {
+    return 'الدرج \"$tray\" غير موجود في هذه الطابعة.';
+  }
+
+  @override
+  String get findingTrayFixAuto => 'اختر الدرج التلقائي.';
+
+  @override
+  String findingTrayFixList(String trays) {
+    return 'اختر أحد الأدراج: $trays.';
+  }
+
+  @override
+  String get findingColourMessage => 'الطابعة أبيض وأسود فقط.';
+
+  @override
+  String get findingColourFix => 'اختر أبيض وأسود، أو اختر طابعة ملونة.';
+
+  @override
+  String get findingDuplexMessage => 'الطابعة لا تطبع على الوجهين.';
+
+  @override
+  String get findingDuplexFix =>
+      'أوقف الوجهين، أو اطبع الصفحات الفردية ثم الزوجية يدويًا.';
+
+  @override
+  String findingFinishingMessage(String finishing) {
+    return 'الطابعة لا تدعم $finishing للتشطيب.';
+  }
+
+  @override
+  String findingFinishingFix(String finishing) {
+    return 'أوقف $finishing، أو اطبع بدون تشطيب.';
+  }
+
+  @override
+  String findingCopiesMessage(int max, int copies) {
+    String _temp0 = intl.Intl.pluralLogic(
+      max,
+      locale: localeName,
+      other: '$max نسخة',
+      many: '$max نسخة',
+      few: '$max نسخ',
+      two: 'نسختين',
+      one: 'نسخة واحدة',
+      zero: 'لا نسخ',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      copies,
+      locale: localeName,
+      other: '$copies نسخة',
+      many: '$copies نسخة',
+      few: '$copies نسخ',
+      two: 'نسختين',
+      one: 'نسخة واحدة',
+      zero: 'لا نسخ',
+    );
+    return 'تقبل الطابعة $_temp0 كحد أقصى في المرة الواحدة، والمطلوب $_temp1.';
+  }
+
+  @override
+  String findingCopiesFix(int max) {
+    String _temp0 = intl.Intl.pluralLogic(
+      max,
+      locale: localeName,
+      other: '$max نسخة',
+      many: '$max نسخة',
+      few: '$max نسخ',
+      two: 'نسختين',
+      one: 'نسخة واحدة',
+    );
+    return 'خفّض عدد النسخ إلى $_temp0 أو أرسل المهمة أكثر من مرة.';
+  }
+
+  @override
+  String findingColourPagesMessage(int colourPages) {
+    String _temp0 = intl.Intl.pluralLogic(
+      colourPages,
+      locale: localeName,
+      other: '$colourPages صفحة ملونة ستُطبع بالأبيض والأسود.',
+      many: '$colourPages صفحة ملونة ستُطبع بالأبيض والأسود.',
+      few: '$colourPages صفحات ملونة ستُطبع بالأبيض والأسود.',
+      two: 'صفحتان ملونتان ستُطبعان بالأبيض والأسود.',
+      one: 'صفحة ملونة واحدة ستُطبع بالأبيض والأسود.',
+      zero: 'لا صفحات ملونة ستُطبع بالأبيض والأسود.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get findingColourPagesFix => 'اختر الطباعة الملونة إن أردت الألوان.';
+
+  @override
+  String findingFileSizeMessage(String known, String size) {
+    return 'مقاس صفحات الملف ($known) يختلف عن الورق المختار ($size).';
+  }
+
+  @override
+  String get findingFileSizeFix =>
+      'اختر ورقًا بمقاس الملف، أو فعّل ملاءمة الصفحة للورق.';
+
+  @override
+  String get finishingStaple => 'تدبيس';
+
+  @override
+  String get finishingPunch => 'تخريم';
+
+  @override
+  String get finishingBind => 'تجليد';
+
+  @override
+  String get finishingSaddleStitch => 'تجليد سلكي';
+
+  @override
+  String get finishingEdgeStitch => 'خياطة الحافة';
+
+  @override
+  String get finishingFold => 'طي';
+
+  @override
+  String get finishingTrim => 'قص';
+
+  @override
+  String get finishingBooklet => 'كتيّب';
 }

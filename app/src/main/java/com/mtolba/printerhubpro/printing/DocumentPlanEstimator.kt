@@ -685,8 +685,21 @@ data class PrinterCaps(
     val maxCopies: Int? = null
 )
 
-/** A mismatch. [fix] is the plain-language correction; [blocking] is true when sending would fail or misprint. */
-data class Incompatibility(val code: String, val message: String, val fix: String, val blocking: Boolean)
+/**
+ * A mismatch. [fix] is the plain-language correction; [blocking] is true when sending would fail or misprint.
+ *
+ * [params] carries the values the sentence names, so the screen can compose it in its own language (51.68): the
+ * size, the list of sizes the printer did report, the tray, the finishing KEY, the counts. A list stays a list here
+ * and is joined on the screen, because a string joined on this side carries this side's separator into every
+ * language. [message] and [fix] stay for the send path's own refusal sentence and are not what the plan card shows.
+ */
+data class Incompatibility(
+    val code: String,
+    val message: String,
+    val fix: String,
+    val blocking: Boolean,
+    val params: Map<String, Any?> = emptyMap()
+)
 
 object PrintCompatibility {
 
@@ -700,7 +713,8 @@ object PrintCompatibility {
                 "MEDIA_SIZE_UNSUPPORTED",
                 "الطابعة لا تدعم مقاس الورق $size.",
                 if (sizes.isEmpty()) "اختر مقاسًا آخر." else "اختر أحد المقاسات: ${sizes.joinToString("، ")}.",
-                true
+                true,
+                mapOf("size" to size, "sizes" to sizes)
             )
         }
 
@@ -711,7 +725,8 @@ object PrintCompatibility {
                 "TRAY_UNKNOWN",
                 "الدرج \"$tray\" غير موجود في هذه الطابعة.",
                 if (trays.isEmpty()) "اختر الدرج التلقائي." else "اختر أحد الأدراج: ${trays.joinToString("، ")}.",
-                true
+                true,
+                mapOf("tray" to tray, "trays" to trays)
             )
         }
 
@@ -720,7 +735,8 @@ object PrintCompatibility {
                 "COLOUR_UNSUPPORTED",
                 "الطابعة أبيض وأسود فقط.",
                 "اختر أبيض وأسود، أو اختر طابعة ملونة.",
-                true
+                true,
+                emptyMap()
             )
         }
 
@@ -729,7 +745,8 @@ object PrintCompatibility {
                 "DUPLEX_UNSUPPORTED",
                 "الطابعة لا تطبع على الوجهين.",
                 "أوقف الوجهين، أو اطبع الصفحات الفردية ثم الزوجية يدويًا.",
-                true
+                true,
+                emptyMap()
             )
         }
 
@@ -746,7 +763,8 @@ object PrintCompatibility {
                 "FINISHING_UNSUPPORTED",
                 "الطابعة لا تدعم ${finishingText(wantedFinishing)} للتشطيب.",
                 "أوقف ${finishingText(wantedFinishing)}، أو اطبع بدون تشطيب.",
-                true
+                true,
+                mapOf("finishing" to wantedFinishing)
             )
         }
 
@@ -756,7 +774,8 @@ object PrintCompatibility {
                 "COPIES_ABOVE_LIMIT",
                 "الطابعة تقبل ${max} نسخة كحد أقصى في المرة الواحدة، والمطلوب ${settings.copies}.",
                 "خفّض عدد النسخ إلى $max أو أرسل المهمة أكثر من مرة.",
-                true
+                true,
+                mapOf("max" to max, "copies" to settings.copies)
             )
         }
 
@@ -767,7 +786,8 @@ object PrintCompatibility {
                 "COLOUR_CONTENT_TO_MONO",
                 "$colourPages صفحة ملونة ستُطبع بالأبيض والأسود.",
                 "اختر الطباعة الملونة إن أردت الألوان.",
-                false
+                false,
+                mapOf("colourPages" to colourPages)
             )
         }
 
@@ -778,7 +798,8 @@ object PrintCompatibility {
                 "FILE_SIZE_DIFFERS_FROM_PAPER",
                 "مقاس صفحات الملف (${known.joinToString("، ")}) يختلف عن الورق المختار ($size).",
                 "اختر ورقًا بمقاس الملف، أو فعّل ملاءمة الصفحة للورق.",
-                false
+                false,
+                mapOf("known" to known, "size" to size)
             )
         }
 

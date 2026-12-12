@@ -1129,5 +1129,96 @@
   "modelPhotoNoMatch": "لم يتطابق أي موديل مرشح مع هذه الصورة.",
   "modelPhotoNothingIdentified": "لم يتم التعرّف على أي شيء. هذه الشاشة لا تحدد الموديل.",
   "sectionsMore": "المزيد",
-  "sectionsSheetTitle": "كل الأقسام"
+  "sectionsSheetTitle": "كل الأقسام",
+  "sectionsSheetTitle": "كل الأقسام",
+  "@confirmModelRefusedOther": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "@confirmModelTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "model": {
+        "type": "String"
+      }
+    }
+  },
+  "@confirmModelRefusedOther": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "findingMediaSizeMessage": "الطابعة لا تدعم مقاس الورق {size}.",
+  "@findingMediaSizeMessage": {
+    "placeholders": {"size": {"type": "String"}
+    }
+  },
+  "findingMediaSizeFixOther": "اختر مقاسًا آخر.",
+  "findingMediaSizeFixList": "اختر أحد المقاسات: {sizes}.",
+  "@findingMediaSizeFixList": {
+    "placeholders": {"sizes": {"type": "String"}
+    }
+  },
+  "findingTrayMessage": "الدرج \"{tray}\" غير موجود في هذه الطابعة.",
+  "@findingTrayMessage": {
+    "placeholders": {"tray": {"type": "String"}
+    }
+  },
+  "findingTrayFixAuto": "اختر الدرج التلقائي.",
+  "findingTrayFixList": "اختر أحد الأدراج: {trays}.",
+  "@findingTrayFixList": {
+    "placeholders": {"trays": {"type": "String"}
+    }
+  },
+  "findingColourMessage": "الطابعة أبيض وأسود فقط.",
+  "findingColourFix": "اختر أبيض وأسود، أو اختر طابعة ملونة.",
+  "findingDuplexMessage": "الطابعة لا تطبع على الوجهين.",
+  "findingDuplexFix": "أوقف الوجهين، أو اطبع الصفحات الفردية ثم الزوجية يدويًا.",
+  "findingFinishingMessage": "الطابعة لا تدعم {finishing} للتشطيب.",
+  "@findingFinishingMessage": {
+    "placeholders": {"finishing": {"type": "String"}
+    }
+  },
+  "findingFinishingFix": "أوقف {finishing}، أو اطبع بدون تشطيب.",
+  "@findingFinishingFix": {
+    "placeholders": {"finishing": {"type": "String"}
+    }
+  },
+  "findingCopiesMessage": "تقبل الطابعة {max, plural, zero{لا نسخ} one{نسخة واحدة} two{نسختين} few{{max} نسخ} many{{max} نسخة} other{{max} نسخة}} كحد أقصى في المرة الواحدة، والمطلوب {copies, plural, zero{لا نسخ} one{نسخة واحدة} two{نسختين} few{{copies} نسخ} many{{copies} نسخة} other{{copies} نسخة}}.",
+  "@findingCopiesMessage": {
+    "placeholders": {"max": {"type": "int"}, "copies": {"type": "int"}
+    }
+  },
+  "findingCopiesFix": "خفّض عدد النسخ إلى {max, plural, one{نسخة واحدة} two{نسختين} few{{max} نسخ} many{{max} نسخة} other{{max} نسخة}} أو أرسل المهمة أكثر من مرة.",
+  "@findingCopiesFix": {
+    "placeholders": {"max": {"type": "int"}
+    }
+  },
+  "findingColourPagesMessage": "{colourPages, plural, zero{لا صفحات ملونة ستُطبع بالأبيض والأسود.} one{صفحة ملونة واحدة ستُطبع بالأبيض والأسود.} two{صفحتان ملونتان ستُطبعان بالأبيض والأسود.} few{{colourPages} صفحات ملونة ستُطبع بالأبيض والأسود.} many{{colourPages} صفحة ملونة ستُطبع بالأبيض والأسود.} other{{colourPages} صفحة ملونة ستُطبع بالأبيض والأسود.}}",
+  "@findingColourPagesMessage": {
+    "placeholders": {"colourPages": {"type": "int"}
+    }
+  },
+  "findingColourPagesFix": "اختر الطباعة الملونة إن أردت الألوان.",
+  "findingFileSizeMessage": "مقاس صفحات الملف ({known}) يختلف عن الورق المختار ({size}).",
+  "@findingFileSizeMessage": {
+    "placeholders": {"known": {"type": "String"}, "size": {"type": "String"}
+    }
+  },
+  "findingFileSizeFix": "اختر ورقًا بمقاس الملف، أو فعّل ملاءمة الصفحة للورق.",
+  "finishingStaple": "تدبيس",
+  "finishingPunch": "تخريم",
+  "finishingBind": "تجليد",
+  "finishingSaddleStitch": "تجليد سلكي",
+  "finishingEdgeStitch": "خياطة الحافة",
+  "finishingFold": "طي",
+  "finishingTrim": "قص",
+  "finishingBooklet": "كتيّب"
 }

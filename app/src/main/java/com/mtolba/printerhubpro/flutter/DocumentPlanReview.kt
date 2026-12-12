@@ -22,7 +22,17 @@ object DocumentPlanReview {
             "missing" to plan.missing,
             "impressions" to plan.impressions,
             "sheets" to plan.sheets,
-            "findings" to findings.map { mapOf("code" to it.code, "message" to it.message, "fix" to it.fix, "blocking" to it.blocking) },
+            // 51.68: the screen composes each finding in its own language from the code and these parameters. The
+            // host's own sentence rides along for the send path, which still speaks it; the card does not read it.
+            "findings" to findings.map {
+                mapOf(
+                    "code" to it.code,
+                    "message" to it.message,
+                    "fix" to it.fix,
+                    "blocking" to it.blocking,
+                    "params" to it.params
+                )
+            },
             // The refusal the send answers with, or null when nothing blocking was found. A warning rides
             // in "findings" for the sheet and never reaches this line.
             "refusal" to refusal,

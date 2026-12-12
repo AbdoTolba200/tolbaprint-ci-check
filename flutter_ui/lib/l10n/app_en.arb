@@ -907,5 +907,89 @@
   "modelPhotoNoMatch": "No candidate models matched this photo.",
   "modelPhotoNothingIdentified": "Nothing was identified. This screen does not determine the model.",
   "sectionsMore": "More",
-  "sectionsSheetTitle": "All sections"
+  "sectionsSheetTitle": "All sections",
+  "sectionsSheetTitle": "All sections",
+  "@confirmModelTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "model": {
+        "type": "String"
+      }
+    }
+  },
+  "@confirmModelRefusedOther": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "findingMediaSizeMessage": "This printer does not support {size} paper.",
+  "@findingMediaSizeMessage": {
+    "placeholders": {"size": {"type": "String"}
+    }
+  },
+  "findingMediaSizeFixOther": "Choose a different paper size.",
+  "findingMediaSizeFixList": "Choose one of these sizes: {sizes}.",
+  "@findingMediaSizeFixList": {
+    "placeholders": {"sizes": {"type": "String"}
+    }
+  },
+  "findingTrayMessage": "This printer has no tray called \"{tray}\".",
+  "@findingTrayMessage": {
+    "placeholders": {"tray": {"type": "String"}
+    }
+  },
+  "findingTrayFixAuto": "Choose the automatic tray.",
+  "findingTrayFixList": "Choose one of these trays: {trays}.",
+  "@findingTrayFixList": {
+    "placeholders": {"trays": {"type": "String"}
+    }
+  },
+  "findingColourMessage": "This printer prints in black and white only.",
+  "findingColourFix": "Choose black and white, or choose a colour printer.",
+  "findingDuplexMessage": "This printer does not print on both sides.",
+  "findingDuplexFix": "Turn duplex off, or print the odd pages and then the even pages by hand.",
+  "findingFinishingMessage": "This printer does not support {finishing} finishing.",
+  "@findingFinishingMessage": {
+    "placeholders": {"finishing": {"type": "String"}
+    }
+  },
+  "findingFinishingFix": "Turn {finishing} off, or print without finishing.",
+  "@findingFinishingFix": {
+    "placeholders": {"finishing": {"type": "String"}
+    }
+  },
+  "findingCopiesMessage": "This printer takes at most {max, plural, =1{1 copy} other{{max} copies}} at a time, and this job asks for {copies, plural, =1{1 copy} other{{copies} copies}}.",
+  "@findingCopiesMessage": {
+    "placeholders": {"max": {"type": "int"}, "copies": {"type": "int"}
+    }
+  },
+  "findingCopiesFix": "Lower the copy count to {max, plural, =1{1 copy} other{{max} copies}}, or send the job more than once.",
+  "@findingCopiesFix": {
+    "placeholders": {"max": {"type": "int"}
+    }
+  },
+  "findingColourPagesMessage": "{colourPages, plural, =0{No colour pages will print in black and white.} =1{1 colour page will print in black and white.} other{{colourPages} colour pages will print in black and white.}}",
+  "@findingColourPagesMessage": {
+    "placeholders": {"colourPages": {"type": "int"}
+    }
+  },
+  "findingColourPagesFix": "Choose colour printing if you want the colours.",
+  "findingFileSizeMessage": "The file's page size ({known}) differs from the paper you chose ({size}).",
+  "@findingFileSizeMessage": {
+    "placeholders": {"known": {"type": "String"}, "size": {"type": "String"}
+    }
+  },
+  "findingFileSizeFix": "Choose paper that matches the file, or turn on fit to page.",
+  "finishingStaple": "Staple",
+  "finishingPunch": "Punch",
+  "finishingBind": "Bind",
+  "finishingSaddleStitch": "Saddle stitch",
+  "finishingEdgeStitch": "Edge stitch",
+  "finishingFold": "Fold",
+  "finishingTrim": "Trim",
+  "finishingBooklet": "Booklet"
 }
