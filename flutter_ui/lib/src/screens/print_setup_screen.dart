@@ -23,6 +23,7 @@ import 'capabilities_screen.dart';
 import 'print_flow_shared.dart';
 import 'print_presets.dart';
 import '../widgets/print_options_guide_sheet.dart';
+import '../widgets/quick_print_door_line.dart';
 import '../widgets/printer_status_sheet.dart';
 import 'brain_strings.dart';
 import 'saved_presets_bar.dart';
@@ -923,6 +924,10 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                       padding: const EdgeInsets.all(24),
                       children: [
                         const PrintFlowStepper(current: PrintFlowStep.setup),
+                        // 51.122: a refused quick print can land here, when a document was already
+                        // loaded. Without this line the person chose settings for a job the door had
+                        // already refused and heard why two steps later, at the confirm screen.
+                        const QuickPrintDoorLine(topPadding: 12),
                         const SizedBox(height: 20),
                         SectionHeader(
                           title: l10n.setupTitle,
