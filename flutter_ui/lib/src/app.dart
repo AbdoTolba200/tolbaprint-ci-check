@@ -107,10 +107,22 @@ class _TolbaPrintFlutterAppState extends State<TolbaPrintFlutterApp> {
 
   /// 50.51: a door asked for something. Taken once - cleared as it is read - so a rebuild cannot yank the user
   /// back to the screen a shortcut opened ten minutes ago.
-  void _takeLaunchRequest() {
+  Future<void> _takeLaunchRequest() async {
     final LaunchRequestVm? request = _bridge.launchRequest.value;
     if (request == null || !mounted) return;
     _bridge.launchRequest.value = null;
+    // 51.61: the door resolves its printer from the host's store; the shell's list is the snapshot it
+    // bootstrapped with. A printer saved since then is named by the launch and unknown here, and
+    // deciding the landing now drops the person on the document step with nothing selected - the gate
+    // then has no printer to answer for. Ask once, then decide. 51.116's parking is untouched: this
+    // runs inside the listener, and the door is still parked in _doorSection while !_ready.
+    if (launchNeedsPrinterRefresh(
+      printerId: request.printerId,
+      printerKnown: _bridge.printerById(request.printerId) != null,
+    )) {
+      await _bridge.refreshData();
+      if (!mounted) return;
+    }
     final AppSection? landing = _applyLaunch(request);
     if (landing == null) return;
     setState(() {

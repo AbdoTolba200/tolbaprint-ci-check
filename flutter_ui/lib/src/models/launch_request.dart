@@ -60,6 +60,19 @@ class LaunchRequestVm {
       );
 }
 
+/// 51.61: a launch that names a printer the shell has never read must not decide its landing on the
+/// snapshot the shell bootstrapped with. The quick-print door resolves its printer from the host's own
+/// store, so a printer saved since that snapshot is one the launch names and the shell cannot find -
+/// landingSectionFor would then send the person to the document step with nothing selected and the
+/// gate would have no printer to answer for.
+///
+/// True means: ask the host once, before the landing is decided.
+bool launchNeedsPrinterRefresh({
+  required String printerId,
+  required bool printerKnown,
+}) =>
+    printerId.isNotEmpty && !printerKnown;
+
 /// Where a launch lands. One rule, in one place, because eight doors landing eight different ways
 /// is how one of them ends up on a screen the flow cannot continue from.
 ///
