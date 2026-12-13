@@ -3337,11 +3337,16 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     required String pin,
     String? holdUntil,
     required String protocol,
+    /// 51.87: the job was asked to be held. The host records the intent against this trace id before it
+    /// judges the values, so a hold whose credentials are missing or refused cannot be submitted as an
+    /// ordinary job - the intent is on the record, not only in this screen's memory.
+    bool holdRequested = false,
   }) async {
     final outcome = await _invokeOp('setSecurePrint', <String, dynamic>{
       'requestTraceId': requestTraceId,
       'pin': pin,
       if (holdUntil != null && holdUntil.isNotEmpty) 'holdUntil': holdUntil,
+      if (holdRequested) 'holdRequested': true,
       'protocol': protocol,
     });
     if (!outcome.available) return 'UNAVAILABLE';

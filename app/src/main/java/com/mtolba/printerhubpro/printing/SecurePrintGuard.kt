@@ -49,6 +49,9 @@ object SecurePrintGuard {
      *   not interchangeable - four Arabic-Indic digits are four characters and eight octets - so the
      *   caller must say which one it read.
      * @param holdSupported printer announces job-hold-until-supported.
+     * @param requestedHoldAnnounced the printer's own list contains the exact keyword in [holdUntil].
+     *   Required, not defaulted: a caller that does not know must not get the permissive answer by
+     *   leaving it out.
      * @param allowCleartextPin explicit user consent to send a PIN without TLS. Default false.
      */
     fun decide(
@@ -62,6 +65,7 @@ object SecurePrintGuard {
         pinLengthUnit: PinLengthUnit,
         passwordRepertoireConfigured: String?,
         holdSupported: Boolean?,
+        requestedHoldAnnounced: Boolean,
         allowCleartextPin: Boolean = false
     ): Decision {
         val wantsSecure = requestedAtSubmit || pin.isNotEmpty() || holdUntil.isNotEmpty()
@@ -143,6 +147,17 @@ object SecurePrintGuard {
                 } else {
                     "الطابعة لم تعلن دعم تعليق المهمة، ولن أفترضه في مهمة سرية. لن تُرسل المهمة."
                 }
+            )
+        }
+
+        // 51.87: "this printer holds some jobs" is not "this printer holds the job I am about to send".
+        // A printer that announces only night or weekend would print this job on a timer while the app
+        // says it waits for release, so the paper comes out with nobody at the printer - the same harm
+        // as printing it openly. The keyword itself has to be in the printer's own list.
+        if (holdUntil.isNotEmpty() && !requestedHoldAnnounced) {
+            return Decision.Refuse(
+                "JOB_HOLD_KEYWORD_NOT_ANNOUNCED",
+                "الطابعة تعلن تعليق المهام بكلمات أخرى لا تشمل \"$holdUntil\"، فستُطبع المهمة بمؤقّت بدل أن تنتظر الإفراج. لن تُرسل المهمة."
             )
         }
 

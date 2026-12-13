@@ -454,6 +454,9 @@ object FlutterUiBridgeContract {
     const val ARG_REQUEST_TRACE_ID = "requestTraceId"
     const val ARG_PIN = "pin"
     const val ARG_HOLD_UNTIL = "holdUntil"
+
+    /** 51.87: the person asked for a held job, whatever credentials survived. See SecurePrintStore.declareHold. */
+    const val ARG_HOLD_REQUESTED = "holdRequested"
     const val ARG_SUBMISSION_KEY = "submissionKey"
 
     /** 7f9: the decision id `recordPrintDecision` returned, so a submission links to that exact decision. */

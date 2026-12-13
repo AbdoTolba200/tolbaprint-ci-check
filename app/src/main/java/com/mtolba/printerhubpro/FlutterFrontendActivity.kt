@@ -2264,7 +2264,11 @@ class FlutterFrontendActivity : FlutterActivity() {
                 val protocol = runCatching {
                     PrinterProtocol.valueOf(call.argument<String>(FlutterUiBridgeContract.ARG_PROTOCOL).orEmpty().uppercase())
                 }.getOrDefault(PrinterProtocol.AUTO)
-                val error = repo.setSecurePrint(traceId, pin, hold, protocol)
+                // 51.87: the intent travels with the values, so a hold the printer refused - or a
+                // decision still open - still reaches the submit gate as a held job instead of an
+                // ordinary print. Absent from an older screen means false, which is the old behaviour.
+                val holdRequested = call.argument<Boolean>(FlutterUiBridgeContract.ARG_HOLD_REQUESTED) ?: false
+                val error = repo.setSecurePrint(traceId, pin, hold, protocol, holdRequested)
                 if (error == null) mapOf("ok" to true) else mapOf("ok" to false, "error" to error)
             }
 
@@ -3072,14 +3076,15 @@ class FlutterFrontendActivity : FlutterActivity() {
                 if (o == null) mapOf("ok" to false, "error" to "PRINTER_NOT_SAVED")
                 else mapOf(
                     "ok" to true,
-                    "waitsForRelease" to o.waitsForRelease,
+                    // 51.87: one hold field, three states, absent when the job is not held at all.
+                    "hold" to o.hold?.wire,
                     "missing" to o.missing.map { it.name },
                     "message" to o.message,
                     "declaredByPrinter" to true,
-                    // 43.2: the keyword to send as job-hold-until (empty when the printer never
-                    // listed "indefinite"), and whether a secure job must be refused outright.
+                    // 43.2: the keyword to send as job-hold-until, empty when the printer never
+                    // listed "indefinite". 51.87: whether a secure job must be refused outright is no
+                    // longer a second key - it is "hold": "refused", with "message" as the cause.
                     "holdUntil" to o.holdUntil,
-                    "secureRefused" to o.secureRefused,
                     "passwordSupported" to o.printerSupportsPassword
                 )
             }

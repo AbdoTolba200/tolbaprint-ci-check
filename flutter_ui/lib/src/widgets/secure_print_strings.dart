@@ -48,6 +48,19 @@ const Map<String, Map<String, String>> _sp = {
     'ar': 'تعذّر تجهيز الطباعة السرّية. لم تُرسَل أي طباعة.',
     'en': 'Could not prepare secure print. Nothing was sent.',
   },
+  // 51.87: a held job the host says is missing something. Says nothing was sent and why, and names no
+  // refusal: the printer refused nothing, the job is simply not ready to be held yet.
+  'errNeedsDecision': {
+    'ar': 'لم تُرسل كمهمة آمنة: ما زالت تحتاج شيئًا قبل أن تحجزها الطابعة.',
+    'en': 'Nothing was sent as a secure job: it still needs something before the printer can hold it.',
+  },
+  // 51.87: the host sent a hold value this build cannot name. The app says it cannot verify the hold; it
+  // never words that as the printer refusing, and it does not send the job as an ordinary print either.
+  'errHoldUnreadable': {
+    'ar': 'لم يستطع التطبيق قراءة ما قالته الطابعة عن حجز هذه المهمة، فلم يُرسل شيء كمهمة آمنة.',
+    'en': 'The app could not read what the printer said about holding this job, so nothing was sent as a '
+        'secure job.',
+  },
   'errNoHold': {
     'ar': 'الطابعة لا تحتجز المهمة حتى تُفرج عنها، فلن تنتظر إدخال الرقم. يمكنك الطباعة بدون رقم PIN. لم تُرسَل أي طباعة سرّية.',
     'en': 'This printer does not hold a job until you release it, so the job would not wait for the PIN. You can still print without a PIN. Nothing was sent as a secure job.',

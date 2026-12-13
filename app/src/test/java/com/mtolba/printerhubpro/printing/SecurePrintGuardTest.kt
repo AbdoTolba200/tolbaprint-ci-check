@@ -17,6 +17,7 @@ class SecurePrintGuardTest {
         pinLengthUnit: SecurePrintGuard.PinLengthUnit = SecurePrintGuard.PinLengthUnit.OCTETS,
         repertoire: String? = null,
         holdSupported: Boolean? = true,
+        holdAnnounced: Boolean = true,
         allowCleartext: Boolean = false
     ) = SecurePrintGuard.decide(
         requestedAtSubmit = requested,
@@ -29,6 +30,7 @@ class SecurePrintGuardTest {
         pinLengthUnit = pinLengthUnit,
         passwordRepertoireConfigured = repertoire,
         holdSupported = holdSupported,
+        requestedHoldAnnounced = holdAnnounced,
         allowCleartextPin = allowCleartext
     )
 
@@ -79,6 +81,20 @@ class SecurePrintGuardTest {
         assertEquals("JOB_HOLD_UNSUPPORTED", code(decide(pin = "", hold = "indefinite", holdSupported = false)))
         assertEquals("JOB_HOLD_CAPABILITY_UNKNOWN", code(decide(pin = "", hold = "indefinite", holdSupported = null)))
         assertTrue(decide(pin = "", hold = "indefinite") is SecurePrintGuard.Decision.Allow)
+    }
+
+    @Test
+    fun `a hold keyword the printer did not announce is refused`() {
+        // 51.87: the printer holds night jobs, not this one. Sending it would print on a timer while the
+        // app says the job waits for release, so the keyword itself has to be in the printer's own list.
+        assertEquals(
+            "JOB_HOLD_KEYWORD_NOT_ANNOUNCED",
+            code(decide(pin = "", hold = "indefinite", holdSupported = true, holdAnnounced = false))
+        )
+        assertTrue(
+            decide(pin = "", hold = "indefinite", holdSupported = true, holdAnnounced = true)
+                is SecurePrintGuard.Decision.Allow
+        )
     }
 
     @Test

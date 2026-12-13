@@ -49,7 +49,7 @@ class Row43ReleaseModelTest {
 
     @Test fun aHeldJobOnAPrinterThatDoesNotDeclareReleaseIsNotHeld() {
         val o = ReleaseModel.describe(true, false, false, false, true, false, false)
-        assertFalse(o.waitsForRelease)
+        assertFalse(o.hold == ReleaseModel.HoldState.WAITING)
         // 51.72: the host answers with a key and the screen words it, so this asserts the key, not a sentence.
         assertEquals(ReleaseModel.Reason.NO_HELD_RELEASE_SUPPORT, o.message)
     }
@@ -57,14 +57,14 @@ class Row43ReleaseModelTest {
     @Test fun aHeldJobNeedsAPinAndSaysSo() {
         val o = ReleaseModel.describe(true, true, false, false, false, false, false)
         assertEquals(listOf(Field.PIN), o.missing)
-        assertFalse(o.waitsForRelease)
+        assertFalse(o.hold == ReleaseModel.HoldState.WAITING)
         assertEquals(ReleaseModel.Reason.NEEDS_FIELDS, o.message)
         // 43.2: a PIN alone only waits on a printer that said it takes one. Before this the rule
         // was "the printer declares release", which never said which mechanism would hold the job.
         val ok = ReleaseModel.describe(
             true, true, false, false, true, false, false, holdValues = listOf("indefinite")
         )
-        assertTrue(ok.waitsForRelease)
+        assertTrue(ok.hold == ReleaseModel.HoldState.WAITING)
         assertEquals("indefinite", ok.holdUntil)
         assertEquals(ReleaseModel.Reason.WILL_HOLD, ok.message)
     }
@@ -76,7 +76,7 @@ class Row43ReleaseModelTest {
         assertTrue(notDeclared.missing.isEmpty())
         val full = ReleaseModel.describe(false, false, true, true, false, true, true)
         assertEquals(ReleaseModel.Reason.NOT_HELD, full.message)
-        assertFalse(full.waitsForRelease)
+        assertFalse(full.hold == ReleaseModel.HoldState.WAITING)
     }
 
     @Test fun theMechanismDecidesWhetherTheJobReallyWaits() {
@@ -85,20 +85,20 @@ class Row43ReleaseModelTest {
         val indefinite = ReleaseModel.describe(
             true, true, false, false, true, false, false, holdValues = listOf("indefinite")
         )
-        assertTrue(indefinite.waitsForRelease)
-        assertFalse(indefinite.secureRefused)
+        assertTrue(indefinite.hold == ReleaseModel.HoldState.WAITING)
+        assertFalse(indefinite.hold == ReleaseModel.HoldState.REFUSED)
         // A printer that only offers a PIN still holds a job, by the PIN alone.
         val pinOnly = ReleaseModel.describe(
             true, true, false, false, true, false, false, passwordSupported = true
         )
-        assertTrue(pinOnly.waitsForRelease)
+        assertTrue(pinOnly.hold == ReleaseModel.HoldState.WAITING)
         assertEquals("", pinOnly.holdUntil)
         // "night" is a hold that prints on a timer, so it is not a release.
         val nightOnly = ReleaseModel.describe(
             true, true, false, false, true, false, false, holdValues = listOf("night")
         )
-        assertFalse(nightOnly.waitsForRelease)
-        assertTrue(nightOnly.secureRefused)
+        assertFalse(nightOnly.hold == ReleaseModel.HoldState.WAITING)
+        assertTrue(nightOnly.hold == ReleaseModel.HoldState.REFUSED)
     }
 
     @Test fun pinAndAccountingTogether() {
@@ -107,6 +107,6 @@ class Row43ReleaseModelTest {
         val all = ReleaseModel.describe(
             true, true, true, true, true, true, true, holdValues = listOf("indefinite")
         )
-        assertTrue(all.waitsForRelease); assertTrue(all.missing.isEmpty())
+        assertTrue(all.hold == ReleaseModel.HoldState.WAITING); assertTrue(all.missing.isEmpty())
     }
 }

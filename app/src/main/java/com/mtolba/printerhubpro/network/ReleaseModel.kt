@@ -25,8 +25,38 @@ object ReleaseModel {
         const val NOT_HELD = "RELEASE_NOT_HELD"
     }
 
+    /**
+     * 51.87: the hold, as one state with a cause instead of two booleans that could disagree.
+     *
+     * The defect the row names: `waitsForRelease` and `secureRefused` were two answers to one question,
+     * so a refused hold could be read as a waiting one by any caller that checked only the first. There
+     * is one field now, [Outcome.hold], and it is null when the job is not a held job at all.
+     */
+    enum class HoldState {
+        /** The printer will hold this job until it is released. */
+        WAITING,
+
+        /** Something is still missing before the job can be held: [Outcome.missing] names what. */
+        NEEDS_DECISION,
+
+        /** The hold cannot happen and the job must not be sent as a secure job: [Outcome.message] says why. */
+        REFUSED;
+
+        /** The word the bridge carries. Lower camel so it reads as a state, not as a Kotlin name. */
+        val wire: String
+            get() = when (this) {
+                WAITING -> "waiting"
+                NEEDS_DECISION -> "needsDecision"
+                REFUSED -> "refused"
+            }
+    }
+
     data class Outcome(
-        val waitsForRelease: Boolean,
+        /**
+         * 51.87: the one hold field. Null means this is not a held job - it prints once the send is
+         * accepted - and that is an absence, not a fourth state.
+         */
+        val hold: HoldState?,
         val missing: List<Field>,
         /**
          * One of [Reason]. A key, never a sentence: the screen words it.
@@ -37,8 +67,6 @@ object ReleaseModel {
         val message: String,
         /** What to send as job-hold-until: "indefinite" only when the printer listed it, else "". */
         val holdUntil: String = "",
-        /** True when a secure job was asked for and this printer cannot hold one: it must not be sent. */
-        val secureRefused: Boolean = false,
         /** What the printer said about holding and PINs, echoed so a list screen can gate on it. */
         val printerDeclaresRelease: Boolean = false,
         /**
@@ -72,10 +100,9 @@ object ReleaseModel {
     ): Outcome {
         if (holdForRelease && !printerDeclaresRelease) {
             return Outcome(
-                false,
-                emptyList(),
-                Reason.NO_HELD_RELEASE_SUPPORT,
-                secureRefused = true,
+                hold = HoldState.REFUSED,
+                missing = emptyList(),
+                message = Reason.NO_HELD_RELEASE_SUPPORT,
                 printerDeclaresRelease = false,
                 printerSupportsPassword = passwordSupported == true
             )
@@ -105,12 +132,21 @@ object ReleaseModel {
             // it prints once the send is accepted. What became of the send is the verdict area's job.
             else -> Reason.NOT_HELD
         }
+        // 51.87: one state, decided once, from the same facts that decide the key above it. The three
+        // are exhaustive: a held job with everything it needs waits, one missing something needs a
+        // decision, and one that cannot be held at all is refused with the key as its cause.
+        val hold = when {
+            holdForRelease && !printerDeclaresRelease -> HoldState.REFUSED
+            missing.isNotEmpty() -> HoldState.NEEDS_DECISION
+            holdForRelease && !holdsSomehow -> HoldState.REFUSED
+            holdForRelease -> HoldState.WAITING
+            else -> null
+        }
         return Outcome(
-            waitsForRelease = holdForRelease && missing.isEmpty() && holdsSomehow,
+            hold = hold,
             missing = missing,
             message = msg,
             holdUntil = holdUntil,
-            secureRefused = holdForRelease && missing.isEmpty() && !holdsSomehow,
             printerDeclaresRelease = printerDeclaresRelease,
             printerSupportsPassword = passwordSupported == true
         )

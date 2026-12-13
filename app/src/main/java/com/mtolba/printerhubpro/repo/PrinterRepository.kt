@@ -1050,14 +1050,29 @@ class PrinterRepository(
     /**
      * Returns null on success or an error code: SECURE_PRINT_REQUIRES_IPP (any protocol other
      * than IPP chosen: RAW/LPD/AUTO cannot carry the PIN) or INVALID_PIN_OR_HOLD.
+     *
+     * 51.87: [holdRequested] is the intent, not the values. A caller that knows the person asked for a
+     * held job must pass it even when no PIN or hold token survived, because the submit gate can only
+     * refuse what it was told about: without it, a refused or still-undecided hold reaches the printer
+     * as an ordinary print. The intent is recorded before the values are judged, so invalid values
+     * still leave a trace id that cannot be sent.
+     *
+     * SECURE_PRINT_REGISTRY_FULL means the intent could not be recorded: every slot holds another
+     * outstanding request, and the store does not evict one to make room because that would forget a
+     * live hold. The job must not be submitted - the answer is not a silent ordinary print.
      */
     fun setSecurePrint(
         requestTraceId: String,
         pin: String,
         holdUntil: String = "",
-        protocol: PrinterProtocol = PrinterProtocol.AUTO
+        protocol: PrinterProtocol = PrinterProtocol.AUTO,
+        holdRequested: Boolean = false
     ): String? {
+        if (holdRequested && !securePrintStore.declareHold(requestTraceId)) return "SECURE_PRINT_REGISTRY_FULL"
         if (pin.isNotEmpty() && protocol != PrinterProtocol.IPP) return "SECURE_PRINT_REQUIRES_IPP"
+        if (!securePrintStore.wasRequested(requestTraceId) && securePrintStore.isFull()) {
+            return "SECURE_PRINT_REGISTRY_FULL"
+        }
         return if (securePrintStore.put(requestTraceId, pin, holdUntil)) null else "INVALID_PIN_OR_HOLD"
     }
 
@@ -6997,7 +7012,11 @@ class PrinterRepository(
             maxPasswordLength = capabilities.maxPasswordLength,
             pinLengthUnit = capabilities.pinLengthUnit,
             passwordRepertoireConfigured = capabilities.passwordRepertoireConfigured,
-            holdSupported = capabilities.holdSupported
+            holdSupported = capabilities.holdSupported,
+            // 51.87: the printer holding some jobs is not the printer holding this keyword. Read from
+            // the printer's own list, so a stale or direct caller cannot send "indefinite" to a printer
+            // that only holds night jobs and get a job that prints on a timer.
+            requestedHoldAnnounced = capabilities.requestedHoldAnnounced
         )
         if (decision is SecurePrintGuard.Decision.Refuse) {
             android.util.Log.w("PrinterRepository", "secure print refused code=${decision.code}")

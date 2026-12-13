@@ -2177,6 +2177,37 @@ class PrinterAccountingVm {
       );
 }
 
+/// Row 51.87: the hold as one state with a cause, or null when this is not a held job at all.
+///
+/// The host used to send two booleans - `waitsForRelease` and `secureRefused` - which could disagree, so a
+/// caller that checked only the first read a refusal as a wait. There is one field now, and null means the
+/// job prints once the send is accepted; that is an absence, not a fourth state.
+///
+/// Three different facts are kept apart here, and the difference decides whether a secure job may go out:
+/// no hold (null - the host described no hold, so an ordinary send is what was asked for), a state this
+/// build knows ([waiting], [needsDecision], [refused]), and a value the host sent that this build cannot
+/// name ([unrecognized]). The last one is NOT a refusal - the app will not put a refusal in the printer's
+/// mouth that the printer did not say (the rule 51.72 set for PIN_UNSTATED) - but it is not "no hold"
+/// either: a job the host may have meant to hold must not be sent as an ordinary print.
+enum HoldState { waiting, needsDecision, refused, unrecognized }
+
+HoldState? holdStateFrom(Object? value) {
+  if (value == null) return null;
+  final word = value.toString().trim();
+  // No key, or an empty one, is the host describing no hold at all.
+  if (word.isEmpty) return null;
+  switch (word) {
+    case 'waiting':
+      return HoldState.waiting;
+    case 'needsDecision':
+      return HoldState.needsDecision;
+    case 'refused':
+      return HoldState.refused;
+    default:
+      return HoldState.unrecognized;
+  }
+}
+
 /// Row 43.1: what the printer itself declared about held release and job accounting, and what the
 /// job would do. [declaredByPrinter] is always true on a host answer: the description is built from
 /// the printer's own Get-Printer-Attributes reply, never from what the screen asked for. [missing]
@@ -2184,15 +2215,16 @@ class PrinterAccountingVm {
 /// nothing is missing.
 class ReleaseDescriptionVm {
   const ReleaseDescriptionVm({
-    required this.waitsForRelease,
+    required this.hold,
     required this.missing,
     required this.message,
     required this.declaredByPrinter,
     this.holdUntil = '',
-    this.secureRefused = false,
   });
 
-  final bool waitsForRelease;
+  /// 51.87: waiting, needs a decision, or refused - with [message] naming the cause. Null when this is not a
+  /// held job. Only [HoldState.refused] stops a secure send; the other two are sentences, not gates.
+  final HoldState? hold;
   final List<String> missing;
   final String message;
   final bool declaredByPrinter;
@@ -2201,16 +2233,12 @@ class ReleaseDescriptionVm {
   /// "indefinite", which is the only keyword that means "wait until released".
   final String holdUntil;
 
-  /// Row 43.2: the printer cannot hold a job and takes no PIN, so a secure job must not be sent.
-  final bool secureRefused;
-
   factory ReleaseDescriptionVm.fromMap(Map<dynamic, dynamic> map) => ReleaseDescriptionVm(
-        waitsForRelease: map['waitsForRelease'] == true,
+        hold: holdStateFrom(map['hold']),
         missing: (map['missing'] as List?)?.map((e) => e.toString()).toList() ?? const <String>[],
         message: map['message']?.toString() ?? '',
         declaredByPrinter: map['declaredByPrinter'] == true,
         holdUntil: map['holdUntil']?.toString() ?? '',
-        secureRefused: map['secureRefused'] == true,
       );
 }
 

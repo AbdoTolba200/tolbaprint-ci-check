@@ -93,19 +93,19 @@ class Row51_66_51_72SecurePrintOwnershipTest {
     fun theDescriptionStopsClaimingARefusalThePrinterNeverMade() {
         // The defect 51.72 names: a printer that never said is not a printer that said no.
         val silent = describe(null)
-        assertFalse("a printer that never said does not make the job wait", silent.waitsForRelease)
-        assertTrue("and the app must not send it as a secure job either", silent.secureRefused)
+        assertFalse("a printer that never said does not make the job wait", silent.hold == ReleaseModel.HoldState.WAITING)
+        assertTrue("and the app must not send it as a secure job either", silent.hold == ReleaseModel.HoldState.REFUSED)
         assertEquals("the third answer has its own key, not the refusal's", ReleaseModel.Reason.PIN_UNSTATED, silent.message)
         assertFalse(silent.printerSupportsPassword)
 
         // Said no: the old sentence, unchanged, because that is what the printer said.
         val saidNo = describe(false)
         assertEquals(ReleaseModel.Reason.PRINTER_SAYS_NO_HOLD, saidNo.message)
-        assertFalse(saidNo.waitsForRelease)
+        assertFalse(saidNo.hold == ReleaseModel.HoldState.WAITING)
 
         // Said yes: a PIN alone holds the job.
         val saidYes = describe(true)
-        assertTrue(saidYes.waitsForRelease)
+        assertTrue(saidYes.hold == ReleaseModel.HoldState.WAITING)
         assertTrue(saidYes.printerSupportsPassword)
     }
 

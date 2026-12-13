@@ -9,6 +9,24 @@ import org.junit.Test
 class SecurePrintWiringTest {
 
     @Test
+    fun aDeclaredHoldWithNoCredentialsIsRefusedAtTheGate() {
+        // 51.87: the intent alone has to stop the send. This is the chain a refused or undecided hold
+        // takes when the caller recorded the request and no PIN or token came with it - the store says
+        // requested, the entry is absent, and the gate refuses rather than sending an ordinary print.
+        var now = 1_000L
+        val store = SecurePrintStore(ttlMs = 100, clock = { now })
+        assertTrue(store.declareHold("t9"))
+        val entry = store.peek("t9")
+        val decision = SecurePrintGuard.decide(
+            requestedAtSubmit = store.wasRequested("t9"), pin = entry?.pin.orEmpty(), holdUntil = entry?.holdUntil.orEmpty(),
+            protocolName = "IPPS", transportEncrypted = true, passwordSupported = true,
+            maxPasswordLength = 4, pinLengthUnit = SecurePrintGuard.PinLengthUnit.OCTETS,
+            passwordRepertoireConfigured = null, holdSupported = true, requestedHoldAnnounced = false
+        )
+        assertEquals("SECURE_PRINT_CREDENTIALS_LOST", (decision as SecurePrintGuard.Decision.Refuse).code)
+    }
+
+    @Test
     fun requestedFlagSurvivesTheTtlPurge() {
         var now = 1_000L
         val store = SecurePrintStore(ttlMs = 100, clock = { now })
@@ -22,7 +40,8 @@ class SecurePrintWiringTest {
             requestedAtSubmit = store.wasRequested("t1"), pin = "", holdUntil = "",
             protocolName = "IPPS", transportEncrypted = true, passwordSupported = true,
             maxPasswordLength = 4, pinLengthUnit = SecurePrintGuard.PinLengthUnit.OCTETS,
-            passwordRepertoireConfigured = null, holdSupported = true
+            passwordRepertoireConfigured = null, holdSupported = true,
+            requestedHoldAnnounced = false
         )
         assertEquals("SECURE_PRINT_CREDENTIALS_LOST", (decision as SecurePrintGuard.Decision.Refuse).code)
     }
@@ -66,7 +85,8 @@ class SecurePrintWiringTest {
             requestedAtSubmit = true, pin = "1234", holdUntil = "", protocolName = "IPPS",
             transportEncrypted = true, passwordSupported = none.passwordSupported,
             maxPasswordLength = 4, pinLengthUnit = SecurePrintGuard.PinLengthUnit.OCTETS,
-            passwordRepertoireConfigured = null, holdSupported = none.holdSupported
+            passwordRepertoireConfigured = null, holdSupported = none.holdSupported,
+            requestedHoldAnnounced = false
         )
         assertEquals("SECURE_PRINT_CAPABILITY_UNKNOWN", (d as SecurePrintGuard.Decision.Refuse).code)
     }

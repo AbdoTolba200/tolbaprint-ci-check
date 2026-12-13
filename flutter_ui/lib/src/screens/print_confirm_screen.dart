@@ -1356,11 +1356,27 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
     final pin = securePrintFieldAvailable(flags: _flags, protocol: protocol) ? _pinController.text : '';
     _lastAttemptHadPin = pin.isNotEmpty;
     final traceId = pin.isEmpty ? null : 'ui-${DateTime.now().microsecondsSinceEpoch}';
-    // Row 43.2: a printer that says it can neither hold a job nor take a PIN would print this now,
-    // so a secure job is refused here rather than sent while the card says it is waiting.
-    if (pin.isNotEmpty && _release?.secureRefused == true) {
-      setState(() => _submitError = securePrintText(l10n.localeName, 'errNoHold'));
-      return;
+    // Row 43.2/51.87: a job that was asked to be held must not leave as an ordinary send when the hold
+    // cannot happen. Three answers stop it here, each with its own reason, and none of them is silent:
+    // - refused: the printer said it does not hold a job, so this is the printer's own refusal;
+    // - needsDecision: the host says something is still missing before the job can be held, and the line
+    //   above names it; the send waits rather than printing now unheld;
+    // - unrecognized: the host sent a hold value this build cannot read. That is not a refusal - the app
+    //   does not claim one the printer never made - and it is not "no hold" either, so the screen says it
+    //   cannot verify the hold instead of sending the job as an ordinary print.
+    if (pin.isNotEmpty) {
+      final hold = _release?.hold;
+      final holdBlock = hold == HoldState.refused
+          ? securePrintText(l10n.localeName, 'errNoHold')
+          : hold == HoldState.needsDecision
+              ? securePrintText(l10n.localeName, 'errNeedsDecision')
+              : hold == HoldState.unrecognized
+                  ? securePrintText(l10n.localeName, 'errHoldUnreadable')
+                  : null;
+      if (holdBlock != null) {
+        setState(() => _submitError = holdBlock);
+        return;
+      }
     }
     setState(() {
       _submitting = true;
@@ -1396,6 +1412,10 @@ class _PrintConfirmScreenState extends State<PrintConfirmScreen> {
           // offered "indefinite", so the job is held by the PIN alone instead of on a guess.
           holdUntil: _release?.holdUntil ?? '',
           protocol: protocol,
+          // 51.87: this job was asked to be held (a PIN is what asks). The host records that intent against
+          // the trace id before it judges the values, so a hold it cannot honour is refused at submit
+          // instead of printing as an ordinary job - the guard is no longer only this screen's memory.
+          holdRequested: true,
         );
         if (code != null) {
           // Nothing was sent: never fall back to printing without the PIN.
