@@ -183,6 +183,12 @@ fn no_range_note(reason: &super::subnet_choice::NoUsableInterfaceReason) -> Stri
         super::subnet_choice::NoUsableInterfaceReason::ActiveInterfaceIsIpv6Only { name } => {
             format!("{} has only an IPv6 address on this network, and the sweep is IPv4", name)
         }
+        super::subnet_choice::NoUsableInterfaceReason::ActiveInterfaceHasPublicAddress { name } => {
+            format!(
+                "{} has a public address, and this app sweeps only private networks",
+                name
+            )
+        }
     }
 }
 

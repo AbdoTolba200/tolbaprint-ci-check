@@ -59,6 +59,11 @@ pub enum ProbeKind {
     /// One mDNS query. The same question as the SSDP search over a different wire: a question, and
     /// no answers.
     MdnsQuery,
+    /// One SLPv2 service request (RFC 2608 function 1) on UDP 427. §51.5 asks the printer service
+    /// directory who is there; the request carries no attributes to register, no document bytes and
+    /// no print command. Row 51.75: the SLP datagram used to leave the socket without passing this
+    /// list, so the one write in the module that never asked was the one nobody could see.
+    SlpServiceRequest,
 }
 
 impl ProbeKind {
@@ -73,6 +78,7 @@ impl ProbeKind {
             ProbeKind::LpdQueueState => "LPD_QUEUE_STATE",
             ProbeKind::SsdpSearch => "SSDP_SEARCH",
             ProbeKind::MdnsQuery => "MDNS_QUERY",
+            ProbeKind::SlpServiceRequest => "SLP_SERVICE_REQUEST",
         }
     }
 }
@@ -80,6 +86,12 @@ impl ProbeKind {
 /// The most a probe may put on the wire. The Kotlin guard's cap, for the same reason: a probe is a
 /// question, and a question that needs more than this is a document.
 pub const MAX_PAYLOAD_BYTES: usize = 2048;
+
+/// RFC 2608 header: version, function, then a three-byte length.
+const SLP_HEADER_BYTES: usize = 5;
+const SLP_VERSION: u8 = 2;
+/// RFC 2608 §8.1: a Service Request. The only SLP function this app may send.
+const SLP_FUNCTION_SERVICE_REQUEST: u8 = 1;
 
 const IPP_GET_PRINTER_ATTRIBUTES_OP: u16 = 0x000B;
 const IPP_END_OF_ATTRIBUTES: u8 = 0x03;
@@ -129,6 +141,7 @@ pub fn check(kind: ProbeKind, payload: &[u8]) -> Result<(), ProbeRefusal> {
         ProbeKind::LpdQueueState => check_lpd(kind, payload),
         ProbeKind::SsdpSearch => check_ssdp(kind, payload),
         ProbeKind::MdnsQuery => check_mdns(kind, payload),
+        ProbeKind::SlpServiceRequest => check_slp(kind, payload),
     }
 }
 
@@ -392,6 +405,25 @@ fn check_ssdp(kind: ProbeKind, payload: &[u8]) -> Result<(), ProbeRefusal> {
 /// and one with answers attached is a response whose flag was lost.
 /// Asked at every write in `discovery/mdns_wire.rs`: the query reaches this guard before the
 /// bytes go out, so a refusal is a device that does not appear and never a packet on the wire.
+/// An SLPv2 service request is version 2, function 1, and nothing else is sent on that socket.
+///
+/// The function byte is read from the bytes that would go out, not from a parameter: functions 2 to 8
+/// are replies, and 9 to 11 register, deregister and acknowledge a service - the three SLP functions
+/// that change state on someone else's network. A caller that passes "service request" and writes a
+/// registration is exactly the mistake this list exists to catch.
+fn check_slp(kind: ProbeKind, payload: &[u8]) -> Result<(), ProbeRefusal> {
+    if payload.len() < SLP_HEADER_BYTES {
+        return Err(refuse(kind, "SLP_HEADER_TRUNCATED"));
+    }
+    if payload[0] != SLP_VERSION {
+        return Err(refuse(kind, "SLP_VERSION_NOT_ALLOWED"));
+    }
+    if payload[1] != SLP_FUNCTION_SERVICE_REQUEST {
+        return Err(refuse(kind, "SLP_FUNCTION_NOT_A_REQUEST"));
+    }
+    Ok(())
+}
+
 fn check_mdns(kind: ProbeKind, payload: &[u8]) -> Result<(), ProbeRefusal> {
     if payload.len() < MDNS_HEADER_BYTES {
         return Err(refuse(kind, "MDNS_HEADER_TRUNCATED"));
@@ -908,12 +940,11 @@ mod tests {
         (
             "discovery/adaptive_probe.rs",
             2,
-            "two production writes, and only one of them asks the guard: the TCP write in \
-             write_all_bounded comes after probe_guard::check, and the UDP datagram in \
-             udp_exchange - the 51.5 SLP probe - does not. The module comment above already \
-             records that the SLP request is not one of the kinds and does not pass through here, \
-             so this is a decision on the record and not an oversight. The count is 2 so the \
-             second write stays visible instead of being implied",
+            "two production writes, and both ask the guard: the TCP write in write_all_bounded \
+             after probe_guard::check, and the UDP datagram in udp_send_bounded after the same \
+             check, which is row 51.75. Before that row the SLP datagram left without asking and \
+             this table said so - the count stays 2 so the second write stays visible instead of \
+             being implied",
         ),
         (
             "discovery/mdns_wire.rs",

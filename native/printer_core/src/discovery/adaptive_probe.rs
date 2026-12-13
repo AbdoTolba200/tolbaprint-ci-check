@@ -1548,14 +1548,37 @@ pub fn slp_probe(host: &str, timeout_ms: i32) -> bool {
 /// socket instead of privileged 427.
 pub fn slp_probe_on(host: &str, port: i32, timeout_ms: i32) -> bool {
     let request = build_slp_service_request();
-    match udp_exchange(host, port, &request, timeout_ms) {
+    match udp_exchange(host, port, ProbeKind::SlpServiceRequest, &request, timeout_ms) {
         Some(response) => slp_reply_confirms(&response),
         None => false,
     }
 }
 
+/// Row 51.75: the one datagram this module sends, and it asks the guard first.
+///
+/// The UDP path used to write the datagram without asking the guard, while every other write in the
+/// crate went through probe_guard::check. The module-wide write test counted the TCP write only, so
+/// the second write was invisible to it as well - which is how a hole stays open with a green suite.
+/// A refusal here sends nothing and returns the reason, the same shape as the TCP path.
+fn udp_send_bounded(
+    socket: &std::net::UdpSocket,
+    kind: ProbeKind,
+    payload: &[u8],
+) -> Result<usize, String> {
+    if let Err(refusal) = probe_guard::check(kind, payload) {
+        return Err(refusal.line());
+    }
+    socket.send(payload).map_err(|error| format!("udp send failed: {error}"))
+}
+
 /// One UDP datagram out, one bounded reply in.
-fn udp_exchange(host: &str, port: i32, payload: &[u8], timeout_ms: i32) -> Option<Vec<u8>> {
+fn udp_exchange(
+    host: &str,
+    port: i32,
+    kind: ProbeKind,
+    payload: &[u8],
+    timeout_ms: i32,
+) -> Option<Vec<u8>> {
     use std::net::UdpSocket;
     let host_clean = host.trim().trim_end_matches('.');
     if host_clean.is_empty() || !(1..=65535).contains(&port) {
@@ -1568,7 +1591,7 @@ fn udp_exchange(host: &str, port: i32, payload: &[u8], timeout_ms: i32) -> Optio
     let _ = socket.set_read_timeout(Some(wait));
     let _ = socket.set_write_timeout(Some(wait));
     socket.connect(addr).ok()?;
-    socket.send(payload).ok()?;
+    udp_send_bounded(&socket, kind, payload).ok()?;
     let mut buffer = vec![0u8; 1400];
     match socket.recv(&mut buffer) {
         Ok(read) => {
@@ -2569,6 +2592,37 @@ mod tests {
         assert_eq!(accepted.join().expect("join"), 0, "a refused probe wrote bytes");
     }
 
+    /// Row 51.75: a refused datagram puts nothing on the wire.
+    ///
+    /// Fails without the guard: before udp_send_bounded, the SLP path wrote to the socket directly, so
+    /// these bytes would have reached the socket and the receiver would read them. The payload here is
+    /// an SLP function 9 - a registration - which is exactly what this app must never send, and the
+    /// refusal names the probe the way the TCP one does.
+    #[test]
+    fn t_a_refused_datagram_writes_nothing_to_the_socket() {
+        use std::net::UdpSocket;
+        let receiver = UdpSocket::bind("127.0.0.1:0").expect("bind receiver");
+        receiver
+            .set_read_timeout(Some(Duration::from_millis(300)))
+            .expect("read timeout");
+        let target = receiver.local_addr().expect("addr");
+        let sender = UdpSocket::bind("127.0.0.1:0").expect("bind sender");
+        sender.connect(target).expect("connect");
+
+        // Version 2, function 9: an SLP service registration, not a service request.
+        let registration = [2u8, 9, 0, 0, 0];
+        let error = udp_send_bounded(&sender, ProbeKind::SlpServiceRequest, &registration)
+            .expect_err("function 9 is not a service request");
+        assert!(error.contains("SLP_FUNCTION_NOT_A_REQUEST"), "{error}");
+        assert!(error.contains("SLP_SERVICE_REQUEST"), "the refusal names the probe: {error}");
+
+        let mut buffer = [0u8; 32];
+        match receiver.recv(&mut buffer) {
+            Err(_) => {}
+            Ok(read) => panic!("a refused datagram wrote {read} byte(s)"),
+        }
+    }
+
     /// Spec 51.4 (row 51.18): every write in this module is the one guarded function. Catches a
     /// probe added later that calls the socket directly and so never reaches the list.
     #[test]
@@ -2577,16 +2631,23 @@ mod tests {
         // Built from two pieces so this test's own source is not one of the matches it counts.
         let needle = concat!("write", "_all(");
         let writes = source.matches(needle).count();
-        assert_eq!(writes, 1, "one write in this module, inside write_all_bounded");
-        let guarded = source
-            .split("fn write_all_bounded(")
-            .nth(1)
-            .expect("write_all_bounded exists");
-        let guarded_body = &guarded[..guarded.find("\n}").unwrap_or(guarded.len())];
-        assert!(
-            guarded_body.contains("probe_guard::check("),
-            "write_all_bounded must check the probe list before writing"
-        );
+        assert_eq!(writes, 1, "one TCP write in this module, inside write_all_bounded");
+        // Row 51.75: the datagram is the second write, and this test used to count only the first -
+        // which is how it stayed green while the UDP path sent without asking.
+        let datagram_needle = concat!(".send", "(");
+        let datagrams = source.matches(datagram_needle).count();
+        assert_eq!(datagrams, 1, "one UDP send in this module, inside udp_send_bounded");
+        for (function, why) in [
+            ("fn write_all_bounded(", "write_all_bounded must check the probe list before writing"),
+            ("fn udp_send_bounded(", "udp_send_bounded must check the probe list before sending"),
+        ] {
+            let body = source
+                .split(function)
+                .nth(1)
+                .unwrap_or_else(|| panic!("{function} exists"));
+            let body = &body[..body.find("\n}").unwrap_or(body.len())];
+            assert!(body.contains("probe_guard::check("), "{why}");
+        }
     }
 
     /// Doc 08 section 5: a decoded RFC 1179 6.2 queue state identifies a

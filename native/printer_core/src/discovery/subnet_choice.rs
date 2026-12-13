@@ -177,6 +177,14 @@ pub enum NoUsableInterfaceReason {
     /// The active interface was named and is in the list, but none of its
     /// addresses may be swept: down, loopback, link-local, public, or IPv6 only.
     ActiveInterfaceHasNoSweepableAddress { name: String },
+    /// The active interface carries a public IPv4 address, and nothing this app may sweep.
+    ///
+    /// Row 51.89: this case used to be reported as "no interface named", which is a different fact -
+    /// the phone is on a network, it is simply one whose addresses may not be swept. The rule does not
+    /// change: a public address is still not a range to sweep, and the gate that refuses public
+    /// prefixes is untouched. What changes is that the reason and the sentence say so, instead of
+    /// sending the person to check a network that is already working.
+    ActiveInterfaceHasPublicAddress { name: String },
     /// The phone is on a network that hands out no IPv4 address at all, only IPv6.
     ///
     /// Its own answer rather than "no interface": the person is on a network, and the sentence
@@ -193,6 +201,9 @@ impl NoUsableInterfaceReason {
                 "activeInterfaceHasNoSweepableAddress"
             }
             NoUsableInterfaceReason::ActiveInterfaceIsIpv6Only { .. } => "activeInterfaceIsIpv6Only",
+            NoUsableInterfaceReason::ActiveInterfaceHasPublicAddress { .. } => {
+                "activeInterfaceHasPublicAddress"
+            }
         }
     }
 }
@@ -221,6 +232,28 @@ fn ipv6_only_interface(interfaces: &[&NetworkInterface]) -> Option<String> {
     } else {
         first_ipv6
     }
+}
+
+/// The interface to blame when the phone's only IPv4 addresses are public.
+///
+/// Only when some up interface carries an IPv4 address that is neither loopback, link-local nor
+/// unspecified, and is not private - a real public address this app may not sweep. That is a network
+/// that works and a rule that refuses it, which is not the same thing as having no interface at all.
+fn public_address_interface(interfaces: &[&NetworkInterface]) -> Option<String> {
+    for interface in interfaces.iter().filter(|interface| interface.is_up) {
+        for address in &interface.addresses {
+            let Some(octets) = parse_ipv4(&address.address) else {
+                continue;
+            };
+            if is_loopback(octets) || is_link_local(octets) || is_unspecified(octets) {
+                continue;
+            }
+            if !is_private_subnet_prefix(&prefix_of(octets)) {
+                return Some(interface.name.clone());
+            }
+        }
+    }
+    None
 }
 
 /// The answer: a range to sweep, or the honest reason there is none.
@@ -362,8 +395,11 @@ fn derive(interfaces: &[NetworkInterface]) -> SubnetChoice {
         None => SubnetChoice::NoUsableInterface {
             reason: match ipv6_only_interface(&active) {
                 Some(name) => NoUsableInterfaceReason::ActiveInterfaceIsIpv6Only { name },
-                None => NoUsableInterfaceReason::ActiveInterfaceHasNoSweepableAddress {
-                    name: active[0].name.clone(),
+                None => match public_address_interface(&active) {
+                    Some(name) => NoUsableInterfaceReason::ActiveInterfaceHasPublicAddress { name },
+                    None => NoUsableInterfaceReason::ActiveInterfaceHasNoSweepableAddress {
+                        name: active[0].name.clone(),
+                    },
                 },
             },
             interfaces_seen: interfaces.len(),
@@ -505,7 +541,12 @@ pub fn choose_sweep_ranges(
         let all: Vec<&NetworkInterface> = interfaces.iter().collect();
         Some(match ipv6_only_interface(&all) {
             Some(name) => NoUsableInterfaceReason::ActiveInterfaceIsIpv6Only { name },
-            None => NoUsableInterfaceReason::NoActiveInterfaceNamed,
+            // Row 51.89: a public address is its own reason. It used to fall through to "no interface
+            // named", so a phone on a public network was told there was no interface when there was.
+            None => match public_address_interface(&all) {
+                Some(name) => NoUsableInterfaceReason::ActiveInterfaceHasPublicAddress { name },
+                None => NoUsableInterfaceReason::NoActiveInterfaceNamed,
+            },
         })
     } else {
         None
@@ -907,13 +948,24 @@ mod tests {
         assert_eq!(reason, NoUsableInterfaceReason::NoActiveInterfaceNamed);
         assert_eq!((interfaces_seen, addresses_seen), (0, 0));
 
-        // A cellular interface with a public address is not a LAN to sweep.
+        // A cellular interface with a public address is not a LAN to sweep - and row 51.89 makes it
+        // its own reason, because "no interface named" told the person to check a network that works.
         let public = vec![interface("rmnet0", true, true, "203.0.113.5", 24)];
         let (reason, _, _) = no_range(choose_sweep_range(None, None, 1, 254, &public));
         assert_eq!(
             reason,
-            NoUsableInterfaceReason::ActiveInterfaceHasNoSweepableAddress {
+            NoUsableInterfaceReason::ActiveInterfaceHasPublicAddress {
                 name: "rmnet0".to_string()
+            }
+        );
+        // A private address on an interface that is down is still the no-sweepable-address case, so
+        // the new reason did not swallow the old one.
+        let down = vec![interface("wlan0", false, true, "192.168.1.20", 24)];
+        let (reason, _, _) = no_range(choose_sweep_range(None, None, 1, 254, &down));
+        assert_eq!(
+            reason,
+            NoUsableInterfaceReason::ActiveInterfaceHasNoSweepableAddress {
+                name: "wlan0".to_string()
             }
         );
     }
@@ -987,7 +1039,7 @@ mod tests {
     }
 
     #[test]
-    fn an_ipv6_only_network_says_so_and_a_public_address_does_not() {
+    fn an_ipv6_only_network_a_public_network_and_no_interface_each_say_which_they_are() {
         // The plan path the sweep uses, not only the single-range one.
         let v6 = vec![interface("wlan0", true, true, "fe80::1", 64)];
         let plan = choose_sweep_ranges(None, None, 1, 254, &v6);
@@ -998,17 +1050,28 @@ mod tests {
                 name: "wlan0".to_string()
             })
         );
-        // An IPv4 address that may not be swept is a different thing to fix, and it keeps the old
-        // answer: this patch adds one reason, it does not reword the others.
+        // Row 51.89: a public IPv4 address is its own reason. It used to report "no interface named",
+        // which sent the person to check a network that is working.
         let public = vec![interface("wlan0", true, true, "8.8.8.8", 24)];
         assert_eq!(
             choose_sweep_ranges(None, None, 1, 254, &public).no_usable,
-            Some(NoUsableInterfaceReason::NoActiveInterfaceNamed)
+            Some(NoUsableInterfaceReason::ActiveInterfaceHasPublicAddress {
+                name: "wlan0".to_string()
+            })
         );
-        // Both at once: the IPv4 address decides, so this is not an IPv6-only network.
+        // Both at once: the IPv4 address decides, so this is not an IPv6-only network - and because
+        // that IPv4 address is public, it is the public reason rather than the no-interface one.
         let mixed = vec![interface("wlan0", true, true, "8.8.8.8", 24), interface("wlan1", true, false, "fe80::1", 64)];
         assert_eq!(
             choose_sweep_ranges(None, None, 1, 254, &mixed).no_usable,
+            Some(NoUsableInterfaceReason::ActiveInterfaceHasPublicAddress {
+                name: "wlan0".to_string()
+            })
+        );
+        // And a phone with nothing up at all is still the no-interface case, so the three stay apart.
+        let none = vec![interface("wlan0", false, true, "192.168.1.20", 24)];
+        assert_eq!(
+            choose_sweep_ranges(None, None, 1, 254, &none).no_usable,
             Some(NoUsableInterfaceReason::NoActiveInterfaceNamed)
         );
     }

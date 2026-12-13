@@ -2445,6 +2445,9 @@ fn choose_subnet_json(
                     Some(name.clone())
                 }
                 NoUsableInterfaceReason::ActiveInterfaceIsIpv6Only { name } => Some(name.clone()),
+                NoUsableInterfaceReason::ActiveInterfaceHasPublicAddress { name } => {
+                    Some(name.clone())
+                }
                 NoUsableInterfaceReason::NoActiveInterfaceNamed => None,
             };
             json!({
