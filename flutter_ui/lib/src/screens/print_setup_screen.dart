@@ -9,6 +9,7 @@ import '../models/app_models.dart';
 import '../models/margin_policy.dart';
 import '../models/refusal_vocabulary.dart';
 import '../models/setup_validation.dart';
+import '../models/print_preflight.dart';
 import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
 import '../widgets/banner.dart';
@@ -283,22 +284,29 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
     } catch (_) {
       setup = null;
     }
-    final local = validateSetupDraft(setup: setup, draft: widget.bridge.printDraft);
-    final v = await widget.bridge.validatePrintSettings(
-      printerId,
+    // One pre-flight, shared with every other way of reaching the confirm step (print_preflight.dart):
+    // the same draft check, the same host validator and the same confirmRefusal.
+    final refusal = await preflightPrintSettings(
+      setup: setup,
+      draft: widget.bridge.printDraft,
       copies: _copies,
       pagesPerSheet: _pagesPerSheet,
       // The draft may carry a collation answer. It is checked against the printer like every other
       // draft value, and the screen says in words that the app does not put it on the wire - checking
       // it is not a claim that it travels.
       collate: _collate,
+      validateHost: () => widget.bridge.validatePrintSettings(
+        printerId,
+        copies: _copies,
+        pagesPerSheet: _pagesPerSheet,
+        collate: _collate,
+      ),
     );
     if (!mounted) return;
     setState(() => _validating = false);
     // One rule, in confirmRefusal: only explicit negative evidence refuses. A host answer that
     // checked nothing because the printer reported no limits is a gap, not a refusal - treating it
     // as one is what stopped a healthy printer from being printed to at all.
-    final refusal = confirmRefusal(local: local, host: v);
     if (!refusal.refuses) {
       setState(() {
         _refusal = null;
@@ -614,25 +622,20 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
     if (freshDraft) _seedFromLastSuccess(setup);
     final draft = widget.bridge.printDraft;
 
-    _copies = clampCopies((draft['copies'] as num?)?.toInt() ?? 1, setup.copiesMin, setup.copiesMax);
+    _copies = printCopiesForDraft(setup, draft);
     // 6.19: a draft value the payload lists is kept. A draft value the payload does NOT list is
     // dropped only when the printer actually advertised a list - then the job would otherwise carry
     // a sheet count this printer never offered. An empty list is the printer saying nothing, and
     // silence is not a refusal: the value the user or the host set stands, and the printer is the
     // one that gets to refuse it.
-    final draftPagesPerSheet = (draft['pagesPerSheet'] as num?)?.toInt();
-    final offeredPagesPerSheet = setup.pagesPerSheetModes;
-    final unlistedPagesPerSheet = draftPagesPerSheet != null &&
-        offeredPagesPerSheet.isNotEmpty &&
-        !offeredPagesPerSheet.contains(draftPagesPerSheet);
-    _pagesPerSheet = unlistedPagesPerSheet ? null : draftPagesPerSheet;
-    if (unlistedPagesPerSheet) {
+    _pagesPerSheet = pagesPerSheetForDraft(setup, draft);
+    if (_pagesPerSheet == null && (draft['pagesPerSheet'] as num?) != null) {
       widget.bridge.updatePrintDraftValue('pagesPerSheet', null);
     }
     // 6.27: the draft's collation answer, or collated when nothing has set one yet. It is validated with
     // the rest and it is put on the wire as multiple-document-handling when the printer reported that it
     // can collate; when it cannot, the screen says so before the person sends.
-    _collate = (draft['collate'] as bool?) ?? true;
+    _collate = collateForDraft(draft);
     // 34.26.b: the draft's choice, kept only while this printer still advertises it. The chip list is rebuilt
     // from the advertised keywords on every setup load, so a draft naming an order the printer no longer offers
     // leaves the sheet with nothing selected and the draft cleared - the sheet never shows a selection it cannot

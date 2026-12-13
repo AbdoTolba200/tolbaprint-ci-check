@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import '../models/app_models.dart';
+import '../models/print_preflight.dart';
 import '../models/arrival_hold.dart';
 import '../models/job_group_status.dart';
 import '../models/brain_models.dart';
@@ -5469,30 +5470,11 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
 
   void initializePrintDraft(PrintSetupVm setup) {
     if (_printDraft.isNotEmpty) return;
-    // Only what the printer actually reported is seeded. A key that is absent
-    // or blank stays absent: the setup screen shows "not reported" and the
-    // submit omits it, so the printer falls back to its own default. The host's
-    // own "let the printer decide" id is kept as reported, never rewritten.
-    void seed(String key, dynamic reported) {
-      final text = reported?.toString().trim() ?? '';
-      if (text.isNotEmpty) _printDraft[key] = text;
-    }
-
-    _printDraft['copies'] =
-        ((setup.defaults['copies'] as num?)?.toInt() ?? 1).clamp(1, 999);
-    seed('protocol', setup.defaults['protocol']);
-    seed('orientation', setup.defaults['orientation']);
-    seed('paperSize', setup.defaults['paperSize']);
-    seed('paperSource', setup.defaults['paperSource']);
-    seed('quality', setup.defaults['quality']);
-    seed('colorMode', setup.defaults['colorMode']);
-    seed('duplexMode', setup.defaults['duplexMode']);
-    seed('scalingMode', setup.defaults['scalingMode']);
-    // 34.26.b: the output order, when the host's own defaults name one. Absent stays absent: the app then
-    // sends nothing and the printer prints in the order the file has.
-    seed('outputOrder', setup.defaults['outputOrder']);
-    seed('mediaType', setup.defaults['mediaType']);
-    _printDraft['pageRange'] = setup.pageRange;
+    // 50.63: the seeding map lives in print_preflight.dart, so the defaults a fresh draft starts from and the
+    // defaults the shortcut compares against are one definition. Only what the printer actually reported is
+    // seeded; an absent or blank value stays absent, so the submit omits it and the printer falls back to its
+    // own default. The host's own "let the printer decide" id is kept as reported, never rewritten.
+    _printDraft.addAll(hostDefaultDraft(setup));
   }
 
   void updatePrintDraftValue(String key, dynamic value) {

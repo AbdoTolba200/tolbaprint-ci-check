@@ -7,6 +7,8 @@ import '../../l10n/app_localizations.dart';
 import '../bridge/tolba_bridge.dart';
 import '../models/app_models.dart';
 import '../models/host_message_words.dart';
+import '../models/print_defaults.dart';
+import '../models/print_preflight.dart';
 import '../models/preview_summary.dart';
 import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
@@ -18,6 +20,7 @@ import '../widgets/premium_widgets.dart';
 import '../widgets/skeleton.dart';
 import 'print_flow_shared.dart';
 import '../widgets/bidi_text.dart';
+import '../widgets/printer_card.dart' show PrintersClusterStrings;
 import '../widgets/field_label.dart';
 
 /// Step 2 of the print journey: preview the document.
@@ -173,6 +176,50 @@ class _PreviewScreenState extends State<PreviewScreen> {
     setState(() => _summary = summary);
   }
 
+  /// Row 50.63: the setup this printer reported, loaded once per sync so the shortcut can be offered only when the
+  /// draft in hand is still this printer's own defaults. Null until an answer arrives, and null when the host gave
+  /// none - the shortcut is then simply not offered.
+  PrintSetupVm? _defaultsSetup;
+
+  /// Why the shortcut did not open the confirm step, kept on screen until the next attempt.
+  String _defaultsNotice = '';
+
+  Future<void> _loadDefaultsSetup() async {
+    final printerId = (widget.bridge.selectedPrinterId ?? '').trim();
+    if (printerId.isEmpty) {
+      _defaultsSetup = null;
+      return;
+    }
+    try {
+      final setup = await widget.bridge.currentPrintSetup().timeout(const Duration(seconds: 20));
+      // Seed the draft the way the confirm step would, so a fresh document is compared against the printer's own
+      // defaults rather than against nothing. A draft that already exists is never overwritten.
+      widget.bridge.initializePrintDraft(setup);
+      _defaultsSetup = setup;
+    } catch (_) {
+      _defaultsSetup = null;
+    }
+  }
+
+  Future<void> _useDefaults() async {
+    final printerId = (widget.bridge.selectedPrinterId ?? '').trim();
+    if (printerId.isEmpty) return;
+    final lang = AppLocalizations.of(context).localeName;
+    setState(() => _defaultsNotice = '');
+    final result = await openConfirmOnPrinterDefaults(
+      bridge: widget.bridge,
+      printerId: printerId,
+      languageCode: lang,
+    );
+    if (!mounted) return;
+    if (result.opened) {
+      widget.setSection(AppSection.printConfirm);
+      return;
+    }
+    setState(() => _defaultsNotice = result.sentence);
+    await _loadDefaultsSetup();
+  }
+
   Future<void> _syncState() async {
     if (_syncing) return;
     _syncing = true;
@@ -204,6 +251,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
     } else {
       _pageImage = null;
     }
+    await _loadDefaultsSetup();
     if (mounted) setState(() {});
   }
 
@@ -760,6 +808,36 @@ class _PreviewScreenState extends State<PreviewScreen> {
                           : (previewProduced ? Icons.print_rounded : Icons.upload_file_rounded),
                     ),
                   ),
+                  // Row 50.63: the explicit way to the confirm step on this printer's own reported defaults,
+                  // offered only while the draft in hand is still exactly those defaults. The primary action above
+                  // keeps going to the setup screen, unchanged; this one opens the summary and never prints.
+                  if (printerChosen &&
+                      previewProduced &&
+                      preview.canSubmit &&
+                      _defaultsSetup != null &&
+                      _defaultsSetup!.canSubmit &&
+                      draftAtHostDefaults(widget.bridge.printDraft, _defaultsSetup!)) ...[
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 48,
+                      child: OutlinedButton.icon(
+                        key: const Key('preview-use-defaults'),
+                        onPressed: _useDefaults,
+                        icon: const Icon(Icons.bolt_rounded, size: 20),
+                        label: Text(PrintersClusterStrings.of(context, 'useDefaults')),
+                      ),
+                    ),
+                  ],
+                  if (_defaultsNotice.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    InlineBanner(
+                      key: const Key('preview-defaults-notice'),
+                      variant: InlineBannerVariant.warning,
+                      message: _defaultsNotice,
+                      dense: true,
+                    ),
+                  ],
                 ],
               ),
             ),

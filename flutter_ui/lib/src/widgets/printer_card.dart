@@ -88,6 +88,9 @@ class PrintersClusterStrings {
       // The overflow menu holds details, favorite, set default, rescan, test
       // page and delete, so it is announced by what it is, not by one item.
       'printerMenuTooltip' => ar ? 'إجراءات الطابعة' : 'Printer actions',
+      // Row 50.63: the explicit shortcut to the confirm step on the printer's own reported defaults. It says what
+      // it does - use the defaults - rather than "print now", because nothing is sent until the person confirms.
+      'useDefaults' => ar ? 'استخدم الإعدادات الافتراضية' : 'Use the printer defaults',
       _ => key,
     };
   }
@@ -394,6 +397,7 @@ class PrinterCard extends StatelessWidget {
     this.actions,
     this.busy = false,
     this.onPrint,
+    this.onUseDefaults,
     this.nameCollision,
   });
 
@@ -418,6 +422,11 @@ class PrinterCard extends StatelessWidget {
   /// card that makes you open a details screen and then find a menu item before you can print is the complaint the
   /// row was written about. Null means this surface does not offer printing at all, and then nothing is drawn.
   final VoidCallback? onPrint;
+
+  /// Row 50.63: the explicit "print with this printer's own defaults" shortcut. Null when this surface does not
+  /// offer it - no document, a device that is not confirmed as a printer, or a printer that is not ready - and
+  /// then nothing is drawn. It opens the confirm step; it never prints.
+  final VoidCallback? onUseDefaults;
 
   /// 50.26: the line to draw when another printer carries this one's name, or null. Worded by
   /// [printerNameCollisionText], which also owns the rule that a missing address is said rather than left blank.
@@ -647,6 +656,22 @@ class PrinterCard extends StatelessWidget {
                           ),
                     ),
                   ],
+                ],
+                // Row 50.63: the second, explicit way forward. Print above starts the ordinary flow at the file;
+                // this one opens the confirm step on the settings the printer itself reported, without the setup
+                // screen, and only when the caller has already decided this card may offer it.
+                if (onUseDefaults != null) ...[
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    height: 48,
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      key: ValueKey('card-use-defaults-${printer.id}'),
+                      onPressed: printReady ? onUseDefaults : null,
+                      icon: const Icon(Icons.bolt_rounded, size: 20),
+                      label: Text(PrintersClusterStrings.of(context, 'useDefaults')),
+                    ),
+                  ),
                 ],
                 // Backend-derived recommended action (M2) — empty means the
                 // core found nothing actionable and NOTHING is rendered.

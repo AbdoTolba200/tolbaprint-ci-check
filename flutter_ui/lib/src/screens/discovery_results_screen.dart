@@ -11,6 +11,8 @@ import '../models/printer_name_collision.dart';
 import '../navigation/app_destinations.dart';
 import '../theme/app_theme.dart';
 import '../widgets/banner.dart';
+import '../models/print_defaults.dart';
+import '../models/printer_print_gate.dart';
 import '../widgets/device_classifications_panel.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/pill_selector.dart';
@@ -74,6 +76,26 @@ class _DiscoveryResultsScreenState extends State<DiscoveryResultsScreen> {
   // Spec §3 discovery history: bumped when a scan settles so the history
   // panel re-fetches the recorded events.
   int _historyEpoch = 0;
+
+  /// Row 50.63: why the defaults shortcut did not open the confirm step, kept on screen until the next attempt.
+  /// A sentence that disappears on its own is unreadable for a person and invisible to anything watching.
+  String _defaultsNotice = '';
+
+  Future<void> _useDefaultsFor(String printerId) async {
+    final lang = AppLocalizations.of(context).localeName;
+    setState(() => _defaultsNotice = '');
+    final result = await openConfirmOnPrinterDefaults(
+      bridge: widget.bridge,
+      printerId: printerId,
+      languageCode: lang,
+    );
+    if (!mounted) return;
+    if (result.opened) {
+      widget.setSection(AppSection.printConfirm);
+      return;
+    }
+    setState(() => _defaultsNotice = result.sentence);
+  }
   bool _wasScanning = false;
 
   PrinterCardActions _makeActions() => PrinterCardActions(
@@ -406,7 +428,10 @@ class _DiscoveryResultsScreenState extends State<DiscoveryResultsScreen> {
     // banner that used to hold it is gone in that state, and finding a printer
     // that is off, on another network or newly plugged in is the core job
     // here. It sits on the content's own line, so nothing has to be opened.
-    Widget countSlot() => Row(
+    Widget countSlot() => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
           children: [
             Expanded(
               child: Text(
@@ -430,6 +455,19 @@ class _DiscoveryResultsScreenState extends State<DiscoveryResultsScreen> {
                 padding: EdgeInsets.zero,
               ),
             ),
+              ],
+            ),
+            // Row 50.63: the shortcut's own answer when it did not open the confirm step. It stays until the next
+            // attempt, so a person can read why, and it is never a success message.
+            if (_defaultsNotice.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              InlineBanner(
+                key: const Key('defaults-notice'),
+                variant: InlineBannerVariant.warning,
+                message: _defaultsNotice,
+                dense: true,
+              ),
+            ],
           ],
         );
 
@@ -614,6 +652,14 @@ class _DiscoveryResultsScreenState extends State<DiscoveryResultsScreen> {
             widget.bridge.selectPrinter(printer.id);
             widget.setSection(AppSection.printSource);
           },
+          // Row 50.63: offered only where the shortcut can honestly work - a document with a host-given identity,
+          // a device the host banded as a confirmed printer, and a printer its own gate says is ready. The tap
+          // re-checks all of it for this card's id before anything moves.
+          onUseDefaults:
+              printerDefaultsEligible(printer, widget.bridge.preview) &&
+                      printerPrintGate(printer) == PrinterPrintGate.allowed
+                  ? () => _useDefaultsFor(printer.id)
+                  : null,
         ),
       );
     }
