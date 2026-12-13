@@ -167,6 +167,12 @@ data class LanSweep(
     val refusalCode: String = "",
     /** The sweep's deadline stopped it before every host in range was checked. */
     val truncated: Boolean = false,
+    /**
+     * Situation 21: why the result is not the whole answer - the deadline, or a network that moved
+     * under the sweep. "" when nothing cut it short. A screen that says the search stopped early
+     * without saying why leaves the person to guess.
+     */
+    val truncationReason: String = "",
     val hostsInRange: Int = 0,
     val hostsNotReached: Int = 0,
     /** The engine's own detail for a refusal (for NO_USABLE_INTERFACE: why there was no range). */
@@ -187,6 +193,156 @@ data class LanSweep(
  * search that failed. It is not a device, and it is not something the network answered.
  */
 fun isNoticeRow(device: PrinterDevice): Boolean = device.category.trim() == "Notice"
+
+/**
+ * Situation 11: what the sweep does with two answers from one address.
+ *
+ * The fold here used to be `byIp[it.ip] = it`, which kept whichever answer finished last: one
+ * device silently replaced the other and the screen showed a printer that is a coin toss between
+ * two. Keeping the more printer-like of the two would be the same guess with a nicer face, so a
+ * collided address contributes no device row at all - and the sweep says what it saw instead of
+ * dropping it.
+ *
+ * The sentence is the weaker one on purpose. Two answers are two devices only if something in them
+ * distinguishes the devices, and nothing does: a probe result carries no stable identity of its own,
+ * so the same device answering twice reads exactly like two devices. That is not hypothetical - two
+ * ranges that both contain one address (the phone on two networks, or a saved range overlapping the
+ * derived one) are probed twice, and when those ranges disagree on an interface neither probe is
+ * bound, so both answers can come from the same machine. The row therefore says the address answered
+ * inconsistently and names the case it cannot rule out.
+ *
+ * A blank address never collides: two answers with no address are two answers, not one address.
+ */
+internal data class SweepAnswers(
+    /** One row per address that answered exactly once, in the order the answers arrived. */
+    val devices: List<PrinterDevice>,
+    /** One notice row per address that answered more than once. Never a device row. */
+    val collisions: List<PrinterDevice>
+)
+
+/**
+ * Situation 11: the sweep's own sentence for a host that announced two printers.
+ *
+ * The SSDP channel's sentence (SsdpDiscovery.twoPrintersNotice) says neither announcement is listed,
+ * because there the channel's row is withdrawn. Here the device row comes from the probe and stays -
+ * withdrawing a printer that answered the sweep would be the worse failure - so what is withdrawn is
+ * only the announcements' identity for that address, and the row says exactly that.
+ */
+/**
+ * Situation 4: did this web answer send the app somewhere other than the address it asked?
+ *
+ * Only the Location header decides, because it is the one thing the response actually said. A
+ * relative Location ("/login") and a Location on the same host (an http-to-https redirect) are the
+ * device answering about itself, so neither is a portal. Anything unparseable is not a claim either:
+ * a redirect the app cannot read is not evidence that something intercepted it.
+ */
+/** One interface address a sweep was built for: the interface's name and the address it left by. */
+internal data class SweepInterfaceUse(val name: String, val address: String)
+
+/**
+ * Situation 21: did the network move while the sweep ran?
+ *
+ * The sweep's ranges were built from the interfaces read before it started, and each range's probes
+ * leave by the address it was built for. If that interface is gone, down, or carries a different
+ * address now, the sweep covered a network the phone is no longer on - and its answer, however
+ * complete, is about that network and not this one.
+ *
+ * Returns "" when nothing moved, and also when the sweep used no named interface: a sweep that left by
+ * an unnamed interface has no fact to compare, and "I could not tell" is not "it changed".
+ */
+internal fun sweepInterfaceChange(used: List<SweepInterfaceUse>, now: List<InterfaceFact>): String {
+    if (used.isEmpty()) return ""
+    val moved = used.filter { use ->
+        val still = now.firstOrNull { it.name == use.name }
+        still == null || !still.isUp || still.addresses.none { it.address == use.address }
+    }
+    if (moved.isEmpty()) return ""
+    val first = moved.first()
+    val nowText = now.firstOrNull { it.name == first.name }
+        ?.let { fact -> fact.addresses.joinToString(", ") { it.address }.ifBlank { "no address" } }
+        ?: "the interface is gone"
+    val names = moved.map { it.name }.distinct().joinToString(", ")
+    return "The network changed while the search was running: $names was ${first.address} and is now " +
+        "$nowText, so this search covered a network the phone is no longer on. Run it again."
+}
+
+internal fun redirectedSomewhereElse(askedAddress: String, location: String): Boolean {
+    val target = location.trim()
+    if (target.isEmpty()) return false
+    val host = runCatching { java.net.URI(target).host.orEmpty() }.getOrDefault("").trim()
+    if (host.isEmpty()) return false
+    return !host.equals(askedAddress.trim(), ignoreCase = true)
+}
+
+/**
+ * Situation 4, the withdrawn case: nothing answered at this address except a redirect somewhere else.
+ * The row becomes this notice instead of a printer, and the notice says what it saw. The 200-with-a-
+ * login-page portal leaves no such signal and is a known gap, not a covered case: it looks exactly
+ * like a printer's own sign-in page.
+ */
+internal fun interceptedWebNotice(address: String, location: String): PrinterDevice =
+    AndroidDiscoveryTools.discoveryNotice(
+        channel = "WEB",
+        title = "$address sent the app somewhere else",
+        details = "$address answered the app's web request by sending it to $location, which is not " +
+            "this address, and nothing else answered there. This looks like a network that wants a " +
+            "sign-in before anything gets through, so it is not listed as a printer. A network page " +
+            "that asks for a sign-in without redirecting looks the same to the app as a printer's own " +
+            "page, so that case is not covered."
+    )
+
+/**
+ * Situation 4, the kept case: the printer answered on a print port, and its web page was sent
+ * somewhere else. The row stays - withdrawing a printer the person can print to would be worse than
+ * the defect - and the notice says what the redirect showed.
+ */
+internal fun webPageWentElsewhereNotice(address: String, location: String): PrinterDevice =
+    AndroidDiscoveryTools.discoveryNotice(
+        channel = "WEB",
+        title = "$address sent its web page somewhere else",
+        details = "$address answered on a print port, so it is listed as a printer - but its web page " +
+            "went to $location, which is not this address. This network may want a sign-in before the " +
+            "web side works; printing itself may still work."
+    )
+
+internal fun twoPrintersAtOneAddressNotice(host: String): PrinterDevice =
+    AndroidDiscoveryTools.discoveryNotice(
+        channel = "SSDP",
+        // The host is in the title because the notice row's pseudo address is seeded from channel and
+        // title: two such hosts must not share one row.
+        title = "$host announced two printers",
+        details = "$host announced two printers in one search, so the app did not use either " +
+            "announcement's identity for that address. A multifunction printer advertises its " +
+            "embedded scanner under its own UUID, so the app prefers an announcement that describes a " +
+            "printer - but when two of them describe printers there is nothing left to prefer, and it " +
+            "cannot tell a second printer from a scanner. The row for this address comes from the " +
+            "probe, not from these announcements."
+    )
+
+internal fun answersByAddress(probed: List<PrinterDevice>): SweepAnswers {
+    val byAddress = linkedMapOf<String, MutableList<PrinterDevice>>()
+    probed.forEachIndexed { index, answer ->
+        val address = answer.ip.trim()
+        // A blank address is not an address two answers can share, so each keeps its own key.
+        val key = address.ifBlank { "blank-$index" }
+        byAddress.getOrPut(key) { mutableListOf() }.add(answer)
+    }
+    val devices = byAddress.values.filter { it.size == 1 }.map { it.single() }
+    val collisions = byAddress.filterValues { it.size > 1 }.keys.map { address ->
+        AndroidDiscoveryTools.discoveryNotice(
+            channel = "SWEEP",
+            // The address is in the title, not only in the detail: the notice row's pseudo address is
+            // seeded from channel and title, so two collided addresses in one sweep would otherwise
+            // share one row and mergeByIdentity - which keys on the address - would collapse them and
+            // drop the second. One address, one row.
+            title = "$address answered inconsistently",
+            details = "$address answered more than once in this search, so it is not listed as a " +
+                "printer. The app cannot tell whether one device answered twice or two devices " +
+                "share that address."
+        )
+    }
+    return SweepAnswers(devices = devices, collisions = collisions)
+}
 
 /**
  * The sentence the scan toast carries.
@@ -213,12 +369,52 @@ fun scanResultSentence(devices: List<PrinterDevice>, report: LanSweep?): String 
     return base + noticeLine + sweepSentenceSuffix(report)
 }
 
+/**
+ * Situation 2: a refusal is not an empty network.
+ *
+ * The screen used to print the refusal code itself inside the Arabic sentence, so "the phone is not on
+ * a local network" arrived as a machine word in brackets, the same shape of answer the person gets when
+ * the network really is empty. Someone who cannot tell "you are not on Wi-Fi" from "there are no
+ * printers here" concludes their printer is broken rather than their network.
+ *
+ * Each refusal the sweep can produce gets its own sentence, saying what happened and what to do. A code
+ * this build does not know keeps the code and the detail, because an unknown refusal that reads as a
+ * known one is worse than a machine word.
+ */
+internal fun refusalSentence(code: String, detail: String): String {
+    val refusal = code.trim().ifBlank { "NO_SESSION" }
+    return when (refusal) {
+        // Row 51.89: "no usable interface" is four different situations, and only one of them is "the
+        // phone is not on a local network". The engine's reason travels as the refusal detail, so the
+        // sentence can say which one it is instead of sending the person to fix a network that works.
+        "NO_USABLE_INTERFACE" -> when (detail.trim()) {
+            "activeInterfaceHasPublicAddress" ->
+                "شبكة الهاتف تعطي عناوين عامة (public)، وهذا التطبيق يفحص الشبكات الخاصة فقط، فلا يوجد ما يُفحص. جرّب شبكة منزلية أو مكتبية."
+            "activeInterfaceIsIpv6Only" ->
+                "شبكة الهاتف تعطي عناوين IPv6 فقط، والفحص يعمل على IPv4، فلا يوجد ما يُفحص."
+            "activeInterfaceHasNoSweepableAddress" ->
+                "واجهة الشبكة النشطة ليس عليها عنوان IPv4 يمكن فحصه الآن، فلا يوجد ما يُفحص."
+            else ->
+                "الهاتف ليس على شبكة محلية الآن (لا Wi-Fi ولا إيثرنت)، فلا يوجد ما يُفحص. اتصل بشبكة ثم أعد البحث."
+        }
+        "ENGINE_UNAVAILABLE" ->
+            "محرك البحث غير محمّل في هذا الإصدار، فلم يبدأ أي فحص. هذه مشكلة في التطبيق لا في شبكتك."
+        "SUBNET_CHOICE_FAILED" ->
+            "تعذّر على محرك البحث تحديد نطاق الشبكة، فلم يبدأ الفحص. أعد البحث، وإن تكرر فأبلغ عن المشكلة."
+        "NETWORK_NEEDS_CONFIRMATION" ->
+            "هذه الشبكة لم تُؤكَّد بعد، فلم يبدأ الفحص. أكّد الشبكة ثم أعد البحث."
+        "NO_SESSION" ->
+            "لم يبدأ الفحص: لم يفتح محرك البحث جلسة."
+        else ->
+            if (detail.isBlank()) "لم يبدأ البحث ($refusal)." else "لم يبدأ البحث ($refusal: $detail)."
+    }
+}
+
 /** The Compose screen's sentence for a sweep that did not run or did not cover the whole network (Arabic UI). */
 fun sweepSentenceSuffix(report: LanSweep?): String {
     if (report == null) return ""
     if (report.refused) {
-        val detail = report.refusalDetail.ifBlank { report.refusalCode.ifBlank { "NO_SESSION" } }
-        return "\nلم يبدأ البحث ($detail)."
+        return "\n" + refusalSentence(report.refusalCode, report.refusalDetail)
     }
     val parts = mutableListOf<String>()
     if (report.truncated) {
@@ -681,7 +877,8 @@ object PrinterNetworkTools {
         // 42.4: which range to sweep is the engine's decision (discovery::subnet_choice). Kotlin
         // enumerates the interfaces and passes them with the settings; it does no range arithmetic of
         // its own, because a second answer here is the defect this replaces.
-        val interfacesJson = NetworkInterfaceFacts.toJson(NetworkInterfaceFacts.read(context))
+        val interfacesAtStart = NetworkInterfaceFacts.read(context)
+        val interfacesJson = NetworkInterfaceFacts.toJson(interfacesAtStart)
         val choice = sweepEngine.chooseSubnet(
             overridePrefix = "",
             storedPrefix = settings.defaultSubnet,
@@ -800,23 +997,36 @@ object PrinterNetworkTools {
             .distinct()
             .singleOrNull()
             .orEmpty()
-        val ssdpByHost = try {
+        val ssdpAnswers = try {
             RustNetBridge.ssdpSearch(settings.timeoutMs.coerceIn(400, 1200), ssdpInterface)
-                .filter { it.host.isNotBlank() }
-                .associateBy { it.host }
         } catch (error: DiscoveryChannelUnavailable) {
             ssdpNotice = AndroidDiscoveryTools.discoveryNotice(
                 channel = "SSDP",
                 title = "SSDP discovery notice",
                 details = error.message.orEmpty()
             )
-            emptyMap()
+            emptyList()
         }
+        // Situation 11: one announcement per address, decided by the same rule the SSDP channel uses
+        // (SsdpDiscovery.foldSsdpByHost) rather than by associateBy, which kept the last announcement
+        // for a host and attributed that identity to the device. A host whose two announcements both
+        // describe printers leaves nothing to prefer, so neither announcement's identity is used for
+        // it and the host is reported; the row for that address still comes from the probe.
+        val ssdpFold = SsdpDiscovery.foldSsdpByHost(
+            ssdpAnswers,
+            host = { it.host },
+            deviceType = { it.deviceType },
+            uniqueServiceName = { it.uniqueServiceName }
+        )
+        val ssdpByHost = ssdpFold.kept
+        val ssdpCollisions = ssdpFold.collisions.map { host -> twoPrintersAtOneAddressNotice(host) }
         // Doc 12 step 3 / §51.5: the answers these probes decode are noted in Rust under an open
         // classification scan, and each host's §51 classification reads them back by host:port. The
         // scan is open here, around the probes and the classification they feed: with no scan open
         // the probe notes nothing, so a device that answered IPP printer attributes, an LPD queue
         // probe or a PJL greeting is classified on the port connection alone.
+        // Situation 4: probes that must show a notice without withdrawing their row put it here.
+        val webNotices = java.util.concurrent.ConcurrentLinkedQueue<PrinterDevice>()
         val probed = withinClassificationScan {
             val probeGate = kotlinx.coroutines.sync.Semaphore(PROBE_CONCURRENCY)
             // Each host's probe leaves by the interface its range was chosen for. When the ranges
@@ -842,7 +1052,8 @@ object PrinterNetworkTools {
                                 aggressiveWebFingerprint = settings.advancedWebFingerprint,
                                 snmpV3 = snmpV3From(settings),
                                 ssdpByHost = ssdpByHost,
-                                localAddress = sweepInterface.takeIf { it.isNotBlank() }
+                                localAddress = sweepInterface.takeIf { it.isNotBlank() },
+                                webNotices = webNotices
                             )
                         }.onFailure { error ->
                             android.util.Log.w("PrinterNetworkTools", "Probe error at ${host.ip}: ${error.message}")
@@ -855,14 +1066,33 @@ object PrinterNetworkTools {
         }
         android.util.Log.d("PrinterNetworkTools", "LAN scan found ${probed.size} candidates")
 
-        val byIp = linkedMapOf<String, PrinterDevice>()
-        probed.forEach { byIp[it.ip] = it }
+        // Situation 11: two answers from one address are not two printers, and neither answer is a
+        // printer this sweep can name. A collided address leaves no device row; it leaves one notice
+        // row saying the address answered inconsistently, appended with the other notice rows so it
+        // never takes a device's place in the list.
+        // Situation 4: a probe can produce a notice instead of, or alongside, its row. Notices pass
+        // through untouched - they are not device answers, they are never classified as devices, and
+        // their pseudo address can never be reported as a collision with a device row at that
+        // address. That is why a portal notice beside a printer row is not the situation-11 collision.
+        val probeNotices = probed.filter { isNoticeRow(it) } + webNotices.toList()
+        // Situation 21: the network can move under a sweep - Wi-Fi drops, the phone moves to
+        // cellular, an interface's address changes. Nothing noticed, and the sweep went on probing a
+        // range that no longer existed and reported the result as if it were the network. This does
+        // not re-derive the range and carry on: it says the search covered a network the phone is no
+        // longer on, and that the person should run it again.
+        val interfaceChange = sweepInterfaceChange(
+            used = ranges.map { SweepInterfaceUse(it.interfaceName, it.interfaceAddress) }
+                .filter { it.address.isNotBlank() },
+            now = NetworkInterfaceFacts.read(context)
+        )
+        val answers = answersByAddress(probed.filterNot { isNoticeRow(it) })
 
         LanSweep(
-            devices = byIp.values
+            devices = answers.devices
                 .map { it.copy(deviceKind = classifyDeviceKind(it), serviceSummary = classifyServiceSummary(it)) }
-                .sortedBy { it.ip } + listOfNotNull(ssdpNotice),
-            truncated = truncated,
+                .sortedBy { it.ip } + answers.collisions + probeNotices + ssdpCollisions + listOfNotNull(ssdpNotice),
+            truncated = truncated || interfaceChange.isNotBlank(),
+            truncationReason = interfaceChange,
             hostsInRange = hostsInRange,
             hostsNotReached = hostsNotReached,
             coverage = coverages.firstOrNull(),
@@ -913,7 +1143,17 @@ object PrinterNetworkTools {
          * were before interfaces were named. Never defaulted to "": an empty string would be a
          * value pretending to be a fact.
          */
-        localAddress: String? = null
+        localAddress: String? = null,
+        /**
+         * Situation 4: where a probe puts a notice it must show without withdrawing its row - a
+         * device that answered on a print port and also sent its web page somewhere else.
+         *
+         * The type is what this parameter actually is: the only thing probe() does with it is add. The
+         * sweep passes a ConcurrentLinkedQueue because probes run side by side, and a MutableList here
+         * forced the call site to either convert the queue - which would be a copy whose lifetime
+         * nobody owns - or lie about what it holds. A collection you can add to is the contract.
+         */
+        webNotices: MutableCollection<PrinterDevice> = mutableListOf()
     ): PrinterDevice? = runCatching {
         val started = System.currentTimeMillis()
         // §51.18-51.20: every read-only check below goes through the guard and is recorded here.
@@ -958,7 +1198,11 @@ object PrinterNetworkTools {
         val page = if (web) {
             val webOutcome = probeRunner.run(ip, ProbeRequest(ProbeKind.HTTP_READ, method = "GET"), timeoutMs) { _ ->
                 val identity = runCatching { fetchWebIdentity(webUrl, aggressiveWebFingerprint) }.getOrDefault(WebIdentity())
-                if (identity.title.isNotBlank() || identity.server.isNotBlank() || identity.body.isNotBlank()) ProbeOutcome.Ok(identity)
+                // Situation 4: a redirect is an answer. It used to read as NO_ANSWER here and its
+                // Location was lost before anything could decide on it.
+                if (identity.title.isNotBlank() || identity.server.isNotBlank() || identity.body.isNotBlank() ||
+                    identity.redirectTarget.isNotBlank()
+                ) ProbeOutcome.Ok(identity)
                 else ProbeOutcome.Failed("NO_ANSWER", retryable = false)
             }
             (webOutcome as? ProbeOutcome.Ok)?.value ?: WebIdentity()
@@ -1228,6 +1472,26 @@ object PrinterNetworkTools {
             probeRunner.records.forEach { appendLine("Probe ${it.kind} #${it.attempt}: ${it.durationMs}ms -> ${it.result}") }
         }.trim()
 
+        // Situation 4: a host that answered nothing but a redirect somewhere else is a captive
+        // portal, not a printer. The branch is on what the answer said, never on what a login page
+        // looks like: HP, Brother and Xerox admin pages are login pages with a sign-in title and a
+        // form, so a title or form heuristic would withdraw real printers, and withdrawing a real
+        // printer is worse than the defect being fixed. NOTHING_CONFIRMED stays the right
+        // classification; what was wrong was promoting it to a device row.
+        val webSentUsElsewhere = redirectedSomewhereElse(ip, page.redirectTarget)
+        if (webSentUsElsewhere) {
+            val printPortAnswered = discoveredPorts.any { it in PROTOCOL_PROBE_PORTS }
+            if (verdict.band == DeviceBand.UNKNOWN_DEVICE && !printPortAnswered && snmp == null) {
+                return@runCatching interceptedWebNotice(ip, page.redirectTarget)
+            }
+            if (printPortAnswered || snmp != null) {
+                // The printer is real - something answered on a print port or on SNMP - and the
+                // redirect says this network wants a sign-in before the web side works. The row
+                // stays; the notice says what was seen, so the person is not left to find out when
+                // a print fails for an unrelated reason.
+                webNotices.add(webPageWentElsewhereNotice(ip, page.redirectTarget))
+            }
+        }
         val candidate = PrinterDevice(
             id = UUID.randomUUID().toString(),
             name = name,
@@ -1885,7 +2149,11 @@ object PrinterNetworkTools {
             }
             try {
                 val responseCode = connection.responseCode
-                if (responseCode !in 200..299) return@runCatching WebIdentity(server = connection.getHeaderField("Server").orEmpty(), status = responseCode)
+                if (responseCode !in 200..299) return@runCatching WebIdentity(
+                    server = connection.getHeaderField("Server").orEmpty(),
+                    status = responseCode,
+                    redirectTarget = connection.getHeaderField("Location").orEmpty()
+                )
                 val maxBytes = if (aggressive) 128 * 1024 else 24 * 1024
                 val bytes = connection.inputStream.use { input ->
                     val output = ByteArrayOutputStream()
@@ -2278,7 +2546,13 @@ data class WebIdentity(
     val server: String = "",
     val body: String = "",
     /** The HTTP status the page answered with, or 0 when nothing answered. Read by the page probe's judge. */
-    val status: Int = 0
+    val status: Int = 0,
+    /**
+     * Situation 4: the Location header a redirect answered with, or "". Recorded because it is what
+     * the response said - a redirect to an address that is not the one we asked is the one strong
+     * sign a captive portal leaves, and it used to be thrown away here.
+     */
+    val redirectTarget: String = ""
 )
 
 data class SnmpMetadata(
