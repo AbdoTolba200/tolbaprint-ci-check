@@ -4822,6 +4822,12 @@ class FlutterFrontendActivity : FlutterActivity() {
                 { it.label }
             ),
             "qualities" to enumOptions(capabilityState.qualities, { it.name }, { it.label }),
+            // 34.26.b: the output orders this printer reported, from page-delivery-supported. An empty list
+            // is the honest answer for a printer whose connection cannot express output order (RAW, LPD, PJL),
+            // and the setup step says that in words instead of offering a choice that would do nothing.
+            "pageDeliveryOptions" to com.mtolba.printerhubpro.printing.PrintDecisionInputs
+                .reportedPageDeliveries(printer.capabilitiesJson)
+                .map { keyword -> mapOf("id" to keyword, "label" to keyword) },
             // 34.11: the finishings this printer reported, in the app's own vocabulary, so the setup
             // step offers what the device said it can do. A printer that reported none gives an
             // empty list, and the step then shows no finishing control.
@@ -5167,6 +5173,12 @@ class FlutterFrontendActivity : FlutterActivity() {
             duplexMode = safeDuplexMode(call.argument<String>("duplexMode")),
             margins = "Normal",
             marginMm = appliedMarginMm,
+            // 34.26.b: the output order the sheet chose, kept only when it is one of the three keywords and one
+            // the printer advertised. Blank is the printer's own default, which is what an untouched sheet sends.
+            pageDeliveryWire = com.mtolba.printerhubpro.printing.PageDelivery.chosen(
+                call.argument<String>("outputOrder"),
+                com.mtolba.printerhubpro.printing.PageDelivery.reported(printer.capabilitiesJson),
+            ),
             pagesPerSheet = appliedPerSheet,
             pageRange = normalizedRange,
             scalingMode = call.argument<String>("scalingMode").orEmpty(),

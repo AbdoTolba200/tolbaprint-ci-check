@@ -729,6 +729,15 @@ data class PrintPayload(
      * to that is not a decision nobody made.
      */
     val orientationWire: String = "",
+    /**
+     * 34.26.b: the output order this job asks for, as PWG 5100.1 `page-delivery` ("standard",
+     * "reverse-order", "same-order-reverse"), or blank when nobody chose one.
+     *
+     * Blank is not "standard": it sends no page-delivery attribute at all, so the printer prints in the order the
+     * file has - exactly what it did before this field existed. Only IPP carries this; RAW, LPD and PJL have no
+     * page-order attribute, and the setup screen says so rather than offering a choice that does nothing.
+     */
+    val pageDeliveryWire: String = "",
     val paperSize: PaperSize,
     /**
      * The media size the printer itself reported, exactly as its keyword reads

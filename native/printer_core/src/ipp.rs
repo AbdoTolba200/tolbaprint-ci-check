@@ -572,6 +572,18 @@ pub struct IppJobOptions {
     /// The caller sends only a value the printer advertised in number-up-supported.
     #[serde(default)]
     pub pages_per_sheet: Option<i32>,
+    /// PWG 5100.1 page delivery: the order the printer should put the document's pages out in.
+    /// "standard", "reverse-order" or "same-order-reverse"; empty = the app said nothing, and no
+    /// `page-delivery` attribute is sent, so the printer's own default applies. A word this app
+    /// cannot map is dropped and reported in `page_delivery_note`, never mapped to a guess.
+    #[serde(default)]
+    pub page_delivery: String,
+    /// PWG 5100.1 `page-delivery-supported`: the keywords this printer advertised. A keyword that
+    /// is not in this list is not sent - a job must not ask for a delivery order the printer never
+    /// said it could do - and the omission is reported rather than dropped in silence. Empty means
+    /// the printer advertised nothing, which is not the same as advertising every keyword.
+    #[serde(default)]
+    pub page_delivery_supported: Vec<String>,
 }
 
 impl std::fmt::Debug for IppJobOptions {
@@ -591,6 +603,8 @@ impl std::fmt::Debug for IppJobOptions {
             .field("job_hold_until", &self.job_hold_until)
             .field("finishings", &self.finishings)
             .field("collate", &self.collate)
+            .field("page_delivery", &self.page_delivery)
+            .field("page_delivery_supported", &self.page_delivery_supported)
             .field("secure_print_requested", &self.secure_print_requested)
             // Accounting ids name a person and a billing account. Like the PIN, they never reach a log.
             .field("job_account_id", &if self.job_account_id.is_empty() { "" } else { "<redacted>" })
@@ -765,6 +779,19 @@ pub struct IppOperationResult {
     /// "uncollated". Empty = the collation request was carried exactly as given.
     #[serde(default)]
     pub collate_note: String,
+    /// 34.26.b: true when the request carried a PWG 5100.1 `page-delivery` attribute. False means
+    /// the app asked for no delivery order, or asked for one the printer did not advertise (see
+    /// `page_delivery_note`).
+    #[serde(default)]
+    pub request_has_page_delivery: bool,
+    /// 34.26.b: a page delivery the printer did not advertise, or a word this app cannot map. Empty
+    /// = the request was carried exactly as given. Nothing is ever substituted for a keyword here.
+    #[serde(default)]
+    pub page_delivery_note: String,
+    /// PWG 5100.1 `page-delivery-supported`: the keywords the printer reported, in its own order.
+    /// Empty = it reported none, which is why a delivery order the app asked for may be withheld.
+    #[serde(default)]
+    pub page_delivery_supported: Vec<String>,
     pub requested_copies: i32,
     pub copies_supported_reported: bool,
     pub copies_supported_values: String,
@@ -893,9 +920,11 @@ struct IppRequestDiagnostics {
     has_job_hold_until: bool,
     has_finishings: bool,
     has_multiple_document_handling: bool,
+    has_page_delivery: bool,
     orientation_note: String,
     finishings_note: String,
     collate_note: String,
+    page_delivery_note: String,
     requested_copies: i32,
 }
 
@@ -1493,8 +1522,10 @@ fn execute_ipp_operation(
     result.orientation_requested_note = request_diag.orientation_note.clone();
     result.request_has_finishings = request_diag.has_finishings;
     result.request_has_multiple_document_handling = request_diag.has_multiple_document_handling;
+    result.request_has_page_delivery = request_diag.has_page_delivery;
     result.finishings_note = request_diag.finishings_note.clone();
     result.collate_note = request_diag.collate_note.clone();
+    result.page_delivery_note = request_diag.page_delivery_note.clone();
     result.requested_copies = request_diag.requested_copies;
     result.http_post_count = 1;
     if !request_diag.orientation_note.is_empty() {
@@ -1692,6 +1723,12 @@ fn apply_parsed_response(result: &mut IppOperationResult, parsed: &ParsedIppResp
     let reported = ReportedAttributes::from_entries(&result.attributes);
     result.job_password_support = job_password_support(&reported);
     result.job_hold_until_supported = job_hold_until_supported(&reported);
+    // 34.26.b: the capability travels with the reply so the app can decide, before the next job,
+    // whether a delivery order it wants is one this printer said it can do.
+    result.page_delivery_supported = extract_attribute_values(&result.attributes, "page-delivery-supported")
+        .into_iter()
+        .map(|value| value.to_string())
+        .collect();
     result.ignored_attributes = ignored_accounting_attributes(&result.attributes);
 }
 
@@ -1749,6 +1786,9 @@ fn base_result(
         request_has_multiple_document_handling: false,
         finishings_note: String::new(),
         collate_note: String::new(),
+        request_has_page_delivery: false,
+        page_delivery_note: String::new(),
+        page_delivery_supported: Vec::new(),
         request_has_media_type: false,
         orientation_requested_note: String::new(),
         requested_copies: 0,
@@ -1997,6 +2037,9 @@ fn build_get_printer_attributes_request_with(
         // rows 6.x): same filter rule, a name not listed here never reaches the reply.
         "copies-default",
         "multiple-document-handling-supported",
+        // 34.26.b: without this the printer's page-delivery-supported is filtered out of the reply
+        // and the app can never know whether the delivery order it wants is one it may ask for.
+        "page-delivery-supported",
         "number-up-supported",
         "print-color-mode-supported",
         // Device-supplied imagery (RFC 8011): lets the app show the printer's
@@ -3242,9 +3285,58 @@ fn build_print_job_request(
         }
     }
 
+    // 34.26.b: PWG 5100.1 page delivery. Three keywords exist and this app asks for one of them; a
+    // printer that did not advertise it does not get asked, because a delivery order a printer never
+    // said it could do is a job whose pages may come out in an order nobody chose. The omission is a
+    // note, not a silence - the same shape as the collation note above it.
+    match page_delivery_keyword(&job_options.page_delivery) {
+        Some(keyword) => {
+            let advertised: Vec<String> = job_options
+                .page_delivery_supported
+                .iter()
+                .map(|value| value.trim().to_lowercase())
+                .filter(|value| !value.is_empty())
+                .collect();
+            if advertised.iter().any(|value| value == keyword) {
+                append_attr_string(&mut out, TAG_KEYWORD, "page-delivery", keyword);
+                diag.has_page_delivery = true;
+            } else {
+                diag.page_delivery_note = format!(
+                    "page delivery '{}' was not sent: the printer did not advertise it in page-delivery-supported (it reported {}); nothing was substituted.",
+                    keyword,
+                    if advertised.is_empty() {
+                        "nothing".to_string()
+                    } else {
+                        advertised.join(", ")
+                    }
+                );
+            }
+        }
+        None => {
+            let token = job_options.page_delivery.trim();
+            if !token.is_empty() {
+                diag.page_delivery_note = format!(
+                    "page delivery word '{}' is not \"standard\", \"reverse-order\" or \"same-order-reverse\"; page-delivery was omitted and the printer default applies.",
+                    token
+                );
+            }
+        }
+    }
+
     out.push(TAG_END_OF_ATTRIBUTES);
     out.extend_from_slice(document);
     (out, diag)
+}
+
+/// PWG 5100.1 page delivery: the three keywords, and nothing else. A word this app cannot map is
+/// not guessed at - the caller reports it instead, because the wrong order here is a reprint.
+fn page_delivery_keyword(token: &str) -> Option<&'static str> {
+    match token.trim().to_lowercase().as_str() {
+        "standard" => Some("standard"),
+        "reverse-order" => Some("reverse-order"),
+        "same-order-reverse" => Some("same-order-reverse"),
+        _ => None,
+    }
 }
 
 /// PIN rules: 1..=255 printable ASCII bytes. Anything else is not sent (never truncated or
@@ -5982,6 +6074,112 @@ mod tests {
     }
 
     #[test]
+    fn a_reverse_order_job_against_a_printer_that_advertises_it_carries_page_delivery() {
+        // 34.26.b: the printer said it can do reverse order, so the job asks for it - the attribute
+        // and its keyword both on the wire, and the diagnostic says the request carried it.
+        let options = IppJobOptions {
+            page_delivery: "reverse-order".to_string(),
+            page_delivery_supported: vec![
+                "standard".to_string(),
+                "reverse-order".to_string(),
+                "same-order-reverse".to_string(),
+            ],
+            ..IppJobOptions::default()
+        };
+        let (request, diag) = build_print_job_request(
+            "ipp://127.0.0.1:631/ipp/print",
+            7,
+            "doc.pdf",
+            "application/pdf",
+            b"%PDF-1.7",
+            1,
+            &options,
+        );
+        assert!(
+            request.windows(13).any(|w| w == b"page-delivery"),
+            "the attribute must be on the wire"
+        );
+        assert!(
+            request.windows(13).any(|w| w == b"reverse-order"),
+            "the keyword must be on the wire"
+        );
+        assert!(diag.has_page_delivery, "the request carried page-delivery");
+        assert!(diag.page_delivery_note.is_empty(), "nothing was withheld: {}", diag.page_delivery_note);
+    }
+
+    #[test]
+    fn a_reverse_order_job_against_a_printer_that_does_not_advertise_it_says_so() {
+        // 34.26.b: the printer never said it could do reverse order, so the job does not ask - and the
+        // note names what the printer did report, so the app can say why the chips are absent.
+        let options = IppJobOptions {
+            page_delivery: "reverse-order".to_string(),
+            page_delivery_supported: vec!["standard".to_string()],
+            ..IppJobOptions::default()
+        };
+        let (request, diag) = build_print_job_request(
+            "ipp://127.0.0.1:631/ipp/print",
+            7,
+            "doc.pdf",
+            "application/pdf",
+            b"%PDF-1.7",
+            1,
+            &options,
+        );
+        assert!(
+            !request.windows(13).any(|w| w == b"page-delivery"),
+            "an unadvertised delivery order must not be encoded"
+        );
+        assert!(!diag.has_page_delivery);
+        assert!(
+            diag.page_delivery_note.contains("reverse-order")
+                && diag.page_delivery_note.contains("standard")
+                && diag.page_delivery_note.contains("nothing was substituted"),
+            "the note must name the keyword, what was advertised and that nothing was substituted: {}",
+            diag.page_delivery_note
+        );
+    }
+
+    #[test]
+    fn a_delivery_word_the_app_cannot_map_is_not_sent_and_is_reported() {
+        let options = IppJobOptions {
+            page_delivery: "backwards".to_string(),
+            page_delivery_supported: vec!["backwards".to_string()],
+            ..IppJobOptions::default()
+        };
+        let (request, diag) = build_print_job_request(
+            "ipp://127.0.0.1:631/ipp/print",
+            7,
+            "doc.pdf",
+            "application/pdf",
+            b"%PDF-1.7",
+            1,
+            &options,
+        );
+        assert!(!request.windows(13).any(|w| w == b"page-delivery"));
+        assert!(!diag.has_page_delivery);
+        assert!(
+            diag.page_delivery_note.contains("backwards"),
+            "the note names the word it could not map: {}",
+            diag.page_delivery_note
+        );
+    }
+
+    #[test]
+    fn a_job_that_asked_for_no_delivery_order_sends_no_page_delivery() {
+        let (request, diag) = build_print_job_request(
+            "ipp://127.0.0.1:631/ipp/print",
+            7,
+            "doc.pdf",
+            "application/pdf",
+            b"%PDF-1.7",
+            1,
+            &IppJobOptions::default(),
+        );
+        assert!(!request.windows(13).any(|w| w == b"page-delivery"));
+        assert!(diag.page_delivery_note.is_empty(), "silence is not a withheld request");
+    }
+
+    #[test]
     fn a_zero_margin_is_sent_as_a_real_zero() {
         // 34.26: absent is not zero. An explicit 0 mm is a value on IPP and goes out as one, while
         // None stays silent - the two must never collapse into each other.
@@ -6538,6 +6736,13 @@ mod tests {
     #[test]
     fn get_printer_attributes_request_names_multiple_document_handling_supported() {
         assert_requested_and_on_wire("multiple-document-handling-supported");
+    }
+
+    #[test]
+    fn get_printer_attributes_request_names_page_delivery_supported() {
+        // 34.26.b: without this the capability is filtered out of the reply and the app's control is
+        // empty on every printer, which is exactly how the half would land looking complete.
+        assert_requested_and_on_wire("page-delivery-supported");
     }
 
     #[test]

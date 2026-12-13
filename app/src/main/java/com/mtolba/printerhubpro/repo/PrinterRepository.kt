@@ -9393,6 +9393,11 @@ class PrinterRepository(
             pagesPerSheet = pagesPerSheet,
             // 6.27: the collation word, or none when it could not mean anything on this printer.
             collate = collateWordFor(printer),
+            // 34.26.b: the order this job asked for, and the list the printer advertised, so the engine can
+            // refuse an order the printer never offered instead of encoding it blind.
+            pageDelivery = pageDeliveryWire,
+            pageDeliverySupported = com.mtolba.printerhubpro.printing.PageDelivery
+                .reported(printer.capabilitiesJson),
             // 34.11: the finishing names the plan checked against the printer's own report. It sends
             // them (matched, or not in the report and noted), and the engine maps each name to its
             // RFC 8011 finishings enum. Empty sends no attribute at all. Whether the job may go at

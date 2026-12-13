@@ -1166,6 +1166,10 @@ class PrintSetupVm {
     /// 34.11: the finishings this printer reported, as the sheet offers them. Empty means it
     /// reported none, and the setup step then shows no finishing control at all.
     this.finishings = const <OptionItemVm>[],
+    /// 34.26.b: the output orders this printer reported (PWG 5100.1 page-delivery-supported), in the
+    /// app's own order. Empty means its connection cannot express output order - IPP can, RAW, LPD and
+    /// PJL cannot - and the setup step says that in words rather than offering a choice that does nothing.
+    this.pageDeliveryOptions = const <OptionItemVm>[],
     this.scalingModes = const <String>[],
     this.pagesPerSheetModes = const <int>[],
     this.pagesPerSheetAvailability = '',
@@ -1206,6 +1210,9 @@ class PrintSetupVm {
   /// 34.11: the finishings this printer reported ("staple", "punch", ...). Empty is a printer that
   /// reported none, never "no finishing allowed".
   final List<OptionItemVm> finishings;
+  /// 34.26.b: what the printer reported for output order. Empty is a fact about the device, not a refusal
+  /// the app invented, and it is shown as such.
+  final List<OptionItemVm> pageDeliveryOptions;
   /// 6.20: the scaling modes this printer reported, in the engine's own vocabulary ("fit",
   /// "actual"). Empty means it reported none - the setup step then offers no picker at all.
   final List<String> scalingModes;
@@ -1258,6 +1265,7 @@ class PrintSetupVm {
       paperSizes: optionList(map['paperSizes']),
       colorModes: optionList(map['colorModes']),
       duplexModes: optionList(map['duplexModes']),
+      pageDeliveryOptions: optionList(map['pageDeliveryOptions']),
       qualities: optionList(map['qualities']),
       inputTrays: optionList(map['inputTrays']),
       orientations: optionList(map['orientations']),

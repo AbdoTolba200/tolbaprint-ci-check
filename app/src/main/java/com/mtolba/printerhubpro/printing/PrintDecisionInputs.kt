@@ -207,6 +207,33 @@ object PrintDecisionInputs {
      * reader, so the plan's guard and the selection constraint cannot disagree about what the printer
      * reported.
      */
+    /**
+     * 34.26.b: the output orders the printer itself reported, from `page-delivery-supported` in its
+     * Get-Printer-Attributes answer, in the app's own order and only the keywords this app can send.
+     *
+     * Empty means it reported none, and that is what the setup screen reads as "this printer's connection
+     * cannot express output order" - IPP can carry `page-delivery`; RAW, LPD and PJL cannot, and the file's own
+     * page order prints. An empty list is therefore a fact to say out loud, not a refusal to record.
+     */
+    internal fun reportedPageDeliveries(capabilitiesJson: String): List<String> {
+        val obj = runCatching { JSONObject(capabilitiesJson.ifBlank { "{}" }) }.getOrNull() ?: return emptyList()
+        val raw = mutableListOf<String>()
+        val key = "page-delivery-supported"
+        if (obj.has(key) && !obj.isNull(key)) {
+            val array = obj.optJSONArray(key)
+            if (array != null) {
+                for (index in 0 until array.length()) raw += array.optString(index)
+            } else {
+                raw += obj.optString(key).split(',', ';', '|', ' ')
+            }
+        }
+        val reported = raw.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+        return PAGE_DELIVERY_KEYWORDS.filter { it in reported }
+    }
+
+    /** 34.26.b: the three PWG 5100.1 `page-delivery` keywords, in the order the app offers them. */
+    internal val PAGE_DELIVERY_KEYWORDS = listOf("standard", "reverse-order", "same-order-reverse")
+
     internal fun reportedFinishings(capabilitiesJson: String): List<String> {
         val obj = runCatching { JSONObject(capabilitiesJson.ifBlank { "{}" }) }.getOrNull() ?: return emptyList()
         val raw = mutableListOf<String>()

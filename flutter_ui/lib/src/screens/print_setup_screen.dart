@@ -46,6 +46,18 @@ import '../widgets/field_label.dart';
 /// document) signature — rebuilds reuse the cached future instead of spamming
 /// the channel; refreshes are explicit (draft page-range changes, pull
 /// refresh button).
+/// 34.26.b: the output order a draft carries, kept only when this printer still advertises it.
+///
+/// The selection the sheet shows is `_outputOrder == option.id` over the advertised options, so the guard has to be
+/// here: a draft naming an order the printer no longer offers would otherwise sit in the field, unselected and
+/// unsendable, and the sheet would look like a choice had been made. Empty means the sheet shows nothing selected
+/// and the job is sent no page-delivery attribute at all.
+String outputOrderFromDraft(String? draftValue, List<OptionItemVm> advertised) {
+  final token = (draftValue ?? '').trim();
+  if (token.isEmpty) return '';
+  return advertised.any((option) => option.id == token) ? token : '';
+}
+
 class PrintSetupScreen extends StatefulWidget {
   const PrintSetupScreen({
     super.key,
@@ -113,6 +125,10 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
   /// multiple-document-handling when the printer reported the collated keyword, and when it did not the
   /// screen says so below instead of leaving the person to find out at the printer.
   bool _collate = true;
+  /// 34.26.b: the output order the person picked, in the printer's own keyword, or '' when nobody picked one.
+  /// Empty is not "standard": it means the app sends no page-delivery attribute and the printer prints in the
+  /// order the file has, which is what it would have done before this control existed.
+  String _outputOrder = '';
   // Empty means "this printer did not report it". These fields must never
   // hold a default: absence is shown as not reported and is omitted from the
   // payload, never replaced with A4 / NORMAL / AUTO.
@@ -465,6 +481,21 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
     }
   }
 
+  /// 34.26.b: the three PWG 5100.1 page-delivery keywords in the screen's language. A keyword this build has
+  /// no words for is shown as it came, rather than being hidden or renamed.
+  String _outputOrderLabel(String locale, String keyword) {
+    final ar = locale == 'ar';
+    switch (keyword) {
+      case 'standard':
+        return ar ? 'كما في الملف' : 'As in the file';
+      case 'reverse-order':
+        return ar ? 'معكوس: الأخيرة أولًا' : 'Reversed: last page first';
+      case 'same-order-reverse':
+        return ar ? 'المجموعات معكوسة، وكل مجموعة بترتيبها' : 'Sets reversed, each set in order';
+    }
+    return keyword;
+  }
+
   String _presetKeyLabel(String key, String locale) {
     final ar = locale == 'ar';
     switch (key) {
@@ -602,6 +633,14 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
     // the rest and it is put on the wire as multiple-document-handling when the printer reported that it
     // can collate; when it cannot, the screen says so before the person sends.
     _collate = (draft['collate'] as bool?) ?? true;
+    // 34.26.b: the draft's choice, kept only while this printer still advertises it. The chip list is rebuilt
+    // from the advertised keywords on every setup load, so a draft naming an order the printer no longer offers
+    // leaves the sheet with nothing selected and the draft cleared - the sheet never shows a selection it cannot
+    // honour, and the job is never sent an order the printer did not advertise.
+    _outputOrder = outputOrderFromDraft(draft['outputOrder']?.toString(), setup.pageDeliveryOptions);
+    if (_outputOrder.isEmpty && (draft['outputOrder']?.toString() ?? '').trim().isNotEmpty) {
+      widget.bridge.updatePrintDraftValue('outputOrder', '');
+    }
     _orientation = _defaultOrFirst(draft['orientation']?.toString(), setup.orientations);
     _paperSize =
         _defaultOrPrinterChoice(draft['paperSize']?.toString(), setup.paperSizes, 'UNKNOWN');
@@ -1203,6 +1242,61 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                             ],
                           ),
                         ),
+                        const SizedBox(height: 20),
+                        // 34.26.b: output order. Offered only for a printer whose own Get-Printer-Attributes
+                        // answer listed page-delivery-supported: IPP can carry the order the pages come out in,
+                        // and RAW, LPD and PJL cannot - the file's own order prints. Where the printer reported
+                        // none, this says so rather than offering a choice that would do nothing.
+                        if (setup.pageDeliveryOptions.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Text(
+                              l10n.localeName == 'ar'
+                                  ? 'ترتيب الإخراج غير متاح على هذه الطابعة: طريقة اتصالها لا تحمله، فتُطبع الصفحات بالترتيب الذي في الملف.'
+                                  : 'Output order is not available on this printer: its connection cannot carry it, so the pages print in the order the file has.',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: Theme.of(context).brightness == Brightness.dark
+                                    ? TolbaColors.warningOnDark
+                                    : TolbaColors.warningStrong,
+                              ),
+                            ),
+                          )
+                        else ...[
+                          Text(
+                            l10n.localeName == 'ar' ? 'ترتيب الإخراج' : 'Output order',
+                            style: const TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            l10n.localeName == 'ar'
+                                ? 'أي صفحة تخرج أولًا. لا اختيار يعني ترتيب الملف نفسه.'
+                                : 'Which page comes out first. No choice means the order the file has.',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            children: [
+                              for (final option in setup.pageDeliveryOptions)
+                                ChoiceChip(
+                                  key: ValueKey('output-order-${option.id}'),
+                                  label: Text(_outputOrderLabel(l10n.localeName, option.id)),
+                                  selected: _outputOrder == option.id,
+                                  onSelected: (selected) {
+                                    // Tapping the chosen chip clears it: "no choice" has to stay reachable,
+                                    // because it is the printer's own default and it is what the app sent
+                                    // before this control existed.
+                                    final next = selected ? option.id : '';
+                                    setState(() => _outputOrder = next);
+                                    widget.bridge.updatePrintDraftValue('outputOrder', next);
+                                  },
+                                ),
+                            ],
+                          ),
+                        ],
                         const SizedBox(height: 20),
                         // Phase 2: one-tap presets, limited to what this printer supports.
                         SectionCard(

@@ -122,6 +122,10 @@ class _PrintRequestFieldState extends State<PrintRequestField> with DialectRebui
         return widget.setup.duplexModes;
       case 'quality':
         return widget.setup.qualities;
+      // 34.26.b: only the orders this printer reported. An empty list is a printer whose connection cannot
+      // express output order, and the request field then offers nothing rather than an empty picker.
+      case 'outputOrder':
+        return widget.setup.pageDeliveryOptions;
       case 'paperSource':
         return widget.supportsTray
             ? widget.setup.inputTrays

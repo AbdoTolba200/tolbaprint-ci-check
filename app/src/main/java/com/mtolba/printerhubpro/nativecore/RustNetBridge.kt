@@ -168,6 +168,17 @@ object RustNetBridge {
         /** Spec 22.1: the user allowed this printer to receive a document over plain ipp://. Default false. */
         val allowPlaintextDocument: Boolean = false,
         /**
+         * 34.26.b: PWG 5100.1 `page-delivery` keyword for this job ("standard", "reverse-order",
+         * "same-order-reverse"); empty = the app said nothing and no attribute is sent.
+         */
+        val pageDelivery: String = "",
+        /**
+         * 34.26.b: the keywords the printer advertised in `page-delivery-supported`, as its own
+         * Get-Printer-Attributes answer named them. The engine refuses to encode a keyword this list does not
+         * contain, so an empty list here is the printer having advertised nothing - not a permission slip.
+         */
+        val pageDeliverySupported: List<String> = emptyList(),
+        /**
          * Spec 43.2/43.6: IPP `job-account-id`. What the user entered for this job, or the default saved
          * for this printer when the job named none (printing/AccountingPrefill); "" = omitted. Treated
          * like the PIN: never logged, toString redacts it.
@@ -2019,6 +2030,11 @@ object RustNetBridge {
             // 6.27: a list, because finishings is a 1setOf attribute in IPP. Absent when empty: the
             // engine must be able to tell "no finishing asked for" from "finishing named, none mapped".
             if (jobOptions.finishings.isNotEmpty()) put("finishings", JSONArray(jobOptions.finishings))
+            // 34.26.b: the requested order, and the list the printer advertised so the engine can check it.
+            if (jobOptions.pageDelivery.isNotEmpty()) put("pageDelivery", jobOptions.pageDelivery)
+            if (jobOptions.pageDeliverySupported.isNotEmpty()) {
+                put("pageDeliverySupported", JSONArray(jobOptions.pageDeliverySupported))
+            }
         }.toString()
 
     fun ippPrintJob(

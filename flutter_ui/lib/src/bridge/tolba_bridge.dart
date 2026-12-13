@@ -2780,6 +2780,7 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
       protocolOptions: const [],
       paperSizes: const [],
       colorModes: const [],
+      pageDeliveryOptions: const [],
       duplexModes: const [],
       qualities: const [],
       inputTrays: const [],
@@ -5482,6 +5483,9 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
     seed('colorMode', setup.defaults['colorMode']);
     seed('duplexMode', setup.defaults['duplexMode']);
     seed('scalingMode', setup.defaults['scalingMode']);
+    // 34.26.b: the output order, when the host's own defaults name one. Absent stays absent: the app then
+    // sends nothing and the printer prints in the order the file has.
+    seed('outputOrder', setup.defaults['outputOrder']);
     seed('mediaType', setup.defaults['mediaType']);
     _printDraft['pageRange'] = setup.pageRange;
   }
