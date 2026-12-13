@@ -1559,22 +1559,26 @@ object RustNetBridge {
         cancel: com.mtolba.printerhubpro.printing.SendCancelFlag? = null
     ): TcpSendResult {
         requireRuntimeActive()
-        val pointer = cancel?.pointer ?: 0L
-        val rawJson = if (pointer != 0L) {
-            nativeTcpSendCancelable(
-                host = host,
-                port = port,
-                timeoutMs = timeoutMs,
-                payload = payload,
-                cancelPointer = pointer
-            )
-        } else {
+        // 50.13 lifetime: the address is read only inside a use. A cancel path that closes the flag therefore
+        // cannot free the allocation under this call, and a flag that is already closed fails here - loudly,
+        // before a byte goes out - instead of sending a job that nothing can stop.
+        val rawJson = if (cancel == null) {
             nativeTcpSend(
                 host = host,
                 port = port,
                 timeoutMs = timeoutMs,
                 payload = payload
             )
+        } else {
+            cancel.withAddress { pointer ->
+                nativeTcpSendCancelable(
+                    host = host,
+                    port = port,
+                    timeoutMs = timeoutMs,
+                    payload = payload,
+                    cancelPointer = pointer
+                )
+            }
         }
         val obj = runCatching { JSONObject(rawJson) }.getOrNull()
         if (obj == null) {
