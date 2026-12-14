@@ -19,20 +19,29 @@ class Row34_26IppMarginWireTest {
 
     @Test
     fun `a chosen margin is in the options the engine receives`() {
-        val json = RustNetBridge.ippJobOptionsJson(RustNetBridge.IppJobOptions(marginMm = 5))
-        assertTrue(json.contains("\"marginMm\":5"))
+        val json = RustNetBridge.ippJobOptionsJson(
+            RustNetBridge.IppJobOptions(marginTop = 500, marginBottom = 500, marginLeft = 500, marginRight = 500)
+        )
+        // 34.26: the four media-col members, in hundredths, and the removed key not present at all.
+        for (edge in listOf("marginTop", "marginBottom", "marginLeft", "marginRight")) {
+            assertTrue("$edge must carry 500: $json", json.contains("\"$edge\":500"))
+        }
+        assertFalse("marginMm must not travel", json.contains("marginMm"))
     }
 
     @Test
     fun `a real zero travels as zero rather than disappearing`() {
-        val json = RustNetBridge.ippJobOptionsJson(RustNetBridge.IppJobOptions(marginMm = 0))
-        assertTrue(json.contains("\"marginMm\":0"))
+        val json = RustNetBridge.ippJobOptionsJson(
+            RustNetBridge.IppJobOptions(marginTop = 0, marginBottom = 0, marginLeft = 0, marginRight = 0)
+        )
+        assertTrue("a zero margin is a real request: $json", json.contains("\"marginTop\":0"))
     }
 
     @Test
     fun `no margin means the key is absent, not zero`() {
-        val json = RustNetBridge.ippJobOptionsJson(RustNetBridge.IppJobOptions(marginMm = null))
-        assertFalse(json.contains("marginMm"))
+        val json = RustNetBridge.ippJobOptionsJson(RustNetBridge.IppJobOptions())
+        assertFalse(json.contains("marginTop"))
+        assertFalse(json.contains("mediaWidthMm"))
     }
 
     @Test

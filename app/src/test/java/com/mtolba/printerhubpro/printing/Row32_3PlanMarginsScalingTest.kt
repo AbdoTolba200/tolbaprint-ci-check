@@ -49,7 +49,7 @@ class Row32_3PlanMarginsScalingTest {
     @Test
     fun `a chosen margin is shown in millimetres and carried on the plan`() {
         val built = plan(
-            PrintSettings(printerName = "HP", mediaSize = "A4", trayName = "tray-1", marginMm = 12)
+            PrintSettings(printerName = "HP", mediaSize = "A4", trayName = "tray-1", marginHundredthsOfMm = 1200)
         )
         assertEquals("12 مم", row(built, "الهوامش").value)
         assertTrue(row(built, "الهوامش").chosen)

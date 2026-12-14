@@ -79,7 +79,7 @@ class Row34_26FrameworkMarginTest {
             paperSize = null,
             mediaSizeId = null,
             orientation = null,
-            marginMm = 13,
+            marginHundredthsOfMm = 1300,
         )
         assertEquals(1270, payload.marginHundredthsOfMm)
     }
@@ -87,13 +87,13 @@ class Row34_26FrameworkMarginTest {
     @Test
     fun `a dialog that named no margin leaves the presets number standing`() {
         val payload = PrintServiceMapping.printServicePayload(
-            base = basePayload(marginMm = 5),
+            base = basePayload(marginHundredthsOfMm = 500),
             colorMode = null,
             duplexMode = null,
             paperSize = null,
             mediaSizeId = null,
             orientation = null,
-            marginMm = null,
+            marginHundredthsOfMm = null,
         )
         assertEquals(500, payload.marginHundredthsOfMm)
     }
@@ -101,13 +101,13 @@ class Row34_26FrameworkMarginTest {
     @Test
     fun `zero is a real request and not a missing value`() {
         val payload = PrintServiceMapping.printServicePayload(
-            base = basePayload(marginMm = 5),
+            base = basePayload(marginHundredthsOfMm = 500),
             colorMode = null,
             duplexMode = null,
             paperSize = null,
             mediaSizeId = null,
             orientation = null,
-            marginMm = 0,
+            marginHundredthsOfMm = 0,
         )
         assertEquals(0, payload.marginHundredthsOfMm)
     }
