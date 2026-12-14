@@ -157,12 +157,24 @@ class _Handler(BaseHTTPRequestHandler):
         self._log("%s request-id=%d from %s" % (
             request.operation_name, request.request_id, self.client_address[0]))
 
+        gate = self.config.get("arrival_link")
+        if gate is not None:
+            # Record before rejecting, and before the backend can accept or mutate a job.
+            blocked = gate.observe(request.operation_name, request.request_id)
+            if blocked:
+                self._send(503, b"")
+                return
+
         status, groups, http_status = self._dispatch(request)
         capture = self.config.get("capture")
         if capture is not None:
             try:
+                answered = {}
+                for _group_tag, attributes in groups or ():
+                    for name, _attr_tag, value in attributes or ():
+                        answered.setdefault(name, value)
                 capture.ipp(request.operation_name, body, request, status,
-                            self.client_address[0])
+                            self.client_address[0], response=answered)
             except Exception as exc:  # capture must never change the answer
                 self._log("capture failed: %s" % exc)
 
@@ -377,7 +389,7 @@ class IppServer:
                  response_delay=0.0, http_error_on_ipp_error=False, stop_event=None,
                  realm="printer", silent_hold_seconds=60,
                  unsupported_attributes_status=None, tls=False, web_ui=True,
-                 cert=None, key=None, capture=None):
+                 cert=None, key=None, capture=None, arrival_link=None):
         self.host = host
         self.port = port
         self.paths = list(paths)
@@ -403,6 +415,7 @@ class IppServer:
         # When set, every request body and its parsed attributes are written to disk.
         # None means no capture, which is the behaviour every existing caller gets.
         self.capture = capture
+        self.arrival_link = arrival_link
         self._httpd = None
         self._thread = None
 
@@ -440,6 +453,7 @@ class IppServer:
             "paths": self.paths,
             "log": self.log,
             "capture": self.capture,
+            "arrival_link": self.arrival_link,
         }
         # poll_interval is how often serve_forever looks up to see whether it has
         # been asked to stop, and shutdown() blocks for up to one interval. The

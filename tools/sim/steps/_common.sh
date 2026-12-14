@@ -51,6 +51,13 @@ _l10n_assign LAN_DISCOVERY_EN en settingsLanDiscovery
 # row at bounds=[24,554][296,560] on a 320x640 screen - six pixels of header under the tab bar.
 TAPPABLE_MIN_HEIGHT="${TAPPABLE_MIN_HEIGHT:-32}"
 
+# How the last reach went. A failure that says "not on screen" without saying whether the page moved
+# sends the reader to the app for a harness fault: printer-sim 49089857247 failed the copies step
+# with no drag attempted at all, and its healthy step failed after 24 drags with nothing in the log
+# saying whether any of them had moved the page. Counted per reach, reset where the reach starts.
+DRAG_TOTAL=0
+DRAG_MOVED=0
+
 # A concrete paper size is anything a device could have named. Used to prove an
 # absence: if one of these is on the setup screen when the printer reported no
 # media, the app invented it.
@@ -237,51 +244,140 @@ _drag_until_moved() {
 }
 
 _drag_start_y() {
-  # _drag_start_y <dump> <fallback>: a y inside the scrolling content that no interactive row owns.
+  # _drag_start_y <dump> <fallback> [height]: a y inside the app's scrolling band that no clickable
+  # row owns, with the reason it was chosen.
   #
-  # Run 48202548127 is why. On the print settings screen the drag started at 55% of the height, which
-  # is inside the paper-source dropdown row, and eight drags left the accessibility tree
-  # byte-identical - while the same harness, in the same run two minutes earlier, moved the preview
-  # list from a start point chosen from the dump to be off the page viewer. A row that owns a gesture
-  # eats the drag, so the start comes from the dump: the middle of the widest gap between clickable
-  # rows, inside the content area and above the tab bar.
-  python3 - "$1" "${2:-0}" <<'PY'
+  # Three failures shaped this, each a way to start a drag on something that is not the list:
+  #   * run 48202548127 - a fixed 55% landed on the paper-source dropdown and eight drags left the
+  #     tree byte-identical, so the start comes from the dump;
+  #   * 49100629266 healthy - the gap search required a node taller than 600 px, the app's content on
+  #     a 320x640 rig is 560, so the search never ran and 55% (y=352) landed on the Protocol dropdown
+  #     at [20,336][300,405];
+  #   * the first fix for that - treating the widest non-clickable node as the band - picked the
+  #     window decor, because android:id/content is 0,0 to 320,640 and the widest gap then sits above
+  #     the first field, inside the status bar and action bar (y=42).
+  # So the band is computed explicitly: chrome above, bottom bar below, and gaps searched only
+  # between them.
+  python3 - "$1" "${2:-0}" "${3:-0}" <<'PY'
 import re, sys
-path, fallback = sys.argv[1], int(sys.argv[2] or 0)
-rows = []
-top = bottom = None
-for line in open(path, encoding='utf-8', errors='replace'):
-    if line.startswith('#'):
+path, fallback, height = sys.argv[1], int(sys.argv[2] or 0), int(sys.argv[3] or 0)
+rows, chrome, width, tall, bar_top = [], 0, 0, 0, None
+NODE = re.compile(r"text='((?:[^'\\]|\\.)*)' desc='((?:[^'\\]|\\.)*)' id='((?:[^'\\]|\\.)*)'"
+                  r" clickable=(True|False) bounds=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]")
+TAB = re.compile(r"tab \d+ of \d+", re.I)
+CHROME = ("statusbar", "status_bar", "action_bar", "actionbar", "navigation_bar")
+nodes = []
+for line in open(path, encoding="utf-8", errors="replace"):
+    if line.startswith("#"):
         continue
-    m = re.search(r"clickable=(True|False) bounds=\[(\d+),(\d+)\]\[(\d+),(\d+)\]", line)
+    m = NODE.search(line)
     if not m:
         continue
-    clickable = m.group(1) == 'True'
-    y1, y2 = int(m.group(3)), int(m.group(5))
-    if not clickable and (y2 - y1) > 600:
-        top, bottom = (y1, y2) if top is None else (min(top, y1), max(bottom, y2))
-    elif clickable:
+    nodes.append((m.group(1), m.group(2), m.group(3), m.group(4) == "True",
+                  int(m.group(5)), int(m.group(6)), int(m.group(7)), int(m.group(8))))
+# Two passes on purpose: the window size has to be known before a node can be judged a bottom
+# bar. A single pass compared each row against the tallest node seen so far, so the first
+# clickable row of a full-screen list looked like the tab bar and the band came out empty.
+width = max([n[6] for n in nodes] or [0])
+tall = max([n[7] for n in nodes] or [0])
+for text, desc, ident, clickable, x1, y1, x2, y2 in nodes:
+    label = ("%s %s %s" % (text, desc, ident)).lower()
+    if any(word in label for word in CHROME):
+        chrome = max(chrome, y2)
+        continue
+    if TAB.search(desc) or (clickable and tall and y2 >= tall - 8 and y1 >= tall // 2
+                            and (x2 - x1) * 2 > max(width, 1)):
+        bar_top = y1 if bar_top is None else min(bar_top, y1)
+        continue
+    if clickable:
         rows.append((y1, y2))
-if top is None or bottom is None:
-    print(fallback)
+def _pad_x():
+    # The page's own padding column, for the fallback line only. Nodes are (text, desc, id, clickable,
+    # x1, y1, x2, y2): the first three fields are STRINGS, so indexing n[1] and n[2] here compared a
+    # description against a width and raised "'>' not supported between instances of 'str' and
+    # 'int'" - run 49208258003 threw that three times (04:19:08, 04:23:24, 04:23:39) inside the
+    # manual-add form, and every one of those drags silently fell back to the centre of the page.
+    lefts = [n[4] for n in nodes if n[4] > 0 and (n[6] - n[4]) > width // 3 and n[5] < height * 0.4]
+    if not lefts:
+        return max(2, width // 12)
+    return max(2, min(lefts) - 6)
+
+height = height or tall
+top = chrome
+bottom = bar_top if bar_top is not None else height
+if bottom - top < 80:
+    print("%d %d fallback(band %d..%d is too short)" % (_pad_x(), fallback, top, bottom))
     raise SystemExit(0)
-lo, hi = top, bottom - (bottom - top) // 8
-rows = sorted((max(a, lo), min(b, hi)) for a, b in rows if b > lo and a < hi)
+rows = sorted((max(a, top), min(b, bottom)) for a, b in rows if b > top and a < bottom)
 merged = []
 for a, b in rows:
     if merged and a <= merged[-1][1]:
         merged[-1] = (merged[-1][0], max(merged[-1][1], b))
     else:
         merged.append((a, b))
-best = (0, None)
-edge = lo
+best = (0, None, None)
+edge = top
 for a, b in merged:
     if a - edge > best[0]:
-        best = (a - edge, (edge + a) // 2)
+        best = (a - edge, (edge + a) // 2, (edge, a))
     edge = max(edge, b)
-if hi - edge > best[0]:
-    best = (hi - edge, (edge + hi) // 2)
-print(best[1] if best[1] is not None else fallback)
+if bottom - edge > best[0]:
+    best = (bottom - edge, (edge + bottom) // 2, (edge, bottom))
+if best[1] is None or best[0] < 48:
+    print("%d %d fallback(no gap of 48 px inside the band %d..%d)" % (_pad_x(), fallback, top, bottom))
+    raise SystemExit(0)
+# Name the container the chosen y sits in. A card that is not clickable can still be its own
+# scrollable - unverified for the presets card, so it is not assumed either way - and a start point
+# inside one is the first thing a reader needs when a drag moves nothing.
+inside, inside_area = "", None
+for line in open(path, encoding="utf-8", errors="replace"):
+    if line.startswith("#"):
+        continue
+    m = NODE.search(line)
+    if not m or m.group(4) == "True":
+        continue
+    x1, y1, x2, y2 = int(m.group(5)), int(m.group(6)), int(m.group(7)), int(m.group(8))
+    if not (y1 < best[1] < y2):
+        continue
+    area = (x2 - x1) * (y2 - y1)
+    if inside_area is None or area < inside_area:
+        label = (m.group(1) or m.group(2) or m.group(3)).strip().split("\n")[0][:40]
+        if label:
+            inside, inside_area = label, area
+# Where to start horizontally. A y can sit in a gap between rows and still be inside a card that is
+# its own scrollable: the setup screen's Quick presets card spans 136..450 and the widest gap there
+# (297..358) is inside it. The page's own padding is outside every card, so the drag starts there
+# whenever the card does not span the window.
+pad_x = width // 2
+for line in open(path, encoding="utf-8", errors="replace"):
+    if line.startswith("#"):
+        continue
+    m = NODE.search(line)
+    if not m or m.group(4) == "True":
+        continue
+    x1, y1, x2, y2 = int(m.group(5)), int(m.group(6)), int(m.group(7)), int(m.group(8))
+    if y1 < best[1] < y2 and x1 >= 16 and x1 * 2 < width:
+        pad_x = x1 // 2
+        break
+# The column the drag will actually start in. The page padding is where no card can claim the
+# gesture, but on this rig it sits at x=18, inside Android's back-gesture edge (about 20 dp): a
+# vertical swipe that starts there is taken as "back" as soon as the page under it does not scroll.
+# Run 49208258003 round 2 is that shape - its search walked the confirmation screen, the plan card
+# resolved and the page stopped scrolling, and the next drag put the app back on the print setup
+# screen, where the remaining looks searched for a control on the wrong screen. So the padding
+# column is used only when it is already clear of both edges; otherwise the drag starts at the
+# horizontal centre, which no edge gesture claims.
+def _neutral_x(gap):
+    edge = max(8, width // 5)
+    if gap and edge <= gap <= width - edge:
+        return gap
+    return width // 2
+start_x = _neutral_x(pad_x)
+print("%d %d gap(%d px in %d..%d, band %d..%d%s%s)"
+      % (start_x, best[1], best[0], best[2][0], best[2][1], top, bottom,
+         (", inside %r" % inside) if inside else "",
+         (", x in the page padding") if start_x == pad_x else
+         (", x moved from the padding column %d to the centre: the padding is inside the back-gesture edge" % pad_x)))
 PY
 }
 
@@ -294,14 +390,39 @@ _scroll_content() {
   read -r w h <<< "$(screen_size)"
   [ -n "${w:-}" ] && [ -n "${h:-}" ] || return 1
   dump="${ARTIFACTS:-$PWD}/ui-scrolltap.selectors.txt"
-  _selectors_snapshot "$dump" || true
-  y_from=$(_drag_start_y "$dump" "$((h * pct / 100))")
-  case "$y_from" in ''|*[!0-9]*) y_from=$((h * pct / 100)) ;; esac
-  local y_to=$((y_from - h * 30 / 100))
+  # The dump decides where the drag starts and whether it can be measured, so an empty one is not a
+  # reason to fall back to the middle of the page: it is a reason to read again. Run 49140686117's
+  # forward swipes were all "160 352" - the centre-of-page fallback - while the picker returns 18 382 on
+  # the same screen's own dump, so the dumps were empty at drag time; the same empty dumps are why six
+  # drags could not be measured at all.
+  local attempt
+  for attempt in 1 2 3; do
+    _selectors_snapshot "$dump" && break
+    [ "$attempt" -lt 3 ] && sleep 1
+  done
+  local y_raw x_from y_from
+  y_raw=$(_drag_start_y "$dump" "$((h * pct / 100))" "$h")
+  # The picker answers "x y gap(...)", and the explanation is not a number. Reading the first two
+  # fields and dropping the rest is the whole point: ${y_raw#* } carried the sentence with the y, so
+  # the numeric test below rejected it and every drag fell back to the centre of the page (160 352)
+  # while the measured gap was printed beside it. That is why the per-drag records of runs 49153067046
+  # and 49159332120 read "still" on drags nobody had started where the picker said.
+  read -r x_from y_from _ <<< "$y_raw"
+  case "$x_from" in ''|*[!0-9]*) x_from=$((w / 2)) ;; esac
+  case "$y_from" in ''|*[!0-9]*) y_from=$((h * pct / 100)); x_from=$((w / 2)) ;; esac
+  # The step is smaller than the viewport on purpose. A 900 ms swipe of 192 px still flings: measured on
+  # the setup screen at 320x640, the same gesture moves the list 411 px when it starts in the page
+  # padding and 205 px when it starts inside the summary card. 411 px is larger than the 404 px list
+  # viewport, so two consecutive dumps can straddle the control and never see it - which is a target gap,
+  # not a short budget. At 20% the travel is about 230 px, comfortably inside the viewport, so every
+  # 128 px of page is looked at.
+  local y_to=$((y_from - h * 20 / 100))
   [ "$y_to" -ge 0 ] || y_to=0
   # A slow drag, and it has to change the screen: see _drag_until_moved for the two runs that cost.
-  DRAG_HOW="drag ${y_from}->${y_to} on ${w}x${h}"
-  _drag_until_moved "$((w / 2))" "$y_from" "$y_to"
+  DRAG_HOW="drag (${x_from},${y_from})->(${x_from},${y_to}) on ${w}x${h} [${y_raw}]"
+  DRAG_Y="$y_from"
+  DRAG_TOTAL=$((DRAG_TOTAL + 1))
+  _drag_until_moved "$x_from" "$y_from" "$y_to" && DRAG_MOVED=$((DRAG_MOVED + 1))
 }
 
 _scroll_content_back() {
@@ -322,12 +443,31 @@ _scroll_content_back() {
   [ -n "${w:-}" ] && [ -n "${h:-}" ] || return 1
   dump="${ARTIFACTS:-$PWD}/ui-scrolltap.selectors.txt"
   _selectors_snapshot "$dump" || true
-  y_from=$(_drag_start_y "$dump" "$((h * pct / 100))")
-  case "$y_from" in ''|*[!0-9]*) y_from=$((h * pct / 100)) ;; esac
+  local y_raw x_from y_from
+  y_raw=$(_drag_start_y "$dump" "$((h * pct / 100))" "$h")
+  read -r x_from y_from _ <<< "$y_raw"
+  case "$x_from" in ''|*[!0-9]*) x_from=$((w / 2)) ;; esac
+  case "$y_from" in ''|*[!0-9]*) y_from=$((h * pct / 100)); x_from=$((w / 2)) ;; esac
   y_to=$((y_from + h * 30 / 100))
   [ "$y_to" -le "$((h - 1))" ] || y_to=$((h - 1))
-  DRAG_HOW="drag ${y_from}->${y_to} on ${w}x${h} (toward the start)"
-  _drag_until_moved "$((w / 2))" "$y_from" "$y_to"
+  DRAG_HOW="drag (${x_from},${y_from})->(${x_from},${y_to}) on ${w}x${h} (toward the start) [${y_raw}]"
+  DRAG_Y="$y_from"
+  DRAG_TOTAL=$((DRAG_TOTAL + 1))
+  _drag_until_moved "$x_from" "$y_from" "$y_to" && DRAG_MOVED=$((DRAG_MOVED + 1))
+}
+
+_screen_title() {
+  # _screen_title <dump>: the app's own screen title as this dump shows it, or nothing.
+  #
+  # Every screen this harness drives draws its title in the row after "Back to Home" in tree order
+  # ("Print setup", "Print confirmation"). Recorded per look so a search can say which screen it was
+  # looking at while it was looking: run 49208258003's round 2 walked twelve frames, and only the
+  # artifact kept at the end could show that the last of them was the print SETUP screen - the failure
+  # line had no way to say the search had been left on another screen. A diagnostic, never a verdict:
+  # an empty answer means the dump had no title row, not that the screen is wrong.
+  local dump="$1"
+  awk '/Back to Home/{getline; print; exit}' "$dump" 2>/dev/null \
+    | sed -n "s/.*desc='\([^']*\)'.*/\1/p"
 }
 
 tap_scrolling() {
@@ -346,24 +486,94 @@ tap_scrolling() {
   # the app draws perfectly well as missing. So the search goes to the end first, and then back past
   # where it started, looking after every drag.
   local dump="${ARTIFACTS:-$PWD}/ui-scrolltap.selectors.txt" i back
-  for i in $(seq 1 "${SCROLL_LOOKS:-8}"); do
+  # One record per round. TAP_RECORD_SUFFIX is set by a scenario that runs several rounds, so a later
+  # round cannot erase the record of the one that found the control: run 49208258003's round 1 found
+  # Start printing and its per-look record was overwritten by round 2's, which left the report unable
+  # to say which frame the control had appeared in.
+  local record="${ARTIFACTS:-$PWD}/tap-drags${TAP_RECORD_SUFFIX:-}.tsv" prev="${ARTIFACTS:-$PWD}/ui-tapsearch-prev.selectors.txt"
+  local ar="${1:-}" en="${2:-}" frames=0 line move stalled=0 moved=0 max_looks="${TAP_LOOKS_MAX:-24}"
+  local title start_title=""
+  DRAG_TOTAL=0; DRAG_MOVED=0; TAP_FRAMES=0; TAP_MOVE=unknown; TAP_STOPPED_ON=unknown
+  TAP_LEFT_SCREEN=""; TAP_RECORD="$record"
+  : > "$record"
+  # Every look is recorded, and every drag is measured, because "not on screen" from a frame nobody
+  # proved had moved is the sentence that cost two runs: 49153067046 could not tap Start printing on a
+  # confirmation screen whose plan card was cut off by the tab bar, and the failure line could not say
+  # whether the page had scrolled at all. Same treatment as the copies read.
+  # The budget follows the page. Eight flat looks were two short of the confirmation screen's submit
+  # control: measured in the app's own widget tree at 320x640, the control needs nine 128 px drags and
+  # the page has 1 250 px of scroll extent, and two of the run's seven measured drags read "still"
+  # because the plan card builds lazily, so eight drags travelled less than 1 024 px. The walk now
+  # keeps dragging while a drag measurably moves the page, leaves on two measured stalls in a row, and
+  # stops at a hard cap of 24 forward looks. An unmeasurable drag is not a stall.
+  for i in $(seq 1 "$max_looks"); do
     if _selectors_snapshot "$dump"; then
-      tap_in_dump "$dump" "$@" && return 0
+      frames=$((frames + 1))
+      title=$(_screen_title "$dump")
+      [ -n "$start_title" ] || start_title="$title"
+      line=$(grep -m1 -F "${ar:-}" "$dump" 2>/dev/null || true)
+      [ -n "$line" ] || line=$(grep -m1 -F "${en:-}" "$dump" 2>/dev/null || true)
+      printf 'fwd\t%s\t%s\t%s\t%s\t%s\t%s\n' "$frames" "${line:-<label absent>}" "$DRAG_TOTAL" "${TAP_MOVE}" "$(grep -c . "$dump" 2>/dev/null || echo 0)" "${title:-<no title>}" >> "$record"
+      tap_in_dump "$dump" "$@" && { TAP_FRAMES=$frames; TAP_STOPPED_ON=found; return 0; }
+      # The screen changed under the search: a drag was taken as a navigation rather than a scroll.
+      # That is run 49208258003 round 2 - the confirmation screen became the print setup screen and
+      # every look after it went to the wrong screen, reported as an absent control. Stop here, name
+      # both screens, and keep the frame it happened on.
+      if [ -n "$start_title" ] && [ -n "$title" ] && [ "$title" != "$start_title" ]; then
+        TAP_LEFT_SCREEN="${start_title} -> ${title} at frame ${frames}"
+        TAP_STOPPED_ON="left the screen"
+        TAP_FRAMES=$frames
+        cp "$dump" "${ARTIFACTS:-$PWD}/ui-tapfail.selectors.txt" 2>/dev/null || true
+        return 1
+      fi
+      cp "$dump" "$prev" 2>/dev/null || true
+    else
+      frames=$((frames + 1))
+      printf 'fwd\t%s\t<no tree>\t%s\t%s\t0\t<no title>\n' "$frames" "$DRAG_TOTAL" "$TAP_MOVE" >> "$record"
     fi
+    # Two stills in a row end the walk only while the page has never moved: a page that has not moved
+    # at all is one screenful, and there is nothing below it to find. Once the page has moved, the
+    # walk follows it to the cap, because two stills are also what a lazily built list looks like
+    # between two cards - run 49170363246 left at frame 4 on exactly that, while the previous run's
+    # record shows the same page moving again on the next four drags. A stable node count cannot
+    # prove the same content, so nothing here depends on one.
+    if [ "$stalled" -ge 2 ] && [ "$moved" -eq 0 ]; then TAP_STOPPED_ON=two-stalls; break; fi
     _scroll_content
     sleep 1
+    if _selectors_snapshot "$dump" 2>/dev/null; then
+      TAP_MOVE=$(_anchor_move "$prev" "$dump" "${DRAG_Y:-}" "$ar" "$en")
+      # The furthest forward frame is kept: the back sweep ends at the top, and a failure whose only
+      # dump is the top of the page cannot say how deep the walk got. Run 49159332120 measured forward
+      # movement on five of its seven forward drags and left the page still moving at the eighth.
+      case "$TAP_MOVE" in
+        forward*) cp "$dump" "${ARTIFACTS:-$PWD}/ui-tapfurthest.selectors.txt" 2>/dev/null || true
+                  stalled=0; moved=1 ;;
+        still*|backward*) stalled=$((stalled + 1)) ;;
+      esac
+    fi
   done
-  if _selectors_snapshot "$dump"; then
-    tap_in_dump "$dump" "$@" && return 0
-  fi
+  [ "$TAP_STOPPED_ON" = "unknown" ] && TAP_STOPPED_ON="cap ($max_looks looks)"
+  case "$TAP_MOVE" in forward*) TAP_LEFT_MOVING=1 ;; *) TAP_LEFT_MOVING=0 ;; esac
   back=$(( ${SCROLL_LOOKS:-8} * 2 + 2 ))
   for i in $(seq 1 "$back"); do
     _scroll_content_back
     sleep 1
     if _selectors_snapshot "$dump"; then
-      tap_in_dump "$dump" "$@" && return 0
+      frames=$((frames + 1))
+      # Measured here too: the back sweep moves the page as well, and a line that repeats the last
+      # forward measurement is a number about a different drag.
+      TAP_MOVE=$(_anchor_move "$prev" "$dump" "${DRAG_Y:-}" "$ar" "$en")
+      line=$(grep -m1 -F "${ar:-}" "$dump" 2>/dev/null || true)
+      [ -n "$line" ] || line=$(grep -m1 -F "${en:-}" "$dump" 2>/dev/null || true)
+      printf 'back\t%s\t%s\t%s\t%s\t%s\t%s\n' "$frames" "${line:-<label absent>}" "$DRAG_TOTAL" "$TAP_MOVE" "$(grep -c . "$dump" 2>/dev/null || echo 0)" "$(_screen_title "$dump" || true)" >> "$record"
+      tap_in_dump "$dump" "$@" && { TAP_FRAMES=$frames; return 0; }
+      cp "$dump" "$prev" 2>/dev/null || true
     fi
   done
+  TAP_FRAMES=$frames
+  # The dump the search gave up on, kept under its own name: the next step overwrites ui-scrolltap,
+  # and a failure whose frame is gone cannot be read afterwards.
+  cp "$dump" "${ARTIFACTS:-$PWD}/ui-tapfail.selectors.txt" 2>/dev/null || true
   return 1
 }
 
@@ -371,13 +581,19 @@ tap_label_scrolling() {
   # tap_label_scrolling <step> <ar> <en> <what it is>: waits for the control, scrolling the page when
   # it is below the fold, then taps it.
   local step="$1" ar="$2" en="$3" what="$4" looks="${SCROLL_LOOKS:-8}"
+  # The frame and the travel are part of the PASS line, not only of the record: a report that says
+  # "tapped Start printing" without a frame cannot be compared with the next run's, and round 1 of
+  # 49208258003 found the control at a depth its own record no longer carried.
   if [ -n "$en" ]; then
-    if tap_scrolling "$ar" "$en"; then pass "$step" "tapped $what"; return 0; fi
+    if tap_scrolling "$ar" "$en"; then pass "$step" "tapped $what in frame ${TAP_FRAMES:-?} after ${DRAG_TOTAL:-?} drag(s) (${DRAG_MOVED:-?} proved movement, last measured ${TAP_MOVE:-unknown}); per-look record: $(basename "${TAP_RECORD:-tap-drags.tsv}")"; return 0; fi
   else
-    if tap_scrolling "$ar"; then pass "$step" "tapped $what"; return 0; fi
+    if tap_scrolling "$ar"; then pass "$step" "tapped $what in frame ${TAP_FRAMES:-?} after ${DRAG_TOTAL:-?} drag(s) (${DRAG_MOVED:-?} proved movement, last measured ${TAP_MOVE:-unknown}); per-look record: $(basename "${TAP_RECORD:-tap-drags.tsv}")"; return 0; fi
   fi
-  fail "$step" "could not tap $what in ${looks} looks with a swipe between them: neither \"$ar\" nor \
-\"$en\" is on screen, as text or as a content description; last scroll attempt: ${DRAG_HOW:-none}"
+  local left="the forward walk stopped on ${TAP_STOPPED_ON:-unknown}, with the page measured still, so this is not a reach limit"
+  [ "${TAP_LEFT_MOVING:-0}" = "1" ] && left="the forward walk stopped on ${TAP_STOPPED_ON:-unknown} while the page was still moving, so the control may be deeper than the ${TAP_LOOKS_MAX:-24}-look cap"
+  [ -n "${TAP_LEFT_SCREEN:-}" ] && left="the screen changed under the search (${TAP_LEFT_SCREEN}), so a drag was taken as a navigation rather than a scroll; the walk stopped there instead of searching a screen it did not start on"
+  fail "$step" "could not tap $what in ${TAP_FRAMES:-$looks} frame(s) with a measured swipe between them: neither \"$ar\" nor \
+\"$en\" is on screen, as text or as a content description; ${DRAG_TOTAL} drag(s) were sent, the last one at ${DRAG_HOW:-none}, and the last measured movement was ${TAP_MOVE:-unknown} - $left. The per-drag record is ${TAP_RECORD:-${ARTIFACTS:-$PWD}/tap-drags.tsv}, the furthest forward frame is ${ARTIFACTS:-$PWD}/ui-tapfurthest.selectors.txt and the frame the search gave up on is ${ARTIFACTS:-$PWD}/ui-tapfail.selectors.txt"
 }
 
 _selectors_snapshot() {
@@ -640,6 +856,8 @@ tap_label() {
   local step="$1" ar="$2" en="$3" what="$4"
   if tap_any "$ar"; then pass "$step" "tapped $what"; return 0; fi
   if [ -n "$en" ] && tap_any "$en"; then pass "$step" "tapped $what"; return 0; fi
+  local before="${ARTIFACTS:-$PWD}/ui-reach-before.selectors.txt"
+  _selectors_snapshot "$before" || true
   if tap_scrolling "$ar" "$en"; then
     pass "$step" "tapped $what after scrolling it into view (it was below the fold)"
     return 0
@@ -647,9 +865,477 @@ tap_label() {
   fail "$step" "could not bring $what into view: neither \"$ar\" nor \"$en\" was on screen as \
 text or as a content description within ${TAP_WAIT_SECONDS:-10}s, and the page was then scrolled \
 to its end ${SCROLL_LOOKS:-8} times and back toward its start as many again, looking after every \
-drag. This is not the same as the control being absent: it is either inside a list this scroll \
-cannot move, or the app does not draw it. \
+drag; ${DRAG_TOTAL} drag(s) were sent and ${DRAG_MOVED} of them changed the tree, and the content \
+moved $(_scroll_anchor_shift "$before" "${ARTIFACTS:-$PWD}/ui-scrolltap.selectors.txt" "${DRAG_Y:-}"), and the last \
+drag was ${DRAG_HOW:-none}. This is not the \
+same as the control being absent: it is either inside a list this scroll cannot move, or the app \
+does not draw it. \
 The screen's own nodes are in ${ARTIFACTS:-$PWD}/ui-scrolltap.selectors.txt"
+}
+
+ime_shown() {
+  # true | false | empty: is the soft input method on screen right now, from the device's own report.
+  # The rig disables the soft IME in preflight (disable_soft_keyboard), so the expected answer here is
+  # false and the ESC below has nothing to dismiss. Reading it beats assuming it either way.
+  adb shell dumpsys input_method 2>/dev/null | grep -o 'mInputShown=[a-z]*' | head -1 | cut -d= -f2
+}
+
+
+focused_rows() {
+  # The nodes the dump says hold focus, as text and description. "The field still has focus" was a
+  # guess in every report that said it; the tree carries the fact (ui.py now keeps focused=True|False
+  # in the selectors line) and this prints it for the log.
+  local dump="${ARTIFACTS:-$PWD}/ui-focus.selectors.txt"
+  _selectors_snapshot "$dump" || return 1
+  grep -F 'focused=True' "$dump" 2>/dev/null | head -5
+}
+
+reach_state() {
+  # reach_state <ar> <en>: which of the three states the last dump shows for a label, in words a
+  # reader can act on. One word, "missing", has cost two cycles already: it sent the report after
+  # 49089857247 to the app for a control the harness never scrolled to.
+  reach_state_in "${ARTIFACTS:-$PWD}/ui-scrolltap.selectors.txt" "${1:-}" "${2:-}"
+}
+
+reach_state_in() {
+  # reach_state_in <dump> <ar> [en]: reach_state on a dump the caller names. Run 49130591482 needed
+  # this: the failure line described the last screen, which is the page back at the top after the
+  # back sweep, and said "absent" about a copies row that was on the furthest forward screen. The
+  # two screens are different evidence and both belong in the sentence.
+  local dump="$1" w h
+  read -r w h <<< "$(screen_size)"
+  [ -s "$dump" ] || { echo "no dump was readable, so its state is unknown"; return 0; }
+  python3 - "$dump" "${2:-}" "${3:-}" "${h:-0}" <<'PY'
+import re, sys
+path, ar, en, height = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4] or 0)
+wants = [w.lower() for w in (ar, en) if w]
+rows = []
+for line in open(path, encoding="utf-8", errors="replace"):
+    if line.startswith("#"):
+        continue
+    m = re.search(r"text='((?:[^'\\]|\\.)*)' desc='((?:[^'\\]|\\.)*)'", line)
+    if not m:
+        continue
+    label = (m.group(1) + " " + m.group(2)).lower()
+    if not any(w in label for w in wants):
+        continue
+    b = re.search(r"clickable=(True|False) bounds=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", line)
+    rows.append((m.group(1), m.group(2), b))
+if not rows:
+    print("it is absent from the accessibility tree, as text and as a content description")
+    raise SystemExit(0)
+clickable = [r for r in rows if r[2] and r[2].group(1) == "True"]
+if not clickable:
+    print("it is in the tree but nothing clickable takes the tap (%d node(s) carry the label)" % len(rows))
+    raise SystemExit(0)
+b = clickable[0][2]
+y1, y2 = int(b.group(3)), int(b.group(5))
+if not height:
+    # An unread window size is not an inside position. Saying "inside" here would let a tap at a
+    # coordinate nobody checked be recorded as a tap that landed on the control.
+    print("it is in the tree and clickable, but the window size could not be read, so its position is unknown (bounds y=%d..%d)" % (y1, y2))
+elif y2 <= 0 or y1 >= height:
+    print("it is in the tree and clickable but outside the %d-pixel window (bounds y=%d..%d)" % (height, y1, y2))
+else:
+    print("it is in the tree, clickable and inside the window (bounds y=%d..%d of %d)" % (y1, y2, height))
+PY
+}
+
+reach_control() {
+  # reach_control <step> <what> <ar> [en]: tap a control, and scroll to it when the tree does not
+  # show it on the first screenful.
+  #
+  # The defect this closes in one line: tap_any scrolls only when the label is IN the tree and
+  # nothing takes the tap. A list child below the fold is not in the tree at all - Flutter publishes
+  # semantics for the children the sliver laid out - so tap_any can never scroll to it, and a step
+  # built on tap_any alone asks once and fails. That is printer-sim 49089857247's repeat-print: the
+  # copies card is an unconditional child of the setup list (print_setup_screen.dart:1130, its label
+  # at 1173), and repeat-print.sh:350 was two bare tap_any calls.
+  #
+  # The scroll is the path every other control already uses (tap_scrolling): up to eight drags toward
+  # the end with a fresh dump after each, then up to eighteen back toward the start. The user path and
+  # the verdict do not change; a control that cannot be reached still fails the step, and now says
+  # which of the three states it was in and whether the page moved at all.
+  #
+  # Measured progress (49116599255). The search used to count a drag as progress when the dump
+  # changed, and to report one net anchor shift at the end. Both are wrong on the setup screen: the
+  # walk drags eight times forward and eighteen back, so the net is about zero on a page that moved a
+  # long way in between, and a ripple changes the dump without moving anything. So every forward drag
+  # is measured on its own against the page's own anchor, and the three outcomes stay apart:
+  #   * forward N px - the page moved; the furthest forward screen is kept for the failure line;
+  #   * still or backward - measured and not forward: two in a row stop the search, because a page
+  #     that is not moving will not start on the ninth drag;
+  #   * unknown - no labelled node was in two consecutive dumps, which is what a lazily built list
+  #     does when every child swaps out. Unmeasurable is neither a stall nor progress, and it is
+  #     reported as its own finding instead of being counted either way.
+  # The base budget stays SCROLL_LOOKS drags; up to SCROLL_EXTRA more run only while the last drag
+  # measured forward movement. The tap path, the assertions and the wire evidence are untouched.
+  local step="$1" what="$2" ar="$3" en="${4:-}" dump i back before
+  local cur prev furthest final base extra budget forward stalled unknown move
+  dump="${ARTIFACTS:-$PWD}/ui-scrolltap.selectors.txt"
+  before="${ARTIFACTS:-$PWD}/ui-reach-before.selectors.txt"
+  prev="${ARTIFACTS:-$PWD}/ui-reach-prev.selectors.txt"
+  cur="${ARTIFACTS:-$PWD}/ui-reach-after.selectors.txt"
+  furthest="${ARTIFACTS:-$PWD}/ui-reach-furthest.selectors.txt"
+  final="${ARTIFACTS:-$PWD}/ui-reach-final.selectors.txt"
+  DRAG_TOTAL=0; DRAG_MOVED=0; forward=0; stalled=0; unknown=0; REACH_MOVE=""
+  # The plain attempt first, but only on a node the dump places inside the window: ui.py taps a
+  # matched node's own centre without checking it against the window, so a match whose bounds sit
+  # below the screen would be "tapped" at a coordinate that lands on nothing and the step would pass.
+  _selectors_snapshot "$dump" || true
+  cp "$dump" "$before" 2>/dev/null || true
+  cp "$dump" "$prev" 2>/dev/null || true
+  cp "$dump" "$furthest" 2>/dev/null || true
+  case "$(reach_state "$ar" "$en")" in
+    # "nothing clickable" belongs here too: tap_any on a label that no clickable node carries reports a
+    # tap that landed on a label and did nothing, which is a false pass. The scroll path is tried
+    # instead, and a node that is still only a label after scrolling fails with the honest sentence.
+    *"outside the"*|*"absent from"*|*"position is unknown"*|*"nothing clickable"*) : ;;
+    *)
+      if tap_any "$ar"; then pass "$step" "tapped $what"; return 0; fi
+      if [ -n "$en" ] && tap_any "$en"; then pass "$step" "tapped $what"; return 0; fi ;;
+  esac
+  # The budget has to cover the page, not a guess. Interface measured the device's setup list at about
+  # 2 022 px to the paper-size row in a 326 px viewport; at the 128 px step this reach sends, a
+  # zero-waste walk needs 16 drags. Base 12 with up to 8 more while the page keeps moving covers that
+  # with room, and the search still leaves after two measured stalls or the cap.
+  base="${SCROLL_LOOKS:-12}"; extra="${SCROLL_EXTRA:-8}"; budget=$(( base + extra ))
+  for i in $(seq 1 "$budget"); do
+    if _tap_when_inside "$dump" "$ar" "$en"; then
+      pass "$step" "tapped $what after scrolling it into view (it was not on the first screenful)"
+      return 0
+    fi
+    [ "$stalled" -ge 2 ] && break
+    # Past the base budget the search continues while the last drag measured forward OR could not be
+    # measured at all: an unreadable anchor is not evidence that the page stopped, and 49130591482
+    # stopped 1 000 px short of the paper control because three unmeasurable drags in a row ended it.
+    if [ "$i" -gt "$base" ]; then
+      case "${REACH_MOVE%% *}" in still|backward) break ;; esac
+    fi
+    _scroll_content
+    sleep 1
+    if _selectors_snapshot "$cur"; then
+      move=$(_anchor_move "$prev" "$cur" "${DRAG_Y:-}" "$ar" "$en")
+      REACH_MOVE="$move"
+      # One line per drag, kept in the artifacts: drag number, what the anchor measured, and the
+      # gesture that was sent. Run 49140686117 needed this and did not have it - the summary said
+      # 565 px across the search, and whether that is a swallowed gesture or a short page could only be
+      # guessed at, because nothing recorded the individual steps.
+      printf '%s\tdrag %s\t%s\t%s\n' "$step" "$i" "$move" "${DRAG_HOW:-none}" \
+        >> "${ARTIFACTS:-$PWD}/reach-drags.tsv" 2>/dev/null || true
+      case "$move" in
+        forward*) forward=$(( forward + ${move#forward } )); stalled=0
+                  cp "$cur" "$furthest" 2>/dev/null || true ;;
+        still*|backward*) stalled=$(( stalled + 1 )) ;;
+        *) unknown=$(( unknown + 1 )) ;;
+      esac
+      cp "$cur" "$prev" 2>/dev/null || true
+      cp "$cur" "$dump" 2>/dev/null || true
+    else
+      unknown=$(( unknown + 1 ))
+    fi
+  done
+  if _tap_when_inside "$dump" "$ar" "$en"; then
+    pass "$step" "tapped $what after scrolling it into view (it was not on the first screenful)"
+    return 0
+  fi
+  back=$(( ${SCROLL_LOOKS:-8} * 2 + 2 ))
+  for i in $(seq 1 "$back"); do
+    _scroll_content_back
+    sleep 1
+    if _tap_when_inside "$dump" "$ar" "$en"; then
+      pass "$step" "tapped $what after scrolling back toward the start"
+      return 0
+    fi
+  done
+  cp "$dump" "$final" 2>/dev/null || true
+  # No net-shift figure here: this dump is the one after the back sweep, so a page that moved a long
+  # way forward and came back nets to +0 px and the sentence contradicted the search's own numbers.
+  # The per-drag movement below is the measurement; this line only says where the search ended.
+  fail "$step" "could not reach $what: at the furthest forward screen, $(reach_state_in "$furthest" "$ar" "$en"); at the last screen, $(reach_state_in "$final" "$ar" "$en"); ${DRAG_TOTAL} drag(s) were sent and ${DRAG_MOVED} of them changed the tree, with the last drag at ${DRAG_HOW:-none}. $(_reach_movement_sentence "$forward" "$stalled" "$unknown" "$furthest") The tree reports only what is in it: a node that is not there was not built at any offset the search reached, which is not the same as the app never building it - a lazily built list builds what it shows, and the furthest forward screen kept above is the evidence to read. The screen's own nodes are in $dump"
+}
+
+_anchor_move() {
+  # _anchor_move <before> <after> [start-y] [target-ar] [target-en]: "forward <n>", "still",
+  # "backward <n>" or "unknown", from the page's own anchor. An unmeasurable page is never reported
+  # as progress or as a stall.
+  local out num
+  out=$(_scroll_anchor_shift "$1" "$2" "${3:-}" "${4:-}" "${5:-}")
+  case "$out" in
+    unknown*) printf 'unknown'; return 0 ;;
+    -*) num=${out%% *}; num=${num#-}
+        [ "$num" -gt 0 ] && printf 'forward %s' "$num" || printf 'still' ;;
+    +*) num=${out%% *}; num=${num#+}
+        [ "$num" -gt 0 ] && printf 'backward %s' "$num" || printf 'still' ;;
+    *) printf 'unknown' ;;
+  esac
+}
+
+_reach_movement_sentence() {
+  # _reach_movement_sentence <forward-px> <stalls> <unmeasured> <furthest-dump>: what the forward
+  # search measured. Three different findings, said differently.
+  local forward="$1" stalled="$2" unknown="$3" furthest="$4"
+  if [ "$forward" -gt 0 ]; then
+    printf 'The page did move: %s px forward at most across the search, with %s drag(s) that moved it not at all and %s that could not be measured; the furthest forward screen is kept at %s.' \
+      "$forward" "$stalled" "$unknown" "$furthest"
+  elif [ "$unknown" -gt 0 ]; then
+    printf 'The movement of the page could not be measured: %s drag(s) had no labelled node in both consecutive dumps, and %s measured drag(s) moved it not at all; the last screen is kept at %s.' \
+      "$unknown" "$stalled" "$furthest"
+  else
+    printf 'The page did not move at all across %s measured drag(s), so the search never brought the control into the window; the screen is kept at %s.' \
+      "$stalled" "$furthest"
+  fi
+}
+
+_tap_when_inside() {
+  # _tap_when_inside <dump> <ar> [en]: tap the label only when this dump puts it inside the window and
+  # nothing is drawn over it, so a match below the screen - or under the pinned footer - can never be
+  # recorded as a tap that happened.
+  #
+  # The footer is why the window is not enough. The setup screen pins Back and Confirm printing over the
+  # bottom of the list (print_setup_screen.dart), and ui.py taps a matched node's own centre without
+  # asking what is on top of it. A settings row scrolled under that row is inside the window, is
+  # clickable, passes reach_state, and a tap at its centre lands on Confirm printing instead: a print
+  # submitted by a harness that meant to set copies. So the tap point has to be uncovered as well as
+  # inside, and a covered match is not a tap - the search scrolls on until the row clears the footer.
+  local dump="$1" ar="$2" en="${3:-}" state cover
+  _selectors_snapshot "$dump" || return 1
+  state=$(reach_state "$ar" "$en")
+  case "$state" in
+    *"in the tree, clickable and inside the window"*) : ;;
+    *) return 1 ;;
+  esac
+  cover=$(_tap_point_cover "$dump" "$ar" "$en")
+  case "$cover" in
+    # Withheld is not success: the caller must scroll on. Returning 0 here would record a tap that
+    # never happened and pass a step on a print it did not make.
+    covered*) DRAG_HOW="${DRAG_HOW:-none} [tap withheld: $cover]"; return 1 ;;
+    *) if [ -n "$en" ]; then tap_in_dump "$dump" "$ar" "$en"; else tap_in_dump "$dump" "$ar"; fi ;;
+  esac
+}
+
+_tap_point_cover() {
+  # _tap_point_cover <dump> <ar> [en]: "uncovered", "covered by <desc>" or "no-match", for the node the
+  # tap would land on. A node drawn later in the dump is drawn on top of an earlier one, so a later
+  # clickable node whose bounds hold the match's centre is what the finger would actually hit.
+  python3 - "$1" "${2:-}" "${3:-}" <<'PYCOVER'
+import re, sys
+path, ar, en = sys.argv[1], sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else ""
+NODE = re.compile(r"text='((?:[^'\\]|\\.)*)' desc='((?:[^'\\]|\\.)*)' id='((?:[^'\\]|\\.)*)'"
+                  r" clickable=(True|False) bounds=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]")
+nodes = []
+try:
+    for line in open(path, encoding="utf-8", errors="replace"):
+        if line.startswith("#"):
+            continue
+        m = NODE.search(line)
+        if m:
+            nodes.append({"text": m.group(1), "desc": m.group(2), "clickable": m.group(4) == "True",
+                          "l": int(m.group(5)), "t": int(m.group(6)),
+                          "r": int(m.group(7)), "b": int(m.group(8))})
+except OSError:
+    print("no-match"); sys.exit(0)
+def label(n):
+    return (n["desc"] or n["text"]).replace("\\n", " ")
+target = None
+for i, n in enumerate(nodes):
+    if not n["clickable"]:
+        continue
+    if (ar and ar in n["desc"]) or (ar and ar in n["text"]) or (en and en in n["desc"]) or (en and en in n["text"]):
+        target = i
+        break
+if target is None:
+    print("no-match"); sys.exit(0)
+t = nodes[target]
+cx, cy = (t["l"] + t["r"]) // 2, (t["t"] + t["b"]) // 2
+for n in nodes[target + 1:]:
+    if not n["clickable"]:
+        continue
+    if n["l"] <= cx <= n["r"] and n["t"] <= cy <= n["b"]:
+        print("covered by " + (label(n)[:40] or "<unlabelled>"))
+        sys.exit(0)
+print("uncovered")
+PYCOVER
+}
+
+_scroll_anchor_shift() {
+  # _scroll_anchor_shift <dump-before> <dump-after> [start-y] [target-ar] [target-en]: how far the
+  # page's own content moved, in pixels, named by a node both dumps carry - the row being looked for
+  # when it is in both, otherwise the content node that moved most.
+  #
+  # "The tree changed" is not "the list moved": a ripple, a snackbar, a tab highlight or a focused
+  # field all change the dump while the content stays where it was, which is what 49100629266's
+  # repeat-print reported as "7 of them changed the tree".
+  #
+  # What may be an anchor is the narrow part, and it took three corrections:
+  #   * navigation chrome never is - "Back to Home" and the tab labels sit outside the scrolling
+  #     content and do not move when it does, so measuring them reports 0 px on a page that scrolled;
+  #   * a node inside whatever the drag started in never is - on the setup screen the Quick presets
+  #     card spans 136..450, and a row inside it moves with the card's own list, not with the page;
+  #   * so the anchor is a shared, labelled node outside both, and when none is left the answer is
+  #     "unknown" rather than a number from the wrong node.
+  local before="$1" after="$2" start_y="${3:-}" tgt_ar="${4:-}" tgt_en="${5:-}"
+  if [ ! -s "$before" ] || [ ! -s "$after" ]; then
+    printf 'unknown (one of the two dumps is missing)'
+    return 0
+  fi
+  python3 - "$before" "$after" "$start_y" "$tgt_ar" "$tgt_en" <<'ANCHOR'
+import re, sys
+
+TAB = re.compile(r"tab \d+ of \d+", re.I)
+# "Back to home" is the header row; a bare "Back" on these screens is a content button, so it is not
+# in this list - putting it here made the header band reach 538 px and swallowed the whole page.
+NAV = ("back to home", "dismiss", "scrim")
+
+
+def rows(path):
+    """label -> (y1, y2, clickable), first occurrence wins."""
+    seen = {}
+    for line in open(path, encoding="utf-8", errors="replace"):
+        if line.startswith("#"):
+            continue
+        m = re.search(r"text='((?:[^'\\]|\\.)*)' desc='((?:[^'\\]|\\.)*)'"
+                      r".*clickable=(True|False) bounds=\[(-?\d+),(-?\d+)\]\[-?\d+,(-?\d+)\]", line)
+        if not m:
+            continue
+        label = (m.group(1) or m.group(2)).strip()
+        if not label or label in seen:
+            continue
+        # groups: 1 text, 2 desc, 3 clickable, 4 x1, 5 y1, 6 y2 - the band is 5..6
+        seen[label] = (int(m.group(5)), int(m.group(6)), m.group(3) == "True")
+    return seen
+
+
+a, b = rows(sys.argv[1]), rows(sys.argv[2])
+start_y = int(sys.argv[3]) if len(sys.argv) > 3 and sys.argv[3].isdigit() else None
+
+container = None
+if start_y is not None:
+    area = None
+    for y1, y2, clickable in a.values():
+        if clickable or not (y1 <= start_y <= y2):
+            continue
+        if area is None or (y2 - y1) < area:
+            area, container = (y2 - y1), (y1, y2)
+
+
+def excluded(entry):
+    y1, y2, _ = entry
+    if y1 in NAV:
+        return True
+    if container and container[0] <= y1 and y2 <= container[1]:
+        return True
+    return False
+
+
+# The header band is chrome too: the back row and the screen title sit below the action bar and
+# above the first content, and they do not move with the page. Everything at or above the lowest
+# navigation row's bottom edge is out.
+chrome_bottom = max([y2 for k, (y1, y2, _) in a.items() if k.strip().lower() in NAV] or [0])
+
+shared = [k for k in a if k in b]
+if not shared:
+    print("unknown (no node is in both dumps)")
+    raise SystemExit(0)
+# An anchor is a labelled node that kept its own height between the two dumps. Flutter clamps a
+# semantics node's rect to the visible clip, so a card taller than the viewport reports a rect pinned
+# to the screen edge: its top does not move when the content does, and its height changes between two
+# offsets. That is why 49140686117 read +0 px on every pair - every candidate it had was a clamped
+# card, the fixed header, or the summary strip, and none of them can show movement. A node whose own
+# height is the same in both dumps moved by exactly its dy.
+usable = []
+for k in shared:
+    y1, y2, _ = a[k]
+    if k.strip().lower() in NAV or TAB.search(k):
+        continue
+    # A pinned footer button sits outside the scrolling list too: on print setup "Back" and "Confirm
+    # printing" stay put while the page moves, so counting them reports 0 px on a page that scrolled.
+    if a[k][2]:
+        continue
+    if (y2 - y1) != (b[k][1] - b[k][0]):
+        continue
+    usable.append((k, b[k][0] - a[k][0]))
+if not usable:
+    print("unknown (no node kept its height across the two dumps: %d shared node(s), all chrome, "
+          "pinned, or clamped by the viewport edge)" % len(shared))
+    raise SystemExit(0)
+best = max(usable, key=lambda kv: abs(kv[1]))
+others = [k for k, d in usable if k != best[0]]
+print("%+d px (anchor %r, %d outer candidate(s)%s)"
+      % (best[1], best[0][:40], len(usable),
+         (", also " + ", ".join(repr(k[:24]) for k in others[:2])) if others else ""))
+ANCHOR
+}
+
+preflight_drag_and_stop() {
+  # preflight_drag_and_stop <name> <target-ar> <target-en> <screen-ar> <screen-en>
+  #
+  # The one-drag diagnostic, run from inside the real scenario at a gated cut point: the walk has
+  # navigated to the screen the failing reach needs, and this sends exactly one drag from the point
+  # the picker chooses, records what moved, and stops the run. It never taps, never prints, never
+  # sends anything: one `adb shell input swipe` and dumps.
+  #
+  # Why a cut point in the real scenario and not a mini-walk of its own: the navigation to Manual add
+  # and to print setup IS the thing that failed, and a copy of it drifts. 49107592930 ran a separate
+  # script, stood on the home screen, and measured nothing while both jobs reported success.
+  local name="$1" target_ar="$2" target_en="$3" screen_ar="$4" screen_en="$5"
+  local dump="${ARTIFACTS:-$PWD}/preflight-before.selectors.txt" chosen x y y_to before after shift state
+  _selectors_snapshot "$dump" || { echo "preflight: the tree could not be read"; exit 6; }
+  if grep -qF "$screen_ar" "$dump" 2>/dev/null || grep -qiF "$screen_en" "$dump" 2>/dev/null; then
+    state="expected ($screen_en)"
+  else
+    state="not the expected screen"
+    echo "preflight: NOT on the expected screen - neither \"$screen_ar\" nor \"$screen_en\" is in the tree"
+    printf 'scenario: %s\nscreen: %s\nswipes: 0\nanchor: none\ntarget: unknown\n' \
+      "${SIM_SCENARIO:-?}" "$state" > "${ARTIFACTS:-$PWD}/preflight-report.txt"
+    exit 3
+  fi
+  chosen=$(_drag_start_y "$dump" 0 0)
+  x=$(printf '%s' "$chosen" | awk '{print $1}'); y=$(printf '%s' "$chosen" | awk '{print $2}')
+  case "$x$y" in
+    *[!0-9]*) echo "preflight: the picker gave no numeric point: $chosen"; exit 4 ;;
+  esac
+  echo "preflight[$name]: screen=$state start=x$x y$y picker=$chosen"
+  before="$dump"; after="${ARTIFACTS:-$PWD}/preflight-after.selectors.txt"
+  y_to=$((y - 192)); [ "$y_to" -ge 8 ] || y_to=8
+  echo "preflight[$name]: one drag x=$x y=$y -> $y_to"
+  adb shell input swipe "$x" "$y" "$x" "$y_to" 900 > /dev/null 2>&1 || true
+  sleep 1
+  _selectors_snapshot "$after" || true
+  shift=$(_scroll_anchor_shift "$before" "$after" "$y")
+  if grep -qF "$target_ar" "$after" 2>/dev/null || grep -qiF "$target_en" "$after" 2>/dev/null; then
+    tstate="in the tree after one drag"
+  else
+    tstate="absent after one drag"
+  fi
+  echo "preflight[$name]: outer anchor moved $shift; target $tstate"
+  printf 'scenario: %s\nscreen: %s\nstart: x=%s y=%s\nswipes: 1\nanchor: %s\ntarget: %s\n' \
+    "${SIM_SCENARIO:-?}" "$state" "$x" "$y" "$shift" "$tstate" > "${ARTIFACTS:-$PWD}/preflight-report.txt"
+  echo "preflight[$name]: report written; stopping before the reach"
+  exit 0
+}
+
+_require_add_form() {
+  # _require_add_form <step>: say whether the walk is standing on the Manual add form, and when it is
+  # not, fail naming the screen it is on instead of reporting a button that is "not on screen".
+  #
+  # 49100629266 spent eight rows on "could not bring Test connection into view" while its own last
+  # screenshot was the add form, and telling "the button is below the fold" from "the walk is on
+  # another screen" meant reading dumps by hand. Three reads, because a dump taken during a
+  # transition is not a screen.
+  local step="$1" dump="${ARTIFACTS:-$PWD}/ui-addform.selectors.txt" i nodes
+  for i in 1 2 3; do
+    _selectors_snapshot "$dump" || true
+    if grep -qF "IP أو Hostname" "$dump" 2>/dev/null || grep -qF "IP or hostname" "$dump" 2>/dev/null; then
+      return 0
+    fi
+    sleep 1
+  done
+  nodes=$(sed -n '2,12p' "$dump" 2>/dev/null | tr '\n' ' ')
+  fail "$step" "not on the Manual add form: none of its field labels (\"IP أو Hostname\" / \
+\"IP or hostname\") is in the tree after three reads, so a Test connection that cannot be found here is \
+a missing screen rather than a control below the fold. The screen's own nodes are in \
+$dump -- ${nodes:-unavailable}"
 }
 
 open_printers() {
@@ -1078,6 +1764,7 @@ confirm_network_without_the_form() {
       pass "$step" "the network the phone is on was confirmed through the app's own repository call \
 (the settings confirm action makes the same call); no screen was tapped. The receiver logged: \
 $(printf '%s' "$log" | tail -1 | cut -c1-200)"
+      NETWORK_CONFIRMED=1
       return 0
       ;;
     *"confirm network"*)
@@ -1128,6 +1815,7 @@ allow_plaintext_without_the_form() {
       pass "$step" "unencrypted sending was allowed for the default printer through the app's own \
 repository call (the printer-details switch makes the same call); no screen was tapped. The receiver \
 logged: $(printf '%s' "$log" | tail -1 | cut -c1-200)"
+      PLAINTEXT_ALLOWED=1
       return 0
       ;;
     *"allow plaintext"*)
@@ -1169,7 +1857,24 @@ add_printer() {
   # the walk stopped there. A person filling this form types a name before saving it; so does the
   # harness.
   fill_field "$step" "$L10N_friendlyNameLabel_ar" "$L10N_friendlyNameLabel_en" "${PRINTER_NAME:-Runner printer}" 0
-  adb shell input keyevent 111 > /dev/null 2>&1 || true   # ESC: close the keyboard
+  # No dismissal key is pressed here, and none is needed.
+  #
+  # This used to send ESC unconditionally to close the keyboard. hide_keyboard already refuses to
+  # press a key for the same reason: BACK closed this form in run 72 and ESC left the app for the
+  # launcher in run 73. The gate that replaced it was worse than the key - on printer-sim 49096949293
+  # both scenarios stopped at this line, because `dumpsys activity activities` carries no
+  # mResumedActivity on that image and the gate read "unreadable" as "the app is gone" and blocked a
+  # walk that was standing on the form the whole time. A harness must not trade a missing observation
+  # for a stopped scenario.
+  #
+  # So: say what the device reports, press nothing, and let the walk continue into the screen
+  # confirmation it already had. If the IME is up and covers the next control, that is a reachability
+  # fact for fill_field and the reach helpers to report as itself, not something a key should paper
+  # over. No telemetry is consulted to decide whether to proceed - it is logged, and nothing else.
+  local ime focus
+  ime=$(ime_shown)
+  focus=$(focused_rows | tr '\n' ' ')
+  echo "  ime at the name step: ${ime:-unreadable}; focused node(s): ${focus:-none}; no dismissal key is sent" >&2
   sleep 1
 }
 
@@ -1177,6 +1882,9 @@ test_connection() {
   # test_connection <step>: runs the probe and returns once a verdict is on screen.
   # 0 responds, 1 does not respond, 2 probe unavailable on this build.
   local step="$1" i f
+  # The screen is proved before the button is looked for, so a walk standing somewhere else says so
+  # instead of reporting a missing control. What the probe asserts is untouched below.
+  _require_add_form "$step"
   tap_label "$step" "$L10N_testConnection_ar" "$L10N_testConnection_en" "Test connection"
   for i in $(seq 1 30); do
     f=$(dump_screen probe-check)
@@ -1609,6 +2317,14 @@ _short_texts() {
 
 confirm_and_start() {
   # confirm_and_start <step>: setup -> confirm -> submit.
+  #
+  # Diagnostic mode must never reach a print. If the cut point did not fire before this point, the run
+  # is misconfigured - a token that does not match this scenario, or a mode set with no token - and the
+  # honest outcome is to stop here rather than submit a job the diagnostic never asked for.
+  if [ "${PREFLIGHT_MODE:-}" = "1" ]; then
+    echo "preflight: diagnostic mode reached the print flow with PREFLIGHT_STOP='${PREFLIGHT_STOP:-}' - refusing to submit"
+    exit 8
+  fi
   local step="$1"
   # The confirm row is pinned above the tab bar (print_setup_screen.dart's _setupActionBar), so it is
   # on screen without a scroll; the scroll stays for a layout that puts it back in the list.
@@ -1625,6 +2341,20 @@ screen said: $(_short_texts after-confirm); dump: artifacts/ui-after-confirm.sel
   if has_text "جارٍ التواصل مع الطابعة" > /dev/null 2>&1 \
      || has_text "Talking to the printer" > /dev/null 2>&1; then
     pass "$step" "the app said it was talking to the printer rather than claiming a send"
+  fi
+  # Two gates stand between this tap and the wire, and both are questions a person answers on a
+  # screen: 42.3 asks whether this network is trusted, 22.1 asks whether a document may travel to this
+  # printer unencrypted. A scenario that never answers them reaches the tap and is refused by the app -
+  # run 49199915041 tapped Start printing and got "IPP Print-Job failed: This network is not confirmed
+  # as trusted ... [code=NETWORK_NOT_CONFIRMED]", with zero Print-Job at the printer. The answers are
+  # given here, once, through the app's own repository calls, so every scenario that submits meets the
+  # same two questions a person meets. A scenario that already answered them (job.sh, at its seed) is
+  # not asked twice.
+  if [ "${NETWORK_CONFIRMED:-0}" != "1" ]; then
+    confirm_network_without_the_form "$step" || return 1
+  fi
+  if [ "${PLAINTEXT_ALLOWED:-0}" != "1" ]; then
+    allow_plaintext_without_the_form "$step" || return 1
   fi
   tap_label_scrolling "$step" "$L10N_confirmStartPrint_ar" "$L10N_confirmStartPrint_en" "Start printing"
 }

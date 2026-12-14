@@ -49,6 +49,13 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         parsed = urlparse(self.path)
+        if parsed.path == "/arrival-link" and self.server.arrival_link is not None:
+            phase = (parse_qs(parsed.query).get("phase") or [""])[0]
+            if phase not in ("before", "outage", "recovered", "refired"):
+                self._json(400, {"error": "invalid arrival-link phase"})
+            else:
+                self._json(200, {"phase": self.server.arrival_link.set_phase(phase)})
+            return
         if parsed.path != "/state":
             self._json(404, {"error": "no such control", "path": parsed.path})
             return
@@ -65,12 +72,13 @@ class _Handler(BaseHTTPRequestHandler):
 class ControlServer:
     """Owns the HTTP server; the harness gives it the model to move."""
 
-    def __init__(self, model, device, scenario_key, host="127.0.0.1", port=0):
+    def __init__(self, model, device, scenario_key, host="127.0.0.1", port=0, arrival_link=None):
         self.model = model
         self.device = device
         self.scenario_key = scenario_key
         self.host = host
         self.port = port
+        self.arrival_link = arrival_link
         self._httpd = None
         self._thread = None
 
@@ -112,6 +120,7 @@ class ControlServer:
     def start(self):
         server = ThreadingHTTPServer((self.host, self.port), _Handler)
         server.scenario_key = self.scenario_key
+        server.arrival_link = self.arrival_link
         server.describe = self.describe
         server.set_state = self.set_state
         server.counts = self.counts

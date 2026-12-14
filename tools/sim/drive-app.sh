@@ -21,6 +21,16 @@
 set -uo pipefail
 
 SCENARIO="${1:?scenario key required}"
+# Diagnostic mode fails closed at the boundary: the workflow sets PREFLIGHT_MODE=1 and a stop token,
+# and a missing or unknown token stops the run here rather than walking on into a print. This is the
+# only place the environment crosses into the scenario, so it is the only place worth checking.
+if [ "${PREFLIGHT_MODE:-}" = "1" ]; then
+  case "${PREFLIGHT_STOP:-}" in
+    test-connection|copies) echo "preflight: diagnostic mode, stopping at '${PREFLIGHT_STOP}'" ;;
+    "") echo "preflight: diagnostic mode with no PREFLIGHT_STOP - refusing to run the walk"; exit 7 ;;
+    *)  echo "preflight: diagnostic mode with unknown PREFLIGHT_STOP='${PREFLIGHT_STOP}' - refusing"; exit 7 ;;
+  esac
+fi
 ARTIFACTS="${2:-artifacts}"
 PACKAGE="com.mtolba.printerhubpro"
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -43,16 +53,14 @@ mkdir -p "$ARTIFACTS"
 find "$ARTIFACTS" -maxdepth 1 -name '*.png' -delete 2>/dev/null || true
 rm -f "$ARTIFACTS"/steps.jsonl "$ARTIFACTS"/logcat-stream.txt "$ARTIFACTS"/logcat-stream-tail.txt 2>/dev/null || true
 
-# Memory stream (temp-repo CI diagnostic): the workflow starts tools/sim/memlog.sh
-# before the emulator boots, writing MEMLOG_STREAM. Tail it into this step's stdout
-# so samples up to a runner kill survive in the job log (a file artifact would not).
+# Memory stream (temp-repo CI diagnostic): the workflow starts tools/sim/memlog.sh before the
+# emulator boots, writing MEMLOG_STREAM. It used to be tailed into this step's stdout so the samples
+# survived a runner kill in the job log, and by run 49208258003 that had made artifacts/drive.log
+# 54 305 lines: a sample every 2 s of free(1), ps, ss and /proc, interleaved with the steps' own
+# output until the harness could no longer be read in it - the run's per-look records and the step
+# that found the control were both buried. The samples still go to MEMLOG_STREAM and that file is
+# uploaded with the artifacts, so nothing is lost by not mirroring them here.
 MEMLOG_STREAM="${MEMLOG_STREAM:-$ARTIFACTS/memlog-stream.txt}"
-TAIL_PID=""
-if [ -f "$MEMLOG_STREAM" ]; then
-  tail -n +1 -f "$MEMLOG_STREAM" &
-  TAIL_PID=$!
-fi
-trap 'if [ -n "$TAIL_PID" ]; then kill "$TAIL_PID" 2>/dev/null || true; fi' EXIT
 
 say() { echo "[drive-app] $*"; }
 

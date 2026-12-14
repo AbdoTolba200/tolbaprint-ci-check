@@ -54,6 +54,12 @@ TWO_ARG = re.compile(r'\b(require_text|tap_label|tap_label_scrolling)\s+\S+\s+"(
 # a selector. Without this the second one would go unchecked, which is how six strings dropped out of
 # the count when the setup and preview controls started being scrolled to.
 VARARG = re.compile(r'\b(tap_scrolling)\s+((?:"[^"$]+"\s*)+)')
+# reach_control takes four arguments: the step, a plain-language description of the control, then the
+# Arabic and the English label. Only the last two are selectors - the description is the harness's own
+# prose and would be a false failure if it were checked. Without this the labels handed to the scroll
+# helper dropped out of the count entirely: repeat-print's copies step moved onto reach_control and
+# its two strings silently stopped being checked, which is the same hole VARARG was added for.
+REACH = re.compile(r'\b(reach_control)\s+\S+\s+"[^"]*"\s+"([^"$]+)"(?:\s+"([^"$]+)")?')
 RAW_TAP = re.compile(r'\bui\s+tap-(?:text|desc)\s+"([^"$]+)"')
 
 # A selector named by l10n key, and the assignments that fill the shell variables. The words are
@@ -76,6 +82,10 @@ FRAMEWORK = {
     "Only this time": "the Android permission dialog, which the OS draws",
     "Allow all": "the Android permission dialog, which the OS draws",
     "السماح للكل": "the Android permission dialog, which the OS draws",
+    "Switch to text input mode": "Flutter's Material time picker, which the framework draws",
+    "التبديل إلى وضع إدخال النص": "Flutter's Material time picker, which the framework draws",
+    "OK": "Flutter's Material dialog button, which the framework draws",
+    "حسنًا": "Flutter's Material dialog button, which the framework draws",
 }
 
 PLACEHOLDER = re.compile(r"\{[^}]*\}")
@@ -147,6 +157,10 @@ def selectors(path: str) -> list[tuple[int, str, str]]:
             for call, blob in VARARG.findall(line):
                 for text in re.findall(r'"([^"$]+)"', blob):
                     found.append((number, call, text))
+            for call, arabic, english in REACH.findall(line):
+                found.append((number, call, arabic))
+                if english:
+                    found.append((number, call, english))
             for text in RAW_TAP.findall(line):
                 found.append((number, "ui tap", text))
     return found

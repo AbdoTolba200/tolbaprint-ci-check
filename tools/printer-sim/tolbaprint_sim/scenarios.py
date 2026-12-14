@@ -303,6 +303,69 @@ scenario(
     proves=["job-state-reasons display", "Cancel-Job", "held-job honesty"],
 )
 
+# Arrival hold: the app owns the hold. The IPP backend is unavailable until recovery.
+scenario(
+    "arrival-hold-offline",
+    title="Arrival condition fires while the print backend is unavailable",
+    intent="The IPP recorder stays reachable and returns HTTP 503 instead of letting a "
+           "request reach the print backend during the controlled outage.",
+    device=_base_device(),
+    policy={},
+    ipp={"mode": "answer", "arrival_link": True},
+    snmp={"mode": "closed"},
+    lpd={"mode": "closed"},
+    raw={"mode": "closed"},
+    credentials={"ipp": None, "snmp_community": None, "snmp_v3": None, "lpd_queue": None},
+    expected=["No Print-Job before or during the outage; exactly one after a fresh condition signal."],
+    must_not=["Treat a rejected Print-Job attempt as evidence that the job stayed held."],
+    proves=["Wire witness when paired with a real app driver; the fixture alone proves no app behavior."],
+)
+
+# ---------------------------------------------------------------------------
+# Arrival hold, second half: the backend comes back and the first Print-Job goes out once.
+scenario(
+    "arrival-hold-recovered",
+    title="Arrival hold releases after recovery, and sends exactly once",
+    intent="The recorder stays reachable through an outage and a recovery, then a fresh condition "
+           "signal sends one Print-Job. Recovery alone must send nothing.",
+    device=_base_device(),
+    policy={},
+    ipp={"mode": "answer", "arrival_link": True},
+    snmp={"mode": "closed"},
+    lpd={"mode": "closed"},
+    raw={"mode": "closed"},
+    credentials={"ipp": None, "snmp_community": None, "snmp_v3": None, "lpd_queue": None},
+    expected=["No Print-Job during the outage or on recovery alone; exactly one after a fresh "
+              "condition signal; the device accepts it once and nothing follows on a later pump."],
+    must_not=["Treat recovery as a condition signal.",
+              "Count a rejected attempt as a send."],
+    proves=["Wire witness when paired with a real app driver; the fixture alone proves no app "
+            "behavior."],
+)
+
+# The owner's repeated-send gate: the same file, the same settings, three submissions.
+scenario(
+    "repeat-print",
+    title="The same document sent three times with a copy count and the same settings",
+    intent="Three sequential submissions of one file at copies=2. The printer's own Print-Job "
+           "count must rise by exactly one per submission, and its own sheet and impression "
+           "counters are read after each round.",
+    device=_base_device(),
+    policy={"complete_after": 1.0, "complete_jobs": True, "impressions": 1, "sheets": 1},
+    ipp={"mode": "answer"},
+    snmp={"mode": "answer", "communities": (DEFAULT_COMMUNITY,), "users": ()},
+    lpd={"mode": "closed"},
+    raw={"mode": "closed"},
+    credentials={"ipp": None, "snmp_community": DEFAULT_COMMUNITY, "snmp_v3": None, "lpd_queue": None},
+    expected=["One Print-Job per submission carrying copies=2, which is the shape this fixture "
+              "advertises support for (copies-supported 1..99). Against this fixture a per-copy "
+              "split is recorded as blocked for a human read, not as a failure, because the same "
+              "split is correct against a printer that reports no support for copies.",
+              "The printer's sheet and impression totals agree across the three rounds."],
+    must_not=["Count the app's history as evidence that the printer received a job."],
+    proves=["Repeated submission against a real device; run on the finished build only."],
+)
+
 # ---------------------------------------------------------------------------
 # 5. No consumable levels at all
 # ---------------------------------------------------------------------------

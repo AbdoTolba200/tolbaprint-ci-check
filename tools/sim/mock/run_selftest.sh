@@ -10,14 +10,21 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
-LIB="${LIB:-/downloads/tolbaprint-sim/runner/lib.sh}"
+LIB="${LIB:-$ROOT/lib.sh}"
 OUT="${OUT:-/tmp/selftest}"
 HALF="${HALF:-all}"
 mkdir -p "$OUT"
 
 run_one() {
-  local tag="$1" scenario="$2" want_rc="$3" want_text="$4"
+  # run_one <tag> <scenario> <want_rc> <want_text> [want_row] -- <ENV=value>...
+  #
+  # want_row is an optional regex the scenario's steps.jsonl must match. Some scenarios record a
+  # verdict row instead of exiting non-zero (self-signed-tls cannot fail the run when the wire count
+  # is unavailable, it records BLOCKED), so the exit code alone cannot say whether the failure path
+  # worked; the row can.
+  local tag="$1" scenario="$2" want_rc="$3" want_text="$4" want_row=""
   shift 4
+  if [ "$#" -gt 0 ] && [ "${1#*=}" = "$1" ]; then want_row="$1"; shift; fi
   local dir="$OUT/$tag"
   local state="$OUT/$tag/state"
   mkdir -p "$dir" "$state"
@@ -38,6 +45,9 @@ run_one() {
   if [ "$want_text" != "-" ]; then
     grep -qF "$want_text" "$dir/run.log" || ok=0
   fi
+  if [ -n "$want_row" ]; then
+    grep -qE "$want_row" "$dir/steps.jsonl" 2>/dev/null || ok=0
+  fi
   if [ "$ok" = 1 ]; then
     printf 'ok    %-32s rc=%s\n' "$tag" "$rc"
   else
@@ -54,7 +64,7 @@ if [ "$HALF" = all ] || [ "$HALF" = good ]; then
   run_one good-no-media no-media 0 "PASS no-media" MOCK_PROBE=ok MOCK_PAPER=none MOCK_OUTCOME=completed &
   run_one good-refuses-job refuses-job 0 "PASS refuses-job" MOCK_PROBE=ok MOCK_PAPER=concrete MOCK_OUTCOME=failed &
   run_one good-offline offline 0 "PASS offline" MOCK_PROBE=fail MOCK_SAVE=refuse MOCK_OUTCOME=unreachable &
-  run_one good-self-signed-tls self-signed-tls 0 "PASS self-signed-tls" MOCK_PROBE=ok MOCK_CERT=prompt MOCK_OUTCOME=completed &
+  run_one good-self-signed-tls self-signed-tls 0 "self-signed-tls: driven" MOCK_PROBE=ok MOCK_CERT=prompt MOCK_OUTCOME=completed &
   run_one good-out-of-range out-of-range-values 0 "PASS out-of-range-values" MOCK_PROBE=ok MOCK_CAPS=full MOCK_OUTCOME=completed &
   run_one good-answers-nothing answers-nothing 0 "PASS answers-nothing" MOCK_PROBE=fail MOCK_PAPER=none MOCK_CAPS=empty MOCK_OUTCOME=unreachable &
   wait
@@ -65,11 +75,16 @@ if [ "$HALF" = all ] || [ "$HALF" = bad ]; then
   run_one bad-no-media-invented-paper no-media 1 "offers a concrete paper value" MOCK_PROBE=ok MOCK_PAPER=concrete MOCK_OUTCOME=completed &
   run_one bad-refuses-completed refuses-job 1 "expected the refusal to be reported as a failed job" MOCK_PROBE=ok MOCK_PAPER=concrete MOCK_OUTCOME=completed &
   run_one bad-offline-probe-answers offline 1 "closes every port on purpose" MOCK_PROBE=ok MOCK_PAPER=concrete MOCK_OUTCOME=unreachable &
-  run_one bad-tls-silent self-signed-tls 1 "printed nothing about the certificate" MOCK_PROBE=ok MOCK_CERT=silent MOCK_OUTCOME=completed &
+  # The step records its verdict instead of exiting non-zero, and with no wire instrument in the
+  # mock the count is unreadable - so the failure path to assert is the BLOCKED row, not an exit code
+  # and not a message. (It used to record PASS here on two empty counts; that was the defect.)
+  run_one bad-tls-silent self-signed-tls 0 "self-signed-tls: driven" \
+    '"name": "self-signed-tls-verdict", "status": "BLOCKED"' \
+    MOCK_PROBE=ok MOCK_CERT=silent MOCK_OUTCOME=completed &
   run_one bad-range-250 out-of-range-values 1 "percentage outside 0..100" MOCK_PROBE=ok MOCK_CAPS=bad MOCK_OUTCOME=completed &
   run_one bad-answers-completed answers-nothing 1 "never answered a single byte" MOCK_PROBE=fail MOCK_PAPER=none MOCK_CAPS=empty MOCK_OUTCOME=completed &
   run_one bad-no-media-disabled no-media 1 "did not open when tapped" MOCK_PROBE=ok MOCK_PAPER=disabled MOCK_OUTCOME=completed &
-  run_one bad-no-semantics healthy 1 "Flutter semantics gap" MOCK_SEMANTICS=off MOCK_PROBE=ok MOCK_PAPER=concrete MOCK_OUTCOME=completed &
+  run_one bad-no-semantics healthy 1 "the tree was read and carries no usable nodes" MOCK_SEMANTICS=off MOCK_PROBE=ok MOCK_PAPER=concrete MOCK_OUTCOME=completed &
   wait
 fi
 

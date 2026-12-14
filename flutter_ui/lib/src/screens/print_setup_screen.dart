@@ -1158,14 +1158,23 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                                 ),
                                 child: Row(
                                   children: [
-                                    IconButton(tooltip: a11yLabel(context, 'fewer'), 
+                                    // The name goes on the button's own semantics label, not only in the
+                                    // tooltip. Android carries a tooltip as tooltipText, and a dump of this
+                                    // screen at the state the walk stops in then shows two 48x48 clickable
+                                    // nodes with no name at all (device run 49130591482), which reads as a
+                                    // control that was never built. The label and the tooltip are the same
+                                    // words, so what a person sees on long-press is what a screen reader says.
+                                    IconButton(
+                                      key: const Key('setup-copies-decrement'),
+                                      tooltip: a11yLabel(context, 'fewerCopies'),
                                       onPressed: _isAvailable(support['copies'])
                                           ? () {
                                               setState(() => _copies = (_copies - 1).clamp(1, 999));
                                               widget.bridge.updatePrintDraftValue('copies', _copies);
                                             }
                                           : null,
-                                      icon: const Icon(Icons.remove_rounded),
+                                      icon: Icon(Icons.remove_rounded,
+                                          semanticLabel: a11yLabel(context, 'fewerCopies')),
                                     ),
                                     Padding(
                                       padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -1180,14 +1189,17 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                                         ),
                                       ),
                                     ),
-                                    IconButton(tooltip: a11yLabel(context, 'more'), 
+                                    IconButton(
+                                      key: const Key('setup-copies-increment'),
+                                      tooltip: a11yLabel(context, 'moreCopies'),
                                       onPressed: _isAvailable(support['copies'])
                                           ? () {
                                               setState(() => _copies = (_copies + 1).clamp(1, 999));
                                               widget.bridge.updatePrintDraftValue('copies', _copies);
                                             }
                                           : null,
-                                      icon: const Icon(Icons.add_rounded),
+                                      icon: Icon(Icons.add_rounded,
+                                          semanticLabel: a11yLabel(context, 'moreCopies')),
                                     ),
                                   ],
                                 ),

@@ -1,0 +1,26 @@
+# selectors visible in this screen, in tree order
+text='' desc='' id='' clickable=False bounds=[0,0][320,640] focused=False
+text='' desc='' id='' clickable=False bounds=[0,0][320,640] focused=False
+text='' desc='' id='' clickable=False bounds=[0,0][320,640] focused=False
+text='' desc='' id='' clickable=False bounds=[0,0][320,640] focused=False
+text='' desc='' id='' clickable=False bounds=[0,80][320,427] focused=False
+text='' desc='' id='' clickable=False bounds=[0,80][320,427] focused=False
+text='' desc='جاهز للطباعة' id='' clickable=False bounds=[24,-96][296,-44] focused=False
+text='' desc='الخطوة 3 من 5: الإعدادات' id='' clickable=False bounds=[220,-82][296,-58] focused=False
+text='' desc='' id='' clickable=True bounds=[24,-94][72,-46] focused=False
+text='' desc='doc.pdf\nOffice LaserJet\n‫الصفحات: 10‬\n‫عدد النسخ‬\n‫عدد النسخ‬' id='' clickable=False bounds=[24,80][296,347] focused=False
+text='' desc='تقليل النسخ' id='' clickable=True bounds=[227,146][275,194] focused=False
+text='' desc='زيادة النسخ' id='' clickable=True bounds=[135,146][183,194] focused=False
+text='' desc='ترتيب النسخ\nكل نسخة بترتيب صفحاتها: 1،2،3 ثم 1،2،3.' id='' clickable=False bounds=[45,206][275,326] focused=False
+text='' desc='' id='' clickable=False bounds=[45,246][105,286] focused=False
+text='' desc='' id='' clickable=False bounds=[24,347][296,367] focused=False
+text='' desc='' id='' clickable=False bounds=[24,367][296,427] focused=False
+text='' desc='ملخص الطابعة\nلا توجد بيانات مؤكدة عن هذه الطابعة بعد' id='' clickable=False bounds=[24,367][296,427] focused=False
+text='' desc='التفاصيل الكاملة' id='' clickable=True bounds=[36,465][284,513] focused=False
+text='' desc='' id='' clickable=False bounds=[24,525][296,541] focused=False
+text='' desc='اكتب كيف تريد الطباعة\nمثال: ملون وعلى الوجهين' id='' clickable=True bounds=[24,541][296,670] focused=False
+text='' desc='تتم المعالجة على هذا الهاتف' id='' clickable=False bounds=[170,637][276,654] focused=False
+text='' desc='تطبيق' id='' clickable=True bounds=[24,598][142,646] focused=False
+text='' desc='ترتيب الإخراج غير متاح على هذه الطابعة: طريقة اتصالها لا تحمله، فتُطبع الصفحات بالترتيب الذي في الملف.' id='' clickable=False bounds=[24,670][296,677] focused=False
+text='' desc='رجوع' id='' clickable=True bounds=[211,467][296,521] focused=False
+text='' desc='تأكيد الطباعة' id='' clickable=True bounds=[24,439][195,548] focused=False
