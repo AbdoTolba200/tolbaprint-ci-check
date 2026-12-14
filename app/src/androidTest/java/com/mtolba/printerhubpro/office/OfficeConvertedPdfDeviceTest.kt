@@ -61,10 +61,27 @@ class OfficeConvertedPdfDeviceTest {
         probe.delete()
         assertEquals("the count the app reports is the count the file has", pagesInFile, converted.pages)
 
+        // The directory is named in the message on purpose: "the cache is empty" is not a witness if the
+        // converter wrote somewhere else. This asserts on the one directory the converter is told to use.
         assertEquals(
-            "no cache file survives the conversion",
+            "no cache file survives the conversion in " + outDir.absolutePath,
             emptyList<String>(),
             outDir.listFiles()?.map { it.name } ?: emptyList<String>()
+        )
+    }
+
+    /**
+     * 8.25: the route is only a route if something is installed to carry it out. The repository ships the
+     * device converter by default; when it did not, a PDF-only printer fell through to
+     * CONVERTED_PDF_NOT_BUILT and the app refused a document it could have printed. This is the wiring
+     * half, and it needs a device because the converter is an Android class.
+     */
+    @Test
+    fun theRepositoryShipsAConverterSoTheConvertedRouteCanActuallyRun() {
+        val repo = com.mtolba.printerhubpro.repo.PrinterRepository(context)
+        assertTrue(
+            "the converted route has no converter installed, so it can only refuse",
+            repo.officePdfConversion != null
         )
     }
 

@@ -7986,7 +7986,8 @@ class PrinterRepository(
      * a PDF-only printer is answered exactly as it was before this patch: extracted text, or a refusal that
      * says what to save as. A missing converter never becomes a silent conversion.
      */
-    var officePdfConversion: com.mtolba.printerhubpro.printing.OfficePdfConversion? = null
+    var officePdfConversion: com.mtolba.printerhubpro.printing.OfficePdfConversion? =
+        com.mtolba.printerhubpro.office.AndroidOfficePdfConversion()
 
     private fun recordOfficeRouteOutcome(
         printerId: String,
