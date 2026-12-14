@@ -1114,6 +1114,22 @@ jobs:
   # and a gate that goes red for reasons unrelated to the change stops being read.
   # There is no environment and no reviewer here, so there is no approval prompt to remove; this job
   # must not add one.
+  # The symbol check runs on every push, not only when native/ changes, because the case that cost a
+  # push was the other way round: Kotlin declared a symbol, the committed library predated it, and the
+  # native-binaries workflow never ran. It reads files and runs nm - no build - so it is cheap enough
+  # to run every time.
+  native-symbols:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Every symbol the app declares is implemented in the committed library
+        run: |
+          echo "This job compares the pinned export list with what the committed arm64 library exports."
+          echo "It does not prove the library behaves like the crate; the native-binaries job does that."
+          python3 tools/check-native-symbols.py
+
   done-gate:
     runs-on: ubuntu-latest
     needs:
