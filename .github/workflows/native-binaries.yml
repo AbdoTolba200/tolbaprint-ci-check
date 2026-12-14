@@ -76,7 +76,7 @@ jobs:
               continue
             fi
             if ! cmp -s "$built" "$committed"; then
-              echo "::error title=Committed native library is stale for $abi::app/src/main/jniLibs/$abi/libprinter_core.so differs from what native/printer_core builds today. Download the jniLibs-built artifact from this run and commit those files, so the app that ships carries this crate."
+              echo "::error title=Committed native library is stale for $abi::app/src/main/jniLibs/$abi/libprinter_core.so differs from what native/printer_core builds today. Fix: download the jniLibs-built artifact from this run, commit those three files as their own commit, push again - a native/ push without them ships an engine older than its source, and push-gated.sh now refuses one unless it is told it is the first half of that pair."
               echo "  $abi: built $(stat -c%s "$built") bytes, committed $(stat -c%s "$committed") bytes"
               status=1
             else
