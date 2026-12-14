@@ -36,8 +36,8 @@ class Row8OfficeReadNotesDrawnSlidesTest {
         "ppt/slides/slide2.xml" to """<p:sld><a:t>B</a:t></p:sld>"""
     )
 
-    private fun converted(pages: Int) =
-        SlidePdfWriter.Result(ok = true, file = null, pages = pages, gaps = emptyList(), code = "OK")
+    private fun converted(pages: Int, gaps: List<String> = emptyList()) =
+        SlidePdfWriter.Result(ok = true, file = null, pages = pages, gaps = gaps, code = "OK")
 
     private fun refused(code: String) =
         SlidePdfWriter.Result(ok = false, file = null, pages = 0, gaps = emptyList(), code = code)
@@ -52,6 +52,37 @@ class Row8OfficeReadNotesDrawnSlidesTest {
         )
         assertTrue(notes[0].contains("تُطبع كصور"))
         assertTrue(notes[0].contains("2"))
+        // Row 8.37.m: the pictures are drawn by the renderer now, so the clause that said they were not is gone.
+        assertFalse(
+            "a converted deck's pictures are drawn; the note must not still say they are not: " + notes[0],
+            notes[0].contains("لا تُرسم بعد")
+        )
+    }
+
+    @Test
+    fun aPictureTheRendererCouldNotPlaceIsNamedBySlide() {
+        val notes = OfficeReadNotes.forKind(
+            DocumentTypeRouter.Kind.SLIDES,
+            twoSlides,
+            converted(2, gaps = listOf("slide 2: no relationship", "slide 1: media missing", "slide 1: unreadable"))
+        )
+
+        assertEquals(1, notes.size)
+        // The picture that could not be placed is on the page's absence, not silently gone: the slides are named,
+        // once each, in order.
+        assertTrue("the note must name the slides missing a picture: " + notes[0], notes[0].contains("الشرائح: 1، 2"))
+        assertFalse("a writer's reason is a code-level phrase, not a sentence", notes[0].contains("relationship"))
+    }
+
+    @Test
+    fun aGapWithoutAReadableSlideNumberIsStillReported() {
+        val notes = OfficeReadNotes.forKind(
+            DocumentTypeRouter.Kind.SLIDES,
+            twoSlides,
+            converted(2, gaps = listOf("picture could not be placed"))
+        )
+
+        assertTrue("an unnumbered gap must not vanish: " + notes[0], notes[0].contains("لم تُرسم بعض الصور"))
     }
 
     @Test

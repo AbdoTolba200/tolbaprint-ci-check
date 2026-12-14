@@ -49,11 +49,14 @@ object SlideDeckForPrint {
     fun result(
         deckBytes: ByteArray,
         outDir: File,
-        convert: (ByteArray, File) -> SlidePdfWriter.Result = { b, dir -> SlidePdfWriter.convertForPrint(b, dir) }
+        perSheet: Int = 1,
+        sheet: SlidePdfWriter.Sheet? = null,
+        convert: (ByteArray, File, Int, SlidePdfWriter.Sheet?) -> SlidePdfWriter.Result =
+            { b, dir, count, paper -> SlidePdfWriter.convertForPrint(b, dir, count, paper) }
     ): SlidePdfWriter.Result? {
-        val key = keyOf(deckBytes)
+        val key = keyOf(deckBytes, perSheet, sheet)
         memo[key]?.let { return it.result }
-        val converted = convert(deckBytes, outDir)
+        val converted = convert(deckBytes, outDir, perSheet, sheet)
         // The bytes are read once, here, so both callers see the same file contents even if the file is
         // rewritten or removed between them.
         val bytes = if (converted.ok) converted.file?.let { f -> runCatching { f.readBytes() }.getOrNull() } else null
@@ -70,12 +73,15 @@ object SlideDeckForPrint {
     fun wire(
         deckBytes: ByteArray,
         outDir: File,
-        convert: (ByteArray, File) -> SlidePdfWriter.Result = { b, dir -> SlidePdfWriter.convertForPrint(b, dir) }
+        perSheet: Int = 1,
+        sheet: SlidePdfWriter.Sheet? = null,
+        convert: (ByteArray, File, Int, SlidePdfWriter.Sheet?) -> SlidePdfWriter.Result =
+            { b, dir, count, paper -> SlidePdfWriter.convertForPrint(b, dir, count, paper) }
     ): Wire? {
-        val converted = result(deckBytes, outDir, convert) ?: return null
+        val converted = result(deckBytes, outDir, perSheet, sheet, convert) ?: return null
         if (!converted.ok) return null
         if (converted.pages <= 0) return null
-        val bytes = memo[keyOf(deckBytes)]?.bytes ?: return null
+        val bytes = memo[keyOf(deckBytes, perSheet, sheet)]?.bytes ?: return null
         return Wire(bytes, MIME_PDF, converted.pages)
     }
 
@@ -89,8 +95,14 @@ object SlideDeckForPrint {
         memo[key] = entry
     }
 
-    private fun keyOf(bytes: ByteArray): String {
+    /**
+     * The deck's bytes and the layout it was asked for. The layout is part of the key because the same deck asked
+     * for two different handouts is two different documents: keyed on the bytes alone, a 1-up conversion would be
+     * served for a 4-up request and the person would get one slide per page having asked for four.
+     */
+    private fun keyOf(bytes: ByteArray, perSheet: Int, sheet: SlidePdfWriter.Sheet?): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
-        return digest.joinToString("") { "%02x".format(it) }
+        val paper = if (sheet == null) "none" else "${sheet.widthPt}x${sheet.heightPt}"
+        return digest.joinToString("") { "%02x".format(it) } + ":$perSheet:$paper"
     }
 }

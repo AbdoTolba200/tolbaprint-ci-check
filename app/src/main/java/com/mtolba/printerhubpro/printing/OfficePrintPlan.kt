@@ -194,6 +194,8 @@ object OfficePrintPlan {
         is Plan.NotOffice -> null
         is Plan.Native -> NoteKey("OFFICE_NOTE_NATIVE")
         is Plan.Text -> if (plan.needsUserApproval) NoteKey("OFFICE_NOTE_TEXT_ASK") else NoteKey("OFFICE_NOTE_TEXT")
+        // 8.25: the converted route's own sentence, which is the one the screen already shows for it.
+        is Plan.Converted -> NoteKey("OFFICE_NOTE_CONVERTED")
         is Plan.Refused -> plan.noteKey.takeIf { it.isNotBlank() }?.let { NoteKey(it, plan.noteParams) }
     }
 

@@ -4979,7 +4979,7 @@ class PrinterRepository(
         // exists for exactly one send, and no screen state has to remember anything.
         if (allowUncertainResend) confirmUncertainResend(submissionKey)
         val submissionId = safePayload.requestTraceId.takeIf { it.isNotBlank() } ?: nextSubmissionId("PREPARED_FILES")
-        val trackedPayload = safePayload.copy(requestTraceId = submissionId)
+        var trackedPayload = safePayload.copy(requestTraceId = submissionId)
         logPipeline(
             submissionId,
             "user action received: printPreparedFiles printer=${printer.customName.ifBlank { printer.name }} (${printer.id}) requestedProtocol=${protocol.name} files=${files.size} copies=${safePayload.copies}",
@@ -5083,15 +5083,40 @@ class PrinterRepository(
                     // document print_job receives - so the printer's own engine draws the slides instead of
                     // the app sending their text. Only a deck is asked for: the predicate is the router's own
                     // kind, so a document that is not a deck keeps the bytes it had, byte for byte.
+                    // 8.39: when the person asked for several slides on one sheet, the app draws that grid
+                    // itself, so the conversion needs the count and the paper the job carries. A size this app
+                    // has no measurement for answers null, and the writer refuses a handout without paper rather
+                    // than drawing it on paper nobody chose.
+                    val slidesPerSheet = trackedPayload.pagesPerSheet ?: 1
+                    val slideSheet = com.mtolba.printerhubpro.document.SlidePaper
+                        .pointsFor(trackedPayload.paperSize)
                     val slideWire = if (com.mtolba.printerhubpro.document.SlideDeckForPrint
                             .isDeck(file.displayName, file.mimeType)
                     ) {
                         com.mtolba.printerhubpro.document.SlideDeckForPrint.wire(
                             outgoingBytes,
-                            java.io.File(context.cacheDir, com.mtolba.printerhubpro.document.SlideDeckForPrint.OUT_DIR)
+                            java.io.File(context.cacheDir, com.mtolba.printerhubpro.document.SlideDeckForPrint.OUT_DIR),
+                            perSheet = slidesPerSheet,
+                            sheet = slideSheet
                         )
                     } else {
                         null
+                    }
+                    if (slideWire != null && slidesPerSheet > 1) {
+                        // The grid is on the page already. The job must say number-up 1 - explicitly, not by
+                        // leaving the attribute off, because absent means "printer default" and a printer whose
+                        // default is 2-up would impose a second grid on pages that already hold one. 6.19
+                        // already proves this attribute reaches the job; only the value set here is new.
+                        trackedPayload = trackedPayload.copy(
+                            pagesPerSheet = com.mtolba.printerhubpro.printing.NumberUp.forWire(
+                                trackedPayload.pagesPerSheet,
+                                preImposed = true
+                            )
+                        )
+                        logPipeline(
+                            submissionId,
+                            "slides laid out ${slidesPerSheet}-up by the app; number-up sent as 1"
+                        )
                     }
                     if (slideWire != null) {
                         logPipeline(

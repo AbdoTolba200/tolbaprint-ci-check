@@ -31,11 +31,11 @@ object OfficeReadNotes {
                 // pages says so; a deck that could not be turned says why it could not, in the app's words - the
                 // failure code is a code and never reaches a screen.
                 val tail = when {
-                    // The pictures caveat lives inside the success branch on purpose: one note, one conversion, so
-                    // there is never a second sentence about the same deck to disagree with this one. It is one
-                    // clause, deleted when PptxSlideMedia's pictures are drawn by the renderer.
-                    slideConversion?.ok == true ->
-                        " وتُطبع كصور، كل شريحة صفحة، والصور داخل الشرائح لا تُرسم بعد."
+                    // Row 8.37.m: the pictures are drawn now - SlideRenderer draws every picture it can place - so
+                    // the clause that said they were not drawn yet is gone rather than left standing as a
+                    // sentence the app knows to be false. What survives is the gap: a picture the renderer could
+                    // not place is named here, by slide, instead of vanishing from the page without a word.
+                    slideConversion?.ok == true -> " وتُطبع كصور، كل شريحة صفحة." + undrawnPictures(slideConversion)
                     slideConversion == null -> " لا تُرسم الشرائح كصور."
                     else -> " لا تُرسم الشرائح كصور، وتعذّر تحويلها إلى صور."
                 }
@@ -43,6 +43,29 @@ object OfficeReadNotes {
             }
             is PptxRead.Failed -> emptyList()
         }
+
         else -> emptyList()
     }
+
+    /**
+     * Row 8.37.m: the pictures a converted deck could not place, said in the app's words.
+     *
+     * [SlidePdfWriter.Result.gaps] carries one entry per undrawn picture, written by the writer as
+     * "slide <number>: <reason>". The reason is a code-level phrase and never reaches a screen; what a person needs
+     * is which slides are missing a picture, so that is what this says. A gap whose slide number cannot be read is
+     * still reported - as an unnumbered gap - because dropping it is the silent failure this row exists to stop.
+     */
+    private fun undrawnPictures(converted: SlidePdfWriter.Result): String {
+        if (converted.gaps.isEmpty()) return ""
+        val numbers = converted.gaps.mapNotNull { SLIDE_NUMBER.find(it)?.groupValues?.get(1)?.toIntOrNull() }
+            .distinct()
+            .sorted()
+        return if (numbers.isEmpty()) {
+            " ولم تُرسم بعض الصور."
+        } else {
+            " ولم تُرسم بعض الصور في الشرائح: " + numbers.joinToString("، ") + "."
+        }
+    }
+
+    private val SLIDE_NUMBER = Regex("""slide (\d+)""")
 }

@@ -2,6 +2,7 @@ package com.mtolba.printerhubpro.printing
 
 import android.print.PrintAttributes
 import java.util.Locale
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**

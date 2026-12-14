@@ -5531,7 +5531,10 @@ class FlutterFrontendActivity : FlutterActivity() {
             // Spec 34.26: what was asked for, what will print, and where the limit came from, so the
             // screen states what happened instead of echoing the number the user typed.
             "marginRequestedMm" to marginAnswer?.requestedMm,
-            "marginAppliedMm" to appliedMarginMm,
+            "marginAppliedMm" to marginAnswer?.takeIf { it.canCarry }?.appliedMm,
+            // 34.26: the exact numbers too, in the printer's own unit, so a caller can state 8.47 mm
+            // rather than the whole-millimetre view of it.
+            "marginAppliedHundredthsOfMm" to appliedMarginHundredths,
             "marginClamped" to (marginAnswer?.clamped ?: false),
             "marginLimitSource" to marginAnswer?.limitSource?.name,
             "marginNoteAr" to (marginAnswer?.noteAr ?: ""),

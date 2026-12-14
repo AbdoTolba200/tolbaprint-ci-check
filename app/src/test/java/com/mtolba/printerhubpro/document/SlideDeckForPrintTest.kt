@@ -43,7 +43,7 @@ class SlideDeckForPrintTest {
     @Test
     fun `a deck that converts goes on the wire as a pdf, one page per slide`() {
         val bytes = deck("PK", "deck")
-        val wire = SlideDeckForPrint.wire(bytes, outDir) { _, _ -> converted(pages = 3, contents = "%PDF-1.7 three slides") }
+        val wire = SlideDeckForPrint.wire(bytes, outDir) { _, _, _, _ -> converted(pages = 3, contents = "%PDF-1.7 three slides") }
 
         assertNotNull(wire)
         // The document print_job receives is the converted file, byte for byte - not the deck, and not its text.
@@ -55,12 +55,12 @@ class SlideDeckForPrintTest {
     @Test
     fun `a deck that does not convert leaves the text route standing, and says why`() {
         val refused = SlidePdfWriter.Result(false, null, 0, emptyList(), "SLIDE_PARSE_FAILED")
-        val wire = SlideDeckForPrint.wire(deck("not a deck"), outDir) { _, _ -> refused }
+        val wire = SlideDeckForPrint.wire(deck("not a deck"), outDir) { _, _, _, _ -> refused }
 
         // Null is the answer, not a failure to try: the caller keeps the route it already had.
         assertNull(wire)
         // And the refusal is kept for the sentence, so the note can say the deck could not be drawn.
-        val result = SlideDeckForPrint.result(deck("not a deck"), outDir) { _, _ -> refused }
+        val result = SlideDeckForPrint.result(deck("not a deck"), outDir) { _, _, _, _ -> refused }
         assertEquals("SLIDE_PARSE_FAILED", result!!.code)
         assertFalse(result.ok)
     }
@@ -69,14 +69,14 @@ class SlideDeckForPrintTest {
     fun `the conversion is asked for once and both callers read the same answer`() {
         val bytes = deck("PK", "same deck")
         var calls = 0
-        val convert: (ByteArray, File) -> SlidePdfWriter.Result = { _, _ ->
+        val convert: (ByteArray, File, Int, SlidePdfWriter.Sheet?) -> SlidePdfWriter.Result = { _, _, _, _ ->
             calls++
             converted(pages = 2, contents = "%PDF-1.7 once")
         }
 
         // The facts reader asks first, then the send path: one conversion, not two.
-        val forNotes = SlideDeckForPrint.result(bytes, outDir, convert)
-        val forWire = SlideDeckForPrint.wire(bytes, outDir, convert)
+        val forNotes = SlideDeckForPrint.result(bytes, outDir, convert = convert)
+        val forWire = SlideDeckForPrint.wire(bytes, outDir, convert = convert)
 
         assertEquals(1, calls)
         assertTrue(forNotes!!.ok)
