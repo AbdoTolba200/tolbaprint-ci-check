@@ -580,6 +580,168 @@ pub fn validate_margin_choice_against(
     Ok(())
 }
 
+/// The margin a job will actually be sent with, once the printer's own advertised sets have been
+/// applied to what was asked for.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResolvedMarginChoice {
+    /// What travels on `media-top-margin`, in hundredths of a millimetre.
+    pub top: i64,
+    pub bottom: i64,
+    pub left: i64,
+    pub right: i64,
+    /// The edges that could not keep the requested value, in the order top, bottom, left, right.
+    pub moved: Vec<MovedMarginEdge>,
+    /// The sentence a person reads when an edge moved; empty when the request was legal as it stood.
+    /// It leads with the value that will be sent, because that is the number to check against the page.
+    pub sentence: String,
+    /// Set only when no margin may be sent at all, in the printer's own words. Never a code.
+    pub refusal: String,
+}
+
+/// One edge of a margin choice that had to move, with both numbers so a record can show them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MovedMarginEdge {
+    /// "top" | "bottom" | "left" | "right".
+    pub edge: String,
+    /// What was asked for, in hundredths of a millimetre.
+    pub requested: i64,
+    /// What will be sent instead, in the same unit.
+    pub sent: i64,
+}
+
+/// The nearest value a printer advertised for one edge. A tie goes to the smaller margin, which keeps
+/// more of the page rather than cropping it. `None` only when the edge advertised nothing at all,
+/// which is silence and not a refusal: a silent edge keeps the number it was given.
+fn nearest_offered(offered: &[i64], wanted: i64) -> Option<i64> {
+    offered
+        .iter()
+        .copied()
+        .min_by_key(|candidate| ((candidate - wanted).abs(), *candidate))
+}
+
+/// Apply the printer's advertised sets to a requested margin, one edge at a time.
+///
+/// The four edges are independent here because the protocol makes them independent: `media-col`
+/// carries `media-top-margin`, `media-bottom-margin`, `media-left-margin` and `media-right-margin` as
+/// separate members, and the rule in [validate_margin_choice_against] is per edge. So a value common
+/// to all four edges is not something a printer requires, and refusing a job because no single value
+/// suits every edge would refuse a job the printer would have accepted - that is a bug, not a policy.
+///
+/// The sentence speaks about the attribute, not about the page, and that is deliberate. Nothing in the
+/// app composes a margin into the document: the request travels only as the `media-col` members, so a
+/// printer that honours them moves the image and one that ignores them prints the page exactly as it
+/// arrived. "The printer was told 8.47 mm" is true in both cases; "the job was sent with 8.47 mm of
+/// white at the top" would be a claim about paper we never touched, which is the same class of
+/// wrongness as a badge that says a job was confirmed while its state says unresolved.
+///
+/// Two doors call this and they differ only in *when* the sentence is shown, which is a property of
+/// the door and not of the rule; do not collapse them into one behaviour because it looks simpler.
+/// The app's own print path has a confirm screen, so the nearest value appears there with this
+/// sentence before anything is sent. The system print-service door has no moment to ask: it applies
+/// the substitution and carries the sentence in the job record and in the notification, so it is
+/// visible after the fact rather than absent. A silent substitution is the one outcome neither door
+/// may produce: a margin that changes without the person seeing it is a change to the printed page.
+pub fn resolve_margin_choice_against(
+    support: &JobSettingSupport,
+    top: i64,
+    bottom: i64,
+    left: i64,
+    right: i64,
+) -> ResolvedMarginChoice {
+    let requested = [("top", top), ("bottom", bottom), ("left", left), ("right", right)];
+    let keep = |refusal: String| ResolvedMarginChoice {
+        top: top.max(0),
+        bottom: bottom.max(0),
+        left: left.max(0),
+        right: right.max(0),
+        moved: Vec::new(),
+        sentence: String::new(),
+        refusal,
+    };
+
+    if !support.available {
+        return keep(support.reason.clone());
+    }
+    if support.margin_unit.as_deref() != Some(MARGIN_UNIT) {
+        return keep(
+            "The printer did not say its margins are in hundredths of a millimetre, so no margin can be offered."
+                .to_string(),
+        );
+    }
+    let Some(values) = &support.margin_values_hundredths_of_mm else {
+        // Silence is not a refusal: nothing was advertised, so the number asked for is what travels.
+        return keep(String::new());
+    };
+
+    let mut resolved = [top.max(0), bottom.max(0), left.max(0), right.max(0)];
+    let mut moved = Vec::new();
+    for (index, (edge, wanted)) in requested.iter().enumerate() {
+        let offered = match *edge {
+            "top" => &values.top,
+            "bottom" => &values.bottom,
+            "left" => &values.left,
+            _ => &values.right,
+        };
+        let wanted = (*wanted).max(0);
+        if let Some(nearest) = nearest_offered(offered, wanted) {
+            if nearest != wanted {
+                resolved[index] = nearest;
+                moved.push(MovedMarginEdge {
+                    edge: (*edge).to_string(),
+                    requested: wanted,
+                    sent: nearest,
+                });
+            }
+        }
+    }
+
+    let sentence = if moved.is_empty() {
+        String::new()
+    } else {
+        let mm = |hundredths: i64| {
+            let value = hundredths as f64 / 100.0;
+            if (value.fract()).abs() < f64::EPSILON {
+                format!("{}", value as i64)
+            } else {
+                format!("{}", value)
+            }
+        };
+        // "8.47 mm on the top margin", not "a 8.47 mm top margin": an article in front of a number
+        // that may start with a vowel sound is a small wrongness a person reads as sloppiness.
+        let pairs: Vec<String> = moved
+            .iter()
+            .map(|edge| format!("{} mm on the {} margin", mm(edge.sent), edge.edge))
+            .collect();
+        let sent = match pairs.len() {
+            1 => pairs[0].clone(),
+            _ => {
+                let last = pairs.len() - 1;
+                format!("{} and {}", pairs[..last].join(", "), pairs[last])
+            }
+        };
+        let nearest_to = if moved.len() == 1 {
+            format!("the {} mm that was asked for", mm(moved[0].requested))
+        } else {
+            "the values that were asked for".to_string()
+        };
+        format!(
+            "The printer was told {sent}, the nearest it advertised to {nearest_to}."
+        )
+    };
+
+    ResolvedMarginChoice {
+        top: resolved[0],
+        bottom: resolved[1],
+        left: resolved[2],
+        right: resolved[3],
+        moved,
+        sentence,
+        refusal: String::new(),
+    }
+}
+
 /// One of the three settings the print row could not offer, answered the way the device
 /// answered it. Nothing here is derived from a default: every field comes from an attribute
 /// the device reported, or from its silence, which is reported as silence.
@@ -1767,6 +1929,123 @@ mod row6_24_custom_scaling_tests {
             "marginValuesHundredthsOfMm":{"top":[423,847],"bottom":[423,847],"left":[423,847],"right":[423,847]},
             "marginUnit":"hundredthsOfMm","reason":""}"#;
         serde_json::from_str(json).expect("the app's margins JSON parses")
+    }
+
+    #[test]
+    fn row34_26_a_legal_margin_moves_nothing_and_says_nothing() {
+        let support = advertised_two_value_margins();
+        let resolved = resolve_margin_choice_against(&support, 847, 423, 847, 423);
+        assert_eq!((resolved.top, resolved.bottom, resolved.left, resolved.right), (847, 423, 847, 423));
+        assert!(resolved.moved.is_empty(), "an advertised value was reported as moved");
+        assert_eq!(resolved.sentence, "", "a legal margin produced a sentence");
+        assert_eq!(resolved.refusal, "");
+    }
+
+    #[test]
+    fn row34_26_a_silent_printer_keeps_the_number_it_was_given() {
+        let json = r#"{"setting":"margins","attribute":"media-col","available":true,
+            "choosable":false,"values":[],"minMarginsHundredthsOfMm":null,
+            "marginValuesHundredthsOfMm":null,"marginUnit":"hundredthsOfMm","reason":""}"#;
+        let support: JobSettingSupport = serde_json::from_str(json).expect("parses");
+        let resolved = resolve_margin_choice_against(&support, 1250, 1250, 1250, 1250);
+        assert_eq!((resolved.top, resolved.bottom, resolved.left, resolved.right), (1250, 1250, 1250, 1250));
+        assert!(resolved.moved.is_empty());
+        assert_eq!(resolved.refusal, "", "silence was turned into a refusal");
+        assert_eq!(resolved.sentence, "", "silence produced a sentence about a move");
+    }
+
+    #[test]
+    fn row34_26_one_edge_moves_to_the_nearest_advertised_value_and_the_sentence_leads_with_it() {
+        let support = advertised_two_value_margins();
+        let resolved = resolve_margin_choice_against(&support, 1250, 847, 847, 847);
+        assert_eq!(resolved.top, 847, "1250 was not brought to the nearest advertised 847");
+        assert_eq!(resolved.bottom, 847, "an edge that was legal moved");
+        assert_eq!(resolved.moved.len(), 1);
+        assert_eq!(resolved.moved[0].edge, "top");
+        assert_eq!(resolved.moved[0].requested, 1250);
+        assert_eq!(resolved.moved[0].sent, 847);
+        assert!(
+            resolved.sentence.starts_with("The printer was told 8.47 mm on the top margin"),
+            "the sentence does not lead with the value that will be sent: {}",
+            resolved.sentence
+        );
+        assert!(
+            resolved.sentence.contains("the 12.5 mm that was asked for"),
+            "the sentence does not name what was asked for: {}",
+            resolved.sentence
+        );
+        assert_eq!(resolved.refusal, "");
+    }
+
+    #[test]
+    fn row34_26_each_edge_clamps_on_its_own_because_the_protocol_makes_them_independent() {
+        let json = r#"{"setting":"margins","attribute":"media-col","available":true,
+            "choosable":true,
+            "values":["media-size","media-bottom-margin","media-left-margin","media-right-margin","media-top-margin"],
+            "minMarginsHundredthsOfMm":null,
+            "marginValuesHundredthsOfMm":{"top":[300,900],"bottom":[100,200],"left":[500],"right":[1000]},
+            "marginUnit":"hundredthsOfMm","reason":""}"#;
+        let support: JobSettingSupport = serde_json::from_str(json).expect("parses");
+        let resolved = resolve_margin_choice_against(&support, 600, 600, 600, 600);
+        // top advertised 300 and 900 against a request of 600: an exact tie, so the documented rule
+        // takes the smaller margin. The point of this test is the other three edges, each of which
+        // moved to its own set independently of the others.
+        assert_eq!(
+            (resolved.top, resolved.bottom, resolved.left, resolved.right),
+            (300, 200, 500, 1000),
+            "the edges did not each take their own nearest advertised value"
+        );
+        assert_eq!(resolved.refusal, "", "a job every edge could take was refused");
+        assert_eq!(resolved.moved.len(), 4);
+        assert!(
+            resolved.sentence.contains("3 mm on the top margin") && resolved.sentence.contains("10 mm on the right margin"),
+            "the sentence does not name the values that will be sent: {}",
+            resolved.sentence
+        );
+        assert!(
+            resolved.sentence.contains("the values that were asked for"),
+            "the sentence does not say which request it is answering: {}",
+            resolved.sentence
+        );
+    }
+
+    #[test]
+    fn row34_26_a_tie_goes_to_the_smaller_margin() {
+        let json = r#"{"setting":"margins","attribute":"media-col","available":true,
+            "choosable":true,"values":["media-top-margin","media-bottom-margin","media-left-margin","media-right-margin"],
+            "minMarginsHundredthsOfMm":null,
+            "marginValuesHundredthsOfMm":{"top":[500,700],"bottom":[500],"left":[500],"right":[500]},
+            "marginUnit":"hundredthsOfMm","reason":""}"#;
+        let support: JobSettingSupport = serde_json::from_str(json).expect("parses");
+        let resolved = resolve_margin_choice_against(&support, 600, 500, 500, 500);
+        assert_eq!(resolved.top, 500, "a tie did not go to the smaller margin");
+    }
+
+    #[test]
+    fn row34_26_a_printer_that_cannot_take_margins_refuses_in_its_own_words() {
+        let json = r#"{"setting":"margins","attribute":"media-col","available":false,
+            "choosable":false,"values":[],"minMarginsHundredthsOfMm":null,
+            "marginValuesHundredthsOfMm":null,"marginUnit":null,
+            "reason":"This printer does not accept a media-col margin."}"#;
+        let support: JobSettingSupport = serde_json::from_str(json).expect("parses");
+        let resolved = resolve_margin_choice_against(&support, 847, 847, 847, 847);
+        assert_eq!(resolved.refusal, "This printer does not accept a media-col margin.");
+        assert_eq!(resolved.sentence, "");
+    }
+
+    #[test]
+    fn row34_26_a_unit_that_is_not_hundredths_refuses_rather_than_guessing() {
+        let json = r#"{"setting":"margins","attribute":"media-col","available":true,
+            "choosable":true,"values":["media-top-margin"],"minMarginsHundredthsOfMm":null,
+            "marginValuesHundredthsOfMm":{"top":[847],"bottom":[847],"left":[847],"right":[847]},
+            "marginUnit":"mm","reason":""}"#;
+        let support: JobSettingSupport = serde_json::from_str(json).expect("parses");
+        let resolved = resolve_margin_choice_against(&support, 847, 847, 847, 847);
+        assert!(
+            resolved.refusal.contains("hundredths of a millimetre"),
+            "a millimetre value in a hundredths field was accepted: {:?}",
+            resolved.refusal
+        );
     }
 
     #[test]

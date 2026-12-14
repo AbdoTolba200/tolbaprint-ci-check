@@ -21,7 +21,15 @@ data class IppMarginFields(
     val mediaWidthMm: Int? = null,
     val mediaHeightMm: Int? = null,
     /** Non-empty when this job must not be sent: the reason, in the engine's own vocabulary. */
-    val refusal: String = ""
+    val refusal: String = "",
+    /**
+     * What the engine said about a margin it had to move, when it moved one. On this door there is no
+     * moment to ask - the system dialog hands us attributes and expects a job - so the sentence travels
+     * with the job instead of being shown first, and it is empty when nothing moved.
+     */
+    val sentence: String = "",
+    /** The edges the printer's own sets moved, in the order top, bottom, left, right. */
+    val movedEdges: List<String> = emptyList()
 ) {
     val sendsMargins: Boolean get() = marginTop != null
 
@@ -35,10 +43,19 @@ data class IppMarginFields(
             marginHundredthsOfMm: Int?,
             paperSizeWire: String,
             paperSize: String,
-            capabilitiesJson: String
+            capabilitiesJson: String,
+            /**
+             * What the engine resolved the choice to, per edge, when the caller asked it. Empty means
+             * the caller had no engine answer and the one number travels on all four edges - the case
+             * of a printer that advertised nothing, where there is nothing to resolve against.
+             */
+            appliedEdges: Map<String, Int> = emptyMap(),
+            sentence: String = "",
+            movedEdges: List<String> = emptyList()
         ): IppMarginFields {
             if (marginHundredthsOfMm == null) return IppMarginFields()
             val value = marginHundredthsOfMm.coerceAtLeast(0)
+            fun edge(name: String): Int = appliedEdges[name] ?: value
             val millimetres = ReportedMediaSizes.millimetres(capabilitiesJson, paperSizeWire, paperSize)
                 ?: return IppMarginFields(
                     refusal = "MARGIN_NEEDS_MEDIA_SIZE: a margin was chosen but this printer never reported " +
@@ -46,12 +63,14 @@ data class IppMarginFields(
                         "inside media-col and the job was not sent."
                 )
             return IppMarginFields(
-                marginTop = value,
-                marginBottom = value,
-                marginLeft = value,
-                marginRight = value,
+                marginTop = edge(MarginValues.EDGE_TOP),
+                marginBottom = edge(MarginValues.EDGE_BOTTOM),
+                marginLeft = edge(MarginValues.EDGE_LEFT),
+                marginRight = edge(MarginValues.EDGE_RIGHT),
                 mediaWidthMm = millimetres.widthMm,
-                mediaHeightMm = millimetres.heightMm
+                mediaHeightMm = millimetres.heightMm,
+                sentence = sentence,
+                movedEdges = movedEdges
             )
         }
     }

@@ -380,6 +380,55 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     })
 }
 
+/// §34.26: the margin a job will actually be sent with, after the printer's own advertised sets are
+/// applied to what was asked for. Same margins JSON the app already holds, same rule as the
+/// capability side (models::resolve_margin_choice_against), and per edge, because media-col carries
+/// the four margin members separately.
+///
+/// The answer is a JSON object: the four values that travel on media-col, the edges that had to move
+/// with both numbers, the sentence a person reads, and a refusal only when no margin may be sent at
+/// all. A margins JSON that cannot be read is a refusal and never a fallback: a margin that could not
+/// be checked against the printer's own answer must not be sent.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeResolveMarginChoice(
+    mut env: JNIEnv,
+    _class: JClass,
+    margins_json: JString,
+    top: jint,
+    bottom: jint,
+    left: jint,
+    right: jint,
+) -> jstring {
+    jni_guard(
+        &mut env,
+        "{\"refusal\":\"The printer's margin answer could not be read, so no margin was sent.\"}",
+        |env| {
+            let json = to_rust_string(env, margins_json);
+            let resolved = match serde_json::from_str::<JobSettingSupport>(&json) {
+                Ok(support) => resolve_margin_choice_against(
+                    &support,
+                    top as i64,
+                    bottom as i64,
+                    left as i64,
+                    right as i64,
+                ),
+                Err(_) => ResolvedMarginChoice {
+                    top: (top as i64).max(0),
+                    bottom: (bottom as i64).max(0),
+                    left: (left as i64).max(0),
+                    right: (right as i64).max(0),
+                    moved: Vec::new(),
+                    sentence: String::new(),
+                    refusal: "The printer's margin answer could not be read, so no margin was sent."
+                        .to_string(),
+                },
+            };
+            let out = serde_json::to_string(&resolved).unwrap_or_else(|_| "{}".to_string());
+            env.new_string(out).unwrap().into_raw()
+        },
+    )
+}
+
 /// A plan that could not be built says so, rather than arriving as an empty plan that would
 /// send no attributes at all.
 #[derive(serde::Serialize)]

@@ -9547,11 +9547,37 @@ class PrinterRepository(
         // 34.26: the margin, and the paper it needs. A margin with no millimetres for the paper cannot
         // travel (IPP forbids media and media-col together), so it is refused here, by name, before the
         // engine sees the job - and the engine refuses the same case with MARGIN_NEEDS_MEDIA_SIZE.
+        // 34.26: the choice is resolved against what this printer advertised before it becomes
+        // media-col, through the same rule the app's own print path uses - one rule, two doors.
+        //
+        // KNOWN GAP, deliberately left for its own change: this door has no decision record of its own,
+        // so the engine's sentence about a moved margin has nowhere to be read after the fact yet. It is
+        // not a missing argument. This door never asks the engine for a decision at all: the plan's
+        // decision is built inside PrintPlanService.build (called from planPrintTarget above), and
+        // PrintDecisionEngine.decide is reached in main only from decidePrintTarget and from
+        // PrintRecoveryPlanner's remainder jobs - neither of which is this path. Adding a margin
+        // argument at decidePrintTarget would change the app's own path and leave this door untouched,
+        // which is a fix that looks like the fix. The record for this door has to be built where this
+        // plan is built. This
+        // door has no moment to ask: the system dialog hands us a number and expects a job, so the
+        // engine resolves it here and the sentence travels with the job, where it is visible after the
+        // fact instead of absent. A refusal is the printer's own reason, never a code.
+        val advertisedMargins = com.mtolba.printerhubpro.printing.Margins
+            .stored(printer.capabilitiesJson).values
+        val marginChoice = marginHundredthsOfMm?.let {
+            com.mtolba.printerhubpro.printing.MarginPolicy.resolveIpp(it, advertisedMargins)
+        }
+        if (marginChoice != null && marginChoice.refusal.isNotEmpty()) {
+            throw IllegalStateException(marginChoice.refusal)
+        }
         val marginFields = com.mtolba.printerhubpro.printing.IppMarginFields.of(
             marginHundredthsOfMm = marginHundredthsOfMm,
             paperSizeWire = plan.media,
             paperSize = paperSize.name,
-            capabilitiesJson = printer.capabilitiesJson
+            capabilitiesJson = printer.capabilitiesJson,
+            appliedEdges = marginChoice?.appliedEdges.orEmpty(),
+            sentence = marginChoice?.sentence.orEmpty(),
+            movedEdges = marginChoice?.movedEdges.orEmpty()
         )
         if (marginFields.refusal.isNotEmpty()) throw IllegalStateException(marginFields.refusal)
         val options = RustNetBridge.IppJobOptions(

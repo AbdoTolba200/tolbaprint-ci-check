@@ -701,6 +701,21 @@ object RustNetBridge {
         right: Int
     ): String
 
+    /**
+     * 34.26: the margin this job will actually be told to the printer, after the printer's own
+     * advertised sets are applied. Answers a JSON object: the four values that travel on media-col, the
+     * edges that had to move with both numbers, the sentence a person reads, and a refusal only when no
+     * margin may be sent at all. The rule lives here and not in Kotlin, so the app and the engine cannot
+     * disagree about which values a printer allows.
+     */
+    private external fun nativeResolveMarginChoice(
+        marginsJson: String,
+        top: Int,
+        bottom: Int,
+        left: Int,
+        right: Int
+    ): String
+
     // Adaptive protocol discovery intelligence (algorithmic, port-agnostic).
     private external fun nativeAdaptiveProbe(
         host: String,
@@ -1835,6 +1850,75 @@ object RustNetBridge {
     fun validateMarginChoice(marginsJson: String, top: Int, bottom: Int, left: Int, right: Int): String {
         requireRuntimeActive()
         return nativeValidateMarginChoice(marginsJson, top, bottom, left, right)
+    }
+
+    /** One edge of a margin choice that the printer could not take as asked. */
+    data class MovedMarginEdge(
+        /** "top" | "bottom" | "left" | "right". */
+        val edge: String,
+        /** What was asked for, in hundredths of a millimetre. */
+        val requested: Int,
+        /** What the printer will be told instead, in the same unit. */
+        val sent: Int
+    )
+
+    /**
+     * 34.26: what a margin choice became once the printer's advertised sets were applied.
+     *
+     * [refusal] is set only when no margin may be sent at all, in the printer's own words - never a
+     * code. [sentence] speaks about the attribute and not about the page, because nothing in the app
+     * composes a margin into the document: the request travels only as the media-col members, so a
+     * printer that honours them moves the image and one that ignores them prints the page as it
+     * arrived. It is empty when nothing moved.
+     */
+    data class MarginResolution(
+        val top: Int,
+        val bottom: Int,
+        val left: Int,
+        val right: Int,
+        val moved: List<MovedMarginEdge>,
+        val sentence: String,
+        val refusal: String
+    ) {
+        /** The value on every edge when they all agree, which is the common case. */
+        val appliedEverywhere: Int? get() = if (top == bottom && bottom == left && left == right) top else null
+    }
+
+    /**
+     * 34.26: apply the printer's advertised sets to a margin choice, one edge at a time. [marginsJson]
+     * is the printer's own margins row exactly as stored; the four values are in hundredths of a
+     * millimetre. The answer is the rule's, not the app's: nearest advertised value per edge, silence
+     * keeps the number it was given, and a refusal only when the printer takes no margin at all.
+     *
+     * Returns null only when the runtime is not active, which the caller must treat as a refusal rather
+     * than as a fallback to a Kotlin rule - there is no second copy of this rule to fall back to.
+     */
+    fun resolveMarginChoice(marginsJson: String, top: Int, bottom: Int, left: Int, right: Int): MarginResolution? {
+        if (!isRuntimeLoaded()) return null
+        val raw = nativeResolveMarginChoice(marginsJson, top, bottom, left, right)
+        if (raw.isBlank()) return null
+        return runCatching {
+            val json = JSONObject(raw)
+            val moved = mutableListOf<MovedMarginEdge>()
+            val rows = json.optJSONArray("moved")
+            for (index in 0 until (rows?.length() ?: 0)) {
+                val row = rows?.optJSONObject(index) ?: continue
+                moved += MovedMarginEdge(
+                    edge = row.optString("edge"),
+                    requested = row.optInt("requested"),
+                    sent = row.optInt("sent")
+                )
+            }
+            MarginResolution(
+                top = json.optInt("top"),
+                bottom = json.optInt("bottom"),
+                left = json.optInt("left"),
+                right = json.optInt("right"),
+                moved = moved,
+                sentence = json.optString("sentence"),
+                refusal = json.optString("refusal")
+            )
+        }.getOrNull()
     }
 
 

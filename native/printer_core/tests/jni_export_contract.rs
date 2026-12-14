@@ -103,7 +103,7 @@ fn query_capabilities_export_uses_full_jni_symbol() {
 /// somebody has to write down.
 ///
 /// The list is the 97 symbols at head 1dfd728f (mirror 635d5121), in name order.
-const PINNED_EXPORTS: [&str; 93] = [
+const PINNED_EXPORTS: [&str; 94] = [
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeAdaptiveProbe",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeAdaptiveProbeMany",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeAnalyzeIdentity",
@@ -196,9 +196,12 @@ const PINNED_EXPORTS: [&str; 93] = [
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeTcpSendCancelable",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeTlsIdentityOf",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeTlsSubjectIdentity",
-    // 34.26: the margin rule the app asks before it submits. Declared and called from
-    // RustNetBridge.validateMarginChoice, which the IPP submit path calls with the printer's own
-    // margins row, so the value about to be sent is checked against the sets it came from.
+    // 34.26: the margin rule. Two exports, one rule: the resolver answers what the job will actually
+    // be sent with after the printer's advertised sets are applied (nearest value per edge), and the
+    // validator is the final check that a chosen value is one the printer advertised. Both are called
+    // from RustNetBridge with the printer's own margins row, and both doors - the app's print path and
+    // the system print service - go through the resolver, so a margin cannot be sent unchecked.
+    "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeResolveMarginChoice",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeValidateMarginChoice",
 ];
 
@@ -221,7 +224,7 @@ fn the_export_inventory_is_pinned_so_a_new_export_cannot_arrive_silently() {
         removed.is_empty(),
         "pinned exports that are gone: {removed:?}. Remove them here in the same change."
     );
-    assert_eq!(found.len(), 93, "the count is part of the pin, not a comment on it");
+    assert_eq!(found.len(), 94, "the count is part of the pin, not a comment on it");
 }
 
 /// The Kotlin side of the same list.

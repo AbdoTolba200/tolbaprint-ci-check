@@ -32,7 +32,26 @@ class Row34_26MarginPayloadTest {
 
     @Test
     fun `an 8_47 mm margin on every edge is sent as 847 four times, with the paper in millimetres`() {
-        val chosen = MarginPolicy.describe(MarginPath.IPP, advertised, MarginValues.hundredthsOf(8.47))
+        // The rule is the engine's. This test is about the number surviving every step in hundredths,
+        // so the engine's answer is stubbed to the answer a printer advertising 423 and 847 gives for
+        // 847: the same value on all four edges and nothing moved.
+        val previousRule = MarginPolicy.marginRule
+        MarginPolicy.marginRule = MarginRule { _, _, _, _, _ ->
+            RustNetBridge.MarginResolution(
+                top = 847,
+                bottom = 847,
+                left = 847,
+                right = 847,
+                moved = emptyList(),
+                sentence = "",
+                refusal = ""
+            )
+        }
+        val chosen = try {
+            MarginPolicy.describe(MarginPath.IPP, advertised, MarginValues.hundredthsOf(8.47))
+        } finally {
+            MarginPolicy.marginRule = previousRule
+        }
         assertEquals(847, chosen.appliedHundredths)
         assertEquals("847 is a value the printer advertised, so nothing is moved", false, chosen.clamped)
 

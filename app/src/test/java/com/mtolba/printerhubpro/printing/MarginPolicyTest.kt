@@ -1,9 +1,11 @@
 package com.mtolba.printerhubpro.printing
 
 import com.mtolba.printerhubpro.model.PrinterProtocol
+import com.mtolba.printerhubpro.nativecore.RustNetBridge
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -16,34 +18,110 @@ import org.junit.Test
  */
 class MarginPolicyTest {
 
+    /**
+     * The rule lives in the engine now. These tests stub its answer instead of reimplementing it: what
+     * is tested here is what MarginPolicy does with an answer, and which answer the engine gives is
+     * tested in Rust (capabilities::models::row34_26_*). A Kotlin copy of the rule to keep these green
+     * would be the second implementation this change removed.
+     */
+    private fun withMarginRule(rule: MarginRule, body: () -> Unit) {
+        val previous = MarginPolicy.marginRule
+        MarginPolicy.marginRule = rule
+        try {
+            body()
+        } finally {
+            MarginPolicy.marginRule = previous
+        }
+    }
+
+    /** What the engine answers for a choice it accepts as it stands. */
+    private fun accepted(hundredths: Int) = MarginRule { _, _, _, _, _ ->
+        RustNetBridge.MarginResolution(
+            top = hundredths,
+            bottom = hundredths,
+            left = hundredths,
+            right = hundredths,
+            moved = emptyList(),
+            sentence = "",
+            refusal = ""
+        )
+    }
+
+    /** What the engine answers for a choice it had to move on every edge. */
+    private fun movedTo(sent: Int, requested: Int, sentence: String) = MarginRule { _, _, _, _, _ ->
+        RustNetBridge.MarginResolution(
+            top = sent,
+            bottom = sent,
+            left = sent,
+            right = sent,
+            moved = MarginValues.EDGES.map { RustNetBridge.MovedMarginEdge(it, requested, sent) },
+            sentence = sentence,
+            refusal = ""
+        )
+    }
+
     @Test
     fun `an ipp margin the printer advertised it can print is bounded by the printer`() {
-        val choice = MarginPolicy.resolveIpp(
-            requestedHundredths = 1000,
-            advertised = MarginValues.everywhere(listOf(500, 1000))
-        )
+        withMarginRule(accepted(1000)) {
+            val choice = MarginPolicy.resolveIpp(
+                requestedHundredths = 1000,
+                advertised = MarginValues.everywhere(listOf(500, 1000))
+            )
 
-        assertEquals(10, choice.appliedMm)
-        assertEquals(1000, choice.appliedHundredths)
-        assertEquals(MarginLimitSource.PRINTER_ADVERTISED, choice.limitSource)
-        assertFalse(choice.clamped)
-        assertEquals("", choice.noteAr)
+            assertEquals(10, choice.appliedMm)
+            assertEquals(1000, choice.appliedHundredths)
+            assertEquals(MarginLimitSource.PRINTER_ADVERTISED, choice.limitSource)
+            assertFalse(choice.clamped)
+            assertEquals("", choice.noteAr)
+            assertEquals("", choice.refusal)
+        }
     }
 
     @Test
     fun `an ipp margin below what the printer advertised is clamped and shows both numbers`() {
-        val choice = MarginPolicy.resolveIpp(
-            requestedHundredths = 200,
-            advertised = MarginValues.everywhere(listOf(500, 1000))
-        )
+        withMarginRule(movedTo(sent = 500, requested = 200, sentence = "The printer was told 5 mm on the top margin, the nearest it advertised to the 2 mm that was asked for.")) {
+            val choice = MarginPolicy.resolveIpp(
+                requestedHundredths = 200,
+                advertised = MarginValues.everywhere(listOf(500, 1000))
+            )
 
-        assertEquals(2, choice.requestedMm)
-        assertEquals(5, choice.appliedMm)
-        assertEquals(MarginLimitSource.PRINTER_ADVERTISED, choice.limitSource)
-        assertTrue(choice.clamped)
-        // The user must see which of the two they got, not the number they typed echoed back.
-        assertTrue(choice.noteAr.contains("5"))
-        assertTrue(choice.noteAr.contains("2"))
+            assertEquals(2, choice.requestedMm)
+            assertEquals(5, choice.appliedMm)
+            assertEquals(MarginLimitSource.PRINTER_ADVERTISED, choice.limitSource)
+            assertTrue(choice.clamped)
+            // The user must see which of the two they got, not the number they typed echoed back.
+            assertTrue(choice.noteAr.contains("5"))
+            assertTrue(choice.noteAr.contains("2"))
+            // The engine's own sentence is what the English note carries, not a second rendering of it.
+            assertTrue(choice.noteEn.startsWith("The printer was told 5 mm on the top margin"))
+            assertEquals(MarginValues.EDGES, choice.movedEdges)
+        }
+    }
+
+    @Test
+    fun `a rule that cannot be asked refuses rather than falling back to a Kotlin answer`() {
+        withMarginRule(MarginRule { _, _, _, _, _ -> null }) {
+            val choice = MarginPolicy.resolveIpp(
+                requestedHundredths = 1000,
+                advertised = MarginValues.everywhere(listOf(500, 1000))
+            )
+
+            assertEquals(MarginPolicy.UNAVAILABLE_REFUSAL, choice.refusal)
+            assertFalse("an unchecked margin must not be reported as applied", choice.clamped)
+            assertEquals(MarginPolicy.UNAVAILABLE_REFUSAL, choice.noteEn)
+        }
+    }
+
+    @Test
+    fun `a refusal from the engine is carried, not turned into a number`() {
+        val sentence = "This printer does not accept a media-col margin."
+        withMarginRule(MarginRule { _, _, _, _, _ ->
+            RustNetBridge.MarginResolution(1000, 1000, 1000, 1000, emptyList(), "", sentence)
+        }) {
+            val choice = MarginPolicy.resolveIpp(1000, MarginValues.everywhere(listOf(500, 1000)))
+            assertEquals(sentence, choice.refusal)
+            assertEquals(sentence, choice.noteEn)
+        }
     }
 
     @Test
@@ -59,6 +137,19 @@ class MarginPolicyTest {
         assertEquals(
             MarginLimitSource.APP_CHOSEN,
             MarginPolicy.resolveIpp(1000, MarginValues(top = listOf(500), bottom = emptyList(), left = listOf(500), right = listOf(500))).limitSource
+        )
+    }
+
+    /**
+     * The one way this shape fails quietly: a stub that escapes its finally, and from then on every
+     * print refuses with "the rule could not be asked". The shipped default must be the bridge.
+     */
+    @Test
+    fun `the rule in use is the engine bridge unless a test is holding a stub`() {
+        assertSame(
+            "the shipped rule must be the engine's own, or every print refuses",
+            MarginRule.fromBridge,
+            MarginPolicy.marginRule
         )
     }
 

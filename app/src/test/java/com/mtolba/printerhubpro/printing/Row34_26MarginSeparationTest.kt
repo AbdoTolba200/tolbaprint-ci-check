@@ -1,5 +1,6 @@
 package com.mtolba.printerhubpro.printing
 
+import com.mtolba.printerhubpro.nativecore.RustNetBridge
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -56,10 +57,31 @@ class Row34_26MarginSeparationTest {
      */
     @Test
     fun `a user margin the printer cannot honour in full is clamped and the printer is kept`() {
-        val choice = MarginPolicy.resolveIpp(
-            requestedHundredths = userRequestedMm * 100,
-            advertised = MarginValues.everywhere(listOf(printerMinMarginMm * 100))
-        )
+        // The rule is the engine's, so its answer is stubbed here: what this test proves is that the
+        // engine's clamp and the engine's own decision agree about the same printer, not what the
+        // clamp computes (that is row34_26_* in the Rust suite).
+        val previousRule = MarginPolicy.marginRule
+        MarginPolicy.marginRule = MarginRule { _, _, _, _, _ ->
+            RustNetBridge.MarginResolution(
+                top = printerMinMarginMm * 100,
+                bottom = printerMinMarginMm * 100,
+                left = printerMinMarginMm * 100,
+                right = printerMinMarginMm * 100,
+                moved = MarginValues.EDGES.map {
+                    RustNetBridge.MovedMarginEdge(it, userRequestedMm * 100, printerMinMarginMm * 100)
+                },
+                sentence = "The printer was told $printerMinMarginMm mm on the top margin.",
+                refusal = ""
+            )
+        }
+        val choice = try {
+            MarginPolicy.resolveIpp(
+                requestedHundredths = userRequestedMm * 100,
+                advertised = MarginValues.everywhere(listOf(printerMinMarginMm * 100))
+            )
+        } finally {
+            MarginPolicy.marginRule = previousRule
+        }
         assertTrue("the user's 2 mm must be clamped for this to be the case", choice.clamped)
         assertEquals(userRequestedMm, choice.requestedMm)
         assertEquals(printerMinMarginMm, choice.appliedMm)

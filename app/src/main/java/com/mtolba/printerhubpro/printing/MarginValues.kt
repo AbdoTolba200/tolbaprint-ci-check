@@ -115,6 +115,15 @@ data class MarginValues(
         /** The four edges, in the order the engine writes them into media-col. */
         val EDGES = listOf(EDGE_TOP, EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT)
 
+        /** The edge name a person reads, so a sentence about the top edge does not say "top". */
+        fun edgeNameAr(edge: String): String = when (edge) {
+            EDGE_TOP -> "أعلى"
+            EDGE_BOTTOM -> "أسفل"
+            EDGE_LEFT -> "يسار"
+            EDGE_RIGHT -> "يمين"
+            else -> edge
+        }
+
         /** The media-col members the four margins travel as, in the engine's own order. */
         val MEDIA_COL_MARGIN_MEMBERS = listOf(
             "media-top-margin",

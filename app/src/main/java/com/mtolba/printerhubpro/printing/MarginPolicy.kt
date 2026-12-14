@@ -1,6 +1,7 @@
 package com.mtolba.printerhubpro.printing
 
 import com.mtolba.printerhubpro.model.PrinterProtocol
+import com.mtolba.printerhubpro.nativecore.RustNetBridge
 
 /**
  * Spec 34.26: what a margin on a job can honestly be, per path.
@@ -40,7 +41,22 @@ data class MarginChoice(
     val requestedHundredths: Int,
     val appliedHundredths: Int,
     val limitSource: MarginLimitSource,
-    val clamped: Boolean
+    val clamped: Boolean,
+    /**
+     * What each edge will carry, keyed by [MarginValues.EDGES], when the engine answered per edge.
+     * Empty for the paths and the choices the engine never saw. This is the truth when it is present:
+     * [appliedHundredths] is then the top edge alone, kept for the callers that still show one number.
+     */
+    val appliedEdges: Map<String, Int> = emptyMap(),
+    /** The edges the printer's own sets moved, in the order top, bottom, left, right. */
+    val movedEdges: List<String> = emptyList(),
+    /**
+     * The engine's sentence, verbatim, when it moved an edge. It speaks about what the printer was
+     * told and not about the page, because the app does not compose a margin into the document.
+     */
+    val sentence: String = "",
+    /** Set when the rule refused: no margin may be sent, and this is the printer's own reason. */
+    val refusal: String = ""
 ) {
     val requestedMm: Int get() = requestedHundredths / 100
     val appliedMm: Int get() = appliedHundredths / 100
@@ -52,14 +68,25 @@ data class MarginChoice(
      */
     val noteAr: String
         get() = when {
+            refusal.isNotEmpty() -> refusal
             limitSource == MarginLimitSource.PATH_CANNOT_CARRY -> MarginPolicy.NOT_AVAILABLE_NOTE
+            appliedEdges.values.distinct().size > 1 ->
+                "طُبِّق الهامش على كل حافة على حدة: " +
+                    MarginValues.EDGES.joinToString("، ") { edge ->
+                        "${MarginValues.edgeNameAr(edge)} ${MarginValues.mmText(appliedEdges[edge] ?: 0)} مم"
+                    } +
+                    "، لأن هذه أقرب الهوامش التي أعلنت الطابعة أنها تطبعها."
             clamped -> "طُبِّق هامش ${MarginValues.mmText(appliedHundredths)} مم بدل ${MarginValues.mmText(requestedHundredths)} مم التي طلبتها، لأن هذا أقرب هامش أعلنت الطابعة أنها تطبعه."
             else -> ""
         }
 
     val noteEn: String
         get() = when {
+            refusal.isNotEmpty() -> refusal
             limitSource == MarginLimitSource.PATH_CANNOT_CARRY -> MarginPolicy.NOT_AVAILABLE_NOTE_EN
+            // The engine's own sentence wins: it is the rule's answer, and a second rendering of the
+            // same move in Kotlin is how the two drift apart.
+            sentence.isNotEmpty() -> sentence
             // No article before the number: "a 8 mm" is wrong for 8, 11, 18 and 80, and an
             // a/an rule chosen by the leading digit is a bug factory the first time a value
             // changes. The sentence is built so it never needs one.
@@ -112,7 +139,44 @@ data class MarginAvailability(
     val offeredHundredths: List<Int> get() = advertised?.offeredEverywhere.orEmpty()
 }
 
+/**
+ * The margin rule, which lives in the engine. This is a seam and not an extension point: the only
+ * implementation in the app is [fromBridge], and the only other one is a stub a test installs to say
+ * what the engine answered. A Kotlin implementation of the rule itself is what this replaced - two
+ * copies of one rule is how the app and the engine came to disagree about which values a printer allows.
+ */
+fun interface MarginRule {
+    /** The engine's answer for one choice, or null when the engine could not be asked at all. */
+    fun resolve(
+        marginsJson: String,
+        top: Int,
+        bottom: Int,
+        left: Int,
+        right: Int
+    ): RustNetBridge.MarginResolution?
+
+    companion object {
+        /** The engine's own rule, over the bridge. The only implementation that ships. */
+        val fromBridge = MarginRule { marginsJson, top, bottom, left, right ->
+            RustNetBridge.resolveMarginChoice(marginsJson, top, bottom, left, right)
+        }
+    }
+}
+
 object MarginPolicy {
+    /**
+     * The rule in use. A test substitutes a stub here; nothing in the app may assign a Kotlin
+     * implementation of the rule, because there is not meant to be one.
+     */
+    internal var marginRule: MarginRule = MarginRule.fromBridge
+
+    /**
+     * Said when the engine could not be asked. A refusal and not a fallback: a margin that could not be
+     * checked against the printer's own answer must not be sent, and there is no second rule to consult.
+     */
+    const val UNAVAILABLE_REFUSAL =
+        "The printer's margin rule could not be asked, so no margin was sent."
+
     /** The byte-only paths cannot carry a margin; this is a finding about the path, not a gap. */
     const val NOT_AVAILABLE_NOTE =
         "الهوامش غير متاحة على مسار الطباعة هذا (RAW أو LPD أو USB أو Bluetooth): المسار لا يحمل خصائص طباعة، فلا يمكن ضبط الهامش."
@@ -145,18 +209,48 @@ object MarginPolicy {
     fun resolveIpp(requestedHundredths: Int, advertised: MarginValues?): MarginChoice {
         val wanted = requestedHundredths.coerceAtLeast(0)
         if (advertised == null || !advertised.statedOnEveryEdge) {
+            // Silence is not a refusal: the printer advertised nothing, so the number asked for is what
+            // travels. This is the one case the engine is not asked about, because there is nothing to
+            // ask it against.
             return MarginChoice(wanted, wanted, MarginLimitSource.APP_CHOSEN, clamped = false)
         }
-        if (advertised.carries(wanted)) {
-            return MarginChoice(wanted, wanted, MarginLimitSource.PRINTER_ADVERTISED, clamped = false)
-        }
-        val nearest = advertised.nearestOffered(wanted) ?: return MarginChoice(
+        val answer = marginRule.resolve(
+            marginsJson = advertised.jobSettingSupportJson(),
+            top = wanted,
+            bottom = wanted,
+            left = wanted,
+            right = wanted
+        ) ?: return MarginChoice(
             wanted,
             wanted,
             MarginLimitSource.APP_CHOSEN,
-            clamped = false
+            clamped = false,
+            refusal = UNAVAILABLE_REFUSAL
         )
-        return MarginChoice(wanted, nearest, MarginLimitSource.PRINTER_ADVERTISED, clamped = true)
+        if (answer.refusal.isNotEmpty()) {
+            return MarginChoice(
+                wanted,
+                wanted,
+                MarginLimitSource.APP_CHOSEN,
+                clamped = false,
+                refusal = answer.refusal
+            )
+        }
+        return MarginChoice(
+            requestedHundredths = wanted,
+            // The top edge, for the callers that still show one number. appliedEdges is the truth.
+            appliedHundredths = answer.top,
+            limitSource = MarginLimitSource.PRINTER_ADVERTISED,
+            clamped = answer.moved.isNotEmpty(),
+            appliedEdges = mapOf(
+                MarginValues.EDGE_TOP to answer.top,
+                MarginValues.EDGE_BOTTOM to answer.bottom,
+                MarginValues.EDGE_LEFT to answer.left,
+                MarginValues.EDGE_RIGHT to answer.right
+            ),
+            movedEdges = answer.moved.map { it.edge },
+            sentence = answer.sentence
+        )
     }
 
     /** RAW, LPD, USB, Bluetooth: no attribute channel, so nothing is applied and nothing is claimed. */

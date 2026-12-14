@@ -174,9 +174,20 @@ jobs:
           mkdir -p "$CAPTURE_DIR" "$HARNESS_LOG_DIR"
           chmod -R 0777 "$CAPTURE_DIR" "$HARNESS_LOG_DIR"
           cd "$SIM_DIR"
+          # A fixed control port is what lets a device test read the printer's own record - the job's
+          # document format, its exact byte count, the sha256 of what it received and the page count.
+          # A port another run already holds would hand that test a different run's printer, so it is
+          # checked before the sim starts: this step fails loudly rather than starting and hoping.
+          if python3 -c "import socket; s = socket.socket(); s.bind(('0.0.0.0', 8631))" 2>/dev/null; then
+            echo "control port 8631 is free"
+          else
+            echo "::error title=control port 8631 is already in use::another process holds the port the device tests read the printer record from, so a test would read that process's state instead of this run's"
+            exit 1
+          fi
           sudo -E env "PATH=$PATH" sh -c "exec python3 -m tolbaprint_sim.cli serve \
             --scenario healthy \
             --capture-dir '$CAPTURE_DIR' \
+            --control-port 8631 \
             --escl-port 8080 \
             --log-dir '$HARNESS_LOG_DIR' > '$HARNESS_OUT' 2>&1" &
           echo $! | sudo tee /var/run/tolba-harness.pid > /dev/null
