@@ -1,0 +1,25 @@
+# selectors visible in this screen, in tree order
+text='' desc='' id='' clickable=False bounds=[0,0][320,640] focused=False
+text='' desc='' id='' clickable=False bounds=[0,0][320,640] focused=False
+text='' desc='' id='' clickable=False bounds=[0,0][320,640] focused=False
+text='' desc='' id='' clickable=False bounds=[0,0][320,640] focused=False
+text='' desc='' id='' clickable=False bounds=[0,80][320,427] focused=False
+text='' desc='' id='' clickable=False bounds=[0,80][320,427] focused=False
+text='' desc='doc.pdf\nOffice LaserJet\n‫الصفحات: 10‬\n‫عدد النسخ‬\n‫عدد النسخ‬' id='' clickable=False bounds=[24,80][296,219] focused=False
+text='' desc='تقليل النسخ' id='' clickable=True bounds=[227,18][275,66] focused=False
+text='' desc='زيادة النسخ' id='' clickable=True bounds=[135,18][183,66] focused=False
+text='' desc='ترتيب النسخ\nكل نسخة بترتيب صفحاتها: 1،2،3 ثم 1،2،3.' id='' clickable=False bounds=[45,80][275,198] focused=False
+text='' desc='' id='' clickable=False bounds=[45,118][105,158] focused=False
+text='' desc='' id='' clickable=False bounds=[24,219][296,239] focused=False
+text='' desc='' id='' clickable=False bounds=[24,239][296,397] focused=False
+text='' desc='ملخص الطابعة\nلا توجد بيانات مؤكدة عن هذه الطابعة بعد' id='' clickable=False bounds=[24,239][296,397] focused=False
+text='' desc='التفاصيل الكاملة' id='' clickable=True bounds=[36,337][284,385] focused=False
+text='' desc='' id='' clickable=False bounds=[24,397][296,413] focused=False
+text='' desc='اكتب كيف تريد الطباعة\nمثال: ملون وعلى الوجهين' id='' clickable=True bounds=[24,413][296,427] focused=False
+text='' desc='تتم المعالجة على هذا الهاتف' id='' clickable=False bounds=[170,509][276,526] focused=False
+text='' desc='تطبيق' id='' clickable=True bounds=[24,470][142,518] focused=False
+text='' desc='ترتيب الإخراج غير متاح على هذه الطابعة: طريقة اتصالها لا تحمله، فتُطبع الصفحات بالترتيب الذي في الملف.' id='' clickable=False bounds=[24,542][296,633] focused=False
+text='' desc='' id='' clickable=False bounds=[24,633][296,653] focused=False
+text='' desc='إعدادات سريعة\nاختر وضعًا جاهزًا، وتقدر تعدّل أي خيار بعده' id='' clickable=False bounds=[24,653][296,677] focused=False
+text='' desc='رجوع' id='' clickable=True bounds=[211,467][296,521] focused=False
+text='' desc='تأكيد الطباعة' id='' clickable=True bounds=[24,439][195,548] focused=False

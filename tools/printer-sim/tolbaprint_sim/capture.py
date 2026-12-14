@@ -70,8 +70,14 @@ class Capture:
                 pass
 
     # ---- IPP ------------------------------------------------------------
-    def ipp(self, operation, body, request, status, peer):
-        """One IPP request: the bytes, the parsed attributes, the document."""
+    def ipp(self, operation, body, request, status, peer, response=None):
+        """One IPP request: the bytes, the parsed attributes, the document, the answer.
+
+        The answer is recorded because it is where the printer names the job it created
+        (job-id / job-uri). A check that wants the printer's own record of a job has to join
+        on that id; without it the only available handle is a position in the queue, which
+        another job can occupy.
+        """
         seq = self._next()
         base = "%03d-%s" % (seq, operation.replace(" ", "-"))
         entry = {
@@ -79,6 +85,7 @@ class Capture:
             "status": "0x%04x" % status, "bytes": len(body),
             "body_sha256": hashlib.sha256(body).hexdigest(),
             "request": request.describe() if hasattr(request, "describe") else {},
+            "response": dict(response or {}),
             "files": {},
         }
         entry["files"]["body"] = self._write("ipp", base, ".bin", body)

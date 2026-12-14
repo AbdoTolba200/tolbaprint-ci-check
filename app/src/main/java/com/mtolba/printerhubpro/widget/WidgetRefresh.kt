@@ -1,5 +1,6 @@
 package com.mtolba.printerhubpro.widget
 
+import android.content.Context
 import com.mtolba.printerhubpro.model.PrintJob
 
 /**
@@ -36,4 +37,33 @@ object WidgetRefresh {
      */
     fun shouldRefresh(previous: List<PrintJob>, next: List<PrintJob>): Boolean =
         signature(previous) != signature(next)
+
+    /** The rows the widget was last painted with. Read here, written only by [recordPaintedJobs]. */
+    private var lastPaintedJobs: List<PrintJob> = emptyList()
+
+    fun currentLastPaintedJobs(): List<PrintJob> = lastPaintedJobs
+
+    fun recordPaintedJobs(jobs: List<PrintJob>) {
+        lastPaintedJobs = jobs.toList()
+    }
+
+    /**
+     * Row 51.82: the one call site's worth of work - compare, record, and repaint only when the rows
+     * a person can see actually changed.
+     *
+     * [repaint] is a parameter rather than a direct call so a test can prove the repaint fires when the
+     * rows change and stays quiet when they do not; the default is the widget's own refresh. The record
+     * is updated before the decision is used, so a list that did not change still becomes the baseline
+     * for the next comparison.
+     */
+    fun refreshIfChanged(
+        context: Context,
+        currentJobs: List<PrintJob>,
+        repaint: (Context) -> Unit = QuickPrintWidgetProvider::refreshAll
+    ): Boolean {
+        val changed = shouldRefresh(lastPaintedJobs, currentJobs)
+        recordPaintedJobs(currentJobs)
+        if (changed) repaint(context)
+        return changed
+    }
 }

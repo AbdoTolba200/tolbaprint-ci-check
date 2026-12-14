@@ -4118,11 +4118,11 @@ abstract class AppLocalizations {
   /// **'مقدرناش نتأكد من الإعدادات مع الطابعة، فالطباعة موقوفة.'**
   String get setupValidationNotChecked;
 
-  /// No description provided for @setupCheckedCaption.
+  /// How many of the job's settings the app checked against the printer's own report. A count, not the host's attribute names.
   ///
   /// In ar, this message translates to:
-  /// **'اتأكدنا منها مع الطابعة:'**
-  String get setupCheckedCaption;
+  /// **'اتأكدنا من {count, plural, one{إعداد واحد} two{إعدادين} few{{count} إعدادات} many{{count} إعداداً} other{{count} إعداد}} مع الطابعة.'**
+  String setupCheckedCaption(int count);
 
   /// No description provided for @setupCheckedNone.
   ///
@@ -4130,11 +4130,11 @@ abstract class AppLocalizations {
   /// **'مفيش إعداد اتأكدنا منه مع الطابعة.'**
   String get setupCheckedNone;
 
-  /// No description provided for @setupNotCheckedCaption.
+  /// How many settings the printer did not report, so the app could not check them.
   ///
   /// In ar, this message translates to:
-  /// **'لم يتم التحقق لأن الطابعة ما بلّغتش عنها:'**
-  String get setupNotCheckedCaption;
+  /// **'لم تُبلّغ الطابعة عن {count, plural, one{إعداد واحد} two{إعدادين} few{{count} إعدادات} many{{count} إعداداً} other{{count} إعداد}}، فلم تُفحص.'**
+  String setupNotCheckedCaption(int count);
 
   /// No description provided for @webHttpWarning.
   ///

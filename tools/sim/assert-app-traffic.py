@@ -24,6 +24,14 @@ import sys
 PACKAGE = "com.mtolba.printerhubpro"
 WIRE_PROTOCOLS = ("ipp", "ipps", "snmp", "lpd", "raw")
 
+# A heuristic, not a proof. A RAW connection carrying more than this is treated as a document
+# rather than a port check or a PJL handshake, because 49100629266's healthy capture shows the
+# probe's own connections at 1, 0, 90, 4, 0, 67, 4 and 34 bytes and the fixture PDF is far larger.
+# It cannot prove nothing was submitted: a small job, a chunked send, or a RAW submission the sim
+# logged without a byte count would all pass it. That the app sent nothing over RAW is proved by
+# the printer's own job records, not by this number.
+RAW_PROBE_LIMIT = 1024
+
 GREEN = "\033[32m"
 RED = "\033[31m"
 DIM = "\033[2m"
@@ -105,7 +113,7 @@ class Result:
         return [r for r in self.results if not r[1]]
 
 
-def crash_checks(result, logcat, have_logcat=True):
+def crash_checks(result, logcat, have_logcat=True, stream=""):
     if not have_logcat:
         # Without logcat these three cannot be attempted. Saying so is the point:
         # a skipped check is not a passed one.
@@ -113,16 +121,24 @@ def crash_checks(result, logcat, have_logcat=True):
         result.skip("the app did not hang (no ANR)", "no logcat supplied, nothing checked")
         result.skip("the app was started by the harness", "no logcat supplied, nothing checked")
         return
-    fatal = re.findall(r"FATAL EXCEPTION|AndroidRuntime: FATAL", logcat)
+    both = logcat + "\n" + stream
+    fatal = re.findall(r"FATAL EXCEPTION|AndroidRuntime: FATAL", both)
     result.check("the app did not crash", not fatal,
                  "%d fatal exception line(s) in logcat" % len(fatal))
-    anr = re.findall(r"ANR in %s" % re.escape(PACKAGE), logcat)
+    anr = re.findall(r"ANR in %s" % re.escape(PACKAGE), both)
     result.check("the app did not hang (no ANR)", not anr,
                  "%d ANR line(s) in logcat" % len(anr))
-    started = bool(re.search(r"Displayed %s|START u0.*%s" % (re.escape(PACKAGE),
-                                                            re.escape(PACKAGE)), logcat))
+    # The start line is looked for in both captures, and the check says which one answered. A `-d`
+    # dump taken at the end of a 22-minute run has usually rolled the launch out of its buffer:
+    # 49100629266's start line was in the stream while artifacts/logcat.txt had none. The pattern
+    # needs no change - modern Android writes "ActivityTaskManager: START u0 {cmp=<pkg>/<activity>}",
+    # which the existing "START u0.*<pkg>" arm already matches.
+    start = re.compile(r"Displayed %s|START u0.*%s" % (re.escape(PACKAGE), re.escape(PACKAGE)))
+    started = bool(start.search(both))
+    where = ("the logcat stream" if stream and start.search(stream)
+             else "the logcat dump" if start.search(logcat) else "")
     result.check("the app was started by the harness", started,
-                 "no activity start line in logcat")
+                 "no activity start line in %s" % (where or "either capture"))
 
 
 def main(argv=None):
@@ -131,6 +147,12 @@ def main(argv=None):
     parser.add_argument("--log-dir", required=True)
     parser.add_argument("--logcat", help="the device logcat dump; without it the "
                                          "three logcat checks are skipped, not passed")
+    parser.add_argument("--logcat-stream",
+                        help="the logcat written from the start of the job by "
+                             "tools/sim/logcat-stream.sh; preferred for the startup line, "
+                             "because a -d dump taken at the end of a long run has rolled")
+    parser.add_argument("--rounds", type=int, default=3,
+                        help="how many submissions the repeat-print scenario makes")
     parser.add_argument("--snmp", choices=("expect", "skip"), default="expect",
                         help="skip: SNMP cannot be reached in this run, so the SNMP "
                              "checks are skipped and said to be skipped")
@@ -142,6 +164,12 @@ def main(argv=None):
         print("no such logcat file: %s" % args.logcat, file=sys.stderr)
         return 2
     logcat = logcat_text(args.logcat) if args.logcat else ""
+    stream = ""
+    if args.logcat_stream:
+        if not os.path.isfile(args.logcat_stream):
+            print("no such logcat stream file: %s" % args.logcat_stream, file=sys.stderr)
+            return 2
+        stream = logcat_text(args.logcat_stream)
     result = Result(scenario)
 
     print("Scenario: %s" % scenario)
@@ -149,7 +177,7 @@ def main(argv=None):
     print("Protocols the app used: %s" % (", ".join(protocols_used(entries)) or "none"))
     print("-" * 78)
 
-    crash_checks(result, logcat, have_logcat=bool(args.logcat))
+    crash_checks(result, logcat, have_logcat=bool(args.logcat or stream), stream=stream)
 
     if scenario == "healthy":
         result.check("the app asked for the printer's attributes over IPP",
@@ -256,6 +284,45 @@ def main(argv=None):
                           "unconfirmed); it does not show capabilities, does not say "
                           "the printer is offline for good, and does not claim a job "
                           "printed")
+
+    elif scenario == "repeat-print":
+        # What the wire can prove: one Print-Job per round, each answered, and nothing submitted on
+        # the transports this scenario does not drive. What it cannot: the copies value. The log
+        # records the operation and its status ("Print-Job request-id=N from ...", "Print-Job ->
+        # successful-ok (0x0000)"), not the job's attributes - so the copies assertion stays where it
+        # is, in the step against the printer's own counters, and is not restated here as a weaker
+        # claim.
+        rounds = args.rounds
+        jobs = count(entries, "ipp", "Print-Job request-id=")
+        answered = count(entries, "ipp", "Print-Job -> successful-ok")
+        result.check("the app sent one Print-Job per round",
+                     jobs == rounds,
+                     "Print-Job requests: %d, rounds: %d" % (jobs, rounds))
+        result.check("every Print-Job was answered by the printer",
+                     answered == jobs and jobs >= 1,
+                     "Print-Job answers: %d, requests: %d" % (answered, jobs))
+        lpd_jobs = count(entries, "lpd", "job complete for queue")
+        result.check("nothing was submitted over LPD", lpd_jobs == 0,
+                     "%d LPD job(s) completed; this scenario drives IPP only" % lpd_jobs)
+        big_raw = []
+        for entry in entries:
+            if entry.get("protocol") != "raw" or not is_traffic(entry):
+                continue
+            found = re.search(r"received (\d+) bytes", str(entry.get("message", "")))
+            if found and int(found.group(1)) > RAW_PROBE_LIMIT:
+                big_raw.append(int(found.group(1)))
+        result.check("nothing document-sized was sent over RAW (heuristic: > %d bytes)"
+                     % RAW_PROBE_LIMIT, not big_raw,
+                     "RAW connection(s) carried %s bytes; this scenario drives IPP only. A size "
+                     "heuristic, not proof: the printer's own job records prove what was submitted"
+                     % (", ".join(str(n) for n in big_raw) or "no"))
+        result.must_judge("the copies count and settings were the same in every round",
+                          "the printer's own job records show one job per round with the same "
+                          "copies and paper, and the screen reports what the printer said rather "
+                          "than estimating it")
+        result.must_judge("a second submission is the person's, not a resend",
+                          "any extra job is tied to a deliberate action in the run; a suspected "
+                          "replay is stated as suspected, not as fact")
 
     else:
         result.check("the scenario has machine checks defined", False,

@@ -123,10 +123,17 @@ const Map<String, Map<String, String>> _pfs = {
     'ar': 'تعذّر فتح مستعرض الملفات.',
     'en': 'The file picker could not be opened.',
   },
+  // The setup page's own heading: the screen is where the job is ready to send, not a form
+  // called "Print settings". The step it belongs to is the pill beside it.
+  'setupReadyTitle': {'ar': 'جاهز للطباعة', 'en': 'Ready to print'},
+  'setupMoreTooltip': {'ar': 'المزيد', 'en': 'More'},
   'setupSectionBasics': {
     'ar': 'الإعدادات الأساسية',
     'en': 'Basic settings',
   },
+  // The row that opens the settings the mode used to hide. Same controls, one entry point, present
+  // for everyone.
+  'setupMoreSettings': {'ar': 'بقية الإعدادات', 'en': 'More settings'},
   'setupSectionAdvanced': {
     'ar': 'خيارات المتقدمين',
     'en': 'Advanced options',

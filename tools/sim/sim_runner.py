@@ -87,6 +87,18 @@ def run(cmd, timeout, env=None, cwd=None, check=False):
     return completed.returncode, output
 
 
+def free_port():
+    """A loopback TCP port nothing is using, for the printer's control surface.
+
+    Bound and released, so it is free for the simulator to take a moment later. The control surface
+    is a test instrument: it must never be a port the app could reach, which is why it is loopback
+    only in the simulator's own server.
+    """
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
 def can_bind(proto, port):
     """Can this unprivileged process bind the port? Decides the run's mode."""
     family = socket.SOCK_STREAM if proto == "tcp" else socket.SOCK_DGRAM
@@ -340,6 +352,16 @@ class Simulator:
                    "--raw-port", str(self.ports["raw"]),
                    "--snmp-port", str(self.ports["snmp"]),
                    "--log-dir", self.log_dir, "--quiet", "--no-mdns"]
+        # Keep what the app actually sent, beside the wire log: the IPP body, its attributes and the
+        # document bytes. A step proving "the two copies the person asked for reached the printer"
+        # needs the request itself, not a count of jobs.
+        self.capture_dir = os.path.join(self.log_dir, "capture")
+        command += ["--capture-dir", self.capture_dir]
+        # A loopback control surface for the steps that need to move the device or the recorder
+        # while the scenario runs (arrival-hold-offline / -recovered). It binds 127.0.0.1 only, so
+        # the app on the emulator cannot reach it; the port is handed to the steps below.
+        self.control_port = free_port()
+        command += ["--control-port", str(self.control_port)]
         say("printer: %s (%s)" % (self.scenario, self.mode))
         self.process = subprocess.Popen(command, cwd=self.bundle_root,
                                         stdout=subprocess.DEVNULL,
@@ -401,6 +423,14 @@ def run_steps(emulator, scenario, artifacts, address, env_extra, step_timeout):
         "STEP_TIMEOUT": str(step_timeout),
         "SIM_HOST": address,
         "SIM_PORT": str(env_extra.get("ipp_device_port", 631)),
+        # Where the printer's capture of the submitted request and document lives, so a step can
+        # read the attributes the app actually sent instead of inferring them from a screen.
+        "CAPTURE_DIR": str(env_extra.get("capture_dir") or ""),
+        # The arrival-hold instrument: the recorder's control surface and the log it writes. Empty
+        # when this run has no recorder, and the two arrival-hold steps turn that into BLOCKED
+        # rather than passing on a screen's word.
+        "CONTROL_PORT": str(env_extra.get("control_port") or ""),
+        "WIRE_LOG": str(env_extra.get("wire_log") or ""),
         "IPPS_PORT": str(env_extra.get("ipps_device_port", 6631)),
         "PACKAGE": PACKAGE,
         "ACTIVITY": ACTIVITY,
@@ -488,7 +518,10 @@ def run_scenario(emulator, bundle_root, scenario, out_dir, ports, mode, address,
 
         steps = run_steps(emulator, scenario, artifacts, address,
                           {"ipp_device_port": ports["device_ipp"],
-                           "ipps_device_port": ports["device_ipps"]},
+                           "ipps_device_port": ports["device_ipps"],
+                           "capture_dir": getattr(simulator, "capture_dir", "") or "",
+                           "control_port": getattr(simulator, "control_port", None),
+                           "wire_log": simulator.wire_log() or ""},
                           args.step_timeout)
         verdict["steps"] = steps
         # The run's own summary has to say whether the walk even had a file. The share step records

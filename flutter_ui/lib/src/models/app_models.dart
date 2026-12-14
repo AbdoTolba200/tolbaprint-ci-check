@@ -1496,7 +1496,12 @@ class AppSettingsVm {
     final webRaw = map['webService'];
     return AppSettingsVm(
       themeMode: themeModeFromStoredSettings(map),
-      simpleMode: true,
+      // The host's own switch, read like its neighbours. Hardcoded true here meant every launch
+      // started simple whatever the person had chosen, and the Advanced card - scaling, fit to page,
+      // actual size, protocol, media type - was never built at all, so a capability the printer
+      // reported could not be reached on a fresh install. True stays as the default for a host that
+      // has never stored a value, and a stored value always wins.
+      simpleMode: _hostSwitch(map, 'simpleMode', previous?.simpleMode) ?? true,
       // Nothing stored stays nothing stored: an empty code lets app.dart take the phone's own
       // language and fall back to Arabic only when the app does not speak it. Filling in 'ar' here
       // made the last resort into a default, and an English phone drew Arabic until the host

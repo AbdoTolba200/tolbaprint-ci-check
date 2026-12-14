@@ -810,9 +810,17 @@
   "presetsApply": "Apply",
   "setupValidationBlocked": "The printer cannot print these settings:",
   "setupValidationNotChecked": "These settings could not be checked with the printer, so printing is held.",
-  "setupCheckedCaption": "Checked against this printer:",
+  "setupCheckedCaption": "Checked {count, plural, =1{1 setting} other{{count} settings}} against this printer.",
+  "@setupCheckedCaption": {
+    "description": "How many of the job's settings the app checked against the printer's own report. A count, not the host's attribute names.",
+    "placeholders": {"count": {"type": "int"}}
+  },
   "setupCheckedNone": "No setting could be checked against this printer.",
-  "setupNotCheckedCaption": "Not checked, because this printer did not report them:",
+  "setupNotCheckedCaption": "This printer did not report {count, plural, =1{1 setting} other{{count} settings}}, so they were not checked.",
+  "@setupNotCheckedCaption": {
+    "description": "How many settings the printer did not report, so the app could not check them.",
+    "placeholders": {"count": {"type": "int"}}
+  },
   "webHttpWarning": "This service uses plain HTTP, not HTTPS. Turn it on only on a Wi-Fi network you trust. Anyone on the same network can reach it, and a pairing code is needed to use it.",
   "discoveryNoneYetTitle": "No printers found yet",
   "continueNeedsPrinter": "Choose a printer from the list to continue.",

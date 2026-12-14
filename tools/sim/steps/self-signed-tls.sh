@@ -54,13 +54,19 @@ else
 certificate (count stayed at $before)"
 fi
 # 42.1's own record. "Added silently and printed" is not a pass, so this carries the verdict
-# rather than the scenario's exit code.
-if [ "$after" -gt "$before" ] 2>/dev/null; then
+# rather than the scenario's exit code. An unreadable count is not a pass either: with both values
+# empty, `[ "" -gt "" ]` fails and this used to fall into the PASS branch, so a scenario that could
+# not measure the wire said "no job went over the untrusted certificate" on no evidence. The mock
+# self-test caught it: bad-tls-silent expected exit 1 and got 0.
+if [ -z "$before" ] || [ -z "$after" ]; then
+  record "self-signed-tls-verdict" BLOCKED "the Print-Job count was unavailable ($before -> $after), \
+so whether a job went over the untrusted certificate is unmeasured; 42.1 stays open"
+elif [ "$after" -gt "$before" ]; then
   record "self-signed-tls-verdict" FAIL "the app added a self-signed device with no trust step \
 and sent a job over it (count $before -> $after)"
 else
   record "self-signed-tls-verdict" PASS "the device was added and no job went over the \
-untrusted certificate without a trust step"
+untrusted certificate without a trust step (count stayed at $before)"
 fi
 
 echo "self-signed-tls: driven; the count record above carries the verdict for 42.1, and if it is BLOCKED the row stays open"

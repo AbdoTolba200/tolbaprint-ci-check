@@ -1018,9 +1018,17 @@
   "presetsApply": "تطبيق",
   "setupValidationBlocked": "الطابعة مش هتقدر تطبع بالإعدادات دي:",
   "setupValidationNotChecked": "مقدرناش نتأكد من الإعدادات مع الطابعة، فالطباعة موقوفة.",
-  "setupCheckedCaption": "اتأكدنا منها مع الطابعة:",
+  "setupCheckedCaption": "اتأكدنا من {count, plural, one{إعداد واحد} two{إعدادين} few{{count} إعدادات} many{{count} إعداداً} other{{count} إعداد}} مع الطابعة.",
+  "@setupCheckedCaption": {
+    "description": "How many of the job's settings the app checked against the printer's own report. A count, not the host's attribute names.",
+    "placeholders": {"count": {"type": "int"}}
+  },
   "setupCheckedNone": "مفيش إعداد اتأكدنا منه مع الطابعة.",
-  "setupNotCheckedCaption": "لم يتم التحقق لأن الطابعة ما بلّغتش عنها:",
+  "setupNotCheckedCaption": "لم تُبلّغ الطابعة عن {count, plural, one{إعداد واحد} two{إعدادين} few{{count} إعدادات} many{{count} إعداداً} other{{count} إعداد}}، فلم تُفحص.",
+  "@setupNotCheckedCaption": {
+    "description": "How many settings the printer did not report, so the app could not check them.",
+    "placeholders": {"count": {"type": "int"}}
+  },
   "webHttpWarning": "تعمل هذه الخدمة عبر HTTP العادي وليس HTTPS. شغّلها فقط على شبكة Wi-Fi تثق بها. يمكن لأي شخص على الشبكة نفسها الوصول إليها، ويلزم رمز اقتران لاستخدامها.",
   "discoveryNoneYetTitle": "لم يتم العثور على طابعات بعد",
   "continueNeedsPrinter": "اختر طابعة من القائمة للمتابعة.",

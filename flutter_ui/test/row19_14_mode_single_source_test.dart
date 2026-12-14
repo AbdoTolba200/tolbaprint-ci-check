@@ -258,7 +258,9 @@ void main() {
     expect(simpleKeys, isNotEmpty);
     expect(simpleSel, isNotEmpty);
     final callsBefore = List<String>.of(simpleCalls);
-    expect(find.byType(ExpansionTile), findsNothing); // advanced section is not there in simple mode
+    // "More settings" is there in simple mode too, and its children are not built until it opens:
+    // the mode decides what is on screen first, never what can be reached.
+    expect(find.byType(ExpansionTile), findsOneWidget);
 
     // Switch the mode on the same bridge: same payload, no second source.
     bridge.updateSimpleMode(false);
@@ -279,7 +281,7 @@ void main() {
     bridge.updateSimpleMode(true);
     await tester.pumpAndSettle();
     expect(optionKeys(tester), simpleKeys);
-    expect(find.byType(ExpansionTile), findsNothing);
+    expect(find.byType(ExpansionTile), findsOneWidget);
     disposeActiveBridge();
   });
 }

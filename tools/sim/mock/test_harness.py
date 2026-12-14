@@ -21,6 +21,7 @@ tree. A pass here proves the harness, never the app.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -163,6 +164,45 @@ def test_ui(workdir):
     check("an empty tree is still a miss, not a match", rc == 3, "rc=%s" % rc)
 
 
+def test_mock_nodes_are_tappable(workdir):
+    """Every node the mock publishes must clear the harness's own tappable floor.
+
+    The mock used to emit bounds=[0,0][10,10] for every node, under TAPPABLE_MIN_HEIGHT=32, so every
+    tap was a sliver tap and sixteen scenarios failed as if the app were broken. This check fails as
+    a MOCK defect instead: if the mock cannot be tapped, the suite says so once rather than sixteen
+    times in the app's name.
+    """
+    print("mock nodes clear the harness's tappable floor")
+    floor = int(os.environ.get("TAPPABLE_MIN_HEIGHT", "32"))
+    mock = os.path.join(HERE, "fake_ui.py")
+    state = os.path.join(workdir, "mockstate")
+    os.makedirs(state, exist_ok=True)
+    env = dict(os.environ, MOCK_STATE=state, SIM_HOST="127.0.0.1")
+    short = []
+    screens = ["dashboard", "printers", "manual_add", "saved", "preview", "source", "setup",
+               "confirm", "live_completed"]
+    for screen in screens:
+        with open(os.path.join(state, "screen"), "w", encoding="utf-8") as handle:
+            handle.write(screen + "\n")
+        selectors = os.path.join(workdir, "sel-%s.txt" % screen)
+        done = subprocess.run([sys.executable, mock, "dump", "--selectors", selectors],
+                              capture_output=True, text=True, env=env, timeout=60)
+        if done.returncode != 0:
+            check("mock dump on %r" % screen, False, done.stderr.strip()[:200])
+            continue
+        with open(selectors, encoding="utf-8") as handle:
+            for line in handle:
+                found = re.search(r"bounds=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", line)
+                if not found:
+                    continue
+                _, top, _, bottom = (int(g) for g in found.groups())
+                if bottom - top < floor:
+                    short.append("%s: %r is %dpx tall" % (screen, line.strip()[:40],
+                                                          bottom - top))
+    check("every mock node clears TAPPABLE_MIN_HEIGHT (%d)" % floor, not short,
+          "; ".join(short[:4]))
+
+
 def main():
     workdir = tempfile.mkdtemp(prefix="harness-selftest-")
     try:
@@ -172,6 +212,7 @@ def main():
         os.chmod(adb, 0o755)
         test_record(workdir)
         test_ui(workdir)
+        test_mock_nodes_are_tappable(workdir)
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
     failed = [r for r in RESULTS if not r[1]]

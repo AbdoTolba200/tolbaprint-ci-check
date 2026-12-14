@@ -70,6 +70,9 @@ def describe(node):
         "id": (node.get("resource-id") or "").strip(),
         "class": (node.get("class") or "").strip(),
         "clickable": node.get("clickable") == "true",
+        # Which node holds focus. "the field still has focus after typing" was a guess in every
+        # report that said it; the tree carries the fact and the selectors line now keeps it.
+        "focused": node.get("focused") == "true",
         "bounds": node.get("bounds") or "",
     }
 
@@ -171,7 +174,14 @@ def report_tree(node_list, save=None, selectors=None):
     """Save the dump and the list of things a steps file could select on."""
     rows = []
     for node in node_list:
-        if not (node["text"] or node["desc"] or node["id"]):
+        # A clickable node with no text, no description and no id is still a control a person can tap,
+        # and dropping it made the harness blind to one class of them: run 49130591482's setup screen
+        # draws two 48x48 copies buttons whose only name is a tooltip, which Android carries as
+        # tooltipText and this dump does not read. They were on the screen, tappable, and absent from
+        # every selector file, so the reach reported "no increment or decrement button anywhere in that
+        # band" about nodes it had thrown away. Keep them: they have no name to select by, and they
+        # still belong in the evidence.
+        if not (node["text"] or node["desc"] or node["id"]) and not node.get("clickable"):
             continue
         rows.append(node)
     if selectors:
@@ -180,9 +190,9 @@ def report_tree(node_list, save=None, selectors=None):
             handle.write("# use: ui tap-text \"<text>\"  |  ui tap-desc \"<desc>\"  |  "
                          "ui tap-id \"<id>\"\n")
             for node in rows:
-                handle.write("text=%r desc=%r id=%r clickable=%s bounds=%s\n"
+                handle.write("text=%r desc=%r id=%r clickable=%s bounds=%s focused=%s\n"
                              % (node["text"], node["desc"], node["id"],
-                                node["clickable"], node["bounds"]))
+                                node["clickable"], node["bounds"], node["focused"]))
     if save:
         rc, xml_text = adb("shell", "cat", "/sdcard/ui.xml", timeout=60)
         with open(save, "w", encoding="utf-8") as handle:

@@ -240,7 +240,12 @@ void main() {
     await pumpSetup(tester, draft: const {'paperSize': 'A4'});
     expect(tester.takeException(), isNull);
     expect(find.byKey(const ValueKey('setup-validation-local-blocked')), findsNothing);
-    expect(find.textContaining('Checked against this printer: paperSize'), findsOneWidget);
+    // The caption counts what it checked; the machine key it used to print ('paperSize') is not a
+    // sentence and no longer reaches the screen. Which fields those are is on each field's badge.
+    // A sentence that takes the count, not a colon waiting for a list: the strings used to end in
+    // ":" because the host's attribute names followed them.
+    expect(find.textContaining('Checked 1 setting against this printer.'), findsOneWidget);
+    expect(find.textContaining('paperSize'), findsNothing);
     await tapConfirm(tester);
     expect(sections, [AppSection.printConfirm]);
     await finish(tester);
@@ -252,7 +257,8 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.byKey(const ValueKey('setup-validation-local-blocked')), findsNothing);
     expect(find.textContaining('No setting could be checked against this printer.'), findsOneWidget);
-    expect(find.textContaining('Not checked, because this printer did not report them:'), findsOneWidget);
+    expect(find.textContaining('This printer did not report'), findsOneWidget,
+        reason: 'the same sentence shape as the checked line: it takes the count, not a colon');
     expect(find.textContaining('Checked against this printer:'), findsNothing);
     await finish(tester);
   });

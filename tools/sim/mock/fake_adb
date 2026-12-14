@@ -17,6 +17,15 @@ case "$cmd" in
     exit 0 ;;
   get-serialno)
     echo "emulator-5554"; exit 0 ;;
+  logcat)
+    # `adb logcat -d -s <Tag>:V` is a top-level command, not a shell one. The two debug receivers'
+    # lines come from here, so a confirmation that never landed fails where it is asked for.
+    tag=""
+    for a in "${args[@]}"; do case "$a" in *:V) tag="${a%%:*}" ;; esac; done
+    if [ -f "$STATE/logcat.txt" ]; then
+      if [ -n "$tag" ]; then grep -F " $tag" "$STATE/logcat.txt"; else cat "$STATE/logcat.txt"; fi
+    fi
+    exit 0 ;;
   shell)
     shift_args=("${args[@]:1}")
     sub="${shift_args[0]}"
@@ -26,9 +35,17 @@ case "$cmd" in
         kind="${shift_args[1]}"
         case "$kind" in
           text)
-            printf '%s\n' "${shift_args[2]}" >> "$STATE/typed.txt"
+            # adb's `input text` writes %s for a space; the app shows a space. Record what the app
+            # would render, or every value with a space in it reads as "the field did not take it".
+            printf '%s\n' "${shift_args[2]//%s/ }" >> "$STATE/typed.txt"
             exit 0 ;;
-          keyevent|tap) exit 0 ;;
+          keyevent) exit 0 ;;
+          tap)
+            # A tap is a coordinate on a screen the harness just read. Hit-test it against the last
+            # dump so the mock moves like the app does; swallowing it made every scenario fail at
+            # its first control.
+            python3 "$(dirname "$0")/fake_ui.py" tap-xy "${shift_args[2]}" "${shift_args[3]}"
+            exit 0 ;;
         esac
         exit 0 ;;
       am|content|cmd)
@@ -40,7 +57,27 @@ case "$cmd" in
             *) echo dashboard > "$STATE/screen" ;;
           esac
         fi
-        echo "Starting: Intent"
+        # The two debug receivers answer with their own logcat line, and the step asserts that line
+        # rather than the broadcast's exit code. Without this the mock refuses every scenario that
+        # submits, which is what happened when confirm_and_start started answering the 42.3 and 22.1
+        # gates: nine expectations in mock/run_selftest.sh went wrong at "am broadcast said Starting:
+        # Intent". A real device prints "Broadcast completed" and the receiver logs one line.
+        case "${args[*]}" in
+          *ConfirmNetworkReceiver*)
+            printf '%s\n' "12-13 20:00:00.000  1234  1234 I ConfirmNetwork: confirm network: confirmed mock" >> "$STATE/logcat.txt"
+            echo "Broadcast completed: result=0" ;;
+          *AllowPlaintextReceiver*)
+            printf '%s\n' "12-13 20:00:00.000  1234  1234 I AllowPlaintext: allow plaintext: allowed mock" >> "$STATE/logcat.txt"
+            echo "Broadcast completed: result=0" ;;
+          *) echo "Starting: Intent" ;;
+        esac
+        exit 0 ;;
+      wm)
+        # A real device answers `wm size`. Without it every reach that has to place a node inside the
+        # window reports "position is unknown", so a control plainly on the mock's screen could not be
+        # tapped at all - which is what the mock's healthy scenario hit the moment the paper-size reach
+        # started asking where the node is. The mock's screens are 320x640.
+        if [ "${shift_args[1]}" = "size" ]; then echo "Physical size: 320x640"; exit 0; fi
         exit 0 ;;
       uiautomator|cat) exit 0 ;;
     esac

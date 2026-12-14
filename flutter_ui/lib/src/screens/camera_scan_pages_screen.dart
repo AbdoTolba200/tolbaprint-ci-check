@@ -170,6 +170,17 @@ class _CameraScanPagesScreenState extends State<CameraScanPagesScreen> {
                         icon: const Icon(Icons.add),
                         onPressed: (max == null || _copies < max) ? () => setState(() => _copies++) : null,
                       ),
+                      // The printer's own ceiling, where a person sets the count. Nothing is shown when
+                      // the printer reported none: an absent number is not a ceiling of zero, and this
+                      // screen never invents one (row 52.26.a).
+                      if (max != null)
+                        Padding(
+                          padding: const EdgeInsetsDirectional.only(start: 8),
+                          child: Text(
+                            '${_t('copiesCeiling')} $max',
+                            key: const Key('cameraPages.copies.ceiling'),
+                          ),
+                        ),
                     ],
                   ),
                   if (o.paperSizes.isNotEmpty)

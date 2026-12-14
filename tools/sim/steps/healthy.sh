@@ -30,6 +30,12 @@ preflight
 # own visit, and run 64 spent minutes in the second one.
 add_printer healthy "$SIM_HOST" "$SIM_PORT" IPP probe
 shot "00-add-form"
+# The reach that failed in 49100629266 was this one - the probe after the friendly name is typed - not
+# the unnamed probe inside add_printer, which passed. The cut point sits here, on the exact call.
+if [ "${PREFLIGHT_STOP:-}" = "test-connection" ]; then
+  preflight_drag_and_stop test-connection "$L10N_testConnection_ar" "$L10N_testConnection_en" \
+    "IP أو Hostname" "IP or hostname"
+fi
 if ! test_connection healthy; then
   fail healthy "the probe did not report the printer as responding, and every other \
 assertion in this scenario assumes a healthy device answered"
@@ -48,10 +54,16 @@ fi
 shot "04-setup"
 
 # The paper size control has to be live and carry the device's own label.
-if ! tap_scrolling "$L10N_setupPaperSize_ar" "$L10N_setupPaperSize_en"; then
-  fail healthy "the paper size control is not tappable on a healthy printer, so it is \
-disabled for a device that reported A4 ready"
-fi
+#
+# reach_control, not tap_scrolling: on this screen the control is several hundred pixels below the
+# fold, and tap_scrolling counted a drag as progress without measuring anything, so it never got
+# there and the failure sentence blamed the app for it. 49116599255 reported "not tappable ... so it
+# is disabled" from a page that had never been scrolled as far as the control, while the summary on
+# the same screen read "Paper A4, LEGAL and LETTER" - the app had read the capability fine.
+# reach_control measures each drag, keeps the furthest forward screen, and fails with what it
+# measured: absent, not clickable, the page stopped moving, or the movement could not be measured.
+# The assertion is unchanged - the control must be tappable, and the A4 check below must still pass.
+reach_control healthy "the paper size control" "$L10N_setupPaperSize_ar" "$L10N_setupPaperSize_en"
 sleep 1
 if ! has_text "A4" > /dev/null 2>&1; then
   fail healthy "the paper size control opened but offers no A4, and this device reports \

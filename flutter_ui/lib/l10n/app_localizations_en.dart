@@ -2235,15 +2235,30 @@ class AppLocalizationsEn extends AppLocalizations {
       'These settings could not be checked with the printer, so printing is held.';
 
   @override
-  String get setupCheckedCaption => 'Checked against this printer:';
+  String setupCheckedCaption(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count settings',
+      one: '1 setting',
+    );
+    return 'Checked $_temp0 against this printer.';
+  }
 
   @override
   String get setupCheckedNone =>
       'No setting could be checked against this printer.';
 
   @override
-  String get setupNotCheckedCaption =>
-      'Not checked, because this printer did not report them:';
+  String setupNotCheckedCaption(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count settings',
+      one: '1 setting',
+    );
+    return 'This printer did not report $_temp0, so they were not checked.';
+  }
 
   @override
   String get webHttpWarning =>

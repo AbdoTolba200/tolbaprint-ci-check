@@ -94,6 +94,7 @@ import com.mtolba.printerhubpro.printing.PrintExecutionPath
 import com.mtolba.printerhubpro.service.LiveStatusMonitorService
 import com.mtolba.printerhubpro.service.PrintTaskService
 import com.mtolba.printerhubpro.util.PrintDocumentHelper
+import com.mtolba.printerhubpro.widget.WidgetRefresh
 import com.mtolba.printerhubpro.widget.QuickPrintWidgetProvider
 import com.mtolba.printerhubpro.ai.AiAvailabilitySnapshot
 import com.mtolba.printerhubpro.ai.AiChatMessage
@@ -911,12 +912,19 @@ class MainActivity : ComponentActivity() {
                                     scope.launch {
                                         val result = withContext(Dispatchers.IO) { repo.testPrinter(printer, settings) }
                                         toast("تم تحديث الحالة: ${result.summary}")
+                                        // Row 51.82: a refreshed printer can change a job row the widget
+                                        // shows. The list is read here, after the refresh, rather than
+                                        // taken from the composition, which was captured before it.
+                                        WidgetRefresh.refreshIfChanged(this@MainActivity, repo.jobs.first())
                                     }
                                 },
                                 onRefreshAll = {
                                     scope.launch {
                                         val count = withContext(Dispatchers.IO) { repo.refreshAllPrinters(printers, settings) }
                                         toast("تم تحديث $count ملف طابعة.")
+                                        // Row 51.82: same reason as above, and the fresh list is what the
+                                        // comparison must see.
+                                        WidgetRefresh.refreshIfChanged(this@MainActivity, repo.jobs.first())
                                     }
                                 },
                                 onOpenWeb = { openPrinterWeb(it) }
@@ -934,12 +942,19 @@ class MainActivity : ComponentActivity() {
                                     scope.launch {
                                         val result = withContext(Dispatchers.IO) { repo.testPrinter(printer, settings) }
                                         toast("تم تحديث الحالة: ${result.summary}")
+                                        // Row 51.82: a refreshed printer can change a job row the widget
+                                        // shows. The list is read here, after the refresh, rather than
+                                        // taken from the composition, which was captured before it.
+                                        WidgetRefresh.refreshIfChanged(this@MainActivity, repo.jobs.first())
                                     }
                                 },
                                 onRefreshAll = {
                                     scope.launch {
                                         val count = withContext(Dispatchers.IO) { repo.refreshAllPrinters(printers, settings) }
                                         toast("تم تحديث $count ملف طابعة.")
+                                        // Row 51.82: same reason as above, and the fresh list is what the
+                                        // comparison must see.
+                                        WidgetRefresh.refreshIfChanged(this@MainActivity, repo.jobs.first())
                                     }
                                 },
                                 onPrintTestPage = { printer ->

@@ -7,6 +7,11 @@ const Map<String, List<String>> _l = {
   'cancel': ['إلغاء', 'Cancel'],
   'fewer': ['تقليل', 'Decrease'],
   'more': ['زيادة', 'Increase'],
+  // The copies stepper names what it changes, not just the direction: two buttons
+  // a few pixels apart that only say "Decrease" and "Increase" are not tellable
+  // apart by ear (row 53, setup step).
+  'fewerCopies': ['تقليل النسخ', 'Fewer copies'],
+  'moreCopies': ['زيادة النسخ', 'More copies'],
   'apply': ['تطبيق', 'Apply'],
   'previous': ['السابق', 'Previous'],
   'next': ['التالي', 'Next'],

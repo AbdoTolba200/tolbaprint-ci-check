@@ -24,6 +24,11 @@ on:
         description: "simulator scenario to serve; empty means use each matrix key as its own scenario"
         type: string
         default: ""
+      preflight:
+        description: "walk = the full UI walk; preflight = one drag per screen and stop (diagnostic, no print)"
+        type: choice
+        options: [walk, preflight]
+        default: walk
   push:
     branches: [consolidated-2026-12-02, ai-integration-engine]
     paths:
@@ -244,10 +249,10 @@ jobs:
   scenarios:
     needs: [prepare, wire, emulator-smoke]
     runs-on: ubuntu-latest
-    # 60, not 45: the drive ceiling above is 2700s and the job also installs the APK, boots the
-    # emulator and captures logcat after it. A job timeout below the drive ceiling would kill the
-    # job before the drive could report what it was doing.
-    timeout-minutes: 60
+    # 90, not 60: the drive ceiling is 4200s and the job also installs the APK, boots the emulator and
+    # captures logcat after it. A job timeout below the drive ceiling would kill the job before the
+    # drive could report what it was doing.
+    timeout-minutes: 90
     name: sim / ${{ matrix.scenario }}
     strategy:
       fail-fast: false
@@ -415,6 +420,14 @@ jobs:
       - name: Run the app against the scenario
         # No `|| true`. A placeholder steps file fails this job on purpose: an unwritten
         # flow must never be reported as a green one.
+        env:
+          # In preflight mode the real walk runs up to the reach that failed and stops there, so the
+          # diagnostic measures the screen the walk actually built rather than a copy of it. Empty
+          # for a normal run, which leaves every step file exactly as it was.
+          PREFLIGHT_STOP: ${{ github.event.inputs.preflight == 'preflight' && (matrix.scenario == 'healthy' && 'test-connection' || matrix.scenario == 'repeat-print' && 'copies' || '') || '' }}
+          # Set only in preflight mode. drive-app.sh refuses to walk without a known token when this
+          # is 1, and confirm_and_start refuses to reach a print, so a mismatched token cannot print.
+          PREFLIGHT_MODE: ${{ github.event.inputs.preflight == 'preflight' && '1' || '' }}
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -449,7 +462,12 @@ jobs:
             # A ceiling on the whole drive. Without one, a wedged adb turns a failed run into
             # a hung one, and the artifacts below never get written.
             #
-            # 2700s, not 1800: run 64 used all 1800 and died inside the manual-add form, with the
+            # 4200s, not 2700: run 49208258003 sent its first Print-Job (job 100, completed, copies=2)
+            # and was killed by the 2700s ceiling inside round 2's Start printing search - 34 minutes
+            # of the drive went on round 1 alone, 24 of them adding the printer by hand on a loaded
+            # emulator, and rounds 2 and 3 cost about ten minutes each. Three rounds cannot fit in
+            # 2700s, and the repeat test is only worth running as three. The earlier ceiling, 2700, was
+            # itself raised from 1800: run 64 used all 1800 and died inside the manual-add form, with the
             # printer not yet saved and the print never reached. Its own logcat puts the app's first
             # focused text field at 13:51:22, fourteen minutes after launch at 13:36:39 - the drive,
             # not the app, is what was slow (the All sections sheet, eight swipes, a dump per swipe,
@@ -462,7 +480,13 @@ jobs:
             # failure should carry its own last line before any reporting step runs.
             # One line on purpose (android-emulator-runner runs each line through sh -c): the group
             # writes the exit code to a file so the pipe through tee cannot swallow it.
-            { timeout 2700 bash tools/sim/drive-app.sh ${{ matrix.scenario }} artifacts 2>&1; echo "drive-rc=$?" > artifacts/drive-rc.txt; } | tee artifacts/drive.log
+            # Not `{ ...; } | tee`: the left side of a pipe is a subshell, so a drive that ends with an
+            # explicit `exit` - which the preflight cut point does by design - leaves the shell before
+            # `echo drive-rc=$?` can run. 49111818669 measured both screens correctly and then reported
+            # an empty exit code, and the report step was right to call that unjudgeable.
+            timeout 4200 bash tools/sim/drive-app.sh ${{ matrix.scenario }} artifacts > artifacts/drive.log 2>&1
+            echo "drive-rc=$?" > artifacts/drive-rc.txt
+            cat artifacts/drive.log
             drive_rc=$(sed -n 's/^drive-rc=//p' artifacts/drive-rc.txt 2>/dev/null | tail -1)
             [ -n "${drive_rc:-}" ] || drive_rc=1
             echo "--- last 15 lines of the drive's own output ---"
@@ -473,8 +497,8 @@ jobs:
             # line through `sh -c`, so a multi-line `if ... fi` reaches the shell with no `fi` and the
             # step dies on a syntax error whatever the drive did: gate run 48303275781 had the drive
             # pass every step and this step still went red with "end of file unexpected (expecting
-            # fi)". The ceiling in the message is the real one, 2700s, not the 1800s it used to name.
-            if [ "$drive_rc" -eq 124 ]; then last=$(sed -n 's/.*"name": *"\([^"]*\)".*/\1/p' artifacts/steps.jsonl 2>/dev/null | tail -1); echo "drive-app.sh exceeded 2700s and was killed inside step '${last:-unknown}'; adb may not have been answering" >> artifacts/drive-exit.txt; printf '{"name": "drive-timeout", "status": "FAIL", "detail": "the drive exceeded its 2700s budget and was killed inside step %s; every step before it is in this file"}\n' "${last:-unknown}" >> artifacts/steps.jsonl; fi
+            # fi)". The ceiling in the message is the real one, 4200s, not the 1800s it used to name.
+            if [ "$drive_rc" -eq 124 ]; then last=$(sed -n 's/.*"name": *"\([^"]*\)".*/\1/p' artifacts/steps.jsonl 2>/dev/null | tail -1); echo "drive-app.sh exceeded 4200s and was killed inside step '${last:-unknown}'; adb may not have been answering" >> artifacts/drive-exit.txt; printf '{"name": "drive-timeout", "status": "FAIL", "detail": "the drive exceeded its 4200s budget and was killed inside step %s; every step before it is in this file"}\n' "${last:-unknown}" >> artifacts/steps.jsonl; fi
             # Restore the display even when the drive fails: the steps widen it for Manual add.
             if [ "$drive_rc" -ne 0 ]; then timeout 20 adb shell wm size reset; timeout 20 adb shell wm density reset; fi
             # Evidence first, failure after. Every adb call bounded: a wedged device must fail this
@@ -603,13 +627,36 @@ jobs:
             echo "dumpsys window timed out or failed (rc=$?)" >> "$GITHUB_WORKSPACE/artifacts/capture-notes.txt"
           timeout 30 adb shell pidof com.mtolba.printerhubpro > "$GITHUB_WORKSPACE/artifacts/pid-after.txt" 2>&1 || true
 
-      - name: Traffic checks
-        if: ${{ github.event.inputs.mode == 'assert' }}
+      - name: Preflight report
+        # A preflight is only a measurement if it says what it measured. The exit code alone was not
+        # enough: run 49107592930's two preflights sent no swipe at all, wrote an empty rc through the
+        # tee wrapper, and both jobs reported success. This step is what makes that red.
+        if: ${{ github.event.inputs.preflight == 'preflight' }}
         run: |
+          f="$GITHUB_WORKSPACE/artifacts/preflight-report.txt"
+          rc=$(tr -d '\r\n' < "$GITHUB_WORKSPACE/artifacts/drive-exit.txt" 2>/dev/null || true)
+          echo "preflight exit code: '${rc}'"
+          [ -n "$rc" ] || { echo "::error::the preflight wrote no exit code, so nothing it did can be judged"; exit 1; }
+          [ "$rc" = "0" ] || { echo "::error::the preflight exited $rc; whatever it printed is not a measurement"; exit 1; }
+          [ -s "$f" ] || { echo "::error::no preflight report at $f"; exit 1; }
+          cat "$f"
+          grep -q "^screen: expected" "$f" || { echo "::error::the preflight was not standing on the expected screen"; exit 1; }
+          grep -q "^swipes: 1$" "$f" || { echo "::error::the preflight did not record exactly one swipe: $(grep '^swipes:' "$f" || echo 'no swipes line')"; exit 1; }
+          grep -q "^anchor: " "$f" || { echo "::error::the preflight recorded no anchor measurement"; exit 1; }
+          echo "preflight report is a measurement: expected screen, one swipe, an anchor line"
+
+      - name: Traffic checks
+        # A preflight sends one drag and stops: no Print-Job is expected, so the traffic rules would
+        # report an absence that is the mode's own doing. Off, and said so, rather than skipped quietly.
+        if: ${{ github.event.inputs.mode == 'assert' && github.event.inputs.preflight != 'preflight' }}
+        run: |
+          # The stream is passed as well as the dump: a `-d` dump taken at the end of a long run has
+          # usually rolled the app's launch line out of its buffer, and the startup check needs it.
           python3 tools/sim/assert-app-traffic.py \
             --scenario "$SIM_SCENARIO" \
             --log-dir "$GITHUB_WORKSPACE/sim-logs" \
-            --logcat "$GITHUB_WORKSPACE/artifacts/logcat.txt"
+            --logcat "$GITHUB_WORKSPACE/artifacts/logcat.txt" \
+            --logcat-stream "$GITHUB_WORKSPACE/artifacts/logcat-stream.txt"
 
       - name: Stop the simulated printer
         if: always()

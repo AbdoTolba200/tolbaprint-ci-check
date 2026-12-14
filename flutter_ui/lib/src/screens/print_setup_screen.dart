@@ -16,7 +16,6 @@ import '../widgets/banner.dart';
 import '../widgets/loading_pane.dart';
 import '../widgets/premium_widgets.dart';
 import '../widgets/section_card.dart';
-import '../widgets/section_header.dart';
 import '../widgets/print_request_field.dart';
 import '../widgets/suggestion_line.dart';
 import '../widgets/capability_summary_card.dart';
@@ -949,8 +948,11 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
               _syncDraft(setup);
               final refusal =
                   (_refusal != null && _refusalDraft == _draftSignature()) ? _refusal : null;
-              final simpleMode = widget.bridge.settings.simpleMode;
               final support = setup.support;
+              // The step this page is, from the flow's own list rather than a literal: the pill and
+              // the spoken anchor both read it.
+              final stepIndex = PrintFlowStep.values.indexOf(PrintFlowStep.setup) + 1;
+              final stepTotal = PrintFlowStep.values.length;
               final pageRangeEnabled =
                   _isAvailable(support['pageRange']) && setup.supportsPageSelection;
 
@@ -965,108 +967,87 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                     child: ListView(
                       padding: const EdgeInsets.all(24),
                       children: [
-                        const PrintFlowStepper(current: PrintFlowStep.setup),
-                        // 51.122: a refused quick print can land here, when a document was already
-                        // loaded. Without this line the person chose settings for a job the door had
-                        // already refused and heard why two steps later, at the confirm screen.
-                        const QuickPrintDoorLine(topPadding: 12),
-                        const SizedBox(height: 20),
-                        SectionHeader(
-                          title: l10n.setupTitle,
-                          subtitle: l10n.setupSubtitle,
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              // Row 13.3: what each option means on this printer, and what the app
-                              // will send. Local only; the sheet changes nothing.
-                              if (selectedPrinter != null)
-                                IconButton(
-                                  tooltip: bs(Localizations.localeOf(context).languageCode,
-                                      'options.tooltip'),
-                                  onPressed: () => showPrintOptionsGuide(
-                                    context,
-                                    bridge: widget.bridge,
-                                    printerId: selectedPrinter.id,
+                        // The step, compact. The spoken sentence is the one the stepper carried
+                        // ("Step 3 of 5: Setup"), unchanged: it is the harness's page anchor for
+                        // measuring how far a scroll moved, so the pill changes and the anchor does not.
+                        Row(
+                          children: [
+                            Semantics(
+                              container: true,
+                              label:
+                                  '${pfsFmt(l10n.localeName, 'stepOf', values: {'n': '$stepIndex', 'total': '$stepTotal'})}: '
+                                  '${pfs(l10n.localeName, 'stepSetup')}',
+                              child: ExcludeSemantics(
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: TolbaColors.accent.withValues(alpha: 0.16),
+                                    borderRadius: BorderRadius.circular(TolbaRadius.sm),
                                   ),
-                                  icon: const Icon(Icons.help_outline_rounded),
-                                ),
-                              // Row 13.3: what the printer itself is reporting, in plain words.
-                              // Local only; the sheet changes nothing.
-                              if (selectedPrinter != null)
-                                IconButton(
-                                  tooltip: bs(Localizations.localeOf(context).languageCode,
-                                      'status.tooltip'),
-                                  onPressed: () => showPrinterStatus(
-                                    context,
-                                    bridge: widget.bridge,
-                                    printerId: selectedPrinter.id,
+                                  child: Text(
+                                    '$stepIndex / $stepTotal',
+                                    textDirection: TextDirection.ltr,
+                                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
                                   ),
-                                  icon: const Icon(Icons.info_outline_rounded),
-                                ),
-                              IconButton(
-                                tooltip: pfs(l10n.localeName, 'setupRefreshTooltip'),
-                                onPressed: _refreshSetup,
-                                icon: const Icon(Icons.refresh_rounded),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 24),
-                        // Spec 50.17: the plain summary sits at the top of the setup.
-                        if (selectedPrinter != null) ...[
-                          CapabilitySummaryCard(
-                            key: ValueKey('capsum-${selectedPrinter.id}'),
-                            bridge: widget.bridge,
-                            printerId: selectedPrinter.id,
-                            localeName: l10n.localeName,
-                            onOpenDetails: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => CapabilitiesScreen(
-                                  bridge: widget.bridge,
-                                  printerId: selectedPrinter.id,
                                 ),
                               ),
                             ),
-                          ),
-                          const SizedBox(height: 16),
-                        ],
-                        if (selectedPrinter != null)
-                          SuggestionLine(
-                            key: ValueKey('suggestion-${selectedPrinter.id}'),
-                            bridge: widget.bridge,
-                            printerId: selectedPrinter.id,
-                            setup: setup,
-                            readCurrent: () => <String, String>{
-                              'paperSize': _paperSize,
-                              'colorMode': _colorMode,
-                              'duplexMode': _duplexMode,
-                              'quality': _quality,
-                            },
-                            onApply: (values) => _applySuggestedValues(setup, values),
-                            onDocKind: _setDocKind,
-                          ),
-                        if (selectedPrinter != null)
-                          PrintRequestField(
-                            bridge: widget.bridge,
-                            printerId: selectedPrinter.id,
-                            setup: setup,
-                            readCurrent: () => <String, String>{
-                              'paperSize': _paperSize,
-                              'colorMode': _colorMode,
-                              'duplexMode': _duplexMode,
-                              'quality': _quality,
-                              'paperSource': _paperSource,
-                              'copies': '$_copies',
-                            },
-                            supportsCopies: _isAvailable(setup.support['copies']),
-                            supportsTray: _isAvailable(setup.support['tray']),
-                            onApply: (values) => _applySuggestedValues(setup, values),
-                            onDocKind: _setDocKind,
-                          ),
-                        // Document + printer identity.
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                pfs(l10n.localeName, 'setupReadyTitle'),
+                                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+                              ),
+                            ),
+                            // The three things the header used to spend three unlabelled icon
+                            // buttons on, now one labelled menu.
+                            PopupMenuButton<String>(
+                              tooltip: pfs(l10n.localeName, 'setupMoreTooltip'),
+                              icon: const Icon(Icons.more_horiz_rounded),
+                              onSelected: (choice) {
+                                switch (choice) {
+                                  case 'guide':
+                                    showPrintOptionsGuide(context,
+                                        bridge: widget.bridge, printerId: selectedPrinter!.id);
+                                  case 'status':
+                                    showPrinterStatus(context,
+                                        bridge: widget.bridge, printerId: selectedPrinter!.id);
+                                  case 'refresh':
+                                    _refreshSetup();
+                                }
+                              },
+                              itemBuilder: (context) => [
+                                if (selectedPrinter != null) ...[
+                                  PopupMenuItem(
+                                    value: 'guide',
+                                    child: Text(bs(l10n.localeName, 'options.tooltip')),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'status',
+                                    child: Text(bs(l10n.localeName, 'status.tooltip')),
+                                  ),
+                                ],
+                                PopupMenuItem(
+                                  value: 'refresh',
+                                  child: Text(pfs(l10n.localeName, 'setupRefreshTooltip')),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                        // 51.122: a refused quick print can land here, when a document was already
+                        // loaded. Without this line the person chose settings for a job the door had
+                        // already refused and heard why two steps later, at the confirm screen.
+                        const QuickPrintDoorLine(topPadding: 8),
+// Document + printer identity, and the setting a person changes most often: the copies
+                        // count lives in this card instead of a screenful below it (device run
+                        // 49140686117 measured it at content y 922, about 600 px under the fold).
                         GlassCard(
                           padding: const EdgeInsets.all(20),
-                          child: Row(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
                             children: [
                               Container(
                                 padding: const EdgeInsets.all(12),
@@ -1124,13 +1105,10 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                               ),
                             ],
                           ),
-                        ),
-                        const SizedBox(height: 24),
-                        // Copies stepper (support-gated).
-                        GlassCard(
-                          padding: const EdgeInsets.all(24),
-                          // A Wrap, not a Row: on a narrow screen the stepper drops under the title instead of overflowing.
-                          child: Wrap(
+                              const SizedBox(height: 14),
+                              const Divider(height: 1),
+                              const SizedBox(height: 4),
+                              Wrap(
                             alignment: WrapAlignment.spaceBetween,
                             crossAxisAlignment: WrapCrossAlignment.center,
                             spacing: 12,
@@ -1158,14 +1136,23 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                                 ),
                                 child: Row(
                                   children: [
-                                    IconButton(tooltip: a11yLabel(context, 'fewer'), 
+                                    // The name goes on the button's own semantics label, not only in the
+                                    // tooltip. Android carries a tooltip as tooltipText, and a dump of this
+                                    // screen at the state the walk stops in then shows two 48x48 clickable
+                                    // nodes with no name at all (device run 49130591482), which reads as a
+                                    // control that was never built. The label and the tooltip are the same
+                                    // words, so what a person sees on long-press is what a screen reader says.
+                                    IconButton(
+                                      key: const Key('setup-copies-decrement'),
+                                      tooltip: a11yLabel(context, 'fewerCopies'),
                                       onPressed: _isAvailable(support['copies'])
                                           ? () {
                                               setState(() => _copies = (_copies - 1).clamp(1, 999));
                                               widget.bridge.updatePrintDraftValue('copies', _copies);
                                             }
                                           : null,
-                                      icon: const Icon(Icons.remove_rounded),
+                                      icon: Icon(Icons.remove_rounded,
+                                          semanticLabel: a11yLabel(context, 'fewerCopies')),
                                     ),
                                     Padding(
                                       padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -1180,14 +1167,17 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                                         ),
                                       ),
                                     ),
-                                    IconButton(tooltip: a11yLabel(context, 'more'), 
+                                    IconButton(
+                                      key: const Key('setup-copies-increment'),
+                                      tooltip: a11yLabel(context, 'moreCopies'),
                                       onPressed: _isAvailable(support['copies'])
                                           ? () {
                                               setState(() => _copies = (_copies + 1).clamp(1, 999));
                                               widget.bridge.updatePrintDraftValue('copies', _copies);
                                             }
                                           : null,
-                                      icon: const Icon(Icons.add_rounded),
+                                      icon: Icon(Icons.add_rounded,
+                                          semanticLabel: a11yLabel(context, 'moreCopies')),
                                     ),
                                   ],
                                 ),
@@ -1244,8 +1234,61 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                               ),
                             ],
                           ),
+                            ],
+                          ),
                         ),
                         const SizedBox(height: 20),
+                                                // Spec 50.17: the plain summary sits at the top of the setup.
+                        if (selectedPrinter != null) ...[
+                          CapabilitySummaryCard(
+                            key: ValueKey('capsum-${selectedPrinter.id}'),
+                            bridge: widget.bridge,
+                            printerId: selectedPrinter.id,
+                            localeName: l10n.localeName,
+                            onOpenDetails: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => CapabilitiesScreen(
+                                  bridge: widget.bridge,
+                                  printerId: selectedPrinter.id,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                        ],
+                        if (selectedPrinter != null)
+                          SuggestionLine(
+                            key: ValueKey('suggestion-${selectedPrinter.id}'),
+                            bridge: widget.bridge,
+                            printerId: selectedPrinter.id,
+                            setup: setup,
+                            readCurrent: () => <String, String>{
+                              'paperSize': _paperSize,
+                              'colorMode': _colorMode,
+                              'duplexMode': _duplexMode,
+                              'quality': _quality,
+                            },
+                            onApply: (values) => _applySuggestedValues(setup, values),
+                            onDocKind: _setDocKind,
+                          ),
+                        if (selectedPrinter != null)
+                          PrintRequestField(
+                            bridge: widget.bridge,
+                            printerId: selectedPrinter.id,
+                            setup: setup,
+                            readCurrent: () => <String, String>{
+                              'paperSize': _paperSize,
+                              'colorMode': _colorMode,
+                              'duplexMode': _duplexMode,
+                              'quality': _quality,
+                              'paperSource': _paperSource,
+                              'copies': '$_copies',
+                            },
+                            supportsCopies: _isAvailable(setup.support['copies']),
+                            supportsTray: _isAvailable(setup.support['tray']),
+                            onApply: (values) => _applySuggestedValues(setup, values),
+                            onDocKind: _setDocKind,
+                          ),
                         // 34.26.b: output order. Offered only for a printer whose own Get-Printer-Attributes
                         // answer listed page-delivery-supported: IPP can carry the order the pages come out in,
                         // and RAW, LPD and PJL cannot - the file's own order prints. Where the printer reported
@@ -1519,11 +1562,17 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                             ],
                           ),
                         ),
-                        if (!simpleMode) ...[
+                        // Not behind the mode any more. A capability the printer reported cannot be
+                        // unreachable because of a display preference: the row is always here, and it
+                        // is what opens the controls the mode used to hide (scaling, fit to page,
+                        // actual size, protocol, media type, the professional options).
+                        ...[
                           const SizedBox(height: 20),
                           SectionCard(
-                            title: pfs(l10n.localeName, 'setupSectionAdvanced'),
-                            subtitle: l10n.setupAdvancedSub,
+                            key: const ValueKey('setup-more-settings'),
+                            // The tile below carries the row's own name and subtitle; a second copy in
+                            // the card header said the same words twice on one screen.
+                            title: '',
                             child: Theme(
                               data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
                               child: ExpansionTile(
@@ -1531,7 +1580,7 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                                 childrenPadding: EdgeInsets.zero,
                                 shape: const Border(),
                                 title: Text(
-                                  pfs(l10n.localeName, 'setupSectionAdvanced'),
+                                  pfs(l10n.localeName, 'setupMoreSettings'),
                                   style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14),
                                 ),
                                 subtitle: Text(l10n.setupAdvancedSub, style: const TextStyle(fontSize: 12)),
@@ -1684,13 +1733,17 @@ class _SetupValidationCaption extends StatelessWidget {
     final localReasons = report.blockedItems.isEmpty
         ? report.blocked.join('; ')
         : refusalSentences(l10n.localeName, report.blockedItems);
+    // A count, not the key list: `paperSize, paperSource, duplexEdge` is the machine form, and the
+    // person reading this line is being told how much of their job was checked, not what the host
+    // calls its attributes. Which ones is already on screen beside each field, as a badge or as the
+    // reason a field has no control.
     final lines = <String>[
       if (report.checkedFields.isEmpty)
         l10n.setupCheckedNone
       else
-        '${l10n.setupCheckedCaption} ${report.checkedFields.join(', ')}',
+        l10n.setupCheckedCaption(report.checkedFields.length),
       if (report.notCheckedFields.isNotEmpty)
-        '${l10n.setupNotCheckedCaption} ${report.notCheckedFields.join(', ')}',
+        l10n.setupNotCheckedCaption(report.notCheckedFields.length),
     ];
     return Padding(
       key: const ValueKey('setup-validation-caption'),

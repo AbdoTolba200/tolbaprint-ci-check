@@ -2203,14 +2203,35 @@ class AppLocalizationsAr extends AppLocalizations {
       'مقدرناش نتأكد من الإعدادات مع الطابعة، فالطباعة موقوفة.';
 
   @override
-  String get setupCheckedCaption => 'اتأكدنا منها مع الطابعة:';
+  String setupCheckedCaption(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count إعداد',
+      many: '$count إعداداً',
+      few: '$count إعدادات',
+      two: 'إعدادين',
+      one: 'إعداد واحد',
+    );
+    return 'اتأكدنا من $_temp0 مع الطابعة.';
+  }
 
   @override
   String get setupCheckedNone => 'مفيش إعداد اتأكدنا منه مع الطابعة.';
 
   @override
-  String get setupNotCheckedCaption =>
-      'لم يتم التحقق لأن الطابعة ما بلّغتش عنها:';
+  String setupNotCheckedCaption(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count إعداد',
+      many: '$count إعداداً',
+      few: '$count إعدادات',
+      two: 'إعدادين',
+      one: 'إعداد واحد',
+    );
+    return 'لم تُبلّغ الطابعة عن $_temp0، فلم تُفحص.';
+  }
 
   @override
   String get webHttpWarning =>

@@ -165,7 +165,9 @@ void main() {
     final simple = optionKeys(t);
     expect(simple, isNotEmpty);
     expect(simple.contains('setup-option-protocol'), isFalse);
-    expect(find.byType(ExpansionTile), findsNothing);
+    // The "More settings" row is present in both modes now: the mode no longer decides whether a
+    // reported capability can be reached at all. Its children stay unbuilt until it is opened.
+    expect(find.byType(ExpansionTile), findsOneWidget);
     await t.pumpWidget(const SizedBox());
 
     b.updateSimpleMode(false);

@@ -432,7 +432,9 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
         currentTarget: '',
         message: '',
         messageKey: 'disconnected',
-        messageDetail: bootstrapMessage,
+        // Not the bridge's own progress sentence: the banner carries the app's keyed line, and a
+        // second, self-written status string beside it is a developer note on a user surface.
+        messageDetail: null,
         timeline: const [
           'No mock fallback was used.',
           'Connect app core to load truthful runtime state.'

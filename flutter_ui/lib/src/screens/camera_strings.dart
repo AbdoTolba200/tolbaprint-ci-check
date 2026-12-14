@@ -131,6 +131,9 @@ const Map<String, Map<String, String>> _camera = {
   'color': {'ar': 'اللون', 'en': 'Colour'},
   'duplex': {'ar': 'الوجهان', 'en': 'Two-sided'},
   'print': {'ar': 'طباعة', 'en': 'Print'},
+  // The printer's own copy ceiling, shown beside the count. The number is appended by the screen, so
+  // the two languages differ only in the word before it.
+  'copiesCeiling': {'ar': 'الحد الأقصى:', 'en': 'Max'},
   // The note under the copy form: the prefix, then the fields the printer did not report, taken
   // from the labels above. It names what is missing instead of claiming one field for all of them.
   'optionsNotReported': {

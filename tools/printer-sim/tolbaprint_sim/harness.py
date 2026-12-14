@@ -211,6 +211,11 @@ class Harness:
             self.device.on_job_accepted = _watch
 
         ipp_spec = self.scenario["ipp"]
+        arrival_link = None
+        if ipp_spec.get("arrival_link"):
+            from .arrival_wire import ArrivalLink
+            arrival_link = ArrivalLink(self.log)
+
         self.ipp = ipp_server.IppServer(
             self.host, self.ports["ipp"], ["/ipp/print", "/", "/ipp", "/printers"],
             self.device, self.log,
@@ -222,6 +227,7 @@ class Harness:
             silent_hold_seconds=self.silent_hold_seconds,
             unsupported_attributes_status=ipp_spec.get("unsupported_attributes_status"),
             capture=self.capture,
+            arrival_link=arrival_link,
         )
         self.ipp.start()
 
@@ -349,7 +355,7 @@ class Harness:
         if self.control_port is not None:
             from .control import ControlServer
             self.control = ControlServer(self.model, self.device, self.scenario["key"],
-                                         port=self.control_port)
+                                         port=self.control_port, arrival_link=arrival_link)
             self.control.start()
             self.log("harness", "control on http://127.0.0.1:%d" % self.control.port)
 
