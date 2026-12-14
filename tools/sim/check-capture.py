@@ -44,19 +44,10 @@ def sniff(data):
     return "unknown", data[:8].hex()
 
 
-def pdf_pages(data):
-    """Pages, counted from the PDF's own page objects.
-
-    A generated PDF lists one /Type /Page object per page. A PDF that compresses its
-    object stream hides them, and then this returns None rather than a number: a wrong
-    page count would close a row about page counts with a guess.
-    """
-    if not data.startswith(b"%PDF-"):
-        return None
-    pages = data.count(b"/Type /Page") + data.count(b"/Type/Page")
-    nested = data.count(b"/Type /Pages") + data.count(b"/Type/Pages")
-    total = pages - nested
-    return total if total > 0 else None
+# One counting rule, shared with the simulator's job record: the number this reader
+# prints and the number the printer reports are the same number, produced the same way.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "printer-sim"))
+from tolbaprint_sim.pdfinfo import pdf_pages  # noqa: E402
 
 
 def siblings(path):

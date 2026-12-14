@@ -8,6 +8,7 @@ caught from the document itself, and that missing evidence blocks instead of pas
 Nothing here touches an emulator or the app: it is the instrument, not the measurement.
 """
 
+import hashlib
 import json
 import os
 import subprocess
@@ -92,6 +93,27 @@ class RepeatPrintEvidenceTest(unittest.TestCase):
     def test_capture_records_the_job_the_printer_assigned(self):
         self.assertTrue(_field(self.evidence(1), "job_id"),
                         "the capture carries no printer-assigned job id, so nothing can join to it")
+
+    def test_the_printer_records_the_exact_bytes_and_the_pages_it_received(self):
+        """The record a witness reads: exact size, hash of those bytes, and the page count.
+
+        The count is the printer's own, computed from the bytes it received - not a number the
+        client sent - so a test comparing the app's page count against this one is comparing the
+        app against what the printer observed, not against another claim of the app's.
+        """
+        with urllib.request.urlopen("http://127.0.0.1:%d/state" % self.control, timeout=10) as reply:
+            state = json.loads(reply.read().decode("utf-8"))
+        by_name = {job["name"]: job for job in state["jobs"]}
+        job = by_name["repeat.pdf"]
+        self.assertEqual(len(self.fixture), job["bytes_received"],
+                         "the record does not carry the exact size of what it received")
+        self.assertEqual(hashlib.sha256(self.fixture).hexdigest(), job["sha256"],
+                         "the record does not carry the hash of what it received")
+        self.assertEqual(3, job["pages"],
+                         "the record does not carry the page count of what it received")
+        # The second job keeps its own record: a queue-tail read would hand it the first one's numbers.
+        self.assertEqual(len(self.fixture), by_name["other.pdf"]["bytes_received"])
+        self.assertNotEqual(job["id"], by_name["other.pdf"]["id"])
 
     def test_the_rounds_own_job_is_found_by_id_not_by_queue_tail(self):
         resolved = _run("job_resolved", self.control, _field(self.evidence(1), "job_id"))

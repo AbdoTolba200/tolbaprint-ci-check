@@ -6,7 +6,9 @@ Nothing here marks a job printed unless the simulated device actually finished
 it, and the harness never reports a job state the app did not ask for.
 """
 
+import hashlib
 import threading
+from .pdfinfo import pdf_pages
 import time
 
 from . import ipp
@@ -33,12 +35,21 @@ STATE_NAMES = {
 
 class Job:
     def __init__(self, job_id, name, state, reasons, k_octets=0, media="",
-                 copies=1, fmt="", user="tolbaprint"):
+                 copies=1, fmt="", user="tolbaprint", bytes_received=0, sha256="",
+                 pages=None):
         self.id = job_id
         self.name = name
         self.state = state
         self.reasons = list(reasons or ["none"])
         self.k_octets = k_octets
+        # What this device observed about the document it was handed: the exact size, the
+        # hash of those bytes, and the page count of them where the file states it. The
+        # count is computed here, from the received bytes, and never taken from anything
+        # the client said about the job - a number the app supplied would make a witness
+        # that compares the app against itself through the printer.
+        self.bytes_received = bytes_received
+        self.sha256 = sha256
+        self.pages = pages
         self.media = media
         self.copies = copies
         self.format = fmt
@@ -80,6 +91,11 @@ class Job:
             "media": self.media,
             "copies": self.copies,
             "k_octets": self.k_octets,
+            # The exact record, so a witness can compare bytes and page count rather than
+            # an approximate size. k_octets stays for the callers that already read it.
+            "bytes_received": self.bytes_received,
+            "sha256": self.sha256,
+            "pages": self.pages,
         }
 
 
@@ -283,7 +299,10 @@ class Device:
             else:
                 state, reasons = STATE_PENDING, ["none"]
             job = Job(job_id, name, state, reasons, k_octets=len(document) // 1024,
-                      media=media, copies=copies, fmt=fmt)
+                      media=media, copies=copies, fmt=fmt,
+                      bytes_received=len(document),
+                      sha256=hashlib.sha256(document).hexdigest(),
+                      pages=pdf_pages(document))
             self.jobs[job_id] = job
             self.jobs_accepted += 1
         # The device does not change state here. Accepting a job is not printing it:

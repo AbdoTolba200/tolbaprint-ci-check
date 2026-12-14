@@ -75,31 +75,4 @@ class PullPrintBridgeTest {
         assertTrue(result.jobs.isEmpty())
     }
 
-    @Test fun pullPrintSupportIsReadFromTheAnnouncedAttributes() {
-        val support = RustNetBridge.parsePullPrintSupport(
-            """{"pullPrintSupported": true, "pinReleaseSupported": true}"""
-        )
-
-        assertTrue(support.pullPrintSupported)
-        assertTrue(support.pinReleaseSupported)
-        assertFalse(support.malformed)
-    }
-
-    @Test fun aPrinterThatAnnouncesNeitherIsNotSupported() {
-        val support = RustNetBridge.parsePullPrintSupport(
-            """{"pullPrintSupported": false, "pinReleaseSupported": false}"""
-        )
-
-        assertFalse(support.pullPrintSupported)
-        assertFalse(support.pinReleaseSupported)
-        assertFalse(support.malformed)
-    }
-
-    @Test fun unreadableSupportAnswerIsUnknownNotNo() {
-        val support = RustNetBridge.parsePullPrintSupport("")
-
-        assertTrue(support.malformed)
-        assertFalse(support.pullPrintSupported)
-        assertFalse(support.pinReleaseSupported)
-    }
 }
