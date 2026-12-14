@@ -1,6 +1,7 @@
 package com.mtolba.printerhubpro.core.identity
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -60,6 +61,40 @@ class IdentityReadFromDiagnosticsTest {
             "a request that never left the phone is not a statement about the device",
             IdentityReadFromDiagnostics.sentences(stored)!!.second.contains("was not sent")
         )
+    }
+
+    /**
+     * 51.45: the pair the printer card carries. The one thing this has to get right is which sentence is
+     * which - the reader answers Arabic first, and a swap would put an English sentence on an Arabic
+     * screen with nothing in a log looking wrong.
+     */
+    @Test
+    fun theCardPairNamesEachSentenceInItsOwnLanguage() {
+        val stored = diagnostics(probe("PJL_READ", "NO_ANSWER"))
+        val pair = IdentityReadFromDiagnostics.sentencePair(stored)
+
+        assertTrue(
+            "the English sentence must be the English one: " + pair.english,
+            pair.english.contains("Nothing came back")
+        )
+        assertTrue(
+            "the Arabic sentence must be the Arabic one: " + pair.arabic,
+            pair.arabic.any { it in '\u0600'..'\u06FF' }
+        )
+        assertFalse("nothing is silent when there is a failure to report", pair.isSilent)
+    }
+
+    @Test
+    fun aRowWithNothingToReportIsSilentRatherThanEmptyStringsWithMeaning() {
+        // A model was read, and a row with no identity read at all: both are "nothing to say", and the row
+        // that reads this must not render at all - an empty row with a title is worse than no row.
+        val model = IdentityReadFromDiagnostics.sentencePair(diagnostics(probe("PJL_READ", "OK")))
+        assertTrue(model.isSilent)
+        assertEquals("", model.arabic)
+        assertEquals("", model.english)
+
+        val none = IdentityReadFromDiagnostics.sentencePair("")
+        assertTrue(none.isSilent)
     }
 
     @Test

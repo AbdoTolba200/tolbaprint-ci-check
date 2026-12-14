@@ -5718,19 +5718,17 @@ class FlutterFrontendActivity : FlutterActivity() {
             printer.lastStatusDetails.isNotBlank() -> ""
             else -> "diagnostics.noIssue"
         }
-        val suggestedSteps = mutableListOf<String>()
-        if (printer.endpointPort <= 0) {
-            suggestedSteps += "No resolved endpoint port. Run discovery to refresh protocol evidence."
-        }
-        if (printer.capabilityTruth.equals("UNKNOWN", true) || printer.capabilityTruth.equals("NOT_REPORTED", true)) {
-            suggestedSteps += "Capabilities are not confirmed yet. Use conservative defaults or refresh printer attributes."
-        }
-        if (printer.tonerStatus.contains("low", true) || printer.paperStatus.contains("low", true)) {
-            suggestedSteps += "Consumables are low. Refill paper/toner before submitting large jobs."
-        }
-        if (suggestedSteps.isEmpty()) {
-            suggestedSteps += "No immediate remediation required from current telemetry."
-        }
+        // The steps and their keys come from one function so the two lists cannot fall out of step: the
+        // sentence is the English this has always sent, the key names the condition and Dart words it in
+        // the language on screen. An Arabic device used to get four English instructions from here.
+        val suggested = com.mtolba.printerhubpro.core.DiagnosticsSuggestedSteps.forPrinter(
+            endpointPort = printer.endpointPort,
+            capabilityTruth = printer.capabilityTruth,
+            tonerStatus = printer.tonerStatus,
+            paperStatus = printer.paperStatus
+        )
+        val suggestedSteps = suggested.map { it.sentence }
+        val suggestedStepKeys = suggested.map { it.key }
 
         val session = printSourceSession
         val hasPersistedReadPermission = session?.let { current ->
@@ -5856,13 +5854,29 @@ class FlutterFrontendActivity : FlutterActivity() {
             ).map { it.toMap() }
         }
 
+        // 51.45: why the identity check failed, in the words the person reads. The probe record already
+        // stores the identity code and IdentityReadFromDiagnostics reads it out of this same row, so this
+        // is the one call that was missing - not new data. Both sentences come from Kotlin because the
+        // seven are already written in both languages there; a key per sentence would put them in Dart a
+        // second time. Both are empty for every other outcome, and the row that reads them renders
+        // nothing when they are, because an empty row with a title is worse than no row.
+        val identitySentences = com.mtolba.printerhubpro.core.identity.IdentityReadFromDiagnostics
+            .sentencePair(printer.diagnosticsJson, printer.endpointPort.takeIf { it > 0 } ?: 9100)
+
         return mapOf(
             "printerId" to printer.id,
             "userMessage" to userMessage,
             "userMessageKey" to userMessageKey,
+            // Named fields, because the reader answers Arabic first and a swap here would put an
+            // English sentence on an Arabic screen with nothing looking wrong in a log.
+            "identitySentence" to identitySentences.english,
+            "identitySentenceAr" to identitySentences.arabic,
             "tests" to separateTests,
             "likelyCause" to printer.healthSummary.ifBlank { "Unknown" },
             "suggestedSteps" to suggestedSteps,
+            // Parallel to suggestedSteps, same length by construction: one key per step, naming the
+            // condition rather than the sentence.
+            "suggestedStepKeys" to suggestedStepKeys,
             "domains" to domains,
             "previewContext" to mapOf(
                 "selectedSource" to (printSourceSession?.displayName ?: ""),

@@ -32,4 +32,24 @@ object IdentityReadFromDiagnostics {
     /** The sentences for this row's identity read, or null when it has nothing to report. */
     fun sentences(diagnosticsJson: String, port: Int = 9100): Pair<String, String>? =
         codeOf(diagnosticsJson)?.let { PjlIdentityReader.sentencesForCode(it, port) }
+
+    /**
+     * 51.45: the identity check's two sentences, named rather than positional.
+     *
+     * [sentences] answers Arabic first and English second, which is a fact about the reader and not
+     * something a caller should have to remember - a caller that assumes the other order shows an English
+     * sentence on an Arabic screen, and nothing about that failure looks wrong in a log. Both are empty
+     * when this row has no identity failure to report, so "nothing to say" is one shape at every caller.
+     * The words are [sentences]' words: this adds no sentence of its own, because seven sentences written
+     * twice is the duplication spec row 1.20 is about.
+     */
+    data class IdentitySentences(val arabic: String, val english: String) {
+        /** True when there is nothing to show, which is what keeps an empty row off the card. */
+        val isSilent: Boolean get() = arabic.isBlank() && english.isBlank()
+    }
+
+    fun sentencePair(diagnosticsJson: String, port: Int = 9100): IdentitySentences =
+        sentences(diagnosticsJson, port)
+            ?.let { IdentitySentences(arabic = it.first, english = it.second) }
+            ?: IdentitySentences(arabic = "", english = "")
 }
