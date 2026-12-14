@@ -57,7 +57,11 @@ object OfficeReadNotes {
      */
     private fun undrawnPictures(converted: SlidePdfWriter.Result): String {
         if (converted.gaps.isEmpty()) return ""
-        val numbers = converted.gaps.mapNotNull { SLIDE_NUMBER.find(it)?.groupValues?.get(1)?.toIntOrNull() }
+        // Result.gaps is one list per page, each entry "slide <number>: <reason>", so the pages are
+        // flattened before the number is read. The patch this came from assumed a flat list of strings
+        // and did not compile against this head - which is what the first build said.
+        val numbers = converted.gaps.flatten()
+            .mapNotNull { SLIDE_NUMBER.find(it)?.groupValues?.get(1)?.toIntOrNull() }
             .distinct()
             .sorted()
         return if (numbers.isEmpty()) {

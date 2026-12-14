@@ -36,8 +36,17 @@ class Row8OfficeReadNotesDrawnSlidesTest {
         "ppt/slides/slide2.xml" to """<p:sld><a:t>B</a:t></p:sld>"""
     )
 
+    // Result.gaps is one list per page. This test's cases name gaps on the pages it builds, so a flat
+    // list here becomes one page's gaps - the shape the writer produces, not a flat list the writer
+    // never emits.
     private fun converted(pages: Int, gaps: List<String> = emptyList()) =
-        SlidePdfWriter.Result(ok = true, file = null, pages = pages, gaps = gaps, code = "OK")
+        SlidePdfWriter.Result(
+            ok = true,
+            file = null,
+            pages = pages,
+            gaps = if (gaps.isEmpty()) emptyList() else listOf(gaps),
+            code = "OK"
+        )
 
     private fun refused(code: String) =
         SlidePdfWriter.Result(ok = false, file = null, pages = 0, gaps = emptyList(), code = code)
