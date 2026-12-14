@@ -128,15 +128,6 @@ object RustNetBridge {
         val jobs: List<HeldJob>
     )
 
-    /**
-     * Spec 43.3. Read from what the printer announced, never guessed: [malformed] is true when the
-     * attributes could not be read at all, which the screen must show as "unknown", not as "no".
-     */
-    data class PullPrintSupport(
-        val pullPrintSupported: Boolean,
-        val pinReleaseSupported: Boolean,
-        val malformed: Boolean = false
-    )
 
     data class IppJobOptions(
         val media: String = "",
@@ -329,16 +320,6 @@ object RustNetBridge {
         val state: String = ""
     )
 
-    /**
-     * Three answers, not two: true the name resolves, false it does not, null the lookup itself could
-     * not be made. The connection test shows those differently, so a Boolean would lose a case.
-     */
-    data class HostResolutionResult(
-        val host: String,
-        val resolved: Boolean?,
-        val addresses: List<String>,
-        val reason: String
-    )
 
     /**
      * One printer mDNS found, in the engine's own terms. [txt] keeps the printer's strings in the
@@ -631,7 +612,6 @@ object RustNetBridge {
     private external fun nativeTlsIdentityOf(host: String, port: Int, timeoutMs: Int): String
     private external fun nativeAnalyzeIdentity(input: String): String
     private external fun nativeDeviceKindKey(inputJson: String): String
-    private external fun nativeLegacyKindKey(inputJson: String): String
     private external fun nativeServiceSummaryKey(inputJson: String): String
     /** E23: same JSON as [nativeAnalyzeIdentity]; a "FWVER=<version>" line in [pjlConfig] fills firmwareVersion. Blank = the one-argument call. */
     private external fun nativeAnalyzeIdentityWithPjl(input: String, pjlConfig: String): String
@@ -651,7 +631,6 @@ object RustNetBridge {
     )
     private external fun nativeIppSetTlsPin(host: String, port: Int, fingerprint: String): Int
     private external fun nativeIppLastTlsFingerprint(host: String, port: Int): String
-    private external fun nativeIppLastTlsStatus(host: String, port: Int): String
     private external fun nativeIppGetPrinterAttributes(
         host: String,
         port: Int,
@@ -709,7 +688,6 @@ object RustNetBridge {
         allowSelfSignedTls: Boolean,
         timeoutMs: Int
     ): String
-    private external fun nativeIppPullPrintSupport(attributesJson: String): String
 
     /**
      * 34.26: the engine's margin rule, over the printer's own margins row. Returns "" when the choice
@@ -811,7 +789,6 @@ object RustNetBridge {
     internal external fun nativeCancelFlagNew(): Long
     internal external fun nativeCancelFlagSet(pointer: Long)
     internal external fun nativeCancelFlagFree(pointer: Long)
-    private external fun nativeResolveHost(host: String): String
     private external fun nativeReverseDns(host: String): String
     private external fun nativeReachability(host: String, timeoutMs: Int): String
     private external fun nativeIsPrivateLanHost(host: String): String
@@ -965,14 +942,6 @@ object RustNetBridge {
         return nativeDeviceKindKey(inputJson)
     }
 
-    /**
-     * 6.20/51.21: the fallback answer alone - ports, then the identity text, then the one sentence
-     * for "nothing confirmed". [legacyDeviceKind] asks this.
-     */
-    fun legacyKindKey(inputJson: String): String {
-        requireRuntimeActive()
-        return nativeLegacyKindKey(inputJson)
-    }
 
     /**
      * 51.16/51.21: the service line for one device, decided in the engine with the kind. Answers
@@ -1335,36 +1304,6 @@ object RustNetBridge {
         return nativeFieldLogRecord(requestJson)
     }
 
-    fun resolveHost(host: String): HostResolutionResult {
-        requireRuntimeActive()
-        val rawJson = nativeResolveHost(host = host)
-        val obj = runCatching { JSONObject(rawJson) }.getOrNull()
-        if (obj == null) {
-            return HostResolutionResult(
-                host = host,
-                resolved = null,
-                addresses = emptyList(),
-                reason = "Rust host resolution returned malformed JSON."
-            )
-        }
-        val addresses = mutableListOf<String>()
-        val array = obj.optJSONArray("addresses")
-        if (array != null) {
-            for (index in 0 until array.length()) {
-                addresses.add(array.optString(index))
-            }
-        }
-        return HostResolutionResult(
-            host = obj.optString("host", host),
-            resolved = if (obj.has("resolved") && !obj.isNull("resolved")) {
-                obj.optBoolean("resolved")
-            } else {
-                null
-            },
-            addresses = addresses,
-            reason = obj.optString("reason")
-        )
-    }
 
     fun reverseDns(host: String): ReverseDnsResult {
         requireRuntimeActive()
@@ -1762,47 +1701,8 @@ object RustNetBridge {
 
     const val TLS_PIN_MISMATCH_CODE = "TLS_PIN_MISMATCH"
 
-    /** Spec 42: the last handshake's record, or the reason there is none. */
-    sealed class TlsStatusOutcome {
-        data class Present(val status: TlsStatus) : TlsStatusOutcome()
-        object NoHandshake : TlsStatusOutcome()
-        data class EngineFailed(val reason: String) : TlsStatusOutcome()
-    }
 
-    /**
-     * The mandatory TLS warning keys on this, so "we could not read the handshake" must not be
-     * the same value as "no handshake has happened yet": the first is a warning that cannot be
-     * given, the second is a normal state before the first print.
-     */
-    fun ippLastTlsStatusOutcome(host: String, port: Int): TlsStatusOutcome {
-        if (host.isBlank()) return TlsStatusOutcome.NoHandshake
-        if (!isRuntimeLoaded()) return TlsStatusOutcome.EngineFailed("ENGINE_UNAVAILABLE")
-        return runCatching {
-            val json = JSONObject(nativeIppLastTlsStatus(host, port))
-            TlsStatus(
-                fingerprint = json.optString("fingerprint", ""),
-                notAfter = json.optString("notAfter", ""),
-                expired = if (json.isNull("expired")) null else json.optBoolean("expired"),
-                pinned = json.optBoolean("pinned", false),
-                pinMismatch = json.optBoolean("pinMismatch", false),
-                code = json.optString("code", ""),
-                pinnedFingerprint = json.optString("pinnedFingerprint", ""),
-                presentedFingerprint = json.optString("presentedFingerprint", "")
-            )
-        }.fold(
-            onSuccess = { status ->
-                if (status.fingerprint.isBlank()) TlsStatusOutcome.NoHandshake
-                else TlsStatusOutcome.Present(status)
-            },
-            onFailure = { error ->
-                TlsStatusOutcome.EngineFailed(error.message.orEmpty().ifBlank { error.javaClass.simpleName })
-            }
-        )
-    }
 
-    /** The lossy form of [ippLastTlsStatusOutcome]: null covers "no handshake" and "never asked". */
-    fun ippLastTlsStatus(host: String, port: Int): TlsStatus? =
-        (ippLastTlsStatusOutcome(host, port) as? TlsStatusOutcome.Present)?.status
 
     fun ippGetPrinterAttributes(
         endpoint: IppEndpoint,
@@ -1937,10 +1837,6 @@ object RustNetBridge {
         return nativeValidateMarginChoice(marginsJson, top, bottom, left, right)
     }
 
-    fun ippPullPrintSupport(attributesJson: String): PullPrintSupport {
-        requireRuntimeActive()
-        return parsePullPrintSupport(nativeIppPullPrintSupport(attributesJson))
-    }
 
     /** The job-options object sent to the native layer. Optional fields are absent unless set. */
     internal fun ippJobOptionsJson(jobOptions: IppJobOptions): String = JSONObject().apply {
@@ -2067,15 +1963,6 @@ object RustNetBridge {
         )
     }
 
-    internal fun parsePullPrintSupport(rawJson: String): PullPrintSupport {
-        val obj = runCatching { JSONObject(rawJson) }.getOrNull()
-            ?: return PullPrintSupport(pullPrintSupported = false, pinReleaseSupported = false, malformed = true)
-        return PullPrintSupport(
-            pullPrintSupported = obj.optBoolean("pullPrintSupported", false),
-            pinReleaseSupported = obj.optBoolean("pinReleaseSupported", false),
-            malformed = false
-        )
-    }
 
     private fun parseIppResult(rawJson: String, fallbackOperation: String): IppOperationResult {
         val obj = runCatching { JSONObject(rawJson) }.getOrElse { error ->
@@ -3650,10 +3537,6 @@ object RustNetBridge {
             "evidenceJson"
         )
 
-    /** §51.3/§51.22: the stored text with the format version named. */
-    fun fingerprintStoredVerdictJson(verdictJson: String): String =
-        fingerprintAnswer(
-            fingerprintCall { nativeFingerprintStoredVerdictJson(verdictJson) },
             "storedVerdictJson"
         )
 
@@ -3754,7 +3637,6 @@ object RustNetBridge {
 
     private external fun nativeFingerprintEvidenceJson(verdictJson: String): String
 
-    private external fun nativeFingerprintStoredVerdictJson(verdictJson: String): String
 
     private external fun nativeFingerprintApplyUserCorrection(
         verdictJson: String,

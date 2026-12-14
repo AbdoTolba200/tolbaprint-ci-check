@@ -97,25 +97,13 @@ fn query_capabilities_export_uses_full_jni_symbol() {
     );
 }
 
-#[test]
-fn tls_status_export_exists_under_the_full_jni_symbol() {
-    let source = lib_rs_source();
-    assert!(
-        source.contains(&format!(
-            "pub extern \"system\" fn {JNI_PREFIX}nativeIppLastTlsStatus"
-        )),
-        "RustNetBridge.nativeIppLastTlsStatus needs this export or the call throws UnsatisfiedLinkError"
-    );
-}
-
-
 /// Row 51.42: every export the engine ships, pinned. Before this, nothing in the tree said how many
 /// exports there are, so one could be added and no test would notice; an export with no caller is a
 /// symbol nobody can reach, and the only way to keep that visible is to make adding one a decision
 /// somebody has to write down.
 ///
 /// The list is the 97 symbols at head 1dfd728f (mirror 635d5121), in name order.
-const PINNED_EXPORTS: [&str; 98] = [
+const PINNED_EXPORTS: [&str; 93] = [
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeAdaptiveProbe",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeAdaptiveProbeMany",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeAnalyzeIdentity",
@@ -155,7 +143,6 @@ const PINNED_EXPORTS: [&str; 98] = [
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintSignalsFromProbe",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintStoredCorrection",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintStoredVerdict",
-    "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintStoredVerdictJson",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintSummaryLine",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintWithProbeRecords",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeIppCancelJob",
@@ -167,16 +154,13 @@ const PINNED_EXPORTS: [&str; 98] = [
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeIppJobAttributePlan",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeIppJobStateName",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeIppLastTlsFingerprint",
-    "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeIppLastTlsStatus",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeIppLayoutCapabilities",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeIppPrintJob",
-    "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeIppPullPrintSupport",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeIppReleaseJob",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeIppSecurePrintCapabilities",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeIppSetCredentials",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeIppSetTlsPin",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeIsPrivateLanHost",
-    "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeLegacyKindKey",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeLpdSend",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeMdnsBegin",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeMdnsDiscover",
@@ -196,7 +180,6 @@ const PINNED_EXPORTS: [&str; 98] = [
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeProbeHost",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeQueryCapabilities",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeReachability",
-    "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeResolveHost",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeReverseDns",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeScanPlan",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeServiceSummaryKey",
@@ -238,7 +221,7 @@ fn the_export_inventory_is_pinned_so_a_new_export_cannot_arrive_silently() {
         removed.is_empty(),
         "pinned exports that are gone: {removed:?}. Remove them here in the same change."
     );
-    assert_eq!(found.len(), 98, "the count is part of the pin, not a comment on it");
+    assert_eq!(found.len(), 93, "the count is part of the pin, not a comment on it");
 }
 
 /// The Kotlin side of the same list.

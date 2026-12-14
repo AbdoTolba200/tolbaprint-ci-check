@@ -540,17 +540,6 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
 
 /// 6.20/51.21: the fallback answer alone - ports, then the identity text, then the one sentence for
 /// "nothing confirmed". Same key vocabulary, same input shape.
-#[no_mangle]
-pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeLegacyKindKey(
-    mut env: JNIEnv,
-    _class: JClass,
-    input_json: JString,
-) -> jstring {
-    jni_guard(&mut env, INPUT_UNREADABLE, |env| {
-        let input = to_rust_string(env, input_json);
-        env.new_string(legacy_kind_key(&input)).unwrap().into_raw()
-    })
-}
 
 #[no_mangle]
 pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeDetectModelFamily(
@@ -859,18 +848,6 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
 
 /// Spec 42: the last handshake to host:port as one JSON object (fingerprint, notAfter,
 /// expired, pinned, pinMismatch, code, pinnedFingerprint, presentedFingerprint).
-#[no_mangle]
-pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeIppLastTlsStatus(
-    mut env: JNIEnv,
-    _class: JClass,
-    host: JString,
-    port: jint,
-) -> jstring {
-    jni_guard(&mut env, "{}", |env| {
-        let host_value = to_rust_string(env, host);
-        env.new_string(ipp::last_tls_status_json(&host_value, port)).unwrap().into_raw()
-    })
-}
 
 #[no_mangle]
 pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeIppGetPrinterAttributes(
@@ -1066,18 +1043,6 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     })
 }
 
-#[no_mangle]
-pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeIppPullPrintSupport(
-    mut env: JNIEnv,
-    _class: JClass,
-    attributes_json: JString,
-) -> jstring {
-    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
-        let raw = to_rust_string(env, attributes_json);
-        let json = pull_print_support(&raw);
-        env.new_string(json).unwrap().into_raw()
-    })
-}
 
 #[no_mangle]
 pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeIppPrintJob(
@@ -1424,26 +1389,6 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     })
 }
 
-#[no_mangle]
-pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeResolveHost(
-    mut env: JNIEnv,
-    _class: JClass,
-    host: JString,
-) -> jstring {
-    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
-        let host_value = to_rust_string(env, host);
-        let result = probe::resolve_host(&host_value);
-        let json = serde_json::to_string(&result).unwrap_or_else(|_| {
-            safe_json_string(json!({
-                "host": host_value,
-                "resolved": serde_json::Value::Null,
-                "addresses": Vec::<String>::new(),
-                "reason": "Rust JSON serialization failed for the host resolution."
-            }))
-        });
-        env.new_string(json).unwrap().into_raw()
-    })
-}
 
 #[no_mangle]
 pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeReverseDns(
@@ -3143,19 +3088,6 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
 }
 
 /// §51.3/§51.22: the stored text with the format version named.
-#[no_mangle]
-pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeFingerprintStoredVerdictJson(
-    mut env: JNIEnv,
-    _class: JClass,
-    request: JString,
-) -> jstring {
-    jni_guard(&mut env, "", |env| {
-        let request = to_rust_string(env, request);
-        env.new_string(discovery::fingerprint_bridge::stored_verdict_json(&request))
-            .unwrap()
-            .into_raw()
-    })
-}
 
 /// 51.24: the user's correction applied to a verdict.
 #[no_mangle]
