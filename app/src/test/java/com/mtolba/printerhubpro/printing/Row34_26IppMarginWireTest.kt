@@ -39,7 +39,11 @@ class Row34_26IppMarginWireTest {
     fun `the IPP path is offered the margin because it now sends it`() {
         assertEquals(OptionAvailability.AVAILABLE, MarginPolicy.availabilityFor(MarginPath.IPP))
         // And the path still never refuses: a clamped request reports both numbers instead.
-        val clamped = MarginPolicy.describe(MarginPath.IPP, printerMinMarginMm = 5, requestedMm = 2)
+        val clamped = MarginPolicy.describe(
+            MarginPath.IPP,
+            MarginValues.everywhere(listOf(500, 847)),
+            requestedHundredths = 200
+        )
         assertTrue(clamped.clamped)
         assertEquals(2, clamped.requestedMm)
         assertEquals(5, clamped.appliedMm)

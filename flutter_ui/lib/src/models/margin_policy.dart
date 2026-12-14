@@ -82,7 +82,7 @@ class MarginFactsVm {
 /// null is the clear. It is never 0 unless the user typed 0: absent is not zero, and a real zero is
 /// a request for edge-to-edge that a printer may refuse.
 Map<String, dynamic> withMarginArg(Map<String, dynamic> args, int? marginMm) {
-  args['marginMm'] = marginMm;
+  args['marginMillimetres'] = marginMm;
   return args;
 }
 
@@ -91,7 +91,7 @@ Map<String, dynamic> withMarginArg(Map<String, dynamic> args, int? marginMm) {
 /// A draft value that is not a number is not read as 0: it is "not asked", because a margin nobody
 /// chose must never travel as a request for edge-to-edge.
 int? draftMarginMm(Map<String, dynamic> draft) {
-  final raw = draft['marginMm'];
+  final raw = draft['marginMillimetres'];
   if (raw is num) return raw.toInt();
   if (raw is String) {
     final text = raw.trim();

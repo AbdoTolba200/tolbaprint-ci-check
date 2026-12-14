@@ -2655,13 +2655,23 @@ class PrinterRepository(
             com.mtolba.printerhubpro.nativecore.RustNetBridge.firmwareVersionOf(replyJson)
         )
         val mergedJson = CapabilityReplyOutcome.merge(printer.capabilitiesJson, replyJson)
+        // 34.26: the millimetres of every media size the reply reported, written HERE and nowhere else,
+        // because this is the one place a capability reply becomes the printer row. The parse of the
+        // reply's supportedMediaSizes array lives in ReportedMediaSizes; the submit path only reads the
+        // row through ReportedMediaSizes.millimetres, so there is one write site and one read site.
+        // A reply that states no size leaves the stored sizes alone: silence never erases a true size.
+        val withSizes = com.mtolba.printerhubpro.printing.ReportedMediaSizes.withMillimetres(
+            existing = mergedJson ?: printer.capabilitiesJson,
+            sizes = com.mtolba.printerhubpro.printing.ReportedMediaSizes.millimetresFromReply(replyJson),
+            at = System.currentTimeMillis()
+        ) ?: mergedJson
         val writesFirmware = mergedFirmware != printer.firmwareVersion
-        val writesJson = mergedJson != null && mergedJson != printer.capabilitiesJson
+        val writesJson = withSizes != null && withSizes != printer.capabilitiesJson
         if (writesFirmware || writesJson) {
             printerDao.upsert(
                 printer.copy(
                     firmwareVersion = mergedFirmware,
-                    capabilitiesJson = if (writesJson) mergedJson!! else printer.capabilitiesJson
+                    capabilitiesJson = if (writesJson) withSizes!! else printer.capabilitiesJson
                 )
             )
         }
@@ -4874,7 +4884,7 @@ class PrinterRepository(
          * dialog's own attribute is the only place that number exists for a job that came through the framework, and
          * without it the plan carried the preset's margin and the dialog's choice was dropped on the floor.
          */
-        marginMm: Int? = null
+        marginHundredthsOfMm: Int? = null
     ): CanonicalPrintPlan {
         val payload = PrintServiceMapping.printServicePayload(
             base = printer.buildPayload(copies = copies),
@@ -4883,7 +4893,7 @@ class PrinterRepository(
             paperSize = paperSize,
             mediaSizeId = mediaSizeId,
             orientation = orientation,
-            marginMm = marginMm
+            marginHundredthsOfMm = marginHundredthsOfMm
         )
         return buildCanonicalPrintPlan(
             printer = printer,
@@ -5642,7 +5652,10 @@ class PrinterRepository(
         .put("margins", payload.margins).put("pageRange", payload.pageRange)
         // 34.26: the number behind the preset name. Without it a reprint of a margined job loses the
         // margin, and a no-margin reprint is indistinguishable from one printed at zero.
-        .put("marginMm", payload.marginMm ?: JSONObject.NULL)
+        // 34.26: one field, in hundredths. The key is the new one; a record written before this change
+        // carried whole millimetres under "marginMm" and is read back below, converted once, so a
+        // reprint of an older job keeps its margin instead of losing it.
+        .put("marginHundredthsOfMm", payload.marginHundredthsOfMm ?: JSONObject.NULL)
         // 6.19: the n-up the job asked for. Without it a reprint prints one page per side.
         .put("pagesPerSheet", payload.pagesPerSheet ?: JSONObject.NULL)
         .put("scalingMode", payload.scalingMode).put("mediaType", payload.mediaType)
@@ -5676,7 +5689,12 @@ class PrinterRepository(
         colorMode = ColorMode.valueOf(o.getString("colorMode")),
         duplexMode = DuplexMode.valueOf(o.getString("duplexMode")),
         margins = o.optString("margins"),
-        marginMm = if (o.has("marginMm") && !o.isNull("marginMm")) o.optInt("marginMm") else null,
+        marginHundredthsOfMm = when {
+            o.has("marginHundredthsOfMm") && !o.isNull("marginHundredthsOfMm") -> o.optInt("marginHundredthsOfMm")
+            // The legacy record: whole millimetres, converted here and nowhere else.
+            o.has("marginMm") && !o.isNull("marginMm") -> o.optInt("marginMm") * 100
+            else -> null
+        },
         pagesPerSheet = if (o.has("pagesPerSheet") && !o.isNull("pagesPerSheet")) o.optInt("pagesPerSheet") else null,
         pageRange = o.optString("pageRange", "All"),
         // Row 20.1: blank means nobody chose. "Fit to page" here was this app inventing a mode.
@@ -8065,6 +8083,18 @@ class PrinterRepository(
             textApproved = textApproved
         )) {
             is com.mtolba.printerhubpro.printing.OfficePrintPlan.Plan.NotOffice -> Unit
+            is com.mtolba.printerhubpro.printing.OfficePrintPlan.Plan.Converted -> {
+                // 8.25: the conversion is built before this point (the converted WireDocument), so
+                // reaching here means this build could not make it - no converter installed, or the
+                // converter declined. The printer advertised PDF and not the file's own format, so
+                // sending the original bytes would hand it something it never said it could read.
+                logPipeline(submissionId, "office converted route has no pdf file=$name")
+                throw com.mtolba.printerhubpro.printing.OfficeRefused(
+                    "CONVERTED_PDF_NOT_BUILT",
+                    "تعذّر تحويل هذا الملف إلى PDF في هذا البناء، والطابعة لم تعلن أنها تقبل صيغته الأصلية — أرسل الملف بصيغة PDF.",
+                    noteKey = ""
+                )
+            }
             is com.mtolba.printerhubpro.printing.OfficePrintPlan.Plan.Native -> {
                 nativeMime = officePlan.mime
                 logPipeline(submissionId, "office route=native file=$name mime=${officePlan.mime} advertised=true")
@@ -9097,8 +9127,13 @@ class PrinterRepository(
         // names for the app's own flow; this list is what the system print dialog is built from, and it is
         // never mapped or trimmed to the names the app happens to know.
         val rawMediaKeywords = com.mtolba.printerhubpro.printing.ReportedMediaSizes.keywordsFrom(attributes)
+        // 34.26: the per-edge margin sets are stored from the same answer, in hundredths, with the unit
+        // written beside them. A printer that stated no value on every edge stores the sentence saying so
+        // instead, which is what the screen shows in place of a dead control.
+        val marginReport = com.mtolba.printerhubpro.printing.Margins.fromAttributes(attributes)
         if (layout.scalings == null && layout.minMarginMm == null && rawScalingKeywords == null &&
-            layout.numberUp == null && rawMediaKeywords == null && layout.borderless == null
+            layout.numberUp == null && rawMediaKeywords == null && layout.borderless == null &&
+            marginReport.values == null && marginReport.reason.isEmpty()
         ) return
         runBlocking {
             val latest = printerDao.getById(printer.id) ?: printer
@@ -9111,9 +9146,14 @@ class PrinterRepository(
                 rawMediaKeywords = rawMediaKeywords,
                 verifiedAt = System.currentTimeMillis()
             ) ?: return@runBlocking
-            printerDao.upsert(latest.copy(capabilitiesJson = updated))
+            val withMargins = com.mtolba.printerhubpro.printing.Margins.withValues(
+                existing = updated,
+                report = marginReport,
+                at = System.currentTimeMillis()
+            ) ?: updated
+            printerDao.upsert(latest.copy(capabilitiesJson = withMargins))
         }
-        logPipeline(submissionId, "layout capability stored scalingKeywords=${rawScalingKeywords ?: "-"} scalings=${layout.scalings ?: "-"} minMarginMm=${layout.minMarginMm ?: "-"} numberUp=${layout.numberUp ?: "-"} borderless=${layout.borderless ?: "-"} mediaKeywords=${rawMediaKeywords?.size ?: "-"}")
+        logPipeline(submissionId, "layout capability stored scalingKeywords=${rawScalingKeywords ?: "-"} scalings=${layout.scalings ?: "-"} minMarginMm=${layout.minMarginMm ?: "-"} numberUp=${layout.numberUp ?: "-"} borderless=${layout.borderless ?: "-"} mediaKeywords=${rawMediaKeywords?.size ?: "-"} marginValues=${marginReport.values?.offeredEverywhere ?: marginReport.reason}")
     }
 
     /**
@@ -9478,6 +9518,16 @@ class PrinterRepository(
                     "the app to enter the PIN."
             )
         }
+        // 34.26: the margin, and the paper it needs. A margin with no millimetres for the paper cannot
+        // travel (IPP forbids media and media-col together), so it is refused here, by name, before the
+        // engine sees the job - and the engine refuses the same case with MARGIN_NEEDS_MEDIA_SIZE.
+        val marginFields = com.mtolba.printerhubpro.printing.IppMarginFields.of(
+            marginHundredthsOfMm = marginHundredthsOfMm,
+            paperSizeWire = plan.media,
+            paperSize = paperSize.name,
+            capabilitiesJson = printer.capabilitiesJson
+        )
+        if (marginFields.refusal.isNotEmpty()) throw IllegalStateException(marginFields.refusal)
         val options = RustNetBridge.IppJobOptions(
             media = plan.media,
             mediaSource = plan.mediaSource,
@@ -9486,11 +9536,16 @@ class PrinterRepository(
             printQuality = plan.printQuality,
             printScaling = plan.printScaling,
             pageRange = plan.pageRange,
-            marginsPreset = plan.marginsPreset,
             orientation = plan.orientation,
             mediaType = plan.mediaType,
-            // 34.26: the margin the plan already clamped, or null when the user asked for none.
-            marginMm = marginMm,
+            // 34.26: the margin as the four media-col members plus the paper's own millimetres, decided
+            // in one place (printing/IppMarginFields) so there is one way to express a margin here.
+            marginTop = marginFields.marginTop,
+            marginBottom = marginFields.marginBottom,
+            marginLeft = marginFields.marginLeft,
+            marginRight = marginFields.marginRight,
+            mediaWidthMm = marginFields.mediaWidthMm,
+            mediaHeightMm = marginFields.mediaHeightMm,
             // 6.19: only a value the printer advertised, and never for one page per side.
             pagesPerSheet = pagesPerSheet,
             // 6.27: the collation word, or none when it could not mean anything on this printer.

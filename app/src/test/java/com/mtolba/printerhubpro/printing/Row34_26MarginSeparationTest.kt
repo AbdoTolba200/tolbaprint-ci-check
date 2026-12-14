@@ -42,7 +42,8 @@ class Row34_26MarginSeparationTest {
         queuedJobs = 0,
         stateSource = "ipp",
         capabilitySource = "ipp",
-        minMarginMm = printerMinMarginMm
+        minMarginMm = printerMinMarginMm,
+        marginValues = MarginValues.everywhere(listOf(printerMinMarginMm * 100))
     )
 
     private val needsWithoutContentMargin = JobNeeds(pages = 3, mediaSize = "iso_a4_210x297mm")
@@ -55,7 +56,10 @@ class Row34_26MarginSeparationTest {
      */
     @Test
     fun `a user margin the printer cannot honour in full is clamped and the printer is kept`() {
-        val choice = MarginPolicy.resolveIpp(requestedMm = userRequestedMm, printerMinMarginMm = printerMinMarginMm)
+        val choice = MarginPolicy.resolveIpp(
+            requestedHundredths = userRequestedMm * 100,
+            advertised = MarginValues.everywhere(listOf(printerMinMarginMm * 100))
+        )
         assertTrue("the user's 2 mm must be clamped for this to be the case", choice.clamped)
         assertEquals(userRequestedMm, choice.requestedMm)
         assertEquals(printerMinMarginMm, choice.appliedMm)

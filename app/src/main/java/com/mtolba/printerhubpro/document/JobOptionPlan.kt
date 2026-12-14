@@ -27,7 +27,7 @@ data class ResolvedOptions(
      * about the margin (keep whatever the job had), true with a null [marginMm] means the user cleared
      * it. Without the flag those two are the same value, and a cleared margin would silently come back.
      */
-    val marginMm: Int? = null,
+    val marginHundredthsOfMm: Int? = null,
     val marginSpecified: Boolean = false
 )
 
@@ -50,7 +50,7 @@ class JobOptionPlan(private val jobWide: ResolvedOptions, overrides: Map<Int, Do
             pageRange = o.pageRange ?: jobWide.pageRange,
             // The margin is job-wide: DocOptions has no margin field, so this pass-through is the only
             // thing that keeps a document with any override from silently losing the job's margin.
-            marginMm = jobWide.marginMm,
+            marginHundredthsOfMm = jobWide.marginHundredthsOfMm,
             marginSpecified = jobWide.marginSpecified
         )
     }

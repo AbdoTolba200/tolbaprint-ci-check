@@ -25,6 +25,82 @@ import org.json.JSONObject
 object ReportedMediaSizes {
     const val STORAGE_KEY = "ippMediaKeywordsReported"
 
+    /**
+     * 34.26: the millimetres of every media size the printer reported, keyed by the keyword it reported
+     * them under. Written once, where the capability reply is parsed and the dimensions are still
+     * numbers, and read by the submit path through [millimetres] - never derived there.
+     *
+     * The write lives with the parse on purpose. The flattened attribute rows carry names and values,
+     * not a collection's structure, and a size reconstructed from that lossy shape would be a second
+     * source for a number the reply already stated exactly.
+     */
+    const val MILLIMETRES_KEY = "ippMediaSizesWithMm"
+
+    /**
+     * The row with every reported size's millimetres stored: {"keyword": "...", "widthMm": 210,
+     * "heightMm": 297}. Null when nothing was reported, so silence never erases a true size.
+     */
+    fun withMillimetres(existing: String, sizes: List<MediaSizeMillimetres>, at: Long): String? {
+        if (sizes.isEmpty()) return null
+        val obj = runCatching {
+            if (existing.isBlank()) JSONObject() else JSONObject(existing)
+        }.getOrElse { JSONObject() }
+        obj.put(MILLIMETRES_KEY, JSONArray().apply {
+            sizes.filter { it.widthMm > 0 && it.heightMm > 0 }.forEach { size ->
+                put(JSONObject().apply {
+                    put("keyword", size.keyword)
+                    put("widthMm", size.widthMm)
+                    put("heightMm", size.heightMm)
+                })
+            }
+        })
+        obj.put("ippMediaSizesVerifiedAt", at)
+        return obj.toString()
+    }
+
+    /**
+     * 34.26: the millimetres in a capability reply, from the `supportedMediaSizes` array the engine
+     * answers with: {"name": "iso_a4_210x297mm", "widthMm": 210, "heightMm": 297}. A size the reply
+     * states without dimensions is not carried, because a keyword with no size is not a size.
+     */
+    fun millimetresFromReply(replyJson: String): List<MediaSizeMillimetres> {
+        val root = runCatching { JSONObject(replyJson) }.getOrNull() ?: return emptyList()
+        val capabilities = root.optJSONObject("capabilities") ?: return emptyList()
+        val array = capabilities.optJSONArray("supportedMediaSizes") ?: return emptyList()
+        return (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            val keyword = item.optString("name", "").trim()
+            val width = item.optInt("widthMm", 0)
+            val height = item.optInt("heightMm", 0)
+            if (keyword.isEmpty() || width <= 0 || height <= 0) return@mapNotNull null
+            MediaSizeMillimetres(keyword, width, height)
+        }.distinctBy { it.keyword.lowercase() }
+    }
+
+    /**
+     * The millimetres the printer reported for the paper this job is sending: [wire] (the printer's own
+     * keyword) first, then [fallback] (the app's own name for the size). Null means the row has nothing
+     * for that paper - a custom size, a name the printer stated without dimensions, or a row written
+     * before this key existed - and the caller must then refuse rather than guess.
+     */
+    fun millimetres(capabilitiesJson: String, wire: String, fallback: String = ""): MediaSizeMillimetres? {
+        val obj = runCatching { JSONObject(capabilitiesJson) }.getOrNull() ?: return null
+        val array = obj.optJSONArray(MILLIMETRES_KEY) ?: return null
+        val rows = (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            MediaSizeMillimetres(
+                keyword = item.optString("keyword", ""),
+                widthMm = item.optInt("widthMm", 0),
+                heightMm = item.optInt("heightMm", 0)
+            )
+        }
+        for (candidate in listOf(wire, fallback).map { it.trim() }.filter { it.isNotEmpty() }) {
+            rows.firstOrNull { it.keyword.equals(candidate, ignoreCase = true) && it.widthMm > 0 && it.heightMm > 0 }
+                ?.let { return it }
+        }
+        return null
+    }
+
     /** The keywords exactly as the printer reported them, or null when this row never stored them. */
     fun storedKeywords(capabilitiesJson: String): List<String>? {
         val obj = runCatching { JSONObject(capabilitiesJson) }.getOrNull() ?: return null
@@ -105,3 +181,6 @@ object ReportedMediaSizes {
         "na_tabloid" to PrintAttributes.MediaSize.NA_TABLOID
     )
 }
+
+/** 34.26: one media size as the capability reply stated it, in millimetres. */
+data class MediaSizeMillimetres(val keyword: String, val widthMm: Int, val heightMm: Int)

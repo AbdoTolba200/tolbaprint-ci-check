@@ -34,7 +34,7 @@ import org.junit.Test
  */
 class Row34_26FrameworkMarginTest {
 
-    private fun basePayload(copies: Int = 1, marginMm: Int? = null) = PrintPayload(
+    private fun basePayload(copies: Int = 1, marginHundredthsOfMm: Int? = null) = PrintPayload(
         protocol = PrinterProtocol.RAW,
         paperSource = PaperSource.AUTO,
         copies = copies,
@@ -45,15 +45,15 @@ class Row34_26FrameworkMarginTest {
         duplexMode = DuplexMode.SIMPLEX,
         margins = "Normal",
         pageRange = "All",
-        marginMm = marginMm
+        marginHundredthsOfMm = marginHundredthsOfMm
     )
 
     @Test
     fun `mils become whole millimetres`() {
         // 500 mils is 12.7 mm, which rounds to 13. 1000 mils is 25.4 mm, which rounds to 25.
-        assertEquals(13, PrintServiceMapping.mapFrameworkMarginsMm(500, 500, 500, 500))
-        assertEquals(25, PrintServiceMapping.mapFrameworkMarginsMm(1000, 1000, 1000, 1000))
-        assertEquals(0, PrintServiceMapping.mapFrameworkMarginsMm(0, 0, 0, 0))
+        assertEquals(1270, PrintServiceMapping.mapFrameworkMarginHundredths(500, 500, 500, 500))
+        assertEquals(2540, PrintServiceMapping.mapFrameworkMarginHundredths(1000, 1000, 1000, 1000))
+        assertEquals(0, PrintServiceMapping.mapFrameworkMarginHundredths(0, 0, 0, 0))
     }
 
     @Test
@@ -61,13 +61,13 @@ class Row34_26FrameworkMarginTest {
         assertEquals(
             "a single margin has to clear every edge the dialog set",
             13,
-            PrintServiceMapping.mapFrameworkMarginsMm(0, 500, 0, 0),
+            PrintServiceMapping.mapFrameworkMarginHundredths(0, 500, 0, 0),
         )
     }
 
     @Test
     fun `a negative edge is not a margin`() {
-        assertEquals(0, PrintServiceMapping.mapFrameworkMarginsMm(-500, 0, 0, 0))
+        assertEquals(0, PrintServiceMapping.mapFrameworkMarginHundredths(-500, 0, 0, 0))
     }
 
     @Test
@@ -81,7 +81,7 @@ class Row34_26FrameworkMarginTest {
             orientation = null,
             marginMm = 13,
         )
-        assertEquals(13, payload.marginMm)
+        assertEquals(1270, payload.marginHundredthsOfMm)
     }
 
     @Test
@@ -95,7 +95,7 @@ class Row34_26FrameworkMarginTest {
             orientation = null,
             marginMm = null,
         )
-        assertEquals(5, payload.marginMm)
+        assertEquals(500, payload.marginHundredthsOfMm)
     }
 
     @Test
@@ -109,7 +109,7 @@ class Row34_26FrameworkMarginTest {
             orientation = null,
             marginMm = 0,
         )
-        assertEquals(0, payload.marginMm)
+        assertEquals(0, payload.marginHundredthsOfMm)
     }
 
     @Test
@@ -122,7 +122,7 @@ class Row34_26FrameworkMarginTest {
             mediaSizeId = null,
             orientation = null,
         )
-        assertNull(payload.marginMm)
+        assertNull(payload.marginHundredthsOfMm)
     }
 
     @Test
@@ -136,7 +136,7 @@ class Row34_26FrameworkMarginTest {
         assertTrue(
             "the queued job's plan must carry the dialog's own margin: attributes.minMargins is the only place that " +
                 "number exists for a framework job",
-            block.contains("mapFrameworkMarginsMm(attributes?.minMargins)"),
+            block.contains("mapFrameworkMarginHundredths(attributes?.minMargins)"),
         )
     }
 

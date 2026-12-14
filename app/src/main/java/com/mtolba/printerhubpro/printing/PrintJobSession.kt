@@ -227,7 +227,7 @@ class PrintJobSession(
                         // 34.26: the job's margin, and whether anyone chose one. A cleared margin and
                         // an untouched job are different states, and the UI needs the difference to
                         // decide whether to show a number at all.
-                        "marginMm" to options.marginMm,
+                        "marginHundredthsOfMm" to options.marginHundredthsOfMm,
                         "marginSpecified" to options.marginSpecified
                     )
                 )

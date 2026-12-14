@@ -9,7 +9,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import java.io.File
 
 /**
  * 8.30-8.32: the note follows the protocol that ran, not the one the promise was made from.
@@ -74,31 +73,50 @@ class OfficeRouteAttemptsTest {
         assertNull(OfficeRouteAttempts.of("q3.xlsx", emptyList(), true, listOf(xlsxMime)))
     }
 
+    /**
+     * 8.30-8.32: the ledger is what the note answers from, so the ledger is what this test drives.
+     *
+     * This replaces a guard that grepped PrinterRepository.kt for the literal "officeRouteOutcomes[". That
+     * guard could only fail for a rename, and when the implementation moved to a ledger with record/read
+     * it went red while the behaviour it was supposed to protect was intact - a test that reads source
+     * text is not a witness. What follows runs the same sequence the send loop runs: a new attempt for
+     * this printer and file, then the outcome of the protocol that actually carried the file, then the
+     * read the screen's note comes from.
+     */
     @Test
-    fun `the send loop records the route that ran and the note answers from it`() {
-        val repo = source("src/main/java/com/mtolba/printerhubpro/repo/PrinterRepository.kt").readText()
-        assertTrue(repo.contains("OfficeRouteAttempts.of("))
-        assertTrue("the outcome must be recorded", repo.contains("recordOfficeRouteOutcome("))
-        assertTrue("the record must be kept per printer and file", repo.contains("officeRouteOutcomes["))
-        assertTrue("only a changed route is worth recording", repo.contains("?.takeIf { it.changed }"))
-        // Three candidate loops exist in this file, so "the last for (candidate ..." is the wrong anchor:
-        // it lands on a loop that runs after the file send. Anchor on the file-send block instead, and
-        // close it with the statement that ends that loop, so the guard fails if the recording moves out
-        // of it in either direction.
-        val files = repo.indexOf("files.forEach { file ->")
-        val loop = repo.indexOf("for (candidate in protocols) {", files)
-        val loopEnd = repo.indexOf("val finalProtocol = used", loop)
-        val record = repo.indexOf("recordOfficeRouteOutcome(printer.id, file.displayName, outcome)")
-        assertTrue(
-            "the recording must sit inside the file-send candidate loop",
-            files >= 0 && loop > files && loopEnd > loop && record > loop && record < loopEnd
-        )
-    }
+    fun `the ledger records the route that ran and the note answers from it`() {
+        val ledger = OfficeOutcomeLedger()
+        val printerId = "printer-1"
+        val fileName = "q3.xlsx"
 
-    private fun source(relative: String): File {
-        val file = listOf(File(relative), File("../$relative"), File("app/$relative"))
-            .firstOrNull { it.isFile }
-        assertTrue("guard must load $relative from ${File(".").absolutePath}", file != null)
-        return file!!
+        // An older job with this name left a route behind. A new attempt must stop the note answering
+        // from it: the ordinary way a person retries is the same file name, and the previous job's
+        // outcome would otherwise be read as a description of this one.
+        val previous = OfficeRouteAttempts.of(fileName, listOf(PrinterProtocol.IPP), true, listOf(xlsxMime))!!
+        ledger.record(printerId, fileName, previous)
+        assertNotNull(ledger.read(printerId, fileName))
+        ledger.beginAttempt(printerId, fileName)
+        assertNull("a new attempt must not read the previous job's route", ledger.read(printerId, fileName))
+
+        // The route that actually ran: IPP was promised, RAW carried the file, so the job ran as TEXT.
+        val ran = OfficeRouteAttempts.of(fileName, listOf(PrinterProtocol.RAW), true, listOf(xlsxMime))!!
+        assertEquals("RAW", ran.protocol)
+        ledger.record(printerId, fileName, ran)
+
+        val recorded = ledger.read(printerId, fileName)!!
+        assertEquals("the route that ran is what is recorded", "TEXT", recorded["route"])
+        assertEquals("the protocol that ran is what is recorded", "RAW", recorded["protocol"])
+        assertEquals("the promise is kept beside it", "NATIVE", recorded["promised"])
+        assertEquals("IPP", recorded["promisedProtocol"])
+        val note = recorded["note"] as String
+        assertTrue("the note names the promise: $note", note.contains("NATIVE"))
+        assertTrue("the note names what ran: $note", note.contains("TEXT"))
+        assertEquals(
+            "the stored answer is the outcome's own replay, worded by the app rather than rebuilt here",
+            OfficeRouteAttempts.replayPayload(ran),
+            recorded
+        )
+        // And it is per printer and file, not global: another file's read stays empty.
+        assertNull(ledger.read(printerId, "other.xlsx"))
     }
 }

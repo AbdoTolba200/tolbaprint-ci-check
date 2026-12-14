@@ -107,23 +107,23 @@ void main() {
     // Absent on the host means "keep the job's current value", so the key must be there even when
     // there is no margin: null is how the user clears one.
     final cleared = withMarginArg(<String, dynamic>{}, null);
-    expect(cleared.containsKey('marginMm'), isTrue);
-    expect(cleared['marginMm'], isNull);
+    expect(cleared.containsKey('marginMillimetres'), isTrue);
+    expect(cleared['marginMillimetres'], isNull);
 
     // A real zero is a request for edge-to-edge and travels as 0, not as null.
-    expect(withMarginArg(<String, dynamic>{}, 0)['marginMm'], 0);
-    expect(withMarginArg(<String, dynamic>{}, 12)['marginMm'], 12);
+    expect(withMarginArg(<String, dynamic>{}, 0)['marginMillimetres'], 0);
+    expect(withMarginArg(<String, dynamic>{}, 12)['marginMillimetres'], 12);
   });
 
   test('Margin_34_26_TheDraftDistinguishesNoMarginFromZero', () {
     expect(draftMarginMm(const {}), isNull);
-    expect(draftMarginMm(const {'marginMm': null}), isNull);
-    expect(draftMarginMm(const {'marginMm': 0}), 0);
-    expect(draftMarginMm(const {'marginMm': 12}), 12);
+    expect(draftMarginMm(const {'marginMillimetres': null}), isNull);
+    expect(draftMarginMm(const {'marginMillimetres': 0}), 0);
+    expect(draftMarginMm(const {'marginMillimetres': 12}), 12);
     // Text from an older draft is read when it is a number, and is "not asked" when it is not.
-    expect(draftMarginMm(const {'marginMm': '12'}), 12);
-    expect(draftMarginMm(const {'marginMm': ''}), isNull);
-    expect(draftMarginMm(const {'marginMm': 'abc'}), isNull);
+    expect(draftMarginMm(const {'marginMillimetres': '12'}), 12);
+    expect(draftMarginMm(const {'marginMillimetres': ''}), isNull);
+    expect(draftMarginMm(const {'marginMillimetres': 'abc'}), isNull);
   });
 
   // ---- the control: the host's sentence, in the language on screen --------------------------

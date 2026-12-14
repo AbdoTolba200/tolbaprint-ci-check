@@ -24,7 +24,10 @@ class Row34_26DecisionMarginMapTest {
         trays = listOf(ReportedTray("t1", "Tray 1", "iso_a4_210x297mm", "stationery", 60, true)),
         supportedMediaSizes = listOf("iso_a4_210x297mm"), supportedMediaTypes = listOf("stationery"),
         supportsColor = true, supportsDuplex = true, queuedJobs = 0, stateSource = "ipp", capabilitySource = "ipp",
-        minMarginMm = minMargin
+        minMarginMm = minMargin,
+        // 34.26: the set the user's own choice is made from, in hundredths. A printer that states a
+        // 5 mm margin states it as the only value it offers.
+        marginValues = minMargin?.let { MarginValues.everywhere(listOf(it * 100)) }
     )
 
     @Test

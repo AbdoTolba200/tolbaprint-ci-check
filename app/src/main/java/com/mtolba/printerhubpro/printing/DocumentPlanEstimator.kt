@@ -482,7 +482,7 @@ data class PrintSettings(
     val copies: Int = 1,
     val selectedPages: List<Int>? = null,
     /** 32.3: the margin the user asked for, in whole millimetres. Null is "not chosen", not zero. */
-    val marginMm: Int? = null,
+    val marginHundredthsOfMm: Int? = null,
     /** 32.3: the scaling mode in the engine's own words ("fit", "fill", "actual"). Null is "not chosen". */
     val scaling: String? = null
 )
@@ -523,7 +523,7 @@ data class PrintPlan(
     /** Pages that will print; null means every page of the file. */
     val pages: List<Int>?,
     /** 32.3: the chosen margin in millimetres, or null when nobody chose one. */
-    val marginMm: Int?,
+    val marginHundredthsOfMm: Int?,
     /** 32.3: the chosen scaling mode, or null when nobody chose one. */
     val scaling: String?,
     val impressions: Int?,
@@ -631,11 +631,11 @@ object PrintPlanBuilder {
             // unset margin or scaling never blocks the send, it just says "not chosen".
             PlanLine(
                 "الهوامش",
-                marginText(settings.marginMm),
-                settings.marginMm != null,
+                marginText(settings.marginHundredthsOfMm),
+                settings.marginHundredthsOfMm != null,
                 required = false,
                 code = "MARGIN",
-                params = mapOf("mm" to (settings.marginMm?.toString() ?: "")),
+                params = mapOf("mm" to (settings.marginHundredthsOfMm?.let { MarginValues.mmText(it) } ?: "")),
             ),
             PlanLine(
                 "التحجيم",
@@ -665,7 +665,7 @@ object PrintPlanBuilder {
             finishing = settings.finishing,
             copies = copies,
             pages = pages,
-            marginMm = settings.marginMm,
+            marginHundredthsOfMm = settings.marginHundredthsOfMm,
             scaling = settings.scaling,
             impressions = estimate.impressions,
             sheets = estimate.sheets,
@@ -710,7 +710,9 @@ object PrintPlanBuilder {
         return if (key == "fit" || key == "fill" || key == "actual") key else scaling?.trim().orEmpty()
     }
 
-    private fun marginText(marginMm: Int?): String = marginMm?.let { "$it مم" } ?: NOT_CHOSEN
+    /** 34.26: the number the printer advertises, shown in millimetres - 847 hundredths is 8.47 mm. */
+    private fun marginText(hundredths: Int?): String =
+        hundredths?.let { "${MarginValues.mmText(it)} مم" } ?: NOT_CHOSEN
 
     /**
      * 34.11: one finishing name in the sheet's own words. A name this table does not know comes back

@@ -45,7 +45,7 @@ class Row34_26MarginResolveTest {
 
     @Test
     fun `nothing chosen claims nothing, and the path still says what it can do`() {
-        val ipp = MarginPolicy.describe(MarginPath.IPP, printerMinMarginMm = 5, requestedMm = null)
+        val ipp = MarginPolicy.describe(MarginPath.IPP, MarginValues.everywhere(listOf(500, 847)), requestedHundredths = null)
         assertTrue(ipp.canCarry)
         assertNull(ipp.requestedMm)
         assertNull(ipp.appliedMm)
@@ -59,7 +59,7 @@ class Row34_26MarginResolveTest {
 
     @Test
     fun `a byte path cannot carry a margin and says why instead of showing an unavailable`() {
-        val bytes = MarginPolicy.describe(MarginPath.BYTES_ONLY, printerMinMarginMm = null, requestedMm = 8)
+        val bytes = MarginPolicy.describe(MarginPath.BYTES_ONLY, advertised = null, requestedHundredths = 800)
         assertFalse(bytes.canCarry)
         assertEquals(MarginLimitSource.PATH_CANNOT_CARRY, bytes.limitSource)
         assertEquals(8, bytes.requestedMm)
@@ -72,7 +72,7 @@ class Row34_26MarginResolveTest {
 
     @Test
     fun `a clamped request reports both numbers in both languages and is never a refusal`() {
-        val ipp = MarginPolicy.describe(MarginPath.IPP, printerMinMarginMm = 5, requestedMm = 2)
+        val ipp = MarginPolicy.describe(MarginPath.IPP, MarginValues.everywhere(listOf(500, 847)), requestedHundredths = 200)
         assertTrue(ipp.canCarry)
         assertTrue(ipp.clamped)
         assertEquals(MarginLimitSource.PRINTER_ADVERTISED, ipp.limitSource)
@@ -85,7 +85,7 @@ class Row34_26MarginResolveTest {
 
     @Test
     fun `the framework path applies zero as a real request and cannot tell it from absent`() {
-        val android = MarginPolicy.describe(MarginPath.ANDROID_PRINT_ATTRIBUTES, null, requestedMm = 0)
+        val android = MarginPolicy.describe(MarginPath.ANDROID_PRINT_ATTRIBUTES, null, requestedHundredths = 0)
         assertTrue(android.canCarry)
         assertEquals(MarginLimitSource.APP_CHOSEN, android.limitSource)
         assertEquals(0, android.appliedMm)

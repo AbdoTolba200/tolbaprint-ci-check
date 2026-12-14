@@ -6,12 +6,12 @@ import com.mtolba.printerhubpro.model.PrinterProtocol
  * Spec 34.26: what a margin on a job can honestly be, per path.
  *
  * This names where the LIMIT came from - never who chose the value. The user always chooses the
- * margin; what differs between paths is what constrains it. On IPP the printer advertises a minimum
- * in media-*-margin-supported, so a value inside those bounds is bounded by the printer's own
- * advertisement and a value clamped to fit says it was clamped. Android PrintAttributes.setMinMargins
- * is applied by the framework with nothing advertised, so the app's choice is the only thing standing
- * behind the number. RAW, LPD, USB and Bluetooth carry document bytes with no attribute channel at
- * all, so the path cannot carry a margin and the picker says so instead of showing a dead control.
+ * margin; what differs between paths is what constrains it. On IPP the printer advertises the margins
+ * it can print to in media-*-margin-supported, so only a value from that set can be sent, and a value
+ * moved to fit says it was moved. Android PrintAttributes.setMinMargins is applied by the framework
+ * with nothing advertised, so the app's choice is the only thing standing behind the number. RAW, LPD,
+ * USB and Bluetooth carry document bytes with no attribute channel at all, so the path cannot carry a
+ * margin and the picker says so instead of showing a dead control.
  */
 enum class MarginLimitSource {
     /** The limit is the printer's own advertisement, and the value sits inside it. */
@@ -27,16 +27,24 @@ enum class MarginLimitSource {
 enum class MarginPath { IPP, ANDROID_PRINT_ATTRIBUTES, BYTES_ONLY }
 
 /**
- * The margin a job will carry: what the user asked for, what will be applied, and where that came
- * from. Both numbers are kept because a user who asked for 10 mm and got 5 mm needs to know which
- * they got, rather than seeing the number they typed echoed back.
+ * The margin a job will carry, in hundredths of a millimetre: what the user asked for, what will be
+ * applied, and where that came from. Both numbers are kept because a user who asked for 4.23 mm and got
+ * 8.47 mm needs to know which they got, rather than seeing the number they typed echoed back.
+ *
+ * Hundredths is the unit because the printer's own advertisement is in hundredths: 8.47 mm is a margin
+ * a device offers and a whole-millimetre field cannot hold. [requestedMm] and [appliedMm] are the
+ * whole-millimetre views the older callers and the screen still read; they are derived, never stored,
+ * so there is one number behind them.
  */
 data class MarginChoice(
-    val requestedMm: Int,
-    val appliedMm: Int,
+    val requestedHundredths: Int,
+    val appliedHundredths: Int,
     val limitSource: MarginLimitSource,
     val clamped: Boolean
 ) {
+    val requestedMm: Int get() = requestedHundredths / 100
+    val appliedMm: Int get() = appliedHundredths / 100
+
     /**
      * The sentence the UI shows, in both languages, because the UI is bilingual and the rule is not.
      * The screen picks by locale; nothing translates these on the Dart side, so there is one rule and
@@ -45,7 +53,7 @@ data class MarginChoice(
     val noteAr: String
         get() = when {
             limitSource == MarginLimitSource.PATH_CANNOT_CARRY -> MarginPolicy.NOT_AVAILABLE_NOTE
-            clamped -> "طُبِّق هامش $appliedMm مم بدل $requestedMm مم التي طلبتها، لأن هذا أقل هامش أعلنت الطابعة أنها تطبعه."
+            clamped -> "طُبِّق هامش ${MarginValues.mmText(appliedHundredths)} مم بدل ${MarginValues.mmText(requestedHundredths)} مم التي طلبتها، لأن هذا أقرب هامش أعلنت الطابعة أنها تطبعه."
             else -> ""
         }
 
@@ -55,8 +63,9 @@ data class MarginChoice(
             // No article before the number: "a 8 mm" is wrong for 8, 11, 18 and 80, and an
             // a/an rule chosen by the leading digit is a bug factory the first time a value
             // changes. The sentence is built so it never needs one.
-            clamped -> "Margin set to $appliedMm mm instead of the $requestedMm mm you asked for, " +
-                "because that is the smallest margin the printer reports it can print."
+            clamped -> "Margin set to ${MarginValues.mmText(appliedHundredths)} mm instead of the " +
+                "${MarginValues.mmText(requestedHundredths)} mm you asked for, because that is the " +
+                "nearest margin the printer reports it can print."
             else -> ""
         }
 }
@@ -64,13 +73,13 @@ data class MarginChoice(
 /**
  * Spec 34.26: what a path can honestly do with a margin, as one answer for the screen.
  *
- * This exists so the picker's sentence and the clamp come from the same rule. A screen that computes
- * availability itself, and a payload that clamps itself, are two rules that agree until one of them
- * changes; then the screen describes a job that does not print.
+ * This exists so the picker's sentence and the value that is sent come from the same rule. A screen that
+ * computes availability itself, and a payload that picks its own value, are two rules that agree until
+ * one of them changes; then the screen describes a job that does not print.
  *
  * [canCarry] is false only where the path has no attribute channel at all (RAW, LPD, USB, Bluetooth).
- * The IPP path can carry the number even though nothing sends it yet - that gap is said in [noteAr] and
- * [noteEn], not by pretending the path cannot carry a margin.
+ * [advertised] is the printer's own per-edge set, and it is what the control must be built from: the
+ * values on every edge, with [MarginValues.defaultHundredths] as the default.
  *
  * [absentCollapsesToZero] is the path's own limit: true where the path cannot express the difference
  * between "the user chose no margin" and "the user chose zero". The Android framework path is the one
@@ -79,15 +88,29 @@ data class MarginChoice(
 data class MarginAvailability(
     val path: MarginPath,
     val canCarry: Boolean,
-    val printerMinMarginMm: Int?,
+    val advertised: MarginValues?,
     val limitSource: MarginLimitSource?,
-    val requestedMm: Int?,
-    val appliedMm: Int?,
+    val requestedHundredths: Int?,
+    val appliedHundredths: Int?,
     val clamped: Boolean,
     val noteAr: String,
     val noteEn: String,
     val absentCollapsesToZero: Boolean
-)
+) {
+    /** The whole-millimetre views the screen and the older callers read. Derived, never stored. */
+    val requestedMm: Int? get() = requestedHundredths?.div(100)
+    val appliedMm: Int? get() = appliedHundredths?.div(100)
+
+    /**
+     * The smallest margin the printer advertises on every edge, in whole millimetres rounded up: a
+     * request at this value is never smaller than what the printer allows. Null when it advertised none.
+     */
+    val printerMinMarginMm: Int?
+        get() = advertised?.defaultHundredths?.let { (it + 99) / 100 }
+
+    /** The values a control filling all four edges may offer, ascending. Empty when none are shared. */
+    val offeredHundredths: List<Int> get() = advertised?.offeredEverywhere.orEmpty()
+}
 
 object MarginPolicy {
     /** The byte-only paths cannot carry a margin; this is a finding about the path, not a gap. */
@@ -107,28 +130,38 @@ object MarginPolicy {
      * whatever the value. There is no branch here that can return PRINTER_ADVERTISED.
      */
     fun resolveAndroid(requestedMm: Int): MarginChoice {
-        val wanted = requestedMm.coerceAtLeast(0)
+        val wanted = requestedMm.coerceAtLeast(0) * 100
         return MarginChoice(wanted, wanted, MarginLimitSource.APP_CHOSEN, clamped = false)
     }
 
     /**
-     * The IPP path. [printerMinMarginMm] is the smallest margin the printer advertised it can print
-     * (ippMinMarginMm, from media-*-margin-supported). Null means it advertised none: nothing
-     * constrains the value, so it is the app's choice rather than the printer's.
+     * The IPP path. [advertised] is the printer's own per-edge set from media-*-margin-supported, and
+     * [requestedHundredths] is the value the person chose, in hundredths of a millimetre.
+     *
+     * Null means the printer advertised no margin on every edge: nothing constrains the value, so it is
+     * the app's choice rather than the printer's. A value the printer does not advertise on every edge
+     * is moved to the nearest one it does, and both numbers are kept so the screen can say which.
      */
-    fun resolveIpp(requestedMm: Int, printerMinMarginMm: Int?): MarginChoice {
-        val wanted = requestedMm.coerceAtLeast(0)
-        val minimum = printerMinMarginMm?.takeIf { it > 0 }
-            ?: return MarginChoice(wanted, wanted, MarginLimitSource.APP_CHOSEN, clamped = false)
-        if (wanted >= minimum) {
+    fun resolveIpp(requestedHundredths: Int, advertised: MarginValues?): MarginChoice {
+        val wanted = requestedHundredths.coerceAtLeast(0)
+        if (advertised == null || !advertised.statedOnEveryEdge) {
+            return MarginChoice(wanted, wanted, MarginLimitSource.APP_CHOSEN, clamped = false)
+        }
+        if (advertised.carries(wanted)) {
             return MarginChoice(wanted, wanted, MarginLimitSource.PRINTER_ADVERTISED, clamped = false)
         }
-        return MarginChoice(wanted, minimum, MarginLimitSource.PRINTER_ADVERTISED, clamped = true)
+        val nearest = advertised.nearestOffered(wanted) ?: return MarginChoice(
+            wanted,
+            wanted,
+            MarginLimitSource.APP_CHOSEN,
+            clamped = false
+        )
+        return MarginChoice(wanted, nearest, MarginLimitSource.PRINTER_ADVERTISED, clamped = true)
     }
 
     /** RAW, LPD, USB, Bluetooth: no attribute channel, so nothing is applied and nothing is claimed. */
     fun resolveBytesOnly(requestedMm: Int): MarginChoice =
-        MarginChoice(requestedMm.coerceAtLeast(0), 0, MarginLimitSource.PATH_CANNOT_CARRY, clamped = false)
+        MarginChoice(requestedMm.coerceAtLeast(0) * 100, 0, MarginLimitSource.PATH_CANNOT_CARRY, clamped = false)
 
     /** What the picker says about margins on this path, in place of a dead control. */
     fun noteFor(path: MarginPath): String = when (path) {
@@ -163,21 +196,21 @@ object MarginPolicy {
     /**
      * Spec 34.26: the whole answer for one path, for the picker to state and for the payload to obey.
      *
-     * [requestedMm] null means the user has chosen nothing: nothing is claimed, nothing is applied, and
-     * the sentence is the path's own note (or empty where the path can carry a margin and the user
-     * simply has not asked for one).
+     * [requestedHundredths] null means the user has chosen nothing: nothing is claimed, nothing is
+     * applied, and the sentence is the path's own note (or empty where the path can carry a margin and
+     * the user simply has not asked for one).
      */
-    fun describe(path: MarginPath, printerMinMarginMm: Int?, requestedMm: Int?): MarginAvailability {
+    fun describe(path: MarginPath, advertised: MarginValues?, requestedHundredths: Int?): MarginAvailability {
         val canCarry = path != MarginPath.BYTES_ONLY
         val collapses = path == MarginPath.ANDROID_PRINT_ATTRIBUTES || path == MarginPath.BYTES_ONLY
-        if (requestedMm == null) {
+        if (requestedHundredths == null) {
             return MarginAvailability(
                 path = path,
                 canCarry = canCarry,
-                printerMinMarginMm = printerMinMarginMm,
+                advertised = advertised,
                 limitSource = null,
-                requestedMm = null,
-                appliedMm = null,
+                requestedHundredths = null,
+                appliedHundredths = null,
                 clamped = false,
                 noteAr = noteFor(path),
                 noteEn = noteForEn(path),
@@ -185,17 +218,29 @@ object MarginPolicy {
             )
         }
         val choice = when (path) {
-            MarginPath.IPP -> resolveIpp(requestedMm, printerMinMarginMm)
-            MarginPath.ANDROID_PRINT_ATTRIBUTES -> resolveAndroid(requestedMm)
-            MarginPath.BYTES_ONLY -> resolveBytesOnly(requestedMm)
+            MarginPath.IPP -> resolveIpp(requestedHundredths, advertised)
+            MarginPath.ANDROID_PRINT_ATTRIBUTES -> MarginChoice(
+                requestedHundredths.coerceAtLeast(0),
+                requestedHundredths.coerceAtLeast(0),
+                MarginLimitSource.APP_CHOSEN,
+                clamped = false
+            )
+            // Nothing is applied on a path with no attribute channel, and the number the person asked
+            // for is kept as they asked it, in hundredths, so the note can say what was not applied.
+            MarginPath.BYTES_ONLY -> MarginChoice(
+                requestedHundredths.coerceAtLeast(0),
+                0,
+                MarginLimitSource.PATH_CANNOT_CARRY,
+                clamped = false
+            )
         }
         return MarginAvailability(
             path = path,
             canCarry = canCarry,
-            printerMinMarginMm = printerMinMarginMm,
+            advertised = advertised,
             limitSource = choice.limitSource,
-            requestedMm = choice.requestedMm,
-            appliedMm = choice.appliedMm,
+            requestedHundredths = choice.requestedHundredths,
+            appliedHundredths = choice.appliedHundredths,
             clamped = choice.clamped,
             noteAr = choice.noteAr,
             noteEn = choice.noteEn,

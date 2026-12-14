@@ -39,16 +39,28 @@ class OfficePrintPlanTest {
     private val pptxMime = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 
     @Test
-    fun `a sheet reaches a job as text and is not refused`() {
-        // 38.21: the text route asks before it replaces the file, so a plan is text only when the answer
-        // exists. The send path always has one (the plan's own confirmation), which is what textApproved
-        // stands for here. The witness below is the other half: with no answer the same file is refused.
+    fun `a sheet on a pdf printer is a converted pdf, and the text route is what a printer with neither takes`() {
+        // 8.25: this printer advertises PDF and not the sheet's own MIME, so the route is Converted - the
+        // app lays the sheet out itself and says so. The old expectation here (Refused) described a build
+        // that had no converted route at all; the behaviour changed on purpose, and the plan now answers
+        // with the route the decision named instead of calling the file "not an office file".
+        val route = OfficePrintPlan.route("q3.xlsx", PrinterProtocol.IPP, true, listOf("application/pdf"))
+        assertTrue(route is OfficePrintPlan.Route.Converted)
+        assertEquals("application/pdf", (route as OfficePrintPlan.Route.Converted).mime)
+        val converted = OfficePrintPlan.prepare("q3.xlsx", xlsx, PrinterProtocol.IPP, true, listOf("application/pdf"))
+        converted as OfficePrintPlan.Plan.Converted
+        assertEquals("application/pdf", converted.mime)
+        assertEquals(OfficePrintPlan.CONVERTED_NOTE, converted.jobMessage)
+        assertTrue(OfficePrintPlan.noteFor(route).isNotEmpty())
+
+        // 38.21: the text route still exists, and still refuses until the question is answered. A printer
+        // that advertises neither the sheet's MIME nor PDF is the case that reaches it.
         assertTrue(
-            OfficePrintPlan.prepare("q3.xlsx", xlsx, PrinterProtocol.IPP, true, listOf("application/pdf"))
+            OfficePrintPlan.prepare("q3.xlsx", xlsx, PrinterProtocol.IPP, true, emptyList())
                 is OfficePrintPlan.Plan.Refused
         )
         val plan = OfficePrintPlan.prepare(
-            "q3.xlsx", xlsx, PrinterProtocol.IPP, true, listOf("application/pdf"), textApproved = true
+            "q3.xlsx", xlsx, PrinterProtocol.IPP, true, emptyList(), textApproved = true
         )
         plan as OfficePrintPlan.Plan.Text
         assertTrue(plan.text.contains("Totals"))

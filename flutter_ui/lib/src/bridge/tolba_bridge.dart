@@ -2977,8 +2977,9 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
         'mediaType': mediaType,
         'pageRange': pageRange,
         // Spec 34.26: always present, null when the user asked for no margin. Never 0 unless the
-        // user typed 0: absent is not zero, and a real zero asks for edge-to-edge.
-        'marginMm': marginMm,
+        // user typed 0: absent is not zero, and a real zero asks for edge-to-edge. The key names the
+        // unit because the host's own field is hundredths of a millimetre.
+        'marginMillimetres': marginMm,
         // Spec 6.19: the pages-per-side the job asks for, always present and null when the user asked
         // for nothing. Sent here as well as on setPrintJobOptions, so the value does not depend on the
         // order the screens happen to call the host in.

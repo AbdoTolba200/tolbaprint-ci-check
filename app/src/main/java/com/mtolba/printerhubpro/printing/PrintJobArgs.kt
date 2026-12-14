@@ -24,8 +24,13 @@ object PrintJobArgs {
     const val PAGES_PER_SHEET = "pagesPerSheet"
     /** Spec 8.52: one document's own pages. Absent means the whole document. */
     const val PAGE_RANGE = "pageRange"
-    /** Spec 34.26: the job-wide margin in mm. Tri-state: absent keeps, present-null clears, a number sets. */
-    const val MARGIN_MM = "marginMm"
+    /**
+     * Spec 34.26: the job-wide margin in MILLIMETRES, the unit the control speaks. The name says the unit
+     * because the app's own field is hundredths of a millimetre (marginHundredthsOfMm), and one name for
+     * two units is how a number ends up a hundred times too small. Tri-state: absent keeps, present-null
+     * clears, a number sets.
+     */
+    const val MARGIN_MILLIMETRES = "marginMillimetres"
 
     /** A document index, or null when the caller sent none or sent something that is not a number. */
     fun index(args: Map<String, *>, key: String = INDEX): Int? = when (val value = args[key]) {
@@ -57,7 +62,7 @@ object PrintJobArgs {
             paperSize = (args[PAPER_SIZE] as? String)?.takeIf { it.isNotBlank() } ?: current.paperSize,
             pagesPerSheet = index(args, PAGES_PER_SHEET)?.takeIf { it > 0 } ?: current.pagesPerSheet,
             pageRange = (args[PAGE_RANGE] as? String)?.takeIf { it.isNotBlank() } ?: current.pageRange,
-            marginMm = margin.marginMm,
+            marginHundredthsOfMm = margin.marginHundredthsOfMm,
             marginSpecified = margin.marginSpecified
         )
     }
@@ -71,9 +76,15 @@ object PrintJobArgs {
      * real request for edge-to-edge rather than a missing value.
      */
     fun marginOf(args: Map<String, *>, current: ResolvedOptions): ResolvedOptions {
-        if (!args.containsKey(MARGIN_MM)) return current
-        val value = (args[MARGIN_MM] as? Number)?.toInt()?.coerceAtLeast(0)
-        return current.copy(marginMm = value, marginSpecified = true)
+        if (!args.containsKey(MARGIN_MILLIMETRES)) return current
+        // 34.26: the control speaks millimetres and the job keeps hundredths, so the conversion happens
+        // here - the boundary - exactly once, and nothing downstream reads a millimetre number as if it
+        // were hundredths or the other way round.
+        val value = (args[MARGIN_MILLIMETRES] as? Number)?.toInt()?.coerceAtLeast(0)
+        return current.copy(
+            marginHundredthsOfMm = value?.let { MarginValues.hundredthsOf(it.toDouble()) },
+            marginSpecified = true
+        )
     }
 
     /**

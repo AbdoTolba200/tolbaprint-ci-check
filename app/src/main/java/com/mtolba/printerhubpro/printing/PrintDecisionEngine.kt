@@ -329,7 +329,7 @@ object PrintDecisionEngine {
         // 34.26: what the margin will be on this printer's path, and where the LIMIT came from.
         // needs.marginsMm is deliberately not consulted: that is the content's requirement, and
         // joining the two would turn a clamped request into a refusal.
-        val margin = marginFor(chosenSnapshot.protocol, chosenSnapshot.minMarginMm, requestedMarginMm)
+        val margin = marginFor(chosenSnapshot.protocol, chosenSnapshot.marginValues, requestedMarginMm)
         return PrintDecision(
             requestedMarginMm = requestedMarginMm,
             appliedMarginMm = margin?.appliedMm,
@@ -360,10 +360,12 @@ object PrintDecisionEngine {
      * exactly as it did before this existed. A path that cannot carry a margin at all answers with
      * PATH_CANNOT_CARRY and the note that says so, rather than an "unavailable" with no reason.
      */
-    fun marginFor(protocol: String, minMarginMm: Int?, requestedMarginMm: Int?): MarginChoice? {
+    fun marginFor(protocol: String, advertised: MarginValues?, requestedMarginMm: Int?): MarginChoice? {
         if (requestedMarginMm == null) return null
         return when (protocol.trim().uppercase()) {
-            "IPP" -> MarginPolicy.resolveIpp(requestedMarginMm, minMarginMm)
+            // 34.26: the choice is made against the values the printer advertised on every edge, in
+            // hundredths, because that is the unit the advertisement itself is in.
+            "IPP" -> MarginPolicy.resolveIpp(requestedMarginMm * 100, advertised)
             else -> MarginPolicy.resolveBytesOnly(requestedMarginMm)
         }
     }
@@ -894,7 +896,13 @@ data class PrinterSnapshot internal constructor(
     /** 32.3: scaling modes the printer reported ("fit", "actual", "custom"). null means not reported, never "all". */
     val supportedScalings: Set<String>? = null,
     /** 32.3: the smallest margin the printer can print to, in mm. null means not reported. */
-    val minMarginMm: Int? = null
+    val minMarginMm: Int? = null,
+    /**
+     * 34.26: the margins this printer advertised per edge, in hundredths of a millimetre, or null when
+     * it stated none on every edge. [minMarginMm] stays the whole-millimetre floor a content requirement
+     * is checked against; this is the set a user's own choice is made from.
+     */
+    val marginValues: MarginValues? = null
 )
 
 /** What the document needs (spec §32 output, filled by the document engine or the UI). */

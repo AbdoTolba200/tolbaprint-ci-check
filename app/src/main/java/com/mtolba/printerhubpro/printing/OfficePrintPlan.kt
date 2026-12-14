@@ -29,6 +29,17 @@ object OfficePrintPlan {
          */
         data class Text(val text: String, val jobMessage: String, val needsUserApproval: Boolean = false) : Plan()
         /**
+         * 8.25: the printer advertised PDF but not the file's own format, and this build can lay the
+         * format out, so the job is the app's own PDF of the document. [mime] is what goes out.
+         *
+         * This variant exists because its absence was a defect of exactly the kind this file is meant to
+         * prevent: [route] called the file Converted and [prepare] answered NotOffice for it, so the one
+         * decision the screen and the send share came back with two different answers. The send path
+         * builds the converted bytes before it asks for a plan, so the wrong answer was unreachable
+         * today; the next caller would not have been so lucky.
+         */
+        data class Converted(val mime: String, val jobMessage: String) : Plan()
+        /**
          * 50.89: [reason] is the internal code this path has always carried and [message] the sentence it
          * words. [noteKey] and [noteParams] are what the screen needs instead of the sentence: a stable key
          * and the machine values its wording needs. An empty [noteKey] means this refusal has no key to name
@@ -317,6 +328,9 @@ object OfficePrintPlan {
         // the text route stops here, so the bytes are never read and no text is produced to be sent later.
         val decided = route(name, protocol, isNetwork, advertised, policy)
         if (decided is Route.Native) return Plan.Native(decided.mime, NATIVE_NOTE)
+        // 8.25: the converted route is a route, not the absence of one. Whatever the caller does with
+        // it, it is never answered as "not an office file".
+        if (decided is Route.Converted) return Plan.Converted(decided.mime, CONVERTED_NOTE)
         if (decided is Route.Refused) {
             return Plan.Refused(decided.reason, decided.message, decided.noteKey, decided.noteParams)
         }

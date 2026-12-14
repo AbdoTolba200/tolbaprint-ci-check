@@ -18,9 +18,13 @@ class MarginPolicyTest {
 
     @Test
     fun `an ipp margin the printer advertised it can print is bounded by the printer`() {
-        val choice = MarginPolicy.resolveIpp(requestedMm = 10, printerMinMarginMm = 5)
+        val choice = MarginPolicy.resolveIpp(
+            requestedHundredths = 1000,
+            advertised = MarginValues.everywhere(listOf(500, 1000))
+        )
 
         assertEquals(10, choice.appliedMm)
+        assertEquals(1000, choice.appliedHundredths)
         assertEquals(MarginLimitSource.PRINTER_ADVERTISED, choice.limitSource)
         assertFalse(choice.clamped)
         assertEquals("", choice.noteAr)
@@ -28,7 +32,10 @@ class MarginPolicyTest {
 
     @Test
     fun `an ipp margin below what the printer advertised is clamped and shows both numbers`() {
-        val choice = MarginPolicy.resolveIpp(requestedMm = 2, printerMinMarginMm = 5)
+        val choice = MarginPolicy.resolveIpp(
+            requestedHundredths = 200,
+            advertised = MarginValues.everywhere(listOf(500, 1000))
+        )
 
         assertEquals(2, choice.requestedMm)
         assertEquals(5, choice.appliedMm)
@@ -41,14 +48,18 @@ class MarginPolicyTest {
 
     @Test
     fun `an ipp margin with nothing advertised is the apps own choice`() {
-        val choice = MarginPolicy.resolveIpp(requestedMm = 10, printerMinMarginMm = null)
+        val choice = MarginPolicy.resolveIpp(requestedHundredths = 1000, advertised = null)
 
         assertEquals(10, choice.appliedMm)
         assertEquals(MarginLimitSource.APP_CHOSEN, choice.limitSource)
         assertFalse(choice.clamped)
 
-        // A printer that advertised zero advertised no minimum either: still not its word.
-        assertEquals(MarginLimitSource.APP_CHOSEN, MarginPolicy.resolveIpp(10, 0).limitSource)
+        // A printer that advertised nothing on every edge has not constrained the value either: the
+        // app's own choice stands, and it is never called the printer's word.
+        assertEquals(
+            MarginLimitSource.APP_CHOSEN,
+            MarginPolicy.resolveIpp(1000, MarginValues(top = listOf(500), bottom = emptyList(), left = listOf(500), right = listOf(500))).limitSource
+        )
     }
 
     @Test
@@ -84,7 +95,7 @@ class MarginPolicyTest {
     @Test
     fun `a negative request is floored at zero rather than passed on`() {
         assertEquals(0, MarginPolicy.resolveAndroid(-4).appliedMm)
-        assertEquals(0, MarginPolicy.resolveIpp(-4, 5).requestedMm)
+        assertEquals(0, MarginPolicy.resolveIpp(-4, MarginValues.everywhere(listOf(500))).requestedMm)
         assertEquals(0, MarginPolicy.resolveBytesOnly(-4).requestedMm)
     }
 }

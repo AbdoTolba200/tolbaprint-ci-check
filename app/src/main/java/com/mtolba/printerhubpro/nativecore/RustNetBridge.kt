@@ -146,7 +146,19 @@ object RustNetBridge {
         val printQuality: Int = -1,
         val printScaling: String = "",
         val pageRange: String = "",
-        val marginsPreset: String = "",
+        /**
+         * 34.26: the four media-col margin members, in hundredths of a millimetre, and the chosen
+         * paper's own millimetres. IPP does not allow `media` and `media-col` on one request, so a job
+         * with a margin carries its paper inside the collection as media-size; all four are null or all
+         * four are set, which printing/IppMarginFields decides.
+         */
+        val marginTop: Int? = null,
+        val marginBottom: Int? = null,
+        val marginLeft: Int? = null,
+        val marginRight: Int? = null,
+        /** The chosen paper's size in MILLIMETRES (210, not 21000): the engine multiplies by 100 itself. */
+        val mediaWidthMm: Int? = null,
+        val mediaHeightMm: Int? = null,
         /** "landscape" | "portrait"; empty/AUTO = omitted (printer default). RFC 8011 enum 3/4. */
         val orientation: String = "",
         /** PWG 5100.13 media-type keyword (e.g. "stationery"); empty = omitted. */
@@ -192,7 +204,7 @@ object RustNetBridge {
          * media-col margin goes out and the printer default applies. 0 is a real request and is
          * sent as one - absent and zero are different facts.
          */
-        val marginMm: Int? = null,
+
         /** Spec 6.19: pages per side, or null for none. Null and 1 send no number-up attribute. */
         val pagesPerSheet: Int? = null,
         /**
@@ -216,12 +228,12 @@ object RustNetBridge {
         override fun toString(): String =
             "IppJobOptions(media=$media, mediaSource=$mediaSource, sides=$sides, " +
                 "printColorMode=$printColorMode, printQuality=$printQuality, printScaling=$printScaling, " +
-                "pageRange=$pageRange, marginsPreset=$marginsPreset, orientation=$orientation, " +
+                "pageRange=$pageRange, orientation=$orientation, " +
                 "mediaType=$mediaType, jobPassword=${if (jobPassword.isEmpty()) "" else "<redacted>"}, " +
                 "jobHoldUntil=$jobHoldUntil, securePrintRequested=$securePrintRequested, " +
                 "jobAccountId=${if (jobAccountId.isEmpty()) "" else "<redacted>"}, " +
                 "jobAccountingUserId=${if (jobAccountingUserId.isEmpty()) "" else "<redacted>"}, " +
-                "marginMm=${marginMm ?: "none"}, " +
+                "margin=${marginTop ?: "none"}/${marginBottom ?: "none"}/${marginLeft ?: "none"}/${marginRight ?: "none"}, " +
                 "finishings=$finishings, " +
                 "idempotencyKey=$idempotencyKey, resendUncertain=$resendUncertain)"
     }
@@ -711,6 +723,18 @@ object RustNetBridge {
         timeoutMs: Int
     ): String
     private external fun nativeIppPullPrintSupport(attributesJson: String): String
+
+    /**
+     * 34.26: the engine's margin rule, over the printer's own margins row. Returns "" when the choice
+     * is valid, or the sentence to refuse with - never a code, because the app shows it to a person.
+     */
+    private external fun nativeValidateMarginChoice(
+        marginsJson: String,
+        top: Int,
+        bottom: Int,
+        left: Int,
+        right: Int
+    ): String
 
     // Adaptive protocol discovery intelligence (algorithmic, port-agnostic).
     private external fun nativeAdaptiveProbe(
@@ -1996,6 +2020,18 @@ object RustNetBridge {
      * the attributes array of a Get-Printer-Attributes result, passed through unchanged so the answer
      * comes from the printer and not from a guess.
      */
+    /**
+     * 34.26: is this margin one the printer advertised? [marginsJson] is the margins row from the
+     * printer's own capabilities, exactly as stored; the four values are in hundredths of a millimetre,
+     * one per edge. Empty means the choice is valid; anything else is the sentence to refuse with, and
+     * the job must not be sent - the engine's own rule answers it, so the app and the engine cannot
+     * disagree about what is valid.
+     */
+    fun validateMarginChoice(marginsJson: String, top: Int, bottom: Int, left: Int, right: Int): String {
+        requireRuntimeActive()
+        return nativeValidateMarginChoice(marginsJson, top, bottom, left, right)
+    }
+
     fun ippPullPrintSupport(attributesJson: String): PullPrintSupport {
         requireRuntimeActive()
         return parsePullPrintSupport(nativeIppPullPrintSupport(attributesJson))
@@ -2010,7 +2046,6 @@ object RustNetBridge {
             put("printQuality", jobOptions.printQuality)
             put("printScaling", jobOptions.printScaling)
             put("pageRange", jobOptions.pageRange)
-            put("marginsPreset", jobOptions.marginsPreset)
             put("orientation", jobOptions.orientation)
             put("mediaType", jobOptions.mediaType)
             if (jobOptions.jobPassword.isNotEmpty()) put("jobPassword", jobOptions.jobPassword)
@@ -2021,8 +2056,15 @@ object RustNetBridge {
             if (jobOptions.idempotencyKey.isNotEmpty()) put("idempotencyKey", jobOptions.idempotencyKey)
             if (jobOptions.resendUncertain) put("resendUncertain", true)
             if (jobOptions.allowPlaintextDocument) put("allowPlaintextDocument", true)
-            // 34.26: sent only when the user asked for a margin; 0 travels as 0.
-            jobOptions.marginMm?.let { put("marginMm", it) }
+            // 34.26: the margin travels as the four media-col members, in hundredths, or not at all.
+            // marginMm and marginsPreset are gone: one way to express a margin, and it is this one.
+            jobOptions.marginTop?.let { put("marginTop", it) }
+            jobOptions.marginBottom?.let { put("marginBottom", it) }
+            jobOptions.marginLeft?.let { put("marginLeft", it) }
+            jobOptions.marginRight?.let { put("marginRight", it) }
+            // The paper's millimetres, which the engine needs to write media-size inside media-col.
+            jobOptions.mediaWidthMm?.let { put("mediaWidthMm", it) }
+            jobOptions.mediaHeightMm?.let { put("mediaHeightMm", it) }
             // 6.19: sent only when the user asked for more than one page per side.
             jobOptions.pagesPerSheet?.takeIf { it > 1 }?.let { put("pagesPerSheet", it) }
             // 6.27: sent only when this job has a collation word to send.

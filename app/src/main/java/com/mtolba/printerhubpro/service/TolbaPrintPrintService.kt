@@ -191,7 +191,7 @@ class TolbaPrintPrintService : PrintService() {
                 orientation = null,
                 // 34.26: the margin the dialog chose. Read from the job's own attributes, converted from mils to whole
                 // millimetres, and absent when the dialog named none - which is not the same as zero.
-                marginMm = PrintServiceMapping.mapFrameworkMarginsMm(attributes?.minMargins),
+                marginHundredthsOfMm = PrintServiceMapping.mapFrameworkMarginHundredths(attributes?.minMargins),
                 preparedDocument = preparedDocument
             )
             val traceId = PrintServiceMapping.buildTraceId(System.currentTimeMillis())

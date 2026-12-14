@@ -115,7 +115,7 @@ fn tls_status_export_exists_under_the_full_jni_symbol() {
 /// somebody has to write down.
 ///
 /// The list is the 97 symbols at head 1dfd728f (mirror 635d5121), in name order.
-const PINNED_EXPORTS: [&str; 100] = [
+const PINNED_EXPORTS: [&str; 101] = [
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeAdaptiveProbe",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeAdaptiveProbeMany",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeAnalyzeIdentity",
@@ -216,6 +216,10 @@ const PINNED_EXPORTS: [&str; 100] = [
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeTcpSendCancelable",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeTlsIdentityOf",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeTlsSubjectIdentity",
+    // 34.26: the margin rule the app asks before it submits. Declared and called from
+    // RustNetBridge.validateMarginChoice, which the IPP submit path calls with the printer's own
+    // margins row, so the value about to be sent is checked against the sets it came from.
+    "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeValidateMarginChoice",
 ];
 
 #[test]
@@ -237,7 +241,7 @@ fn the_export_inventory_is_pinned_so_a_new_export_cannot_arrive_silently() {
         removed.is_empty(),
         "pinned exports that are gone: {removed:?}. Remove them here in the same change."
     );
-    assert_eq!(found.len(), 100, "the count is part of the pin, not a comment on it");
+    assert_eq!(found.len(), 101, "the count is part of the pin, not a comment on it");
 }
 
 /// The Kotlin side of the same list.

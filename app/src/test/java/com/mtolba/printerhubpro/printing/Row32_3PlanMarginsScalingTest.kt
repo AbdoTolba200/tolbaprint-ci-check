@@ -38,7 +38,7 @@ class Row32_3PlanMarginsScalingTest {
         val margins = row(built, "الهوامش")
         assertFalse(margins.chosen)
         assertEquals(PrintPlanBuilder.NOT_CHOSEN, margins.value)
-        assertNull(built.marginMm)
+        assertNull(built.marginHundredthsOfMm)
         // The whole point of an optional row: it is on the sheet, and it does not hold the send back.
         // (The plan is not "ready" here because paper type, colour and quality are unanswered - which is
         // the control in the last test - so the assertion is about these two rows only.)
@@ -53,7 +53,7 @@ class Row32_3PlanMarginsScalingTest {
         )
         assertEquals("12 مم", row(built, "الهوامش").value)
         assertTrue(row(built, "الهوامش").chosen)
-        assertEquals(12, built.marginMm)
+        assertEquals(1200, built.marginHundredthsOfMm)
     }
 
     @Test

@@ -425,17 +425,18 @@ object PrintServiceMapping {
      * Null is "the dialog named no margin": the payload keeps whatever the preset held and the number stays absent,
      * which is not the same as zero. Zero is a real request for a page with no margin at all.
      */
-    fun mapFrameworkMarginsMm(margins: PrintAttributes.Margins?): Int? =
-        margins?.let { mapFrameworkMarginsMm(it.leftMils, it.topMils, it.rightMils, it.bottomMils) }
+    fun mapFrameworkMarginHundredths(margins: PrintAttributes.Margins?): Int? =
+        margins?.let { mapFrameworkMarginHundredths(it.leftMils, it.topMils, it.rightMils, it.bottomMils) }
 
     /** The same rule over the four edges, so the arithmetic can be witnessed without an Android object. */
-    fun mapFrameworkMarginsMm(leftMils: Int, topMils: Int, rightMils: Int, bottomMils: Int): Int {
+    fun mapFrameworkMarginHundredths(leftMils: Int, topMils: Int, rightMils: Int, bottomMils: Int): Int {
         val widest = maxOf(leftMils, topMils, rightMils, bottomMils).coerceAtLeast(0)
-        return Math.round(widest * MILS_TO_MM).toInt()
+        // One conversion, to hundredths: a mil is 0.0254 mm, which is 2.54 hundredths of a millimetre.
+        return Math.round(widest * MILS_TO_HUNDREDTHS).toInt()
     }
 
-    /** Thousandths of an inch to millimetres: one mil is 0.0254 mm. */
-    private const val MILS_TO_MM = 0.0254
+    /** Thousandths of an inch to hundredths of a millimetre: one mil is 2.54 hundredths. */
+    private const val MILS_TO_HUNDREDTHS = 2.54
 
     /**
      * The keyword the job puts on the wire for a media id, or null when the engine's own registry
@@ -484,7 +485,7 @@ object PrintServiceMapping {
         paperSize: PaperSize?,
         mediaSizeId: String?,
         orientation: PageOrientation?,
-        marginMm: Int? = null
+        marginHundredthsOfMm: Int? = null
     ): PrintPayload {
         val choseSize = !mediaSizeId.isNullOrBlank()
         return base.copy(
@@ -499,7 +500,9 @@ object PrintServiceMapping {
             orientation = orientation ?: base.orientation,
             orientationWire = orientation?.name.orEmpty(),
             // 34.26: the dialog's own margin, or the preset's when the dialog named none. Absent stays absent.
-            marginMm = marginMm ?: base.marginMm
+            // The framework gives ONE margin for the page and the app carries one value, so all four
+            // edges of the payload are that value by construction - not a per-edge reading nobody made.
+            marginHundredthsOfMm = marginHundredthsOfMm ?: base.marginHundredthsOfMm
         )
     }
 }

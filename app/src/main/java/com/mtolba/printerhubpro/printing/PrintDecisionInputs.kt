@@ -79,7 +79,9 @@ object PrintDecisionInputs {
             // 32.3: only what the printer itself reported (stored by the Get-Printer-Attributes read at submit).
             // Absent means not reported, which stays null, never "all" and never 0 mm.
             supportedScalings = IppLayoutCapabilities.storedScalings(printer.capabilitiesJson),
-            minMarginMm = IppLayoutCapabilities.storedMinMarginMm(printer.capabilitiesJson)
+            minMarginMm = IppLayoutCapabilities.storedMinMarginMm(printer.capabilitiesJson),
+            // 34.26: the per-edge sets, from the same row the whole-millimetre floor comes from.
+            marginValues = Margins.stored(printer.capabilitiesJson).values
         )
     }
 

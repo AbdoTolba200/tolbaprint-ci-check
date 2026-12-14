@@ -25,15 +25,15 @@ class OfficeConvertedPdfDeviceTest {
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
-    private fun fixture(name: String): ByteArray {
-        val candidates = listOf(
-            File("app/src/test/resources/fixtures/office/$name"),
-            File(context.cacheDir, "fixtures/office/$name")
-        )
-        val file = candidates.firstOrNull { it.isFile }
-        require(file != null) { "fixture $name is not on this device; tried $candidates" }
-        return file.readBytes()
-    }
+    /**
+     * 8.25: the fixture travels inside the test APK, the way ColdStartShareIntakeTest reads its own PDF
+     * from the instrumentation context's assets. The two filesystem paths this used to guess do not
+     * exist on a device: a project-relative path has no meaning there, and nothing copied the fixture
+     * into the cache directory, so the test could only ever fail.
+     */
+    private fun fixture(name: String): ByteArray =
+        InstrumentationRegistry.getInstrumentation().context.assets
+            .open("fixtures/office/$name").use { it.readBytes() }
 
     @Test
     fun convertedDocxIsARealPdfAndLeavesNoCacheFile() {

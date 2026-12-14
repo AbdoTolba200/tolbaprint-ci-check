@@ -1492,7 +1492,7 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                                 lang: l10n.localeName,
                                 onChanged: (v) {
                                   setState(() => _marginMm = v);
-                                  widget.bridge.updatePrintDraftValue('marginMm', v);
+                                  widget.bridge.updatePrintDraftValue('marginMillimetres', v);
                                 },
                               ),
                               _optionDropdown(

@@ -45,6 +45,18 @@ class OfficePdfDeviceTest {
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
+    /**
+     * pdfbox-android reads its own resources (glyph lists, AFM data) through an asset manager it is
+     * handed at startup. Without this line the first PDFTextStripper use throws
+     * ExceptionInInitializerError with "GlyphList ... glyphlist.txt not found" - a packaging-shaped
+     * error that is really a missing init call, and which took down the two ink tests that read text
+     * back while leaving the ones that only paint untouched.
+     */
+    @org.junit.Before
+    fun loadPdfBoxResources() {
+        com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(context)
+    }
+
     private fun typeface() = com.mtolba.printerhubpro.printing.BundledPdfTypeface.load(context)
 
     private fun zip(vararg parts: Pair<String, String>): ByteArray {

@@ -79,7 +79,11 @@ class Row11_4RefusalIsNotAFailedPrintTest {
     )
 
     @Test
-    fun `a paper refusal at printFiles writes no failed print and carries no IPP code`() = runBlocking {
+    // Block body, not an expression body: `= runBlocking { ... }` returns whatever the block's last
+    // expression is, and JUnit rejects a @Test method that is not void - which is exactly how this one
+    // failed on its first real build ("should be void"). The body is the fix, not a cast.
+    fun `a paper refusal at printFiles writes no failed print and carries no IPP code`() {
+      runBlocking {
         val repo = PrinterRepository(context)
         AppDatabase.get(context).printJobDao().clearAll()
         val printer = printer()
@@ -128,5 +132,6 @@ class Row11_4RefusalIsNotAFailedPrintTest {
         )
 
         document.delete()
+      }
     }
 }

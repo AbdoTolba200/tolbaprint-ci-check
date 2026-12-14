@@ -4064,10 +4064,12 @@ class FlutterFrontendActivity : FlutterActivity() {
         val requested = (call.argument<Any>("requestedMm") as? Number)?.toInt()?.coerceAtLeast(0)
         val resolved = printer.resolveRequestedProtocol(safeProtocol(call.argument<String>("protocol")))
         val path = MarginPolicy.pathFor(resolved)
+        // 34.26: the control speaks millimetres, the printer advertises hundredths, and the conversion
+        // happens here - exactly once - so every number below is the printer's own unit.
         val answer = MarginPolicy.describe(
             path,
-            IppLayoutCapabilities.storedMinMarginMm(printer.capabilitiesJson),
-            requested
+            com.mtolba.printerhubpro.printing.Margins.stored(printer.capabilitiesJson).values,
+            requested?.let { com.mtolba.printerhubpro.printing.MarginValues.hundredthsOf(it.toDouble()) }
         )
         return mapOf(
             "ok" to true,
@@ -4079,6 +4081,12 @@ class FlutterFrontendActivity : FlutterActivity() {
             "limitSource" to answer.limitSource?.name,
             "requestedMm" to answer.requestedMm,
             "appliedMm" to answer.appliedMm,
+            // 34.26: the exact numbers, and the values the printer advertised, so the control can be
+            // built from the printer's own set rather than from one number it happens to state.
+            "requestedHundredthsOfMm" to answer.requestedHundredths,
+            "appliedHundredthsOfMm" to answer.appliedHundredths,
+            "offeredHundredthsOfMm" to answer.offeredHundredths,
+            "marginUnit" to com.mtolba.printerhubpro.printing.MarginValues.UNIT,
             "clamped" to answer.clamped,
             "noteAr" to answer.noteAr,
             "noteEn" to answer.noteEn,
@@ -4729,7 +4737,8 @@ class FlutterFrontendActivity : FlutterActivity() {
             selectedPages = session?.selectedPages?.takeIf { it.isNotEmpty() }?.sorted(),
             // 32.3: the margin and the scaling the user picked, when they picked one. A null here is
             // "not chosen" and the plan says so; it is never reported as a chosen zero.
-            marginMm = (draft["marginMm"] as? Number)?.toInt(),
+            marginHundredthsOfMm = (draft["marginMillimetres"] as? Number)?.toInt()
+                ?.let { com.mtolba.printerhubpro.printing.MarginValues.hundredthsOf(it.toDouble()) },
             scaling = chosen("scalingMode")
         )
         val reported = printer.capabilityTruth.uppercase() in setOf("AVAILABLE", "LIMITED")
@@ -5122,19 +5131,19 @@ class FlutterFrontendActivity : FlutterActivity() {
         // containsKey rather than a nullable read: the codec keeps a key whose value is null, and that
         // is precisely how a cleared margin is said.
         val submitArgs = call.arguments as? Map<*, *> ?: emptyMap<Any, Any>()
-        val marginSpecified = submitArgs.containsKey(com.mtolba.printerhubpro.printing.PrintJobArgs.MARGIN_MM)
+        val marginSpecified = submitArgs.containsKey(com.mtolba.printerhubpro.printing.PrintJobArgs.MARGIN_MILLIMETRES)
         val requestedMarginMm = if (!marginSpecified) null else
-            (submitArgs[com.mtolba.printerhubpro.printing.PrintJobArgs.MARGIN_MM] as? Number)
+            (submitArgs[com.mtolba.printerhubpro.printing.PrintJobArgs.MARGIN_MILLIMETRES] as? Number)
                 ?.toInt()?.coerceAtLeast(0)
         // The path is resolved the way the send resolves it, so the number that goes out is the number
         // the screen was told about. A path that cannot carry a margin sends nothing rather than zero.
         val marginPath = MarginPolicy.pathFor(printer.resolveRequestedProtocol(selectedProtocol))
         val marginAnswer = if (requestedMarginMm == null) null else MarginPolicy.describe(
             marginPath,
-            IppLayoutCapabilities.storedMinMarginMm(printer.capabilitiesJson),
-            requestedMarginMm
+            com.mtolba.printerhubpro.printing.Margins.stored(printer.capabilitiesJson).values,
+            com.mtolba.printerhubpro.printing.MarginValues.hundredthsOf(requestedMarginMm.toDouble())
         )
-        val appliedMarginMm = marginAnswer?.takeIf { it.canCarry }?.appliedMm
+        val appliedMarginHundredths = marginAnswer?.takeIf { it.canCarry }?.appliedHundredths
         // Spec 6.19: n-up travels only when the printer advertised the value the user picked. A printer
         // that said nothing about number-up gets no attribute at all rather than a guess - the same rule
         // the picker follows, so the job cannot ask for something the screen never offered.
@@ -5177,7 +5186,7 @@ class FlutterFrontendActivity : FlutterActivity() {
             colorMode = safeColorMode(call.argument<String>("colorMode")),
             duplexMode = safeDuplexMode(call.argument<String>("duplexMode")),
             margins = "Normal",
-            marginMm = appliedMarginMm,
+            marginHundredthsOfMm = appliedMarginHundredths,
             // 34.26.b: the output order the sheet chose, kept only when it is one of the three keywords and one
             // the printer advertised. Blank is the printer's own default, which is what an untouched sheet sends.
             pageDeliveryWire = com.mtolba.printerhubpro.printing.PageDelivery.chosen(
