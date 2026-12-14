@@ -1496,60 +1496,8 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
 /// The attributes arrive as the JSON array the caller already holds: objects with `name`, `value`
 /// and, when it knows it, `tag`. A tag the caller cannot supply defaults to 0x41 (text), which is
 /// never an out-of-band value, so nothing is dropped that the caller meant to send.
-#[no_mangle]
-pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeMarkerSupplies(
-    mut env: JNIEnv,
-    _class: JClass,
-    attributes_json: JString,
-) -> jstring {
-    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
-        let raw = to_rust_string(env, attributes_json);
-        let attributes = parse_reported_attributes(&raw);
-        let supplies = capabilities::ipp_extractor::marker_supplies(&attributes);
-        let json = serde_json::to_string(&json!({ "supplies": supplies }))
-            .unwrap_or_else(|_| safe_json_string(json!({ "supplies": serde_json::Value::Null })));
-        env.new_string(json).unwrap().into_raw()
-    })
-}
 
-#[no_mangle]
-pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeStoredMarkerSupplies(
-    mut env: JNIEnv,
-    _class: JClass,
-    capabilities_json: JString,
-) -> jstring {
-    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
-        let raw = to_rust_string(env, capabilities_json);
-        let supplies = capabilities::ipp_extractor::stored_marker_supplies(&raw);
-        let json = serde_json::to_string(&json!({ "supplies": supplies }))
-            .unwrap_or_else(|_| safe_json_string(json!({ "supplies": serde_json::Value::Null })));
-        env.new_string(json).unwrap().into_raw()
-    })
-}
 
-#[no_mangle]
-pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeMarkerSuppliesInto(
-    mut env: JNIEnv,
-    _class: JClass,
-    capabilities_json: JString,
-    attributes_json: JString,
-    verified_at_ms: jlong,
-) -> jstring {
-    jni_guard(&mut env, PANIC_FALLBACK_JSON, |env| {
-        let existing = to_rust_string(env, capabilities_json);
-        let raw = to_rust_string(env, attributes_json);
-        let attributes = parse_reported_attributes(&raw);
-        let supplies = capabilities::ipp_extractor::marker_supplies(&attributes);
-        let stored = capabilities::ipp_extractor::with_marker_supplies(
-            &existing,
-            supplies.as_deref(),
-            verified_at_ms,
-        );
-        let json = serde_json::to_string(&json!({ "capabilitiesJson": stored }))
-            .unwrap_or_else(|_| safe_json_string(json!({ "capabilitiesJson": serde_json::Value::Null })));
-        env.new_string(json).unwrap().into_raw()
-    })
-}
 
 fn parse_reported_attributes(raw: &str) -> Vec<capabilities::ipp_extractor::ReportedAttribute> {
     let value: serde_json::Value = match serde_json::from_str(raw) {

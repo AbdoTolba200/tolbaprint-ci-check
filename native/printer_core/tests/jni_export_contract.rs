@@ -115,7 +115,7 @@ fn tls_status_export_exists_under_the_full_jni_symbol() {
 /// somebody has to write down.
 ///
 /// The list is the 97 symbols at head 1dfd728f (mirror 635d5121), in name order.
-const PINNED_EXPORTS: [&str; 101] = [
+const PINNED_EXPORTS: [&str; 98] = [
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeAdaptiveProbe",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeAdaptiveProbeMany",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeAnalyzeIdentity",
@@ -178,8 +178,6 @@ const PINNED_EXPORTS: [&str; 101] = [
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeIsPrivateLanHost",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeLegacyKindKey",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeLpdSend",
-    "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeMarkerSupplies",
-    "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeMarkerSuppliesInto",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeMdnsBegin",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeMdnsDiscover",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeMdnsEnd",
@@ -210,7 +208,6 @@ const PINNED_EXPORTS: [&str; 101] = [
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeSsdpSearch",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeSsdpUnicastLocations",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeStartDiscovery",
-    "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeStoredMarkerSupplies",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeTcpProbe",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeTcpSend",
     "Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeTcpSendCancelable",
@@ -241,7 +238,7 @@ fn the_export_inventory_is_pinned_so_a_new_export_cannot_arrive_silently() {
         removed.is_empty(),
         "pinned exports that are gone: {removed:?}. Remove them here in the same change."
     );
-    assert_eq!(found.len(), 101, "the count is part of the pin, not a comment on it");
+    assert_eq!(found.len(), 98, "the count is part of the pin, not a comment on it");
 }
 
 /// The Kotlin side of the same list.
