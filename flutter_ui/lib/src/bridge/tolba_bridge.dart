@@ -4647,6 +4647,26 @@ class TolbaBridge extends ChangeNotifier with WidgetsBindingObserver {
           ),
         );
       }
+      // Row 51.45: why the printer's identity check failed, in the engine's own words. The engine writes
+      // the sentence in both languages, so the row picks one and does not re-word, translate or join it.
+      // Both fields are empty unless the stored code is an identity failure, and then there is no row at
+      // all: a title with nothing under it would read as an identity check that had nothing to say.
+      final identityEn = diagnostics['identitySentence']?.toString().trim() ?? '';
+      final identityAr = diagnostics['identitySentenceAr']?.toString().trim() ?? '';
+      if (identityEn.isNotEmpty || identityAr.isNotEmpty) {
+        diagnosticRows.add(
+          DiagnosticVm(
+            title: 'Identity check',
+            titleKey: 'diagnostics.rowIdentityCheck',
+            summary: identityEn.isNotEmpty ? identityEn : identityAr,
+            summaryAr: identityAr,
+            technicalValue: '',
+            // No status: the chip names the provenance of a value, and this row is a sentence about a
+            // failure rather than a value read from the printer.
+            status: '',
+          ),
+        );
+      }
       final steps = (diagnostics['suggestedSteps'] as List?)
               ?.map((e) => e.toString())
               .toList(growable: false) ??

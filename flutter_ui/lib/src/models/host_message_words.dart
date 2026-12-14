@@ -32,6 +32,7 @@ const Map<String, Map<String, String>> hostMessageWords = {
   'diagnostics.rowVisualMatch': {'ar': 'مطابقة الصورة', 'en': 'Visual match'},
   'diagnostics.rowUserDiagnostics': {'ar': 'تشخيص المستخدم', 'en': 'User diagnostics'},
   'diagnostics.rowSuggestedSteps': {'ar': 'الخطوات المقترحة', 'en': 'Suggested steps'},
+  'diagnostics.rowIdentityCheck': {'ar': 'فحص الهوية', 'en': 'Identity check'},
   'diagnostics.summaryProtocol': {
     'ar': 'البروتوكول الذي اختاره التشغيل.',
     'en': 'Primary protocol selected by runtime',

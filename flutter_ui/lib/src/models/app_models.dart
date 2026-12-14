@@ -934,12 +934,20 @@ class DiagnosticVm {
     this.titleKey = '',
     this.summaryKey = '',
     this.technicalValueKey = '',
+    this.summaryAr = '',
   });
 
   final String title;
   final String summary;
   final String technicalValue;
   final String status;
+
+  /// The summary in Arabic, when the host wrote the line in both languages itself.
+  ///
+  /// The identity-check sentence is composed in Kotlin, in both languages, because it is the engine's
+  /// own explanation and a second rendering in Dart is how two copies of one sentence drift apart. The
+  /// row picks this when the reader's language is Arabic; empty means there is no Arabic to pick.
+  final String summaryAr;
 
   /// Keys for the three lines above, or '' where the line is not this build's sentence. The row words the key in the
   /// language on screen (host_message_words.dart) and falls back to the text as sent.
