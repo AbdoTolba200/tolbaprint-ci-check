@@ -227,6 +227,10 @@ impl PpdCapabilityExtractor {
                                     id: key,
                                     name: label,
                                     capacity: None,
+                                    // A PPD's OutputBin key is the PPD's own word, not the
+                                    // keyword the output-bin job attribute takes, so it is
+                                    // never offered as a bin that can be chosen.
+                                    source: "PPD OutputBin".to_string(),
                                 });
                             }
                         }

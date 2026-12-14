@@ -934,7 +934,9 @@ fn margins_booklet_and_output_bin_are_read_from_a_printer_that_reports_them() {
     attrs.push(attr(GROUP_PRINTER_ATTRIBUTES, support::TAG_ENUM, "finishings-supported", IppVal::Enum(13)));
     attrs.push(attr(GROUP_PRINTER_ATTRIBUTES, support::TAG_KEYWORD, "output-bin-supported", IppVal::Str("face-down")));
     attrs.push(attr(GROUP_PRINTER_ATTRIBUTES, support::TAG_KEYWORD, "output-bin-supported", IppVal::Str("stacker-1")));
-    for name in ["copies", "media", "finishings", "output-bin"] {
+    // media-col is on the list because the device says it accepts it: without that the margin
+    // is not offered, which is the check this fixture now exercises rather than skips.
+    for name in ["copies", "media", "media-col", "finishings", "output-bin"] {
         attrs.push(attr(GROUP_PRINTER_ATTRIBUTES, support::TAG_KEYWORD, "job-creation-attributes-supported", IppVal::Str(name)));
     }
     let body = build_ipp_body(IPP_SUCCESSFUL_OK, 7, &attrs);
@@ -948,7 +950,8 @@ fn margins_booklet_and_output_bin_are_read_from_a_printer_that_reports_them() {
         .capabilities;
     let margins = capabilities.margin_job_support();
     assert!(margins.available, "reason: {}", margins.reason);
-    assert_eq!(margins.min_margins.expect("quartet").top, Some(423));
+    assert_eq!(margins.min_margins_hundredths_of_mm.expect("quartet").top, Some(423));
+    assert_eq!(margins.margin_values_hundredths_of_mm.expect("sets").top, vec![423]);
     let booklet = capabilities.booklet_job_support();
     assert!(booklet.available, "reason: {}", booklet.reason);
     assert_eq!(booklet.finishing_value, Some(13));

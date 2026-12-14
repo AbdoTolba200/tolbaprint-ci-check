@@ -346,6 +346,40 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     })
 }
 
+/// §34.26: whether a chosen margin is one the printer advertised, asked by the app before it sends.
+/// The engine holds no capability set at submit time, so the check travels with the margins JSON the
+/// app already has - the same object it read the values from - and goes through the same rule the
+/// capability side uses (models::validate_margin_choice_against). An empty string means the choice is
+/// valid; anything else is the sentence to refuse with, never a code.
+#[no_mangle]
+pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_nativeValidateMarginChoice(
+    mut env: JNIEnv,
+    _class: JClass,
+    margins_json: JString,
+    top: jint,
+    bottom: jint,
+    left: jint,
+    right: jint,
+) -> jstring {
+    jni_guard(&mut env, "", |env| {
+        let json = to_rust_string(env, margins_json);
+        let text = match serde_json::from_str::<JobSettingSupport>(&json) {
+            Ok(support) => validate_margin_choice_against(
+                &support,
+                Some(top as i64),
+                Some(bottom as i64),
+                Some(left as i64),
+                Some(right as i64),
+            )
+            .err()
+            .unwrap_or_default(),
+            Err(_) => "The printer's margin answer could not be read, so no margin was sent."
+                .to_string(),
+        };
+        env.new_string(text).unwrap().into_raw()
+    })
+}
+
 /// A plan that could not be built says so, rather than arriving as an empty plan that would
 /// send no attributes at all.
 #[derive(serde::Serialize)]
@@ -3476,11 +3510,11 @@ mod capability_bridge_tests {
     #[test]
     fn the_reply_carries_the_three_settings_the_row_could_not_offer() {
         let mut caps = PrinterCapabilities::new();
-        caps.margins_min = MediaMargins {
-            top: Some(423),
-            bottom: Some(423),
-            left: Some(423),
-            right: Some(423),
+        caps.margins_supported = MediaMargins {
+            top: vec![423, 635],
+            bottom: vec![423, 635],
+            left: vec![423, 635],
+            right: vec![423, 635],
         };
         caps.media_col_supported = vec![
             "media-top-margin".to_string(),
@@ -3494,11 +3528,13 @@ mod capability_bridge_tests {
                 id: "output-1".to_string(),
                 name: "face-down".to_string(),
                 capacity: None,
+                source: crate::capabilities::models::OUTPUT_BIN_SOURCE.to_string(),
             },
             OutputTray {
                 id: "output-2".to_string(),
                 name: "stacker-1".to_string(),
                 capacity: None,
+                source: crate::capabilities::models::OUTPUT_BIN_SOURCE.to_string(),
             },
         ];
         let reply = capabilities_json(&caps);
@@ -3506,7 +3542,10 @@ mod capability_bridge_tests {
         assert_eq!(reply["margins"]["setting"], "margins");
         assert_eq!(reply["margins"]["available"], true);
         assert_eq!(reply["margins"]["attribute"], "media-col");
-        assert_eq!(reply["margins"]["minMargins"]["top"], 423);
+        assert_eq!(reply["margins"]["minMarginsHundredthsOfMm"]["top"], 423);
+        assert_eq!(reply["margins"]["marginValuesHundredthsOfMm"]["top"][1], 635);
+        // The unit is a field the app can compare against a literal, not a name it has to parse.
+        assert_eq!(reply["margins"]["marginUnit"], "hundredthsOfMm");
         assert_eq!(reply["booklet"]["available"], true);
         assert_eq!(reply["booklet"]["finishingValue"], 13);
         assert_eq!(reply["outputBin"]["values"][1], "stacker-1");
@@ -3533,7 +3572,9 @@ mod capability_bridge_tests {
                 reply[key]["reason"]
             );
         }
-        assert!(reply["margins"]["minMargins"].is_null());
+        assert!(reply["margins"]["minMarginsHundredthsOfMm"].is_null());
+        assert!(reply["margins"]["marginValuesHundredthsOfMm"].is_null());
+        assert!(reply["margins"]["marginUnit"].is_null());
         assert!(reply["booklet"]["finishingValue"].is_null());
     }
 }

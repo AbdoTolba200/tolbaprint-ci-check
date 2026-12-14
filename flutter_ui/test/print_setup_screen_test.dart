@@ -235,11 +235,9 @@ void main() {
         .widget<Text>(find.descendant(of: row, matching: find.byType(Text)))
         .data!;
     expect(title, isNotEmpty);
-    // ignore: avoid_print
-    final f = tester.getSemantics(row).getSemanticsData().flagsCollection;
-    // ignore: avoid_print
     expect(
       tester.getSemantics(row),
+      // ignore: deprecated_member_use
       containsSemantics(
         isButton: true,
         hasExpandedState: true,
@@ -255,6 +253,7 @@ void main() {
 
     expect(
       tester.getSemantics(row),
+      // ignore: deprecated_member_use
       containsSemantics(
         isButton: true,
         hasExpandedState: true,

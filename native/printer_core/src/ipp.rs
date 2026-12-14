@@ -499,6 +499,14 @@ pub struct IppJobOptions {
     pub print_scaling: String,
     #[serde(default)]
     pub page_range: String,
+    /// The chosen paper's own dimensions in millimetres, when the app knows them. They are what
+    /// lets a margin travel inside the same media-col as the paper: `media` and `media-col` must
+    /// not both be present on one request, so the paper has to be described inside the
+    /// collection instead of beside it.
+    #[serde(default)]
+    pub media_width_mm: Option<i32>,
+    #[serde(default)]
+    pub media_height_mm: Option<i32>,
     /// PWG 5100.7 media-col margins, in hundredths of a millimetre, one per edge. Each is
     /// sent as a member of the `media-col` job attribute; an edge left None is not sent, so
     /// the device keeps its own margin there instead of being handed a guessed number.
@@ -605,6 +613,8 @@ impl std::fmt::Debug for IppJobOptions {
             .field("print_quality", &self.print_quality)
             .field("print_scaling", &self.print_scaling)
             .field("page_range", &self.page_range)
+            .field("media_width_mm", &self.media_width_mm)
+            .field("media_height_mm", &self.media_height_mm)
             .field("margin_top", &self.margin_top)
             .field("margin_bottom", &self.margin_bottom)
             .field("margin_left", &self.margin_left)
@@ -778,6 +788,12 @@ pub struct IppOperationResult {
     pub request_has_margins: bool,
     /// The output-bin attribute went out on this request.
     pub request_has_output_bin: bool,
+    /// ipp-attribute-fidelity was sent true: the device must refuse a job it cannot honour
+    /// rather than substitute an attribute and report success.
+    pub request_attribute_fidelity: bool,
+    /// Where the paper travelled when a margin was also sent, so a reader can see that the flat
+    /// media keyword was replaced by media-size inside media-col rather than dropped.
+    pub media_note: String,
     /// Diagnostics note when a caller-supplied orientation token was rejected and
     /// the `orientation-requested` attribute was omitted (empty = nothing rejected).
     pub orientation_requested_note: String,
@@ -935,6 +951,8 @@ struct IppRequestDiagnostics {
     has_media_type: bool,
     has_margins: bool,
     has_output_bin: bool,
+    attribute_fidelity: bool,
+    media_note: String,
     has_job_password: bool,
     has_job_hold_until: bool,
     has_finishings: bool,
@@ -1541,6 +1559,8 @@ fn execute_ipp_operation(
     result.request_has_media_type = request_diag.has_media_type;
     result.request_has_margins = request_diag.has_margins;
     result.request_has_output_bin = request_diag.has_output_bin;
+    result.request_attribute_fidelity = request_diag.attribute_fidelity;
+    result.media_note = request_diag.media_note.clone();
     result.orientation_requested_note = request_diag.orientation_note.clone();
     result.request_has_finishings = request_diag.has_finishings;
     result.request_has_multiple_document_handling = request_diag.has_multiple_document_handling;
@@ -1817,6 +1837,8 @@ fn base_result(
         request_has_media_type: false,
         request_has_margins: false,
         request_has_output_bin: false,
+        request_attribute_fidelity: false,
+        media_note: String::new(),
         orientation_requested_note: String::new(),
         requested_copies: 0,
         copies_supported_reported: false,
@@ -3199,6 +3221,21 @@ fn build_print_job_request(
         "job-accounting-user-id",
         &job_options.job_accounting_user_id,
     );
+    // RFC 8011 4.1.8: with fidelity on, a device that cannot honour an attribute must refuse the
+    // job instead of substituting something and reporting success. It is scoped to the settings
+    // this app actually promised the user - margins, a finishing, an output bin - because fidelity
+    // also refuses a job over a stray attribute nobody claimed anything about, and an app whose
+    // job is to print must not refuse over those. The guarantee follows the promise.
+    let promised_setting = job_options.margin_top.is_some()
+        || job_options.margin_bottom.is_some()
+        || job_options.margin_left.is_some()
+        || job_options.margin_right.is_some()
+        || !job_options.finishings.is_empty()
+        || !job_options.output_bin.trim().is_empty();
+    if promised_setting {
+        append_attr_boolean(&mut out, "ipp-attribute-fidelity", true);
+        diag.attribute_fidelity = true;
+    }
     append_attr_string(
         &mut out,
         TAG_NAME_WITHOUT_LANGUAGE,
@@ -3216,8 +3253,24 @@ fn build_print_job_request(
     append_attr_integer(&mut out, "copies", normalized_copies);
     diag.has_copies = true;
     diag.requested_copies = normalized_copies;
-    if append_optional_keyword(&mut out, "media", &job_options.media) {
-        // media presence is diagnostic-only for now.
+    // PWG 5100.7: `media` and `media-col` must not both be present on one request. When a margin
+    // is chosen the paper travels inside the collection as media-size instead, so the flat keyword
+    // is written only when no margin is being sent.
+    let media_size = job_options
+        .media_width_mm
+        .zip(job_options.media_height_mm)
+        .filter(|(width, height)| *width > 0 && *height > 0);
+    let sends_margins = job_options.margin_top.is_some()
+        || job_options.margin_bottom.is_some()
+        || job_options.margin_left.is_some()
+        || job_options.margin_right.is_some();
+    if !sends_margins {
+        append_optional_keyword(&mut out, "media", &job_options.media);
+    } else if media_size.is_some() && !job_options.media.trim().is_empty() {
+        diag.media_note = format!(
+            "the paper '{}' travelled as media-size inside media-col; the media keyword was not sent, because media and media-col must not both be present.",
+            job_options.media.trim()
+        );
     }
     if append_optional_keyword(&mut out, "media-source", &job_options.media_source) {
         diag.has_media_source = true;
@@ -3273,7 +3326,8 @@ fn build_print_job_request(
     // PWG 5100.7: the four margins travel as members of one media-col collection. The
     // collection is only written when at least one edge is set, so a job with no margin
     // choice carries no media-col and the device keeps its own.
-    if append_margins_media_col(&mut out, job_options) {
+    if sends_margins {
+        append_margins_media_col(&mut out, job_options, media_size);
         diag.has_margins = true;
     }
     if append_optional_keyword(&mut out, "output-bin", &job_options.output_bin) {
@@ -3452,6 +3506,23 @@ fn validate_accounting_options(options: &IppJobOptions) -> Result<(), (&'static 
 /// because a margin the device cannot print to, a finishing value this engine cannot name, or
 /// a bin the device does not have would all print something other than what the user chose.
 fn validate_job_setting_options(options: &IppJobOptions) -> Result<(), (&'static str, String)> {
+    let sends_margins = options.margin_top.is_some()
+        || options.margin_bottom.is_some()
+        || options.margin_left.is_some()
+        || options.margin_right.is_some();
+    let media_size = options
+        .media_width_mm
+        .zip(options.media_height_mm)
+        .filter(|(width, height)| *width > 0 && *height > 0);
+    if sends_margins && !options.media.trim().is_empty() && media_size.is_none() {
+        return Err((
+            "MARGIN_NEEDS_MEDIA_SIZE",
+            format!(
+                "A margin and the paper '{}' were both chosen, but the paper's size did not reach the print engine. IPP does not allow the paper keyword and media-col on the same job, so the paper has to travel as media-size inside media-col and the app must send the chosen size. The job was not sent.",
+                options.media.trim()
+            ),
+        ));
+    }
     for (edge, value) in [
         ("top", options.margin_top),
         ("bottom", options.margin_bottom),
@@ -3469,33 +3540,41 @@ fn validate_job_setting_options(options: &IppJobOptions) -> Result<(), (&'static
             return Err((
                 "MARGIN_INVALID",
                 format!(
-                    "The {edge} margin is {} mm, larger than any paper this app offers ({} mm). The job was not sent.",
-                    margin / 100,
-                    MAX_SENDABLE_MARGIN / 100
+                    "The {edge} margin is {:.2} mm, larger than the longest edge of any paper this app offers ({:.2} mm, A0). The job was not sent.",
+                    margin as f64 / 100.0,
+                    MAX_SENDABLE_MARGIN as f64 / 100.0
                 ),
             ));
         }
     }
+    // PWG 5100.7 types output-bin as "type2 keyword | name(MAX)": a device may name its bins in
+    // a name rather than a keyword, so a name is accepted. What is refused is a value that could
+    // not be either - a control character, a leading or trailing space, or an empty-looking one.
     let bin = options.output_bin.trim();
-    if !bin.is_empty() && !valid_keyword_token(bin) {
+    if !bin.is_empty()
+        && !(valid_keyword_token(bin)
+            || (bin.len() <= 255 && bin.bytes().all(|b| (0x20..=0x7E).contains(&b))))
+    {
         return Err((
             "OUTPUT_BIN_INVALID",
-            "The chosen output bin is not a keyword the printer can take, so the job was not sent. Choose a bin from the list the printer reported.".to_string(),
+            "The chosen output bin is neither a keyword nor a name the printer can take, so the job was not sent. Choose a bin from the list the printer reported.".to_string(),
         ));
     }
     Ok(())
 }
 
-/// The largest margin this app will send, in hundredths of a millimetre (1000 mm). A0 is
-/// 841 mm wide and no paper this app offers is larger, so a value beyond this is a typing
-/// error rather than a margin, and sending it would print a blank page.
-const MAX_SENDABLE_MARGIN: i64 = 100_000;
+/// The largest margin this app will send, in hundredths of a millimetre: A0's long edge,
+/// 1189 mm. A margin larger than the longest edge of the largest sheet the app offers cannot be
+/// a margin on any of them, so it is a typing error, and sending it would print a blank page.
+const MAX_SENDABLE_MARGIN: i64 = 118_900;
 
 /// Keyword syntax guard for values we pass through (lowercase letters, digits, '-').
 fn valid_keyword_token(token: &str) -> bool {
     !token.is_empty()
         && token.len() <= 255
-        && token.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && token
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'.' || b == b'_')
 }
 
 fn append_attr_octets(out: &mut Vec<u8>, name: &str, value: &[u8]) {
@@ -3633,6 +3712,15 @@ fn multiple_document_handling(token: &str) -> Option<&'static str> {
     }
 }
 
+/// RFC 8010 3.5.3: a boolean value is one octet, 0x00 false and 0x01 true.
+fn append_attr_boolean(out: &mut Vec<u8>, name: &str, value: bool) {
+    out.push(TAG_BOOLEAN);
+    write_u16(out, name.len() as u16);
+    out.extend_from_slice(name.as_bytes());
+    write_u16(out, 1);
+    out.push(if value { 0x01 } else { 0x00 });
+}
+
 fn append_attr_enum(out: &mut Vec<u8>, name: &str, value: i32) {
     out.push(TAG_ENUM);
     write_u16(out, name.len() as u16);
@@ -3667,7 +3755,11 @@ fn append_optional_keyword(out: &mut Vec<u8>, name: &str, value: &str) -> bool {
 /// member's own value attribute with an empty name, and endCollection (0x37). Nothing is
 /// written when no edge is set: an empty collection would be a margin statement the user
 /// never made.
-fn append_margins_media_col(out: &mut Vec<u8>, options: &IppJobOptions) -> bool {
+fn append_margins_media_col(
+    out: &mut Vec<u8>,
+    options: &IppJobOptions,
+    media_size: Option<(i32, i32)>,
+) -> bool {
     let members = [
         ("media-top-margin", options.margin_top),
         ("media-bottom-margin", options.margin_bottom),
@@ -3681,6 +3773,30 @@ fn append_margins_media_col(out: &mut Vec<u8>, options: &IppJobOptions) -> bool 
     write_u16(out, "media-col".len() as u16);
     out.extend_from_slice(b"media-col");
     write_u16(out, 0);
+    // The paper, when its size is known: a nested media-size collection in hundredths of a
+    // millimetre, which is the only place the size can travel once media-col is present.
+    if let Some((width_mm, height_mm)) = media_size {
+        out.push(TAG_MEMBER_ATTR_NAME);
+        write_u16(out, 0);
+        write_u16(out, "media-size".len() as u16);
+        out.extend_from_slice(b"media-size");
+        out.push(TAG_BEG_COLLECTION);
+        write_u16(out, 0);
+        write_u16(out, 0);
+        for (name, value) in [
+            ("x-dimension", width_mm.saturating_mul(100)),
+            ("y-dimension", height_mm.saturating_mul(100)),
+        ] {
+            out.push(TAG_MEMBER_ATTR_NAME);
+            write_u16(out, 0);
+            write_u16(out, name.len() as u16);
+            out.extend_from_slice(name.as_bytes());
+            append_attr_integer(out, "", value);
+        }
+        out.push(TAG_END_COLLECTION);
+        write_u16(out, 0);
+        write_u16(out, 0);
+    }
     for (name, value) in members {
         let Some(value) = value else { continue };
         out.push(TAG_MEMBER_ATTR_NAME);
@@ -5955,6 +6071,12 @@ mod tests {
             0x42, 0x00, 0x14, 0x72, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x69, 0x6e,
             0x67, 0x2d, 0x75, 0x73, 0x65, 0x72, 0x2d, 0x6e, 0x61, 0x6d, 0x65, 0x00,
             0x0a, 0x74, 0x6f, 0x6c, 0x62, 0x61, 0x70, 0x72, 0x69, 0x6e, 0x74,
+            // ipp-attribute-fidelity, boolean tag 0x22, name 22, one octet true.
+            // RFC 8011 §4.1.8. Sent because this job promises a finishing (staple and punch);
+            // a job that promises none of the three settings does not carry it.
+            0x22, 0x00, 0x16, 0x69, 0x70, 0x70, 0x2d, 0x61, 0x74, 0x74, 0x72, 0x69,
+            0x62, 0x75, 0x74, 0x65, 0x2d, 0x66, 0x69, 0x64, 0x65, 0x6c, 0x69, 0x74,
+            0x79, 0x00, 0x01, 0x01,
             // job-name, nameWithoutLanguage tag 0x42, name 8, value "Quarterly" length 9.
             // RFC 8011 §5.4.4. DERIVED: the value is this test's own input document name.
             0x42, 0x00, 0x08, 0x6a, 0x6f, 0x62, 0x2d, 0x6e, 0x61, 0x6d, 0x65, 0x00,
@@ -7715,6 +7837,115 @@ mod tests {
         );
     }
 
+    /// RFC 8011 4.1.8: fidelity is sent true only for a job that promises one of the three
+    /// settings, because it also refuses a job over a stray attribute nobody claimed.
+    #[test]
+    fn ipp_attribute_fidelity_follows_the_promise() {
+        // A plain job claims nothing, so nothing is demanded of the device.
+        let (plain, plain_diag) = build_print_job_request(
+            "ipp://127.0.0.1:631/ipp/print",
+            7,
+            "doc.pdf",
+            "application/pdf",
+            b"%PDF-1.7",
+            1,
+            &IppJobOptions::default(),
+        );
+        assert!(!plain_diag.attribute_fidelity);
+        assert!(!contains(&plain, b"ipp-attribute-fidelity"));
+        // Each of the three promised settings turns it on.
+        for options in [
+            IppJobOptions { margin_top: Some(423), ..IppJobOptions::default() },
+            IppJobOptions { finishings: vec!["booklet".to_string()], ..IppJobOptions::default() },
+            IppJobOptions { output_bin: "stacker-1".to_string(), ..IppJobOptions::default() },
+        ] {
+            let (_, diag) = build_print_job_request(
+                "ipp://127.0.0.1:631/ipp/print",
+                7,
+                "doc.pdf",
+                "application/pdf",
+                b"%PDF-1.7",
+                1,
+                &options,
+            );
+            assert!(diag.attribute_fidelity, "{options:?} must demand fidelity");
+        }
+        let options = IppJobOptions { margin_top: Some(423), ..IppJobOptions::default() };
+        let (request, diag) = build_print_job_request(
+            "ipp://127.0.0.1:631/ipp/print",
+            7,
+            "doc.pdf",
+            "application/pdf",
+            b"%PDF-1.7",
+            1,
+            &options,
+        );
+        assert!(diag.attribute_fidelity);
+        let mut expected = vec![TAG_BOOLEAN, 0x00, 22];
+        expected.extend_from_slice(b"ipp-attribute-fidelity");
+        expected.extend_from_slice(&[0x00, 0x01, 0x01]);
+        assert!(
+            request.windows(expected.len()).any(|window| window == expected),
+            "ipp-attribute-fidelity true is not on the wire"
+        );
+    }
+
+    /// PWG 5100.7: media and media-col must not both be present. With the paper's size known the
+    /// paper travels inside the collection as media-size and the flat media keyword is withheld.
+    #[test]
+    fn a_margin_carries_the_paper_inside_media_col_instead_of_beside_it() {
+        let options = IppJobOptions {
+            media: "iso_a4_210x297mm".to_string(),
+            media_width_mm: Some(210),
+            media_height_mm: Some(297),
+            margin_top: Some(423),
+            margin_bottom: Some(423),
+            margin_left: Some(423),
+            margin_right: Some(423),
+            ..IppJobOptions::default()
+        };
+        let (request, diag) = build_print_job_request(
+            "ipp://127.0.0.1:631/ipp/print",
+            7,
+            "doc.pdf",
+            "application/pdf",
+            b"%PDF-1.7",
+            1,
+            &options,
+        );
+        assert!(diag.has_margins);
+        assert!(!diag.media_note.is_empty(), "the replacement must be stated");
+        // No flat media keyword at all: the only place "iso_a4_210x297mm" could appear is gone.
+        assert!(!contains(&request, b"iso_a4_210x297mm"));
+        // And the size is inside the collection, in hundredths of a millimetre.
+        for needle in [b"media-size".as_slice(), b"x-dimension", b"y-dimension"] {
+            assert!(contains(&request, needle), "{needle:?} missing");
+        }
+        assert!(request.windows(4).any(|w| w == 21000i32.to_be_bytes()));
+        assert!(request.windows(4).any(|w| w == 29700i32.to_be_bytes()));
+    }
+
+    /// A margin and a paper keyword with no size to describe the paper is refused: sending both
+    /// would be the conflict PWG 5100.7 forbids, and dropping either would print something the
+    /// user did not choose.
+    #[test]
+    fn a_margin_with_a_paper_but_no_size_is_refused() {
+        let options = IppJobOptions {
+            media: "iso_a4_210x297mm".to_string(),
+            margin_top: Some(423),
+            ..IppJobOptions::default()
+        };
+        let err = validate_job_setting_options(&options).expect_err("the conflict must be refused");
+        assert_eq!(err.0, "MARGIN_NEEDS_MEDIA_SIZE");
+        assert!(err.1.contains("iso_a4_210x297mm"), "the refusal must name the paper: {}", err.1);
+        // With no paper keyword there is nothing to conflict with.
+        assert!(validate_job_setting_options(&IppJobOptions {
+            margin_top: Some(423),
+            ..IppJobOptions::default()
+        })
+        .is_ok());
+    }
+
     /// The bin travels as the device's own keyword, unchanged.
     #[test]
     fn the_chosen_output_bin_travels_as_a_keyword() {
@@ -7771,11 +8002,12 @@ mod tests {
         .is_ok());
     }
 
-    /// A bin that is not a keyword cannot be a bin the printer named, so the job is refused
-    /// instead of being sent to whatever the device defaults to.
+    /// PWG 5100.7 types output-bin as "type2 keyword | name(MAX)", so a name is legal and a space
+    /// inside one is not an error. What is refused is a value that could be neither: a control
+    /// character, which no keyword and no name may carry.
     #[test]
-    fn an_output_bin_that_is_not_a_keyword_refuses_the_job() {
-        for value in ["Stacker 1", "bin;drop", "bin\u{0}"] {
+    fn an_output_bin_that_is_neither_keyword_nor_name_refuses_the_job() {
+        for value in ["bin\u{0}", "bin\u{7}drop"] {
             let options = IppJobOptions {
                 output_bin: value.to_string(),
                 ..IppJobOptions::default()
@@ -7784,11 +8016,16 @@ mod tests {
                 .expect_err("a non-keyword bin must be refused");
             assert_eq!(err.0, "OUTPUT_BIN_INVALID");
         }
-        assert!(validate_job_setting_options(&IppJobOptions {
-            output_bin: "  ".to_string(),
-            ..IppJobOptions::default()
-        })
-        .is_ok());
+        for accepted in ["stacker-1", "Stacker 1", "Tray_2.left", "  "] {
+            assert!(
+                validate_job_setting_options(&IppJobOptions {
+                    output_bin: accepted.to_string(),
+                    ..IppJobOptions::default()
+                })
+                .is_ok(),
+                "{accepted:?} is a keyword or a name and must be accepted"
+            );
+        }
     }
 
     /// Nothing is sent when nothing was given: an empty accounting id is not an

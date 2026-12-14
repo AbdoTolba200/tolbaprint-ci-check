@@ -102,7 +102,16 @@ pub struct OutputTray {
     pub id: String,
     pub name: String,
     pub capacity: Option<u32>,
+    /// The attribute this bin was read from. Only [OUTPUT_BIN_SOURCE] values may be sent as the
+    /// `output-bin` job attribute; a PPD's OutputBin key and a status source's tray label are
+    /// the device's own words but not the keyword the job attribute takes. Empty on older
+    /// snapshots, which is treated as "not from output-bin-supported".
+    #[serde(default)]
+    pub source: String,
 }
+
+/// The one attribute whose keywords may travel as `output-bin`.
+pub const OUTPUT_BIN_SOURCE: &str = "output-bin-supported";
 
 /// Represents color modes
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -413,11 +422,26 @@ impl JobPasswordSupport {
     }
 }
 
-/// Smallest margin the device accepts on each edge, in hundredths of a millimetre
-/// (media-{top,bottom,left,right}-margin-supported, PWG 5100.7). `None` is an edge the
-/// device did not state; it is not a margin of zero.
+/// The margins a device says it accepts, per edge, in hundredths of a millimetre.
+///
+/// PWG 5100.7 defines media-{top,bottom,left,right}-margin-supported as a 1setOf integer: a
+/// device lists the margins it can print to, not one number. Keeping only the smallest turned
+/// the list into a floor and let any value above it be sent, which is a value the device never
+/// advertised. The set is kept as sent, in the order it arrived; an empty set is an edge the
+/// device did not state, which is not a set containing zero.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct MediaMargins {
+    pub top: Vec<i64>,
+    pub bottom: Vec<i64>,
+    pub left: Vec<i64>,
+    pub right: Vec<i64>,
+}
+
+/// The smallest margin per edge, in hundredths of a millimetre. This is the display default,
+/// never the whole answer: a value is offered only when the device's own set contains it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaMinima {
     pub top: Option<i64>,
     pub bottom: Option<i64>,
     pub left: Option<i64>,
@@ -425,30 +449,62 @@ pub struct MediaMargins {
 }
 
 impl MediaMargins {
-    /// Every edge stated. A margin control sets all four at once, so an edge the device
-    /// left out is a margin this app cannot promise to honour.
+    /// Every edge stated with at least one value.
     pub fn all_edges_stated(&self) -> bool {
-        [self.top, self.bottom, self.left, self.right]
+        [&self.top, &self.bottom, &self.left, &self.right]
             .iter()
-            .all(Option::is_some)
+            .all(|edge| !edge.is_empty())
     }
 
-    /// The edges the device did state, in the order the members are sent.
+    /// The edges the device stated, in the order the members are sent.
     pub fn stated_edges(&self) -> Vec<&'static str> {
         let mut edges = Vec::new();
-        for (edge, value) in [
-            ("top", self.top),
-            ("bottom", self.bottom),
-            ("left", self.left),
-            ("right", self.right),
+        for (edge, values) in [
+            ("top", &self.top),
+            ("bottom", &self.bottom),
+            ("left", &self.left),
+            ("right", &self.right),
         ] {
-            if value.is_some() {
+            if !values.is_empty() {
                 edges.push(edge);
             }
         }
         edges
     }
+
+    /// The smallest advertised value per edge.
+    pub fn minima(&self) -> MediaMinima {
+        let least = |values: &Vec<i64>| values.iter().copied().min();
+        MediaMinima {
+            top: least(&self.top),
+            bottom: least(&self.bottom),
+            left: least(&self.left),
+            right: least(&self.right),
+        }
+    }
+
+    /// The set for one edge by the member name the app uses ("top", "bottom", "left", "right").
+    pub fn edge(&self, edge: &str) -> Option<&Vec<i64>> {
+        match edge {
+            "top" => Some(&self.top),
+            "bottom" => Some(&self.bottom),
+            "left" => Some(&self.left),
+            "right" => Some(&self.right),
+            _ => None,
+        }
+    }
+
+    /// True only when the device listed this exact value for this edge.
+    pub fn advertises(&self, edge: &str, hundredths: i64) -> bool {
+        self.edge(edge)
+            .map(|values| values.contains(&hundredths))
+            .unwrap_or(false)
+    }
 }
+
+/// The unit every margin value in the capability JSON is in: hundredths of a millimetre, the
+/// unit PWG 5100.7 defines these integers in. A value the app can assert on.
+pub const MARGIN_UNIT: &str = "hundredthsOfMm";
 
 /// The IPP job attribute each of the three settings travels on.
 pub const JOB_ATTRIBUTE_MEDIA_COL: &str = "media-col";
@@ -470,6 +526,60 @@ pub const FINISHINGS_BOOKLET_MAKER: i32 = 13;
 /// never sent in place of the other.
 pub const FINISHINGS_SADDLE_STITCH: i32 = 8;
 
+/// The one rule for a margin choice, over the advertised answer itself: a margin is set on all four
+/// edges or on none, and every edge must be a value the device advertised for that edge. The unit is
+/// asserted before any number is read, because a millimetre value in a hundredths field is a valid
+/// number that means something a hundred times too large.
+///
+/// Two entry points, one rule: [PrinterCapabilities::validate_margin_choice] for callers holding the
+/// capabilities, and the JNI export for the app, which holds only the margins JSON it was given.
+pub fn validate_margin_choice_against(
+    support: &JobSettingSupport,
+    top: Option<i64>,
+    bottom: Option<i64>,
+    left: Option<i64>,
+    right: Option<i64>,
+) -> Result<(), String> {
+    if !support.available {
+        return Err(support.reason.clone());
+    }
+    if support.margin_unit.as_deref() != Some(MARGIN_UNIT) {
+        return Err(
+            "The printer did not say its margins are in hundredths of a millimetre, so no margin can be offered."
+                .to_string(),
+        );
+    }
+    let Some(values) = &support.margin_values_hundredths_of_mm else {
+        return Err(
+            "The printer advertised no margin values, so there is nothing to choose from.".to_string(),
+        );
+    };
+    for (edge, chosen, offered) in [
+        ("top", top, &values.top),
+        ("bottom", bottom, &values.bottom),
+        ("left", left, &values.left),
+        ("right", right, &values.right),
+    ] {
+        let Some(value) = chosen else {
+            return Err(format!(
+                "The {edge} margin was not chosen, and a margin is set on all four edges or on none."
+            ));
+        };
+        if !offered.contains(&value) {
+            let list = offered
+                .iter()
+                .map(|v| format!("{} mm", *v as f64 / 100.0))
+                .collect::<Vec<_>>()
+                .join(", ");
+            return Err(format!(
+                "{} mm ({} hundredths of a millimetre) is not a {edge} margin this printer advertised ({}). Nothing was sent.",
+                value as f64 / 100.0, value, list
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// One of the three settings the print row could not offer, answered the way the device
 /// answered it. Nothing here is derived from a default: every field comes from an attribute
 /// the device reported, or from its silence, which is reported as silence.
@@ -490,10 +600,22 @@ pub struct JobSettingSupport {
     /// The device's own values, in the order it sent them: the `media-col` margin members,
     /// the `output-bin-supported` keywords, or the `finishings` value as a decimal string.
     pub values: Vec<String>,
-    /// The quartet in hundredths of a millimetre, when the device stated it. A margin below
-    /// one of these is one the device cannot print to.
+    /// The smallest margin the device advertised per edge. The unit is in the key on purpose:
+    /// this JSON also carries widthMm, and a screen that mixed the two would show a margin a
+    /// hundred times too small. [Self::margin_unit] says the same thing in a form a test can
+    /// assert on, because a name is read once and a field can be checked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub min_margins: Option<MediaMargins>,
+    pub min_margins_hundredths_of_mm: Option<MediaMinima>,
+    /// The exact values the device advertised per edge, in hundredths of a millimetre. This is
+    /// the list a margin control may offer; a value outside it is refused by
+    /// [PrinterCapabilities::validate_margin_choice].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub margin_values_hundredths_of_mm: Option<MediaMargins>,
+    /// The unit every margin value in this object is in: [MARGIN_UNIT]. Present only when the
+    /// margins object carries values, and always that same string, so the app can compare it
+    /// against a literal rather than trusting the shape of a key name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub margin_unit: Option<String>,
     /// The `finishings` value that makes a booklet here, when the device named it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finishing_value: Option<i32>,
@@ -544,9 +666,10 @@ pub struct PrinterCapabilities {
     /// Same for two-sided-short-edge.
     #[serde(default)]
     pub duplex_short_edge: Option<bool>,
-    /// Smallest margin per edge the device stated.
+    /// The margins the device says it accepts, per edge, as the sets it sent. A margin is
+    /// offered from these sets and refused outside them.
     #[serde(default)]
-    pub margins_min: MediaMargins,
+    pub margins_supported: MediaMargins,
     /// `Some(true)` when every edge offers a zero margin, `Some(false)` when a stated
     /// edge has no zero margin, `None` when the device did not say enough to tell.
     #[serde(default)]
@@ -650,7 +773,7 @@ impl Default for PrinterCapabilities {
             duplex_long_edge: None,
             duplex_short_edge: None,
             print_scaling_supported: vec![],
-            margins_min: MediaMargins::default(),
+            margins_supported: MediaMargins::default(),
             borderless_supported: None,
             media_col_supported: vec![],
             finishings_enums: vec![],
@@ -729,9 +852,17 @@ impl PrinterCapabilities {
         }
     }
 
-    /// The output bins the device named, in reported order.
+    /// The output bins the device named in `output-bin-supported`, in reported order.
+    ///
+    /// Only that attribute's keywords can be sent as `output-bin`. A PPD's OutputBin entries
+    /// are the PPD's own keys and labels, and a status source's tray names are labels too:
+    /// sending either would be a value the printer never advertised as a bin.
     pub fn output_bin_values(&self) -> Vec<String> {
-        self.output_trays.iter().map(|bin| bin.name.clone()).collect()
+        self.output_trays
+            .iter()
+            .filter(|bin| bin.source == OUTPUT_BIN_SOURCE)
+            .map(|bin| bin.name.clone())
+            .collect()
     }
 
     /// Margins, answered the way the device answered them.
@@ -747,11 +878,14 @@ impl PrinterCapabilities {
             .copied()
             .filter(|member| !accepted.contains(member))
             .collect();
-        let min_margins = self.margins_min.clone();
-        let stated = min_margins.stated_edges();
+        let margin_sets = self.margins_supported.clone();
+        let stated = margin_sets.stated_edges();
         let accepts_all = accepted.len() == MEDIA_COL_MARGIN_MEMBERS.len();
-        let states_all = min_margins.all_edges_stated();
-        let available = accepts_all && states_all;
+        let states_all = margin_sets.all_edges_stated();
+        // The same rule finishings and output-bin follow: a device that reported its job
+        // template list and left media-col off it has said the attribute will not be taken.
+        let accepts_media_col = self.accepts_job_attribute(JOB_ATTRIBUTE_MEDIA_COL) != Some(false);
+        let available = accepts_all && states_all && accepts_media_col;
         let reason = if available {
             "The printer accepts all four margins in media-col and states the smallest margin it prints to on every edge.".to_string()
         } else if accepted.is_empty() && stated.is_empty() {
@@ -763,8 +897,10 @@ impl PrinterCapabilities {
                 "This printer accepts only some margins in media-col; it does not accept {}, so a margin for every edge cannot be sent to it.",
                 missing.join(", ")
             )
+        } else if !accepts_media_col {
+            "This printer accepts the margins in media-col but does not accept the media-col job attribute, so the choice cannot reach it.".to_string()
         } else if stated.is_empty() {
-            "This printer accepts all four margins in media-col but did not state a minimum margin on any edge, so there is no smallest margin to offer as the default.".to_string()
+            "This printer accepts all four margins in media-col but did not state any margin it prints to, so there is no value to offer.".to_string()
         } else {
             format!(
                 "This printer accepts all four margins in media-col but states a minimum on only {} of the four edges ({}), so there is no complete minimum to offer as the default. It stated nothing for {}.",
@@ -785,7 +921,9 @@ impl PrinterCapabilities {
             available,
             choosable: available,
             values: accepted.iter().map(|member| member.to_string()).collect(),
-            min_margins: if stated.is_empty() { None } else { Some(min_margins) },
+            min_margins_hundredths_of_mm: if stated.is_empty() { None } else { Some(margin_sets.minima()) },
+            margin_values_hundredths_of_mm: if stated.is_empty() { None } else { Some(margin_sets) },
+            margin_unit: if stated.is_empty() { None } else { Some(MARGIN_UNIT.to_string()) },
             finishing_value: None,
             reason,
         }
@@ -806,10 +944,13 @@ impl PrinterCapabilities {
             }
         } else if self.finishings_enums.is_empty() {
             "This printer did not report finishings-supported, so booklet making cannot be offered for it.".to_string()
-        } else if self.accepts_job_attribute(JOB_ATTRIBUTE_FINISHINGS) == Some(false) {
-            // Checked before the value list: a device can list 13 and still refuse the
-            // attribute, and then the true reason is the attribute, not the list.
+        } else if self.accepts_job_attribute(JOB_ATTRIBUTE_FINISHINGS) == Some(false)
+            && self.finishings_enums.contains(&FINISHINGS_BOOKLET_MAKER)
+        {
+            // Only said when the device really did list 13: the sentence names what it said.
             "This printer lists booklet making (finishings 13) but does not accept the finishings job attribute, so the choice cannot reach it.".to_string()
+        } else if self.accepts_job_attribute(JOB_ATTRIBUTE_FINISHINGS) == Some(false) {
+            "This printer does not accept the finishings job attribute, so booklet making cannot be asked for. It does not list booklet making (finishings 13) either.".to_string()
         } else if self
             .finishings_enums
             .contains(&FINISHINGS_SADDLE_STITCH)
@@ -826,7 +967,9 @@ impl PrinterCapabilities {
             values: finishing_value
                 .map(|value| vec![value.to_string()])
                 .unwrap_or_default(),
-            min_margins: None,
+            min_margins_hundredths_of_mm: None,
+            margin_values_hundredths_of_mm: None,
+            margin_unit: None,
             finishing_value,
             reason,
         }
@@ -859,10 +1002,25 @@ impl PrinterCapabilities {
             available,
             choosable: available && values.len() > 1,
             values,
-            min_margins: None,
+            min_margins_hundredths_of_mm: None,
+            margin_values_hundredths_of_mm: None,
+            margin_unit: None,
             finishing_value: None,
             reason,
         }
+    }
+
+    /// The margin choice a caller may actually send. Delegates to [validate_margin_choice_against]
+    /// over this printer's own margin answer, so the app and the engine cannot disagree about what a
+    /// valid choice is: the app calls the same rule through the JNI export, with the same JSON.
+    pub fn validate_margin_choice(
+        &self,
+        top: Option<i64>,
+        bottom: Option<i64>,
+        left: Option<i64>,
+        right: Option<i64>,
+    ) -> Result<(), String> {
+        validate_margin_choice_against(&self.margin_job_support(), top, bottom, left, right)
     }
 
     /// The three settings in the order the row shows them.
@@ -937,12 +1095,19 @@ impl PrinterCapabilities {
         }
 
         // An edge one source stated stays; silence never fills in a margin.
-        self.margins_min = MediaMargins {
-            top: self.margins_min.top.or(other.margins_min.top),
-            bottom: self.margins_min.bottom.or(other.margins_min.bottom),
-            left: self.margins_min.left.or(other.margins_min.left),
-            right: self.margins_min.right.or(other.margins_min.right),
-        };
+        for (mine, theirs) in [
+            (&mut self.margins_supported.top, other.margins_supported.top),
+            (&mut self.margins_supported.bottom, other.margins_supported.bottom),
+            (&mut self.margins_supported.left, other.margins_supported.left),
+            (&mut self.margins_supported.right, other.margins_supported.right),
+        ] {
+            for value in theirs {
+                if !mine.contains(&value) {
+                    mine.push(value);
+                }
+            }
+            mine.sort_unstable();
+        }
         // Borderless is only shown as supported when no source ruled it out.
         self.borderless_supported = match (self.borderless_supported, other.borderless_supported) {
             (Some(false), _) | (_, Some(false)) => Some(false),
@@ -1496,13 +1661,13 @@ mod tests {
     #[test]
     fn a_stated_margin_survives_a_silent_source() {
         let mut a = PrinterCapabilities::default();
-        a.margins_min.top = Some(635);
+        a.margins_supported.top = vec![635];
         let mut b = PrinterCapabilities::default();
-        b.margins_min.left = Some(300);
+        b.margins_supported.left = vec![300, 425];
         a.merge(b);
-        assert_eq!(a.margins_min.top, Some(635));
-        assert_eq!(a.margins_min.left, Some(300));
-        assert_eq!(a.margins_min.bottom, None);
+        assert_eq!(a.margins_supported.top, vec![635]);
+        assert_eq!(a.margins_supported.left, vec![300, 425]);
+        assert!(a.margins_supported.bottom.is_empty());
     }
 
     /// The bridge words are written here by hand, not read back from bridge_label.
@@ -1589,5 +1754,122 @@ mod row6_24_custom_scaling_tests {
                 Err(_) => {}
             }
         }
+    }
+
+    /// The app's own JSON, parsed the way the JNI export parses it, so this test covers the wire
+    /// shape and the rule in one: [423, 847] advertised on every edge, 847 chosen on all four is
+    /// accepted, and anything the device did not list is refused with a sentence naming the edge.
+    fn advertised_two_value_margins() -> JobSettingSupport {
+        let json = r#"{"setting":"margins","attribute":"media-col","available":true,
+            "choosable":true,
+            "values":["media-size","media-bottom-margin","media-left-margin","media-right-margin","media-top-margin"],
+            "minMarginsHundredthsOfMm":{"top":423,"bottom":423,"left":423,"right":423},
+            "marginValuesHundredthsOfMm":{"top":[423,847],"bottom":[423,847],"left":[423,847],"right":[423,847]},
+            "marginUnit":"hundredthsOfMm","reason":""}"#;
+        serde_json::from_str(json).expect("the app's margins JSON parses")
+    }
+
+    #[test]
+    fn row34_26_margin_rule_accepts_only_what_the_device_advertised() {
+        let support = advertised_two_value_margins();
+        assert_eq!(
+            validate_margin_choice_against(&support, Some(847), Some(847), Some(847), Some(847)),
+            Ok(()),
+            "847 is advertised on every edge and was refused"
+        );
+        assert_eq!(
+            validate_margin_choice_against(&support, Some(423), Some(847), Some(423), Some(847)),
+            Ok(()),
+            "a mixed choice of advertised values was refused"
+        );
+
+        let unlisted = validate_margin_choice_against(
+            &support,
+            Some(847),
+            Some(847),
+            Some(847),
+            Some(850),
+        )
+        .expect_err("850 was never advertised and was accepted");
+        assert!(
+            unlisted.contains("right") && unlisted.contains("8.5 mm"),
+            "the refusal must name the edge and the value in millimetres: {unlisted}"
+        );
+
+        // A millimetre number in a hundredths field is a valid integer that means a hundred times
+        // too little; the rule refuses it because the device never advertised 8.
+        assert!(
+            validate_margin_choice_against(&support, Some(8), Some(8), Some(8), Some(8)).is_err(),
+            "8 hundredths (0.08 mm) was accepted"
+        );
+
+        // All four edges or none: a missing edge is not a zero margin.
+        assert!(
+            validate_margin_choice_against(&support, Some(847), None, Some(847), Some(847)).is_err(),
+            "a margin with one edge unchosen was accepted"
+        );
+    }
+
+    #[test]
+    fn row34_26_margin_rule_reads_no_number_before_the_unit() {
+        let mut support = advertised_two_value_margins();
+        support.margin_unit = Some("mm".to_string());
+        let refused = validate_margin_choice_against(&support, Some(847), Some(847), Some(847), Some(847))
+            .expect_err("a millimetre answer was read as hundredths and accepted");
+        assert!(
+            refused.contains("hundredths of a millimetre"),
+            "the refusal must say which unit it needed: {refused}"
+        );
+
+        let mut silent = advertised_two_value_margins();
+        silent.margin_unit = None;
+        assert!(
+            validate_margin_choice_against(&silent, Some(847), Some(847), Some(847), Some(847)).is_err(),
+            "a margin answer with no stated unit was accepted"
+        );
+
+        // The capability-side entry point answers the same way, because it is the same rule.
+        let quiet = PrinterCapabilities::default();
+        let via_capabilities = quiet
+            .validate_margin_choice(Some(847), Some(847), Some(847), Some(847))
+            .expect_err("a printer that stated no margins was accepted");
+        assert_eq!(
+            via_capabilities,
+            quiet.margin_job_support().reason,
+            "the capability call must return the device's own reason"
+        );
+
+        // And it accepts what the shared rule accepts, over the same advertised sets.
+        let mut stated = PrinterCapabilities::default();
+        stated.media_col_supported = MEDIA_COL_MARGIN_MEMBERS
+            .iter()
+            .map(|member| member.to_string())
+            .collect();
+        stated.margins_supported = MediaMargins {
+            top: vec![423, 847],
+            bottom: vec![423, 847],
+            left: vec![423, 847],
+            right: vec![423, 847],
+        };
+        assert!(
+            stated.margin_job_support().available,
+            "a fully stated margin setting must be available"
+        );
+        assert_eq!(
+            stated.validate_margin_choice(Some(847), Some(847), Some(847), Some(847)),
+            Ok(()),
+            "the capability call refused an advertised margin"
+        );
+        assert_eq!(
+            stated.validate_margin_choice(Some(847), Some(847), Some(847), Some(850)),
+            validate_margin_choice_against(
+                &stated.margin_job_support(),
+                Some(847),
+                Some(847),
+                Some(847),
+                Some(850)
+            ),
+            "the two entry points must give the same answer for the same choice"
+        );
     }
 }

@@ -644,16 +644,12 @@ impl IppCapabilityExtractor {
             );
         }
 
-        capabilities.margins_min = self.parse_margins(&attributes);
-        capabilities.borderless_supported = Self::borderless_from(&capabilities.margins_min);
-        let margins = &capabilities.margins_min;
-        if margins.top.is_some()
-            || margins.bottom.is_some()
-            || margins.left.is_some()
-            || margins.right.is_some()
-        {
+        capabilities.margins_supported = self.parse_margins(&attributes);
+        capabilities.borderless_supported = Self::borderless_from(&capabilities.margins_supported);
+        let margins = &capabilities.margins_supported;
+        if !margins.stated_edges().is_empty() {
             let evidence_value =
-                serde_json::to_value(&capabilities.margins_min).unwrap_or(serde_json::Value::Null);
+                serde_json::to_value(&capabilities.margins_supported).unwrap_or(serde_json::Value::Null);
             capabilities.record_attribute(
                 attribute::MARGINS,
                 evidence_value,
@@ -769,13 +765,25 @@ impl IppCapabilityExtractor {
     /// The attribute being present without the collated mode is a device saying it cannot.
     /// media-*-margin-supported are integers in hundredths of a millimetre. The smallest
     /// value listed for an edge is the least margin the device accepts there.
+    /// PWG 5100.7: each media-*-margin-supported is a 1setOf integer in hundredths of a
+    /// millimetre - the margins the device can print to on that edge, not one number. The whole
+    /// set is kept, in the order sent, so the app can offer exactly those values.
     fn parse_margins(&self, attributes: &ReportedAttributes) -> MediaMargins {
-        let least = |name: &str| attributes.integers(name).into_iter().min();
+        let set = |name: &str| {
+            let mut values: Vec<i64> = Vec::new();
+            for value in attributes.integers(name) {
+                if value >= 0 && !values.contains(&value) {
+                    values.push(value);
+                }
+            }
+            values.sort_unstable();
+            values
+        };
         MediaMargins {
-            top: least("media-top-margin-supported"),
-            bottom: least("media-bottom-margin-supported"),
-            left: least("media-left-margin-supported"),
-            right: least("media-right-margin-supported"),
+            top: set("media-top-margin-supported"),
+            bottom: set("media-bottom-margin-supported"),
+            left: set("media-left-margin-supported"),
+            right: set("media-right-margin-supported"),
         }
     }
 
@@ -799,7 +807,9 @@ impl IppCapabilityExtractor {
     fn parse_finishings_enums(&self, attributes: &ReportedAttributes) -> Vec<i32> {
         let mut out: Vec<i32> = Vec::new();
         for value in attributes.integers("finishings-supported") {
-            if value >= 0 && value <= i32::MAX as i64 {
+            // RFC 8011 5.2.6 starts at 3 ("none"): 0 is not a finishing, so it is not kept as
+            // one. A device that sends it has sent something this app cannot name.
+            if (3..=i32::MAX as i64).contains(&value) {
                 let value = value as i32;
                 if !out.contains(&value) {
                     out.push(value);
@@ -833,7 +843,8 @@ impl IppCapabilityExtractor {
     /// is above zero rules it out even if other edges are silent; zero on only some edges
     /// with the rest unstated proves nothing either way.
     fn borderless_from(margins: &MediaMargins) -> Option<bool> {
-        let edges = [margins.top, margins.bottom, margins.left, margins.right];
+        let minima = margins.minima();
+        let edges = [minima.top, minima.bottom, minima.left, minima.right];
         if edges.iter().any(|edge| matches!(edge, Some(m) if *m > 0)) {
             return Some(false);
         }
@@ -1222,6 +1233,7 @@ impl IppCapabilityExtractor {
                 id: format!("output-{}", index + 1),
                 name: bin,
                 capacity: None,
+                source: OUTPUT_BIN_SOURCE.to_string(),
             })
             .collect::<Vec<_>>();
         if trays.is_empty() {
@@ -1820,7 +1832,7 @@ mod print_setting_limits_tests {
             ("media-right-margin-supported", 0x21, "423"),
         ]);
         assert_eq!(bordered.capabilities.borderless_supported, Some(false));
-        assert_eq!(bordered.capabilities.margins_min.top, Some(423));
+        assert_eq!(bordered.capabilities.margins_supported.top, vec![423]);
 
         let edge_to_edge = extract(vec![
             ("media-top-margin-supported", 0x21, "0"),
@@ -1830,7 +1842,9 @@ mod print_setting_limits_tests {
             ("media-right-margin-supported", 0x21, "0"),
         ]);
         assert_eq!(edge_to_edge.capabilities.borderless_supported, Some(true));
-        assert_eq!(edge_to_edge.capabilities.margins_min.top, Some(0));
+        // The device listed both 0 and 423 for the top edge: the set is both, and the smallest
+        // (0) is what makes it borderless. Only the minimum used to survive, which lost the rest.
+        assert_eq!(edge_to_edge.capabilities.margins_supported.top, vec![0, 423]);
         assert!(edge_to_edge
             .capabilities
             .attribute_evidence
@@ -1854,8 +1868,8 @@ mod print_setting_limits_tests {
             ("media-bottom-margin-supported", 0x21, "0"),
         ]);
         assert_eq!(r.capabilities.borderless_supported, None);
-        assert_eq!(r.capabilities.margins_min.top, Some(0));
-        assert_eq!(r.capabilities.margins_min.left, None);
+        assert_eq!(r.capabilities.margins_supported.top, vec![0]);
+        assert_eq!(r.capabilities.margins_supported.left, Vec::<i64>::new());
         assert!(!r
             .capabilities
             .attribute_evidence
@@ -1865,7 +1879,7 @@ mod print_setting_limits_tests {
     #[test]
     fn a_silent_device_states_no_margins_and_no_borderless() {
         let r = extract(vec![("printer-name", 0x42, "Quiet 200")]);
-        assert_eq!(r.capabilities.margins_min, MediaMargins::default());
+        assert_eq!(r.capabilities.margins_supported, MediaMargins::default());
         assert_eq!(r.capabilities.borderless_supported, None);
         assert!(!r
             .capabilities
@@ -1881,7 +1895,7 @@ mod print_setting_limits_tests {
             ("media-left-margin-supported", 0x13, ""),
             ("media-right-margin-supported", 0x13, ""),
         ]);
-        assert_eq!(r.capabilities.margins_min, MediaMargins::default());
+        assert_eq!(r.capabilities.margins_supported, MediaMargins::default());
         assert_eq!(r.capabilities.borderless_supported, None);
     }
 
@@ -3188,7 +3202,7 @@ mod job_setting_tests {
                 "media-right-margin"
             ]
         );
-        let min = support.min_margins.expect("the quartet must be reported");
+        let min = support.min_margins_hundredths_of_mm.expect("the quartet must be reported");
         assert_eq!(min.top, Some(423));
         assert_eq!(min.bottom, Some(423));
         assert_eq!(min.left, Some(423));
@@ -3206,7 +3220,7 @@ mod job_setting_tests {
         assert!(!support.available);
         assert!(support.values.is_empty());
         // What the device DID state is still reported, so a card can show it.
-        assert_eq!(support.min_margins.expect("stated quartet").top, Some(423));
+        assert_eq!(support.min_margins_hundredths_of_mm.expect("stated quartet").top, Some(423));
         assert!(
             support.reason.contains("does not accept them in media-col"),
             "reason: {}",
@@ -3220,9 +3234,9 @@ mod job_setting_tests {
     fn members_without_a_quartet_leave_no_default_to_offer() {
         let support = extract(all_four_members()).capabilities.margin_job_support();
         assert!(!support.available);
-        assert!(support.min_margins.is_none());
+        assert!(support.min_margins_hundredths_of_mm.is_none());
         assert!(
-            support.reason.contains("did not state a minimum margin on any edge"),
+            support.reason.contains("did not state any margin it prints to"),
             "reason: {}",
             support.reason
         );
@@ -3238,6 +3252,70 @@ mod job_setting_tests {
         assert!(!support.available);
         assert!(support.reason.contains("media-bottom-margin"), "reason: {}", support.reason);
         assert!(support.reason.contains("media-right-margin"), "reason: {}", support.reason);
+    }
+
+    /// A device that reported its job template list and left media-col off it has said the
+    /// attribute will not be taken, so the margin is not offered even though the members and
+    /// the quartet are both there. This is the same rule finishings and output-bin follow.
+    #[test]
+    fn margins_are_not_offered_when_the_job_template_list_omits_media_col() {
+        let mut rows = quartet();
+        rows.extend(all_four_members());
+        rows.push(("job-creation-attributes-supported", 0x44, "copies"));
+        rows.push(("job-creation-attributes-supported", 0x44, "media"));
+        let support = extract(rows).capabilities.margin_job_support();
+        assert!(!support.available);
+        assert!(
+            support.reason.contains("does not accept the media-col job attribute"),
+            "reason: {}",
+            support.reason
+        );
+    }
+
+    /// A value the device never listed for an edge is refused by the validator, with the values
+    /// it did list. This is the invented-value case: a margin above the smallest one used to pass.
+    #[test]
+    fn a_margin_the_device_never_advertised_is_refused() {
+        let mut rows = vec![
+            ("media-top-margin-supported", 0x21, "423"),
+            ("media-top-margin-supported", 0x21, "1270"),
+            ("media-bottom-margin-supported", 0x21, "423"),
+            ("media-bottom-margin-supported", 0x21, "1270"),
+            ("media-left-margin-supported", 0x21, "423"),
+            ("media-left-margin-supported", 0x21, "1270"),
+            ("media-right-margin-supported", 0x21, "423"),
+            ("media-right-margin-supported", 0x21, "1270"),
+        ];
+        rows.extend(all_four_members());
+        let caps = extract(rows).capabilities;
+        // Both advertised values pass.
+        assert!(caps.validate_margin_choice(Some(423), Some(1270), Some(423), Some(1270)).is_ok());
+        // A value between them, and a value above the largest, do not.
+        for bad in [600i64, 2540, 0] {
+            let err = caps
+                .validate_margin_choice(Some(bad), Some(423), Some(423), Some(423))
+                .expect_err("an unadvertised margin must be refused");
+            assert!(err.contains("not a top margin this printer advertised"), "{err}");
+        }
+        // And a choice that leaves an edge out is refused: a margin is all four or none.
+        assert!(caps.validate_margin_choice(Some(423), None, Some(423), Some(423)).is_err());
+    }
+
+    /// A PPD's OutputBin entries are the PPD's own keys and labels, not the keywords the
+    /// output-bin job attribute takes, so they are never offered as a bin to choose.
+    #[test]
+    fn ppd_output_bins_are_not_offered_as_keywords() {
+        let mut caps = PrinterCapabilities::default();
+        caps.output_trays = vec![OutputTray {
+            id: "Tray2".to_string(),
+            name: "Upper Output Tray".to_string(),
+            capacity: None,
+            source: "PPD OutputBin".to_string(),
+        }];
+        let support = caps.output_bin_job_support();
+        assert!(!support.available);
+        assert!(support.values.is_empty());
+        assert!(support.reason.contains("did not report output-bin-supported"), "{}", support.reason);
     }
 
     /// Two of the four members is not a margin control: a four-edge margin cannot be sent to
@@ -3261,7 +3339,7 @@ mod job_setting_tests {
         let support = caps.margin_job_support();
         assert!(!support.available);
         assert!(support.values.is_empty());
-        assert!(support.min_margins.is_none());
+        assert!(support.min_margins_hundredths_of_mm.is_none());
         assert!(support.reason.contains("did not report"), "reason: {}", support.reason);
         assert!(!caps.attribute_evidence.contains(attribute::MEDIA_COL_MEMBERS));
     }
@@ -3269,12 +3347,15 @@ mod job_setting_tests {
     /// Out-of-band answers are not values: a quartet of 'unsupported' rows is no answer.
     #[test]
     fn out_of_band_margins_are_not_a_margin_setting() {
+        // 0x10 is "unsupported", which is what a device actually answers when it has no such
+        // attribute. 0x13 ("no-value") is the other out-of-band case and is covered by the
+        // capability rows above.
         let rows = vec![
-            ("media-top-margin-supported", 0x13, ""),
-            ("media-bottom-margin-supported", 0x13, ""),
-            ("media-left-margin-supported", 0x13, ""),
-            ("media-right-margin-supported", 0x13, ""),
-            ("media-col-supported", 0x13, ""),
+            ("media-top-margin-supported", 0x10, ""),
+            ("media-bottom-margin-supported", 0x10, ""),
+            ("media-left-margin-supported", 0x10, ""),
+            ("media-right-margin-supported", 0x10, ""),
+            ("media-col-supported", 0x10, ""),
         ];
         let caps = extract(rows).capabilities;
         assert!(!caps.margin_job_support().available);
