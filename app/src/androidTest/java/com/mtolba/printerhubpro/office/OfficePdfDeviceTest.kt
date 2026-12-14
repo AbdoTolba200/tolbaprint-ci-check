@@ -104,9 +104,15 @@ class OfficePdfDeviceTest {
         return out.toByteArray()
     }
 
-    /** Three table rows fit a page at this size; twenty do not, so the table must continue. */
+    /**
+     * The table has to continue onto a second page, or there is no continuation for the header row to
+     * come back onto. A4 with one-inch margins leaves about 698 pt of text height and a row here is
+     * roughly 15 pt, so twenty rows plus the header fit on one page - which is what this fixture used
+     * to build, and why the header was never repeated: there was no second page of the table. Sixty
+     * rows take the table across the break, which is the condition the test is about.
+     */
     private fun docxBytes(): ByteArray {
-        val rows = (1..20).joinToString("") { index ->
+        val rows = (1..60).joinToString("") { index ->
             """<w:tr><w:tc><w:p><w:r><w:t>row $index</w:t></w:r></w:p></w:tc>
                <w:tc><w:p><w:r><w:t>value $index</w:t></w:r></w:p></w:tc></w:tr>"""
         }
@@ -165,16 +171,22 @@ class OfficePdfDeviceTest {
                </Relationships>""",
         "xl/sharedStrings.xml" to """<?xml version="1.0"?><sst><si><t>MERGED HEADER</t></si></sst>""",
         "xl/styles.xml" to
+            // 1 = bold (the merged header), 2 = numFmtId 4, which is the built-in "#,##0.00". The
+            // format has to be declared by the file: a cell with no style is General, and General
+            // means the plain number, with no thousands separator - which is what Excel shows too.
             """<?xml version="1.0"?><styleSheet>
                <fonts><font/><font><b/></font></fonts>
-               <cellXfs><xf numFmtId="0" fontId="0"/><xf numFmtId="0" fontId="1"/></cellXfs>
+               <numFmts><numFmt numFmtId="165" formatCode="0.0000"/></numFmts>
+               <cellXfs><xf numFmtId="0" fontId="0"/><xf numFmtId="0" fontId="1"/>
+                        <xf numFmtId="4" fontId="0"/><xf numFmtId="165" fontId="0"/></cellXfs>
                </styleSheet>""",
         "xl/worksheets/sheet1.xml" to
             """<?xml version="1.0"?><worksheet>
                <cols><col min="1" max="1" width="10"/><col min="2" max="2" width="20"/></cols>
                <sheetData>
                  <row r="1"><c r="A1" s="1" t="s"><v>0</v></c></row>
-                 <row r="2"><c r="A2"><v>1234.5</v></c><c r="B2"><v>0.25</v></c></row>
+                 <row r="2"><c r="A2" s="2"><v>1234.5</v></c><c r="B2"><v>0.25</v></c>
+                            <c r="C2" s="3"><v>1.5</v></c></row>
                </sheetData>
                <mergeCells><mergeCell ref="A1:B1"/></mergeCells>
                </worksheet>"""
@@ -214,8 +226,12 @@ class OfficePdfDeviceTest {
             stripper.startPage = 2
             stripper.endPage = 2
             val second = stripper.getText(document)
-            assertTrue("the header row is not on page two: $second", second.contains("HEADER LEFT"))
-            assertTrue("the header row is not on page two: $second", second.contains("HEADER RIGHT"))
+            // At the TOP of the page, not merely somewhere on it: a header repeated into the middle of a
+            // page would satisfy a contains() check and still look wrong to a person reading it. The
+            // stripper emits by position, so the header row is the first thing it reads on the page.
+            val top = second.lines().filter { it.isNotBlank() }.take(2).joinToString(" ")
+            assertTrue("the header row is not at the top of page two: $second", top.contains("HEADER LEFT"))
+            assertTrue("the header row is not at the top of page two: $second", top.contains("HEADER RIGHT"))
             // And the first page carries it too, as its own first row.
             val firstStripper = PDFTextStripper()
             firstStripper.startPage = 1
@@ -303,7 +319,15 @@ class OfficePdfDeviceTest {
             assertEquals(595f, page.mediaBox.width, 1f)
             val stripper = PDFTextStripper()
             assertTrue(stripper.getText(document).contains("MERGED HEADER"))
-            assertTrue(stripper.getText(document).contains("1,234.5"))
+            // The cell that declares "#,##0.00" carries the separator...
+            assertTrue(stripper.getText(document).contains("1,234.50"))
+            // ...and the cell that declares nothing stays General, which has no separator. Pinned so
+            // the difference is the file's format and not the reader's mood.
+            assertTrue(stripper.getText(document).contains("0.25"))
+            // ...and a format code the reader does not know is not guessed at: the raw value is shown.
+            // C2 declares "0.0000", which is outside the supported set, so it prints 1.5 and not 1.5000
+            // and not something invented. That is the rule this reader is built on.
+            assertTrue(stripper.getText(document).contains("1.5"))
         }
     }
 
