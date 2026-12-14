@@ -13,9 +13,11 @@ import java.io.File
  * 34.5: «أنشئ Checkpoints دورية ومستمرة، واحفظها بطريقة دائمة تتحمل إغلاق التطبيق أو إعادة تشغيل الهاتف.»
  *
  * The witness is the restart, not the write. A job is checkpointed through the stages a real one goes
- * through - prepared, sending, printing - and through the per-unit progress a long job reports while it
- * prints. Then the process is simulated the way the app simulates it on the next launch: a NEW journal
- * over the SAME file, which is what PrinterRepository.jobJournal is built from on every start.
+ * through - prepared, sending, accepted, printing - and through the per-unit progress a long job reports
+ * while it prints. Accepted is not a formality to skip: [JobCheckpointJournal.markPrinting] moves only
+ * from ACCEPTED, because "the printer is executing it" cannot follow from "the bytes left the device".
+ * Then the process is simulated the way the app simulates it on the next launch: a NEW journal over the
+ * SAME file, which is what PrinterRepository.jobJournal is built from on every start.
  *
  * Both halves of the sentence have to survive together. Durability alone is already witnessed by
  * JobCheckpointJournalTest and JobCheckpointCrossInstanceTest; what is not witnessed anywhere is that a
@@ -37,7 +39,8 @@ class Row34_5DurableCheckpointTest {
         first.begin("key-1", "printer-1")
         assertTrue(first.setPlan("key-1", copies = 2, pagesPerCopy = 3))
         first.markSending("key-1")
-        first.markPrinting("key-1", source = "ipp")
+        assertTrue(first.markAccepted("key-1", printerJobId = "job-1", source = "ipp"))
+        assertTrue(first.markPrinting("key-1", source = "ipp"))
         // What a long job reports as it goes: two of six units submitted, one of them confirmed.
         assertTrue(first.recordUnitSubmitted("key-1", 1, 1))
         assertTrue(first.recordUnitSubmitted("key-1", 1, 2))
