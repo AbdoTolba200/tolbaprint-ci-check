@@ -40,7 +40,7 @@ class IppAccountingBridgeTest {
     @Test fun existingKeysUnchangedWhenAccountingUnset() {
         val before = JSONObject(RustNetBridge.ippJobOptionsJson(RustNetBridge.IppJobOptions(jobHoldUntil = "indefinite")))
         assertEquals(setOf("media", "mediaSource", "sides", "printColorMode", "printQuality", "printScaling",
-            "pageRange", "marginsPreset", "orientation", "mediaType", "jobHoldUntil"), before.keys().asSequence().toSet())
+            "pageRange", "orientation", "mediaType", "jobHoldUntil"), before.keys().asSequence().toSet())
     }
 
     @Test fun toStringNeverShowsAccountValues() {

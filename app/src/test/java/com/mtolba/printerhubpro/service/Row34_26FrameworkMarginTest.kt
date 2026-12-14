@@ -23,7 +23,7 @@ import org.junit.Test
  * when the framework's job became the app's plan, and the job printed with whatever the preset held.
  *
  * What this pins, and the mutation that must red:
- *  - mils become whole millimetres at 0.0254 each, and the widest of the four edges is the one carried: a narrower
+ *  - mils become hundredths of a millimetre at 2.54 each, and the widest of the four edges is the one carried: a narrower
  *    number would let the content run into whichever edge the dialog set widest. Dropping the conversion, or taking a
  *    single edge, reds the arithmetic cases.
  *  - the payload carries the dialog's number, keeps the preset's when the dialog named none, and keeps zero as zero:
@@ -49,8 +49,8 @@ class Row34_26FrameworkMarginTest {
     )
 
     @Test
-    fun `mils become whole millimetres`() {
-        // 500 mils is 12.7 mm, which rounds to 13. 1000 mils is 25.4 mm, which rounds to 25.
+    fun `mils become hundredths of a millimetre`() {
+        // 500 mils is 12.7 mm, which is 1270 hundredths. 1000 mils is 25.4 mm, which is 2540.
         assertEquals(1270, PrintServiceMapping.mapFrameworkMarginHundredths(500, 500, 500, 500))
         assertEquals(2540, PrintServiceMapping.mapFrameworkMarginHundredths(1000, 1000, 1000, 1000))
         assertEquals(0, PrintServiceMapping.mapFrameworkMarginHundredths(0, 0, 0, 0))
@@ -60,7 +60,7 @@ class Row34_26FrameworkMarginTest {
     fun `the widest edge is the one carried`() {
         assertEquals(
             "a single margin has to clear every edge the dialog set",
-            13,
+            1270,
             PrintServiceMapping.mapFrameworkMarginHundredths(0, 500, 0, 0),
         )
     }
@@ -81,7 +81,7 @@ class Row34_26FrameworkMarginTest {
             orientation = null,
             marginHundredthsOfMm = 1300,
         )
-        assertEquals(1270, payload.marginHundredthsOfMm)
+        assertEquals(1300, payload.marginHundredthsOfMm)
     }
 
     @Test

@@ -99,7 +99,9 @@ class OfficeRouteAttemptsTest {
         assertNull("a new attempt must not read the previous job's route", ledger.read(printerId, fileName))
 
         // The route that actually ran: IPP was promised, RAW carried the file, so the job ran as TEXT.
-        val ran = OfficeRouteAttempts.of(fileName, listOf(PrinterProtocol.RAW), true, listOf(xlsxMime))!!
+        val ran = OfficeRouteAttempts.of(
+            fileName, listOf(PrinterProtocol.IPP, PrinterProtocol.RAW), true, listOf(xlsxMime)
+        )!!
         assertEquals("RAW", ran.protocol)
         ledger.record(printerId, fileName, ran)
 

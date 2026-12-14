@@ -80,7 +80,9 @@ object ReportedMediaSizes {
 
     /**
      * The millimetres the printer reported for the paper this job is sending: [wire] (the printer's own
-     * keyword) first, then [fallback] (the app's own name for the size). Null means the row has nothing
+     * keyword) first, then [fallback] (the app's own name for the size); each is tried as written and
+     * then as a canonical paper size (MediaSizeKey), because the app's name for the paper is not the
+     * keyword the printer reported. Null means the row has nothing
      * for that paper - a custom size, a name the printer stated without dimensions, or a row written
      * before this key existed - and the caller must then refuse rather than guess.
      */
@@ -95,9 +97,21 @@ object ReportedMediaSizes {
                 heightMm = item.optInt("heightMm", 0)
             )
         }
-        for (candidate in listOf(wire, fallback).map { it.trim() }.filter { it.isNotEmpty() }) {
+        val candidates = listOf(wire, fallback).map { it.trim() }.filter { it.isNotEmpty() }
+        // As the printer spelled it first: an exact keyword match is the reported size itself.
+        for (candidate in candidates) {
             rows.firstOrNull { it.keyword.equals(candidate, ignoreCase = true) && it.widthMm > 0 && it.heightMm > 0 }
                 ?.let { return it }
+        }
+        // Then as a paper size, because the app's own name for the paper is never the keyword the printer
+        // reported: "A4" has to reach the row that stored "iso_a4_210x297mm", and MediaSizeKey is the one
+        // comparison that survives both spellings. Without this pass a margin is refused as if the printer
+        // had never stated the size, on a row that states it.
+        for (candidate in candidates) {
+            val key = MediaSizeKey.canonical(candidate) ?: continue
+            rows.firstOrNull {
+                it.widthMm > 0 && it.heightMm > 0 && MediaSizeKey.canonical(it.keyword) == key
+            }?.let { return it }
         }
         return null
     }
