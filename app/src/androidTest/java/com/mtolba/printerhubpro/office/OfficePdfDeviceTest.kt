@@ -54,14 +54,19 @@ class OfficePdfDeviceTest {
      */
     @org.junit.Before
     fun loadPdfBoxResources() {
-        // The instrumentation context, NOT targetContext: pdfbox-android is an androidTestImplementation,
-        // so its glyph resources are packaged in the TEST apk. Checked in the built artifact rather than
-        // assumed - app-debug-androidTest.apk carries assets/com/tom_roush/pdfbox/resources/glyphlist/
-        // glyphlist.txt (78111 bytes) and the app apk does not. Handing the loader the app's context is
-        // what made this keep failing after the init call was added: it looked in the wrong APK and
-        // GlyphList's static initialiser threw before a single assertion ran.
+        // NOT targetContext: pdfbox-android is an androidTestImplementation, so its glyph resources are
+        // packaged in the TEST apk. Checked in the built artifact rather than assumed -
+        // app-debug-androidTest.apk carries assets/com/tom_roush/pdfbox/resources/glyphlist/glyphlist.txt
+        // (78111 bytes) and the app apk carries none. Handing the loader the app's context is why the two
+        // tests that read text back kept dying in GlyphList's static initialiser.
+        //
+        // Not the instrumentation context either: on this harness it is null, and passing it turned two
+        // reds into six - every test in this class, before any assertion, with "Attempt to invoke virtual
+        // method 'android.content.res.AssetManager android.content.Context.getAssets()' on a null object
+        // reference" at PDFBoxResourceLoader.init. So the test apk's context is built from its package
+        // name: the same APK, and a context that cannot be null.
         com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(
-            InstrumentationRegistry.getInstrumentation().context
+            context.createPackageContext("${context.packageName}.test", 0)
         )
     }
 
