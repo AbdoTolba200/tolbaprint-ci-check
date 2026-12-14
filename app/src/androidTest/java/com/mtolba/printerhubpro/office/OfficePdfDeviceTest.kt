@@ -54,20 +54,40 @@ class OfficePdfDeviceTest {
      */
     @org.junit.Before
     fun loadPdfBoxResources() {
-        // NOT targetContext: pdfbox-android is an androidTestImplementation, so its glyph resources are
-        // packaged in the TEST apk. Checked in the built artifact rather than assumed -
-        // app-debug-androidTest.apk carries assets/com/tom_roush/pdfbox/resources/glyphlist/glyphlist.txt
-        // (78111 bytes) and the app apk carries none. Handing the loader the app's context is why the two
-        // tests that read text back kept dying in GlyphList's static initialiser.
+        // Why this is reflection rather than PDFBoxResourceLoader.init(): init sets its asset manager to
+        // context.getApplicationContext().getAssets(). A package context has no Application behind it, so
+        // both the instrumentation's own context and a createPackageContext result return null there and
+        // init dies with an NPE inside pdfbox. targetContext IS an application context, so init gets past
+        // that line - but it is the APP's context, and the app apk carries no glyph assets at all.
         //
-        // Not the instrumentation context either: on this harness it is null, and passing it turned two
-        // reds into six - every test in this class, before any assertion, with "Attempt to invoke virtual
-        // method 'android.content.res.AssetManager android.content.Context.getAssets()' on a null object
-        // reference" at PDFBoxResourceLoader.init. So the test apk's context is built from its package
-        // name: the same APK, and a context that cannot be null.
-        com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(
-            context.createPackageContext("${context.packageName}.test", 0)
-        )
+        // The glyphs exist only in the test apk's assets, checked in the built artifact:
+        // assets/com/tom_roush/pdfbox/resources/glyphlist/glyphlist.txt (78111 bytes, with additional.txt
+        // and zapfdingbats.txt beside it), and there is no root-level copy for GlyphList's classpath
+        // fallback to find. So the loader is handed that asset manager directly. This is not a hack to be
+        // tidied away: pdfbox-android is a test-only dependency here, so its resources live in the test
+        // apk, and this is the only way to give it them.
+        val testApk = context.createPackageContext("${context.packageName}.test", 0)
+        val glyphs = "com/tom_roush/pdfbox/resources/glyphlist/glyphlist.txt"
+        try {
+            testApk.assets.open(glyphs).close()
+        } catch (missing: Exception) {
+            throw AssertionError(
+                "pdfbox cannot read text back: ${testApk.packageName} has no asset $glyphs", missing
+            )
+        }
+        try {
+            val field = com.tom_roush.pdfbox.android.PDFBoxResourceLoader::class.java
+                .getDeclaredField("ASSET_MANAGER")
+            field.isAccessible = true
+            field.set(null, testApk.assets)
+        } catch (broken: Exception) {
+            throw AssertionError(
+                "PDFBoxResourceLoader no longer has a settable static ASSET_MANAGER: looked for field " +
+                    "'ASSET_MANAGER' on com.tom_roush.pdfbox.android.PDFBoxResourceLoader in " +
+                    "pdfbox-android 2.0.27.0 (app/build.gradle). If that library was upgraded, re-read " +
+                    "its init() and replace this with whatever it now expects.", broken
+            )
+        }
     }
 
     private fun typeface() = com.mtolba.printerhubpro.printing.BundledPdfTypeface.load(context)

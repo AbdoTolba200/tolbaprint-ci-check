@@ -80,9 +80,9 @@ object ReportedMediaSizes {
 
     /**
      * The millimetres the printer reported for the paper this job is sending: [wire] (the printer's own
-     * keyword) first, then [fallback] (the app's own name for the size); each is tried as written and
-     * then as a canonical paper size (MediaSizeKey), because the app's name for the paper is not the
-     * keyword the printer reported. Null means the row has nothing
+     * keyword), or [fallback] (the app's own name for the size) when there is no wire keyword to send;
+     * each is tried as written and then as a canonical paper size (MediaSizeKey), because the app's name
+     * for the paper is not the keyword the printer reported. Null means the row has nothing
      * for that paper - a custom size, a name the printer stated without dimensions, or a row written
      * before this key existed - and the caller must then refuse rather than guess.
      */
@@ -97,7 +97,16 @@ object ReportedMediaSizes {
                 heightMm = item.optInt("heightMm", 0)
             )
         }
-        val candidates = listOf(wire, fallback).map { it.trim() }.filter { it.isNotEmpty() }
+        // The printer's own keyword when the job is sending one, the app's own name for the paper only
+        // when there is no keyword to send. Never both: a wire keyword the row has nothing for is a paper
+        // whose size is unknown, and answering it with the fallback's size would write one paper's
+        // millimetres into another paper's media-col - the custom size would go out carrying A4's
+        // dimensions. Row34_26MarginPayloadTest's refusal case is exactly that pair.
+        val candidates = if (wire.trim().isNotEmpty()) {
+            listOf(wire.trim())
+        } else {
+            listOf(fallback.trim()).filter { it.isNotEmpty() }
+        }
         // As the printer spelled it first: an exact keyword match is the reported size itself.
         for (candidate in candidates) {
             rows.firstOrNull { it.keyword.equals(candidate, ignoreCase = true) && it.widthMm > 0 && it.heightMm > 0 }
