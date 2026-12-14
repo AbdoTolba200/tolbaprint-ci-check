@@ -31,7 +31,25 @@ object PrintDecisionRecordRows {
      * made (29.11). It is a snapshot on purpose: a later capability read must not rewrite what this decision
      * was made from.
      */
-    fun decisionJson(decision: PrintDecision, capabilitiesAtDecision: String?): String = org.json.JSONObject().apply {
+    fun decisionJson(
+        decision: PrintDecision,
+        capabilitiesAtDecision: String?,
+        /** Row 50.25: the page range the job will carry - after any blank pages were left out. */
+        pageRange: String? = null,
+        /** Row 50.25: the blank pages the scan found, or null when nobody scanned. */
+        blankPages: List<Int>? = null
+    ): String = org.json.JSONObject().apply {
+        // Row 50.25: the page decision, kept with the decision it belongs to. Absent is not empty: a null
+        // range means nobody chose one and a null scan means nobody looked, while an empty array means the
+        // scan ran and found nothing blank. A record that wrote [] for both would say "we checked, all
+        // pages are full" about a document nobody scanned.
+        put("pageRange", pageRange?.trim()?.takeIf { it.isNotEmpty() } ?: org.json.JSONObject.NULL)
+        put(
+            "blankPages",
+            blankPages?.let { pages ->
+                org.json.JSONArray().apply { pages.sorted().forEach { put(it) } }
+            } ?: org.json.JSONObject.NULL
+        )
         put("chosenPrinterId", decision.chosenPrinterId ?: org.json.JSONObject.NULL)
         put("chosenPrinterName", decision.chosenPrinterName ?: org.json.JSONObject.NULL)
         put("trayId", decision.tray.trayId ?: org.json.JSONObject.NULL)

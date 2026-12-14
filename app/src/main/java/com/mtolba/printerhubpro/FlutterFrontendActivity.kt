@@ -2596,10 +2596,19 @@ class FlutterFrontendActivity : FlutterActivity() {
                         .qualityToken(call.argument<String>(FlutterUiBridgeContract.ARG_QUALITY)),
                     selectedPages = call.argument<Int>(FlutterUiBridgeContract.ARG_SELECTED_PAGES)?.takeIf { it > 0 }
                 )
+                // Row 50.25: the page decision travels with the decision record - the range the job will
+                // carry, and the blank pages the scan found for THIS source. The scan is the one the screen
+                // already ran; a source that was never scanned records null rather than an empty list.
+                val decisionSession = printSourceSession
+                val scannedForRecord = decisionSession?.let { s ->
+                    lastBlankScan?.takeIf { it.first == sourceIdOf(s) }?.second
+                }
                 val record = repo.recordPrintDecision(
                     needs = needs,
                     printerIds = call.argument<List<String>>(FlutterUiBridgeContract.ARG_PRINTER_IDS),
-                    submissionKey = call.argument<String>(FlutterUiBridgeContract.ARG_SUBMISSION_KEY)
+                    submissionKey = call.argument<String>(FlutterUiBridgeContract.ARG_SUBMISSION_KEY),
+                    pageRange = decisionSession?.pageRange,
+                    blankPages = scannedForRecord
                 )
                 mapOf("ok" to true, "id" to record.id, "createdAt" to record.createdAt)
             }
@@ -4522,6 +4531,16 @@ class FlutterFrontendActivity : FlutterActivity() {
         "colourContent" to null, "warnings" to null
     )
 
+    /**
+     * Row 50.25: the last blank-page scan, keyed by the source it was taken from.
+     *
+     * The decision record needs the scan, and scanning again at record time would re-read the whole document
+     * for a bookkeeping row. The scan that the screen already asked for is kept here and reused only while it
+     * belongs to the source on screen; a different source leaves it behind, so a stale list can never be
+     * written against another document.
+     */
+    private var lastBlankScan: Pair<String, List<Int>>? = null
+
     private fun blankPagesMap(session: PrintSourceSession?): Map<String, Any?> {
         if (session == null) {
             return mapOf("ok" to false, "reason" to "NO_SOURCE", "blankPages" to emptyList<Int>(), "sourceId" to "")
@@ -4529,6 +4548,7 @@ class FlutterFrontendActivity : FlutterActivity() {
         val r = com.mtolba.printerhubpro.core.BlankPageDetector.scan(
             contentResolver, session.sourceUri, session.isPdf, session.isImage
         )
+        if (r.ok) lastBlankScan = sourceIdOf(session) to r.blankPages
         return mapOf(
             "ok" to r.ok,
             "reason" to r.reason,

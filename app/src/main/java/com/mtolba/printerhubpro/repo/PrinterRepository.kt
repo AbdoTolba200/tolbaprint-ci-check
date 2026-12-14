@@ -856,7 +856,10 @@ class PrinterRepository(
     suspend fun recordPrintDecision(
         needs: JobNeeds,
         printerIds: List<String>? = null,
-        submissionKey: String? = null
+        submissionKey: String? = null,
+        /** Row 50.25: the page range the job will carry, and the blank pages the scan found. */
+        pageRange: String? = null,
+        blankPages: List<Int>? = null
     ): PrintDecisionRecordEntity {
         val planned = planPrintTarget(needs, printerIds)
         val decision = planned.plan.decision
@@ -876,7 +879,9 @@ class PrinterRepository(
                 decision,
                 decision.chosenPrinterId?.let { id ->
                     runCatching { printerDao.getById(id)?.capabilitiesJson }.getOrNull()
-                }
+                },
+                pageRange = pageRange,
+                blankPages = blankPages
             ),
             confidence = decision.confidence.name
         )
@@ -1036,8 +1041,13 @@ class PrinterRepository(
      */
     private fun decisionNeedsJson(needs: RecordedJobNeeds): String = writeNeeds(needs).toString()
 
-    private fun decisionJson(decision: PrintDecision, capabilitiesAtDecision: String?): String =
-        com.mtolba.printerhubpro.printing.PrintDecisionRecordRows.decisionJson(decision, capabilitiesAtDecision)
+    private fun decisionJson(
+        decision: PrintDecision,
+        capabilitiesAtDecision: String?,
+        pageRange: String? = null,
+        blankPages: List<Int>? = null
+    ): String = com.mtolba.printerhubpro.printing.PrintDecisionRecordRows
+        .decisionJson(decision, capabilitiesAtDecision, pageRange, blankPages)
 
     // Spec 43: secure-print PIN / hold-until per request trace id. Memory only by design.
     private val securePrintStore = SecurePrintStore()
