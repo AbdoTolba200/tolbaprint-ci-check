@@ -71,6 +71,12 @@ class Row50_39ContentNotNameTest {
         assertEquals(DocumentTypeRouter.Kind.TEXT, plan.kind)
     }
 
+    /**
+     * The name table decides a zip's kind: pptx/xlsx/docx map to the Office kinds, zip/rar/7z map to
+     * ARCHIVE, and the signature cannot tell them apart because they are all zips. So a case like this one
+     * must never be "fixed" by reading more of the bytes - there is nothing in them to read. If the name
+     * table changes, this is the case that should red.
+     */
     @Test
     fun `a zip is an office document only because of its name, and that is the honest boundary`() {
         val zip = zipOf()
