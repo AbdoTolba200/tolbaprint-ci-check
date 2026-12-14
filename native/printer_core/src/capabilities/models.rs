@@ -424,6 +424,84 @@ pub struct MediaMargins {
     pub right: Option<i64>,
 }
 
+impl MediaMargins {
+    /// Every edge stated. A margin control sets all four at once, so an edge the device
+    /// left out is a margin this app cannot promise to honour.
+    pub fn all_edges_stated(&self) -> bool {
+        [self.top, self.bottom, self.left, self.right]
+            .iter()
+            .all(Option::is_some)
+    }
+
+    /// The edges the device did state, in the order the members are sent.
+    pub fn stated_edges(&self) -> Vec<&'static str> {
+        let mut edges = Vec::new();
+        for (edge, value) in [
+            ("top", self.top),
+            ("bottom", self.bottom),
+            ("left", self.left),
+            ("right", self.right),
+        ] {
+            if value.is_some() {
+                edges.push(edge);
+            }
+        }
+        edges
+    }
+}
+
+/// The IPP job attribute each of the three settings travels on.
+pub const JOB_ATTRIBUTE_MEDIA_COL: &str = "media-col";
+pub const JOB_ATTRIBUTE_FINISHINGS: &str = "finishings";
+pub const JOB_ATTRIBUTE_OUTPUT_BIN: &str = "output-bin";
+
+/// The four margin members of `media-col` (PWG 5100.7), in the order they are sent.
+pub const MEDIA_COL_MARGIN_MEMBERS: [&str; 4] = [
+    "media-top-margin",
+    "media-bottom-margin",
+    "media-left-margin",
+    "media-right-margin",
+];
+
+/// `finishings` enum for booklet making (RFC 8011 5.2.6, PWG 5100.1).
+pub const FINISHINGS_BOOKLET_MAKER: i32 = 13;
+/// `finishings` enum for saddle-stitch. Deliberately kept apart from booklet making: it
+/// stitches and folds a stack, and it does not impose, crease and trim a booklet. One is
+/// never sent in place of the other.
+pub const FINISHINGS_SADDLE_STITCH: i32 = 8;
+
+/// One of the three settings the print row could not offer, answered the way the device
+/// answered it. Nothing here is derived from a default: every field comes from an attribute
+/// the device reported, or from its silence, which is reported as silence.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JobSettingSupport {
+    /// "margins" | "booklet" | "outputBin".
+    pub setting: String,
+    /// The IPP job attribute the chosen value travels on.
+    pub attribute: String,
+    /// True only when the device advertised the values AND accepts the job attribute that
+    /// carries them. False is the answer for a printer that cannot take this setting at all.
+    pub available: bool,
+    /// True when the device named more than one value, so there is something to choose.
+    /// `available` can be true with this false: the setting is real and sendable, and the
+    /// printer still offers one value, so a picker would be noise.
+    pub choosable: bool,
+    /// The device's own values, in the order it sent them: the `media-col` margin members,
+    /// the `output-bin-supported` keywords, or the `finishings` value as a decimal string.
+    pub values: Vec<String>,
+    /// The quartet in hundredths of a millimetre, when the device stated it. A margin below
+    /// one of these is one the device cannot print to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_margins: Option<MediaMargins>,
+    /// The `finishings` value that makes a booklet here, when the device named it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finishing_value: Option<i32>,
+    /// Plain words for the screen: what the device said, or exactly what is missing. Never
+    /// empty, so a row always has something true to say instead of a blank.
+    pub reason: String,
+}
+
 /// Main printer capabilities structure
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PrinterCapabilities {
@@ -473,6 +551,23 @@ pub struct PrinterCapabilities {
     /// edge has no zero margin, `None` when the device did not say enough to tell.
     #[serde(default)]
     pub borderless_supported: Option<bool>,
+    /// PWG 5100.7 `media-col-supported`: the member names this device accepts inside a
+    /// `media-col` job attribute, exactly as reported and lowercased. Empty when it did not
+    /// report the attribute. A margin member listed here is the device saying it takes a
+    /// margin on a job; the quartet alone says only how small its margins can be.
+    #[serde(default)]
+    pub media_col_supported: Vec<String>,
+    /// RFC 8011 5.2.6 `finishings-supported`, kept as the device's own enums in the order it
+    /// sent them. Kept raw beside [Self::finishing_options] because the value sent on a job
+    /// has to be one the device named: 13 is booklet making, 8 is saddle-stitch, and they are
+    /// not interchangeable.
+    #[serde(default)]
+    pub finishings_enums: Vec<i32>,
+    /// RFC 8011 4.2.1.4 `job-creation-attributes-supported`: the Job Template attributes this
+    /// device accepts on a job, lowercased. `None` means it did not report the attribute,
+    /// which is not the same as refusing every attribute that is not on a list.
+    #[serde(default)]
+    pub job_creation_attributes: Option<Vec<String>>,
     /// §6.20: a scale the user typed in, in percent. Kept apart from
     /// [PrintScaling] on purpose: that enum is the set of keywords the device accepts, and
     /// `PrintScaling::Custom` is the device's own unrecognised word, not a user value. The app
@@ -557,6 +652,9 @@ impl Default for PrinterCapabilities {
             print_scaling_supported: vec![],
             margins_min: MediaMargins::default(),
             borderless_supported: None,
+            media_col_supported: vec![],
+            finishings_enums: vec![],
+            job_creation_attributes: None,
             user_scale_percent: None,
         }
     }
@@ -587,6 +685,193 @@ impl PrinterCapabilities {
     /// §6.20: back to "the user set no scale" - the device's own scaling keywords apply.
     pub fn clear_user_scale(&mut self) {
         self.user_scale_percent = None;
+    }
+
+    /// RFC 8011 4.2.1.4: does the device say it accepts this Job Template attribute?
+    /// `None` when it never reported the list at all, because silence is not a refusal.
+    pub fn accepts_job_attribute(&self, name: &str) -> Option<bool> {
+        self.job_creation_attributes
+            .as_ref()
+            .map(|list| list.iter().any(|item| item.eq_ignore_ascii_case(name)))
+    }
+
+    /// The margin members of `media-col` this device accepts, in
+    /// [MEDIA_COL_MARGIN_MEMBERS] order. Empty when it accepts none.
+    pub fn accepted_margin_members(&self) -> Vec<&'static str> {
+        MEDIA_COL_MARGIN_MEMBERS
+            .iter()
+            .copied()
+            .filter(|member| {
+                self.media_col_supported
+                    .iter()
+                    .any(|reported| reported.eq_ignore_ascii_case(member))
+            })
+            .collect()
+    }
+
+    /// The `finishings` value that makes a booklet on this device, or `None` when it named
+    /// none. Only the device's own 13 counts: saddle-stitch (8) is a different finishing and
+    /// is never sent in its place.
+    pub fn booklet_finishing_value(&self) -> Option<i32> {
+        if !self
+            .finishings_enums
+            .contains(&FINISHINGS_BOOKLET_MAKER)
+        {
+            return None;
+        }
+        match self.accepts_job_attribute(JOB_ATTRIBUTE_FINISHINGS) {
+            // A device that reported its job template list and left finishings off it has
+            // said the attribute will not be taken, so the choice is not offered.
+            Some(false) => None,
+            // Listed, or never listed at all: the value is one the device named, so the
+            // caller may send it and the device answers.
+            Some(true) | None => Some(FINISHINGS_BOOKLET_MAKER),
+        }
+    }
+
+    /// The output bins the device named, in reported order.
+    pub fn output_bin_values(&self) -> Vec<String> {
+        self.output_trays.iter().map(|bin| bin.name.clone()).collect()
+    }
+
+    /// Margins, answered the way the device answered them.
+    ///
+    /// Available only when BOTH halves are there: the device accepts all four margin members
+    /// in media-col, and it states a minimum on all four edges. A margin control is per edge,
+    /// in millimetres, defaulted to the printer's own minimum, so a device that leaves any of
+    /// that out has no honest default to offer and the control is not shown for it.
+    pub fn margin_job_support(&self) -> JobSettingSupport {
+        let accepted = self.accepted_margin_members();
+        let missing: Vec<&str> = MEDIA_COL_MARGIN_MEMBERS
+            .iter()
+            .copied()
+            .filter(|member| !accepted.contains(member))
+            .collect();
+        let min_margins = self.margins_min.clone();
+        let stated = min_margins.stated_edges();
+        let accepts_all = accepted.len() == MEDIA_COL_MARGIN_MEMBERS.len();
+        let states_all = min_margins.all_edges_stated();
+        let available = accepts_all && states_all;
+        let reason = if available {
+            "The printer accepts all four margins in media-col and states the smallest margin it prints to on every edge.".to_string()
+        } else if accepted.is_empty() && stated.is_empty() {
+            "This printer did not report media-col margins or its minimum margins, so it offers no margin setting.".to_string()
+        } else if accepted.is_empty() {
+            "This printer states its minimum margins but does not accept them in media-col, so a margin cannot be sent to it.".to_string()
+        } else if !accepts_all {
+            format!(
+                "This printer accepts only some margins in media-col; it does not accept {}, so a margin for every edge cannot be sent to it.",
+                missing.join(", ")
+            )
+        } else if stated.is_empty() {
+            "This printer accepts all four margins in media-col but did not state a minimum margin on any edge, so there is no smallest margin to offer as the default.".to_string()
+        } else {
+            format!(
+                "This printer accepts all four margins in media-col but states a minimum on only {} of the four edges ({}), so there is no complete minimum to offer as the default. It stated nothing for {}.",
+                stated.len(),
+                stated.join(", "),
+                MEDIA_COL_MARGIN_MEMBERS
+                    .iter()
+                    .zip(["top", "bottom", "left", "right"])
+                    .filter(|(_, edge)| !stated.contains(edge))
+                    .map(|(member, _)| *member)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        };
+        JobSettingSupport {
+            setting: "margins".to_string(),
+            attribute: JOB_ATTRIBUTE_MEDIA_COL.to_string(),
+            available,
+            choosable: available,
+            values: accepted.iter().map(|member| member.to_string()).collect(),
+            min_margins: if stated.is_empty() { None } else { Some(min_margins) },
+            finishing_value: None,
+            reason,
+        }
+    }
+
+    /// Booklet making, answered the way the device answered it.
+    pub fn booklet_job_support(&self) -> JobSettingSupport {
+        let finishing_value = self.booklet_finishing_value();
+        let available = finishing_value.is_some();
+        let reason = if available {
+            if self
+                .finishings_enums
+                .contains(&FINISHINGS_SADDLE_STITCH)
+            {
+                "The printer offers booklet making (finishings 13) and accepts the finishings job attribute; it also lists saddle-stitch (8).".to_string()
+            } else {
+                "The printer offers booklet making (finishings 13) and accepts the finishings job attribute.".to_string()
+            }
+        } else if self.finishings_enums.is_empty() {
+            "This printer did not report finishings-supported, so booklet making cannot be offered for it.".to_string()
+        } else if self.accepts_job_attribute(JOB_ATTRIBUTE_FINISHINGS) == Some(false) {
+            // Checked before the value list: a device can list 13 and still refuse the
+            // attribute, and then the true reason is the attribute, not the list.
+            "This printer lists booklet making (finishings 13) but does not accept the finishings job attribute, so the choice cannot reach it.".to_string()
+        } else if self
+            .finishings_enums
+            .contains(&FINISHINGS_SADDLE_STITCH)
+        {
+            "This printer does not list booklet making (finishings 13). It lists saddle-stitch (8), which stitches and folds a stack but does not make a booklet, and that value is not sent in its place.".to_string()
+        } else {
+            "This printer does not list booklet making (finishings 13), so a booklet cannot be asked for.".to_string()
+        };
+        JobSettingSupport {
+            setting: "booklet".to_string(),
+            attribute: JOB_ATTRIBUTE_FINISHINGS.to_string(),
+            available,
+            choosable: available,
+            values: finishing_value
+                .map(|value| vec![value.to_string()])
+                .unwrap_or_default(),
+            min_margins: None,
+            finishing_value,
+            reason,
+        }
+    }
+
+    /// Output bin, answered the way the device answered it.
+    pub fn output_bin_job_support(&self) -> JobSettingSupport {
+        let values = self.output_bin_values();
+        let accepts = self.accepts_job_attribute(JOB_ATTRIBUTE_OUTPUT_BIN);
+        let available = !values.is_empty() && accepts != Some(false);
+        let reason = if values.is_empty() {
+            "This printer did not report output-bin-supported, so it has no output bin to choose.".to_string()
+        } else if !available {
+            "This printer names its output bins but does not accept the output-bin job attribute, so a bin cannot be chosen for it.".to_string()
+        } else if values.len() == 1 {
+            format!(
+                "The printer names one output bin ({}); there is nothing to choose.",
+                values[0]
+            )
+        } else {
+            format!(
+                "The printer names {} output bins: {}.",
+                values.len(),
+                values.join(", ")
+            )
+        };
+        JobSettingSupport {
+            setting: "outputBin".to_string(),
+            attribute: JOB_ATTRIBUTE_OUTPUT_BIN.to_string(),
+            available,
+            choosable: available && values.len() > 1,
+            values,
+            min_margins: None,
+            finishing_value: None,
+            reason,
+        }
+    }
+
+    /// The three settings in the order the row shows them.
+    pub fn job_settings(&self) -> Vec<JobSettingSupport> {
+        vec![
+            self.margin_job_support(),
+            self.booklet_job_support(),
+            self.output_bin_job_support(),
+        ]
     }
 
     /// Merge another capabilities instance into this one.
@@ -663,6 +948,32 @@ impl PrinterCapabilities {
             (Some(false), _) | (_, Some(false)) => Some(false),
             (Some(true), _) | (_, Some(true)) => Some(true),
             (None, None) => None,
+        };
+        // A media-col member or a finishing one source said the device accepts stays: two
+        // sources that each saw part of the list are one device, so the lists are a union.
+        for member in other.media_col_supported {
+            if !self.media_col_supported.contains(&member) {
+                self.media_col_supported.push(member);
+            }
+        }
+        for value in other.finishings_enums {
+            if !self.finishings_enums.contains(&value) {
+                self.finishings_enums.push(value);
+            }
+        }
+        // An unreported job template list stays unreported only while nothing else reported
+        // one: a device that answered one source did answer.
+        self.job_creation_attributes = match (self.job_creation_attributes.take(), other.job_creation_attributes) {
+            (Some(mut mine), Some(theirs)) => {
+                for name in theirs {
+                    if !mine.iter().any(|own| own.eq_ignore_ascii_case(&name)) {
+                        mine.push(name);
+                    }
+                }
+                Some(mine)
+            }
+            (Some(mine), None) => Some(mine),
+            (None, theirs) => theirs,
         };
 
         // Merge media sizes (union)

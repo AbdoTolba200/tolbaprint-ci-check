@@ -898,3 +898,121 @@ fn a_resend_after_an_uncertain_outcome_opens_no_second_connection() {
         "exactly one request body may reach the printer"
     );
 }
+// ---------------------------------------------------------------------------
+// Margins, booklet and output bin: read from a real Get-Printer-Attributes
+// response, then sent on a real Print-Job, over loopback TCP.
+// ---------------------------------------------------------------------------
+
+/// The three settings a print row used to be unable to offer. This drives the whole read
+/// path: a printer answers Get-Printer-Attributes with the margin quartet, media-col members,
+/// booklet making and two output bins; the engine reads that reply off a socket and the
+/// extractor turns it into the three settings, each with the device's own values.
+#[test]
+fn margins_booklet_and_output_bin_are_read_from_a_printer_that_reports_them() {
+    use support::{attr, build_ipp_body, IppVal, GROUP_PRINTER_ATTRIBUTES, IPP_SUCCESSFUL_OK};
+    use support::engine_ipp::get_printer_attributes;
+
+    let mut attrs = support::standard_operation_attrs();
+    attrs.push(attr(GROUP_PRINTER_ATTRIBUTES, support::TAG_NAME_WITHOUT_LANGUAGE, "printer-name", IppVal::Str("Wire Test 900")));
+    for edge in [
+        "media-top-margin-supported",
+        "media-bottom-margin-supported",
+        "media-left-margin-supported",
+        "media-right-margin-supported",
+    ] {
+        attrs.push(attr(GROUP_PRINTER_ATTRIBUTES, support::TAG_INTEGER, edge, IppVal::Int(423)));
+    }
+    for member in [
+        "media-top-margin",
+        "media-bottom-margin",
+        "media-left-margin",
+        "media-right-margin",
+    ] {
+        attrs.push(attr(GROUP_PRINTER_ATTRIBUTES, support::TAG_KEYWORD, "media-col-supported", IppVal::Str(member)));
+    }
+    attrs.push(attr(GROUP_PRINTER_ATTRIBUTES, support::TAG_ENUM, "finishings-supported", IppVal::Enum(3)));
+    attrs.push(attr(GROUP_PRINTER_ATTRIBUTES, support::TAG_ENUM, "finishings-supported", IppVal::Enum(13)));
+    attrs.push(attr(GROUP_PRINTER_ATTRIBUTES, support::TAG_KEYWORD, "output-bin-supported", IppVal::Str("face-down")));
+    attrs.push(attr(GROUP_PRINTER_ATTRIBUTES, support::TAG_KEYWORD, "output-bin-supported", IppVal::Str("stacker-1")));
+    for name in ["copies", "media", "finishings", "output-bin"] {
+        attrs.push(attr(GROUP_PRINTER_ATTRIBUTES, support::TAG_KEYWORD, "job-creation-attributes-supported", IppVal::Str(name)));
+    }
+    let body = build_ipp_body(IPP_SUCCESSFUL_OK, 7, &attrs);
+    let mut server = spawn_fake_http_server(1, support::HttpBehavior::Respond(http_ipp_ok(&body)));
+    let reply = get_printer_attributes(ipp_endpoint(server.port, 2000), TRACE);
+    server.join();
+    assert!(reply.ok, "reason={} error={}", reply.reason, reply.error);
+
+    let capabilities = capabilities::ipp_extractor::IppCapabilityExtractor::new()
+        .parse_attributes(capabilities::ipp_extractor::ReportedAttributes::from_entries(&reply.attributes))
+        .capabilities;
+    let margins = capabilities.margin_job_support();
+    assert!(margins.available, "reason: {}", margins.reason);
+    assert_eq!(margins.min_margins.expect("quartet").top, Some(423));
+    let booklet = capabilities.booklet_job_support();
+    assert!(booklet.available, "reason: {}", booklet.reason);
+    assert_eq!(booklet.finishing_value, Some(13));
+    let bins = capabilities.output_bin_job_support();
+    assert!(bins.available, "reason: {}", bins.reason);
+    assert_eq!(bins.values, vec!["face-down", "stacker-1"]);
+}
+
+/// The same three choices, chosen, on a real Print-Job: the body carries one media-col
+/// collection with the four margins, finishings 13 and the chosen bin, and the result says
+/// each one went out.
+#[test]
+fn the_chosen_margins_booklet_and_bin_reach_the_printer_on_a_print_job() {
+    let body = print_job_success_body(91, 42, 9);
+    let mut server = spawn_fake_http_server(1, support::HttpBehavior::Respond(http_ipp_ok(&body)));
+    let result = print_job_with_options(
+        server.port,
+        IppJobOptions {
+            margin_top: Some(423),
+            margin_bottom: Some(423),
+            margin_left: Some(423),
+            margin_right: Some(423),
+            finishings: vec!["booklet".to_string()],
+            output_bin: "stacker-1".to_string(),
+            ..IppJobOptions::default()
+        },
+    );
+    server.join();
+    assert!(result.ok, "reason={} error={}", result.reason, result.error);
+    assert!(result.request_has_margins);
+    assert!(result.request_has_finishings);
+    assert!(result.request_has_output_bin);
+
+    let request = server.request(0).expect("request recorded");
+    let text = String::from_utf8_lossy(&request.body);
+    for member in [
+        "media-col",
+        "media-top-margin",
+        "media-bottom-margin",
+        "media-left-margin",
+        "media-right-margin",
+        "finishings",
+        "output-bin",
+        "stacker-1",
+    ] {
+        assert!(text.contains(member), "{member} is not on the wire");
+    }
+}
+
+/// A printer that reports none of the three is never sent any of them: the job body carries
+/// no media-col, no finishings and no output-bin, and the result says so.
+#[test]
+fn a_printer_that_reports_none_of_the_three_is_sent_none_of_them() {
+    let body = print_job_success_body(92, 42, 9);
+    let mut server = spawn_fake_http_server(1, support::HttpBehavior::Respond(http_ipp_ok(&body)));
+    let result = print_job_with_options(server.port, IppJobOptions::default());
+    server.join();
+    assert!(result.ok, "reason={} error={}", result.reason, result.error);
+    assert!(!result.request_has_margins);
+    assert!(!result.request_has_finishings);
+    assert!(!result.request_has_output_bin);
+    let request = server.request(0).expect("request recorded");
+    let text = String::from_utf8_lossy(&request.body);
+    for absent in ["media-col", "media-top-margin", "finishings", "output-bin"] {
+        assert!(!text.contains(absent), "{absent} must not be on the wire");
+    }
+}

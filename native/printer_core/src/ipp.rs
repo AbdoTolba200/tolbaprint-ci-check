@@ -126,6 +126,11 @@ const TAG_URI: u8 = 0x45;
 const TAG_CHARSET: u8 = 0x47;
 const TAG_NATURAL_LANGUAGE: u8 = 0x48;
 const TAG_MIME_MEDIA_TYPE: u8 = 0x49;
+/// RFC 8010 collection encoding: begCollection, memberAttrName, endCollection. A member's
+/// value is written as an ordinary value attribute with an empty name.
+const TAG_BEG_COLLECTION: u8 = 0x34;
+const TAG_END_COLLECTION: u8 = 0x37;
+const TAG_MEMBER_ATTR_NAME: u8 = 0x4A;
 
 
 // ---------------------------------------------------------------------------
@@ -494,8 +499,20 @@ pub struct IppJobOptions {
     pub print_scaling: String,
     #[serde(default)]
     pub page_range: String,
+    /// PWG 5100.7 media-col margins, in hundredths of a millimetre, one per edge. Each is
+    /// sent as a member of the `media-col` job attribute; an edge left None is not sent, so
+    /// the device keeps its own margin there instead of being handed a guessed number.
     #[serde(default)]
-    pub margins_preset: String,
+    pub margin_top: Option<i64>,
+    #[serde(default)]
+    pub margin_bottom: Option<i64>,
+    #[serde(default)]
+    pub margin_left: Option<i64>,
+    #[serde(default)]
+    pub margin_right: Option<i64>,
+    /// output-bin-supported. Empty = not sent.
+    #[serde(default)]
+    pub output_bin: String,
     /// The UI's own orientation token: "portrait" | "landscape" (empty = printer default). The
     /// tokens are this app's names; what goes on the wire is the RFC 8011 5.3.6
     /// `orientation-requested` enum, 3 = portrait and 4 = landscape (see
@@ -559,14 +576,6 @@ pub struct IppJobOptions {
     /// shown that the printer cannot suppress a duplicate.
     #[serde(default)]
     pub resend_uncertain: bool,
-    /// Spec 34.26: the margin this job asks for, in whole millimetres.
-    ///
-    /// `None` means the user specified nothing, so NO margin attribute goes out and the printer
-    /// default applies exactly as before this field existed. `Some(0)` is a real request - a zero
-    /// margin on IPP is a value, not an absence - and is sent as one. The caller is responsible for
-    /// having clamped it to what the printer advertised; the encoder sends what it is given.
-    #[serde(default)]
-    pub margin_mm: Option<i32>,
     /// Spec 6.19: pages per side the user asked for. `None` or 1 sends no `number-up` attribute at
     /// all, because one page per side is the printer's own default and saying it changes nothing.
     /// The caller sends only a value the printer advertised in number-up-supported.
@@ -596,7 +605,11 @@ impl std::fmt::Debug for IppJobOptions {
             .field("print_quality", &self.print_quality)
             .field("print_scaling", &self.print_scaling)
             .field("page_range", &self.page_range)
-            .field("margins_preset", &self.margins_preset)
+            .field("margin_top", &self.margin_top)
+            .field("margin_bottom", &self.margin_bottom)
+            .field("margin_left", &self.margin_left)
+            .field("margin_right", &self.margin_right)
+            .field("output_bin", &self.output_bin)
             .field("orientation", &self.orientation)
             .field("media_type", &self.media_type)
             .field("job_password", &if self.job_password.is_empty() { "" } else { "<redacted>" })
@@ -761,6 +774,10 @@ pub struct IppOperationResult {
     pub request_has_page_ranges: bool,
     pub request_has_orientation_requested: bool,
     pub request_has_media_type: bool,
+    /// The four margins went out inside a media-col collection on this request.
+    pub request_has_margins: bool,
+    /// The output-bin attribute went out on this request.
+    pub request_has_output_bin: bool,
     /// Diagnostics note when a caller-supplied orientation token was rejected and
     /// the `orientation-requested` attribute was omitted (empty = nothing rejected).
     pub orientation_requested_note: String,
@@ -916,6 +933,8 @@ struct IppRequestDiagnostics {
     has_page_ranges: bool,
     has_orientation_requested: bool,
     has_media_type: bool,
+    has_margins: bool,
+    has_output_bin: bool,
     has_job_password: bool,
     has_job_hold_until: bool,
     has_finishings: bool,
@@ -1387,6 +1406,7 @@ fn execute_ipp_operation(
                 pin_present,
             )
             .and_then(|_| validate_accounting_options(options))
+            .and_then(|_| validate_job_setting_options(options))
             {
                 // Nothing was sent: refuse instead of printing the job openly.
                 result.classification = "Unsupported".to_string();
@@ -1519,6 +1539,8 @@ fn execute_ipp_operation(
     result.request_has_page_ranges = request_diag.has_page_ranges;
     result.request_has_orientation_requested = request_diag.has_orientation_requested;
     result.request_has_media_type = request_diag.has_media_type;
+    result.request_has_margins = request_diag.has_margins;
+    result.request_has_output_bin = request_diag.has_output_bin;
     result.orientation_requested_note = request_diag.orientation_note.clone();
     result.request_has_finishings = request_diag.has_finishings;
     result.request_has_multiple_document_handling = request_diag.has_multiple_document_handling;
@@ -1534,7 +1556,7 @@ fn execute_ipp_operation(
     rust_trace(
         &result.trace_request_id,
         &format!(
-            "operation={} request attributes copies={} mediaSource={} sides={} colorMode={} quality={} scaling={} pageRanges={} orientationRequested={} mediaType={} requestedCopies={}",
+            "operation={} request attributes copies={} mediaSource={} sides={} colorMode={} quality={} scaling={} pageRanges={} orientationRequested={} mediaType={} margins={} finishings={} outputBin={} requestedCopies={}",
             operation,
             result.request_has_copies,
             result.request_has_media_source,
@@ -1545,6 +1567,9 @@ fn execute_ipp_operation(
             result.request_has_page_ranges,
             result.request_has_orientation_requested,
             result.request_has_media_type,
+            result.request_has_margins,
+            result.request_has_finishings,
+            result.request_has_output_bin,
             result.requested_copies
         ),
     );
@@ -1790,6 +1815,8 @@ fn base_result(
         page_delivery_note: String::new(),
         page_delivery_supported: Vec::new(),
         request_has_media_type: false,
+        request_has_margins: false,
+        request_has_output_bin: false,
         orientation_requested_note: String::new(),
         requested_copies: 0,
         copies_supported_reported: false,
@@ -2030,6 +2057,10 @@ fn build_get_printer_attributes_request_with(
         "media-left-margin-supported",
         "media-right-margin-supported",
         "media-top-margin-supported",
+        // PWG 5100.7: which members this device accepts inside media-col. The quartet says
+        // how small its margins are; this says whether a margin can be sent at all, so it is
+        // asked for in the same breath.
+        "media-col-supported",
         "job-creation-attributes-supported",
         "job-account-id-supported",
         "job-accounting-user-id-supported",
@@ -3231,11 +3262,6 @@ fn build_print_job_request(
     if append_optional_keyword(&mut out, "media-type", &job_options.media_type) {
         diag.has_media_type = true;
     }
-    // 34.26: margins travel as the RFC 8011 media-col collection, the only place IPP carries them.
-    // Absent stays absent: a job that never asked for a margin sends no attribute at all.
-    if let Some(margin_mm) = job_options.margin_mm {
-        append_media_col_margins(&mut out, margin_mm);
-    }
     // 6.19: number-up only when the user asked for more than one page per side. Absent sends nothing,
     // so the printer's own default applies - the same rule as the margin, for the same reason: a job
     // that asked for nothing must not look like a job that asked for one-up.
@@ -3243,6 +3269,15 @@ fn build_print_job_request(
         if pages > 1 {
             append_attr_integer(&mut out, "number-up", pages);
         }
+    }
+    // PWG 5100.7: the four margins travel as members of one media-col collection. The
+    // collection is only written when at least one edge is set, so a job with no margin
+    // choice carries no media-col and the device keeps its own.
+    if append_margins_media_col(&mut out, job_options) {
+        diag.has_margins = true;
+    }
+    if append_optional_keyword(&mut out, "output-bin", &job_options.output_bin) {
+        diag.has_output_bin = true;
     }
     if valid_job_password(&job_options.job_password) {
         append_attr_octets(&mut out, "job-password", job_options.job_password.as_bytes());
@@ -3413,6 +3448,49 @@ fn validate_accounting_options(options: &IppJobOptions) -> Result<(), (&'static 
     Ok(())
 }
 
+/// The three settings that used to have no host field. Each is checked before the job leaves,
+/// because a margin the device cannot print to, a finishing value this engine cannot name, or
+/// a bin the device does not have would all print something other than what the user chose.
+fn validate_job_setting_options(options: &IppJobOptions) -> Result<(), (&'static str, String)> {
+    for (edge, value) in [
+        ("top", options.margin_top),
+        ("bottom", options.margin_bottom),
+        ("left", options.margin_left),
+        ("right", options.margin_right),
+    ] {
+        let Some(margin) = value else { continue };
+        if margin < 0 {
+            return Err((
+                "MARGIN_INVALID",
+                format!("The {edge} margin is negative, which is not a margin. The job was not sent."),
+            ));
+        }
+        if margin > MAX_SENDABLE_MARGIN {
+            return Err((
+                "MARGIN_INVALID",
+                format!(
+                    "The {edge} margin is {} mm, larger than any paper this app offers ({} mm). The job was not sent.",
+                    margin / 100,
+                    MAX_SENDABLE_MARGIN / 100
+                ),
+            ));
+        }
+    }
+    let bin = options.output_bin.trim();
+    if !bin.is_empty() && !valid_keyword_token(bin) {
+        return Err((
+            "OUTPUT_BIN_INVALID",
+            "The chosen output bin is not a keyword the printer can take, so the job was not sent. Choose a bin from the list the printer reported.".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+/// The largest margin this app will send, in hundredths of a millimetre (1000 mm). A0 is
+/// 841 mm wide and no paper this app offers is larger, so a value beyond this is a typing
+/// error rather than a margin, and sending it would print a blank page.
+const MAX_SENDABLE_MARGIN: i64 = 100_000;
+
 /// Keyword syntax guard for values we pass through (lowercase letters, digits, '-').
 fn valid_keyword_token(token: &str) -> bool {
     !token.is_empty()
@@ -3485,42 +3563,6 @@ fn append_attr_integer(out: &mut Vec<u8>, name: &str, value: i32) {
     out.extend_from_slice(name.as_bytes());
     write_u16(out, 4);
     out.extend_from_slice(&value.to_be_bytes());
-}
-
-/// Spec 34.26: the four margin members of the `media-col` job attribute.
-///
-/// RFC 8011 carries margins nowhere else. media-col is a collection (begCollection 0x34, members as
-/// memberAttrName 0x4A + value, endCollection 0x37) and each margin member is an integer in
-/// hundredths of a millimetre, which is why the value is multiplied by 100 here and nowhere else.
-fn append_media_col_margins(out: &mut Vec<u8>, margin_mm: i32) {
-    const TAG_BEG_COLLECTION: u8 = 0x34;
-    const TAG_END_COLLECTION: u8 = 0x37;
-    const TAG_MEMBER_ATTR_NAME: u8 = 0x4A;
-    let hundredths = margin_mm.clamp(0, 1000).saturating_mul(100);
-    // The collection attribute itself: name "media-col", no value of its own.
-    out.push(TAG_BEG_COLLECTION);
-    write_u16(out, "media-col".len() as u16);
-    out.extend_from_slice(b"media-col");
-    write_u16(out, 0);
-    for member in [
-        "media-top-margin",
-        "media-bottom-margin",
-        "media-left-margin",
-        "media-right-margin",
-    ] {
-        // Each member: the name first, then the value with an empty name.
-        out.push(TAG_MEMBER_ATTR_NAME);
-        write_u16(out, 0);
-        write_u16(out, member.len() as u16);
-        out.extend_from_slice(member.as_bytes());
-        out.push(TAG_INTEGER);
-        write_u16(out, 0);
-        write_u16(out, 4);
-        out.extend_from_slice(&hundredths.to_be_bytes());
-    }
-    out.push(TAG_END_COLLECTION);
-    write_u16(out, 0);
-    write_u16(out, 0);
 }
 
 /// 6.27: this app's finishing names to RFC 8011 5.2.6 enums, plus the names it could not map.
@@ -3617,6 +3659,39 @@ fn append_optional_keyword(out: &mut Vec<u8>, name: &str, value: &str) -> bool {
         return false;
     }
     append_attr_string(out, TAG_KEYWORD, name, token);
+    true
+}
+
+/// PWG 5100.7 media-col margins. RFC 8010 encodes a collection as begCollection (0x34) with
+/// the attribute name, then one memberAttrName (0x4A) carrying the member's name, then the
+/// member's own value attribute with an empty name, and endCollection (0x37). Nothing is
+/// written when no edge is set: an empty collection would be a margin statement the user
+/// never made.
+fn append_margins_media_col(out: &mut Vec<u8>, options: &IppJobOptions) -> bool {
+    let members = [
+        ("media-top-margin", options.margin_top),
+        ("media-bottom-margin", options.margin_bottom),
+        ("media-left-margin", options.margin_left),
+        ("media-right-margin", options.margin_right),
+    ];
+    if members.iter().all(|(_, value)| value.is_none()) {
+        return false;
+    }
+    out.push(TAG_BEG_COLLECTION);
+    write_u16(out, "media-col".len() as u16);
+    out.extend_from_slice(b"media-col");
+    write_u16(out, 0);
+    for (name, value) in members {
+        let Some(value) = value else { continue };
+        out.push(TAG_MEMBER_ATTR_NAME);
+        write_u16(out, 0);
+        write_u16(out, name.len() as u16);
+        out.extend_from_slice(name.as_bytes());
+        append_attr_integer(out, "", value as i32);
+    }
+    out.push(TAG_END_COLLECTION);
+    write_u16(out, 0);
+    write_u16(out, 0);
     true
 }
 
@@ -6184,7 +6259,10 @@ mod tests {
         // 34.26: absent is not zero. An explicit 0 mm is a value on IPP and goes out as one, while
         // None stays silent - the two must never collapse into each other.
         let options = IppJobOptions {
-            margin_mm: Some(0),
+            margin_top: Some(0),
+            margin_bottom: Some(0),
+            margin_left: Some(0),
+            margin_right: Some(0),
             ..IppJobOptions::default()
         };
         let (request, _) = build_print_job_request(
@@ -6262,7 +6340,10 @@ mod tests {
     #[test]
     fn a_margin_travels_in_hundredths_of_a_millimetre() {
         let options = IppJobOptions {
-            margin_mm: Some(5),
+            margin_top: Some(500),
+            margin_bottom: Some(500),
+            margin_left: Some(500),
+            margin_right: Some(500),
             ..IppJobOptions::default()
         };
         let (request, _) = build_print_job_request(
@@ -7484,6 +7565,230 @@ mod tests {
             extract_attribute_values(&parsed.attributes, "job-account-id"),
             vec!["ACCT-42"]
         );
+    }
+
+    /// PWG 5100.7: the four margins are members of ONE media-col collection, each written
+    /// as memberAttrName (0x4A) followed by its integer value under an empty name, inside
+    /// begCollection (0x34) .. endCollection (0x37).
+    #[test]
+    fn margins_are_written_as_one_media_col_collection() {
+        let options = IppJobOptions {
+            margin_top: Some(423),
+            margin_bottom: Some(500),
+            margin_left: Some(0),
+            margin_right: Some(1270),
+            ..IppJobOptions::default()
+        };
+        let (request, diag) = build_print_job_request(
+            "ipp://127.0.0.1:631/ipp/print",
+            7,
+            "doc.pdf",
+            "application/pdf",
+            b"%PDF-1.7",
+            1,
+            &options,
+        );
+        assert!(diag.has_margins, "the diagnostics must say the margins went out");
+        let mut expected = vec![TAG_BEG_COLLECTION, 0x00, 9];
+        expected.extend_from_slice(b"media-col");
+        expected.extend_from_slice(&[0x00, 0x00]);
+        for (member, value) in [
+            ("media-top-margin", 423i32),
+            ("media-bottom-margin", 500),
+            ("media-left-margin", 0),
+            ("media-right-margin", 1270),
+        ] {
+            expected.push(TAG_MEMBER_ATTR_NAME);
+            expected.extend_from_slice(&[0x00, 0x00]);
+            expected.extend_from_slice(&(member.len() as u16).to_be_bytes());
+            expected.extend_from_slice(member.as_bytes());
+            expected.push(TAG_INTEGER);
+            expected.extend_from_slice(&[0x00, 0x00]);
+            expected.extend_from_slice(&4u16.to_be_bytes());
+            expected.extend_from_slice(&value.to_be_bytes());
+        }
+        expected.push(TAG_END_COLLECTION);
+        expected.extend_from_slice(&[0x00, 0x00, 0x00, 0x00]);
+        assert!(
+            request.windows(expected.len()).any(|window| window == expected),
+            "the margins are not on the wire as one media-col collection"
+        );
+        // Exactly one collection: two would be two margin statements.
+        assert_eq!(
+            request.windows(2).filter(|w| w[0] == TAG_BEG_COLLECTION).count(),
+            1
+        );
+    }
+
+    /// A job with no margin choice carries no media-col at all: an empty collection would be
+    /// a margin statement the user never made.
+    #[test]
+    fn no_margin_choice_writes_no_media_col() {
+        let options = IppJobOptions::default();
+        let (request, diag) = build_print_job_request(
+            "ipp://127.0.0.1:631/ipp/print",
+            7,
+            "doc.pdf",
+            "application/pdf",
+            b"%PDF-1.7",
+            1,
+            &options,
+        );
+        assert!(!diag.has_margins);
+        assert!(!contains(&request, b"media-col"));
+        assert!(!contains(&request, b"media-top-margin"));
+    }
+
+    /// The preset word is gone from the option map entirely: it was never a margin, and a field
+    /// that is accepted but never sent grows back. An old caller that still sends it is ignored
+    /// by serde, and the job carries no margin for it.
+    #[test]
+    fn a_preset_word_is_not_a_margin_and_is_no_longer_a_field() {
+        let options: IppJobOptions = serde_json::from_str(r#"{"marginsPreset":"Normal","copies":1}"#)
+            .expect("options parse");
+        assert_eq!(options.margin_top, None);
+        assert_eq!(options.margin_bottom, None);
+        assert_eq!(options.margin_left, None);
+        assert_eq!(options.margin_right, None);
+        let (request, diag) = build_print_job_request(
+            "ipp://127.0.0.1:631/ipp/print",
+            7,
+            "doc.pdf",
+            "application/pdf",
+            b"%PDF-1.7",
+            1,
+            &options,
+        );
+        assert!(!diag.has_margins);
+        assert!(!contains(&request, b"media-col"));
+    }
+
+    /// Only the edges the user set are sent; an unset edge is left to the device rather than
+    /// filled in with a number nobody chose.
+    #[test]
+    fn only_the_edges_that_were_chosen_are_sent() {
+        let options = IppJobOptions {
+            margin_left: Some(850),
+            ..IppJobOptions::default()
+        };
+        let (request, diag) = build_print_job_request(
+            "ipp://127.0.0.1:631/ipp/print",
+            7,
+            "doc.pdf",
+            "application/pdf",
+            b"%PDF-1.7",
+            1,
+            &options,
+        );
+        assert!(diag.has_margins);
+        assert!(contains(&request, b"media-left-margin"));
+        assert!(!contains(&request, b"media-top-margin"));
+        assert!(!contains(&request, b"media-right-margin"));
+        assert!(!contains(&request, b"media-bottom-margin"));
+    }
+
+    /// 6.27's own path: the app asks for a booklet by name and it reaches the wire as enum 13.
+    /// The name table is the branch's; this pins the value booklet making actually travels as.
+    #[test]
+    fn a_booklet_request_travels_as_finishings_13() {
+        let options = IppJobOptions {
+            finishings: vec!["booklet".to_string()],
+            ..IppJobOptions::default()
+        };
+        let (request, diag) = build_print_job_request(
+            "ipp://127.0.0.1:631/ipp/print",
+            7,
+            "doc.pdf",
+            "application/pdf",
+            b"%PDF-1.7",
+            1,
+            &options,
+        );
+        assert!(diag.has_finishings);
+        let mut expected = vec![TAG_ENUM, 0x00, 10];
+        expected.extend_from_slice(b"finishings");
+        expected.extend_from_slice(&4u16.to_be_bytes());
+        expected.extend_from_slice(&13i32.to_be_bytes());
+        assert!(
+            request.windows(expected.len()).any(|window| window == expected),
+            "finishings 13 is not on the wire as an enum"
+        );
+    }
+
+    /// The bin travels as the device's own keyword, unchanged.
+    #[test]
+    fn the_chosen_output_bin_travels_as_a_keyword() {
+        let options = IppJobOptions {
+            output_bin: "stacker-1".to_string(),
+            ..IppJobOptions::default()
+        };
+        let (request, diag) = build_print_job_request(
+            "ipp://127.0.0.1:631/ipp/print",
+            7,
+            "doc.pdf",
+            "application/pdf",
+            b"%PDF-1.7",
+            1,
+            &options,
+        );
+        assert!(diag.has_output_bin);
+        let mut expected = vec![TAG_KEYWORD, 0x00, 10];
+        expected.extend_from_slice(b"output-bin");
+        expected.extend_from_slice(&9u16.to_be_bytes());
+        expected.extend_from_slice(b"stacker-1");
+        assert!(
+            request.windows(expected.len()).any(|window| window == expected),
+            "output-bin is not on the wire as the keyword the device named"
+        );
+    }
+
+    /// A margin below zero is not a margin, and a job carrying one is refused before it is
+    /// sent rather than clipped to something the user did not choose.
+    #[test]
+    fn a_negative_margin_refuses_the_job() {
+        let options = IppJobOptions {
+            margin_left: Some(-1),
+            ..IppJobOptions::default()
+        };
+        let err = validate_job_setting_options(&options).expect_err("a negative margin must be refused");
+        assert_eq!(err.0, "MARGIN_INVALID");
+        assert!(err.1.contains("left"), "the refusal must name the edge: {}", err.1);
+    }
+
+    /// A margin larger than any paper this app offers is a typing error, not a margin.
+    #[test]
+    fn a_margin_wider_than_any_paper_refuses_the_job() {
+        let options = IppJobOptions {
+            margin_top: Some(MAX_SENDABLE_MARGIN + 1),
+            ..IppJobOptions::default()
+        };
+        let err = validate_job_setting_options(&options).expect_err("an impossible margin must be refused");
+        assert_eq!(err.0, "MARGIN_INVALID");
+        assert!(validate_job_setting_options(&IppJobOptions {
+            margin_top: Some(MAX_SENDABLE_MARGIN),
+            ..IppJobOptions::default()
+        })
+        .is_ok());
+    }
+
+    /// A bin that is not a keyword cannot be a bin the printer named, so the job is refused
+    /// instead of being sent to whatever the device defaults to.
+    #[test]
+    fn an_output_bin_that_is_not_a_keyword_refuses_the_job() {
+        for value in ["Stacker 1", "bin;drop", "bin\u{0}"] {
+            let options = IppJobOptions {
+                output_bin: value.to_string(),
+                ..IppJobOptions::default()
+            };
+            let err = validate_job_setting_options(&options)
+                .expect_err("a non-keyword bin must be refused");
+            assert_eq!(err.0, "OUTPUT_BIN_INVALID");
+        }
+        assert!(validate_job_setting_options(&IppJobOptions {
+            output_bin: "  ".to_string(),
+            ..IppJobOptions::default()
+        })
+        .is_ok());
     }
 
     /// Nothing is sent when nothing was given: an empty accounting id is not an

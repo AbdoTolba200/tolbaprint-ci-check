@@ -68,6 +68,14 @@ python3 "$CHECK" --scenario healthy --log-dir "$OUT/h1" --logcat "$OUT/rolled.tx
     --logcat-stream "$OUT/empty.txt" > "$OUT/h-none.out" 2>&1
 check h-none assertion-kept 2 "$(grep -c 'no activity start line' "$OUT/h-none.out")"
 check h-none says-either 2 "$(grep -c 'either capture' "$OUT/h-none.out")"
+# The stream rolls once past its cap, so on a long run the launch line is only in the rolled
+# capture and both the live stream and the dump are clean. 49226435686 was exactly this: 134
+# lines of the start in logcat-stream.txt.1, none in logcat-stream.txt or logcat.txt, and the
+# check called a started app unstarted until the rolled capture was passed as a second stream.
+python3 "$CHECK" --scenario healthy --log-dir "$OUT/h1" --logcat "$OUT/rolled.txt" \
+    --logcat-stream "$OUT/empty.txt" --logcat-stream "$OUT/stream.txt" > "$OUT/h-rolled.out" 2>&1
+check h-rolled started 1 "$(grep -c 'the app was started by the harness' "$OUT/h-rolled.out")"
+check h-rolled no-failure 0 "$(grep -c 'no activity start line' "$OUT/h-rolled.out")"
 
 echo
 if [ "$FAILS" -eq 0 ]; then echo "all controls held"; else echo "$FAILS control(s) failed"; fi

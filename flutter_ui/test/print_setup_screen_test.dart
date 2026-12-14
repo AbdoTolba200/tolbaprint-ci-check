@@ -189,17 +189,81 @@ void main() {
     await tester.pumpWidget(harness(bridge));
     await tester.pumpAndSettle();
 
-    final card = find.byKey(const ValueKey('capsum-p1'));
-    expect(card, findsOneWidget,
-        reason: 'the plain summary is mounted for the selected printer');
+    // S4 turned the card into a collapsed row: the card is not mounted until
+    // the row is opened, so the row is what sits above the suggestion now.
+    final row = find.byKey(const ValueKey('setup-capability-row'));
+    expect(row, findsOneWidget,
+        reason: 'the summary row is mounted for the selected printer');
+    expect(find.byKey(const ValueKey('capsum-p1')), findsNothing,
+        reason: 'the card is behind the row, not above the settings');
     final suggestion = find.byKey(const ValueKey('suggestion-p1'));
     expect(suggestion, findsOneWidget);
     expect(
-      tester.getTopLeft(card).dy,
+      tester.getTopLeft(row).dy,
       lessThan(tester.getTopLeft(suggestion).dy),
-      reason: '50.17 puts the summary at the top of the setup, above the '
+      reason: 'the summary row stays at the top of the setup, above the '
           'suggestion line, so the plain answer is read before anything else',
     );
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    final card = find.byKey(const ValueKey('capsum-p1'));
+    expect(card, findsOneWidget,
+        reason: 'opening the row mounts the same summary card as before');
+    expect(
+      tester.getTopLeft(card).dy,
+      lessThan(tester.getTopLeft(suggestion).dy),
+      reason: 'opened in place, still above the suggestion line',
+    );
+
+    bridge.dispose();
+  });
+
+  testWidgets(
+      'the capability row is a button that carries its own expanded state',
+      (tester) async {
+    useTallViewport(tester);
+    final bridge = await bootstrappedBridge();
+    bridge.selectPrinter('p1');
+
+    await tester.pumpWidget(harness(bridge));
+    await tester.pumpAndSettle();
+
+    // The row is hand-built, so nothing announces it for free: the state, the
+    // button flag and the label have to be there and change in the same tap.
+    final row = find.byKey(const ValueKey('setup-capability-row'));
+    final title = tester
+        .widget<Text>(find.descendant(of: row, matching: find.byType(Text)))
+        .data!;
+    expect(title, isNotEmpty);
+    // ignore: avoid_print
+    final f = tester.getSemantics(row).getSemanticsData().flagsCollection;
+    // ignore: avoid_print
+    expect(
+      tester.getSemantics(row),
+      containsSemantics(
+        isButton: true,
+        hasExpandedState: true,
+        isExpanded: false,
+        label: title,
+      ),
+      reason: 'collapsed: a button, labelled with the row, announcing it can expand',
+    );
+    expect(find.byKey(const ValueKey('capsum-p1')), findsNothing);
+
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.getSemantics(row),
+      containsSemantics(
+        isButton: true,
+        hasExpandedState: true,
+        isExpanded: true,
+        label: title,
+      ),
+      reason: 'the state flips in the same interaction that shows the card',
+    );
+    expect(find.byKey(const ValueKey('capsum-p1')), findsOneWidget);
 
     bridge.dispose();
   });
@@ -214,6 +278,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(CapabilitiesScreen), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('setup-capability-row')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('capsum-details')));
     await tester.pumpAndSettle();
     expect(find.byType(CapabilitiesScreen), findsOneWidget,

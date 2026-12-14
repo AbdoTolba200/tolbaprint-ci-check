@@ -63,6 +63,15 @@ pub mod attribute {
     pub const PRINT_SCALING: &str = "print_scaling_supported";
     /// sides-supported long-edge / short-edge availability, as `[long, short]`.
     pub const DUPLEX_EDGES: &str = "duplex_edges";
+    /// PWG 5100.7 media-col-supported: the member names the device accepts inside a
+    /// media-col job attribute. The margins setting is sendable only when the four margin
+    /// members are on this list.
+    pub const MEDIA_COL_MEMBERS: &str = "media_col_supported";
+    /// RFC 8011 5.2.6 finishings-supported, as the device's own enums.
+    pub const FINISHINGS_ENUMS: &str = "finishings_supported";
+    /// RFC 8011 4.2.1.4 job-creation-attributes-supported: the job attributes the device
+    /// accepts. Absent means it did not report the list, not that it accepts none.
+    pub const JOB_TEMPLATE_ATTRIBUTES: &str = "job_creation_attributes_supported";
 }
 
 /// Where a capability claim came from.

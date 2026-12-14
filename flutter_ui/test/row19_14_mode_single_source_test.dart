@@ -260,7 +260,9 @@ void main() {
     final callsBefore = List<String>.of(simpleCalls);
     // "More settings" is there in simple mode too, and its children are not built until it opens:
     // the mode decides what is on screen first, never what can be reached.
-    expect(find.byType(ExpansionTile), findsOneWidget);
+    // S4 added a second ExpansionTile (the capability row), so this pins the
+    // tile by name instead of counting tiles on the screen.
+    expect(find.byKey(const ValueKey('setup-more-settings')), findsOneWidget);
 
     // Switch the mode on the same bridge: same payload, no second source.
     bridge.updateSimpleMode(false);
@@ -273,7 +275,9 @@ void main() {
       expect(advSel[e.key], e.value, reason: '${e.key} differs between modes');
     }
     // ... advanced only adds the advanced section on top ...
-    expect(find.byType(ExpansionTile), findsOneWidget);
+    // S4 added a second ExpansionTile (the capability row), so this pins the
+    // tile by name instead of counting tiles on the screen.
+    expect(find.byKey(const ValueKey('setup-more-settings')), findsOneWidget);
     // ... and switching modes did not call any other host method or any other host call.
     expect(simpleCalls, callsBefore, reason: 'switching mode made host calls: ${simpleCalls.skip(callsBefore.length)}');
 
@@ -281,7 +285,9 @@ void main() {
     bridge.updateSimpleMode(true);
     await tester.pumpAndSettle();
     expect(optionKeys(tester), simpleKeys);
-    expect(find.byType(ExpansionTile), findsOneWidget);
+    // S4 added a second ExpansionTile (the capability row), so this pins the
+    // tile by name instead of counting tiles on the screen.
+    expect(find.byKey(const ValueKey('setup-more-settings')), findsOneWidget);
     disposeActiveBridge();
   });
 }

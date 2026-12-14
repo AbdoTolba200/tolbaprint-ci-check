@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'premium_widgets.dart';
+
 import '../bridge/tolba_bridge.dart';
 import '../models/capability_summary.dart';
 
@@ -23,6 +25,7 @@ class CapabilitySummaryCard extends StatefulWidget {
     this.onOpenDetails,
     this.capabilitiesOverride,
     this.line = false,
+    this.glassSurface = false,
   });
 
   final TolbaBridge bridge;
@@ -38,6 +41,12 @@ class CapabilitySummaryCard extends StatefulWidget {
   /// One sentence only, for a printer card: nothing is drawn when the engine
   /// confirmed nothing (the full card carries the "no data" note).
   final bool line;
+
+  /// Draws the card on the screen's glass surface instead of a white Material
+  /// card. Opt-in, so the screens that already show this card keep the surface
+  /// they were designed against; the setup screen asks for it because every
+  /// other card there is glass and a white one reads as a different widget.
+  final bool glassSurface;
 
   @override
   State<CapabilitySummaryCard> createState() => _CapabilitySummaryCardState();
@@ -180,13 +189,15 @@ class _CapabilitySummaryCardState extends State<CapabilitySummaryCard> {
             ),
           ));
         }
-        return Card(
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start, children: children),
-          ),
+        final body = Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start, children: children),
         );
+        if (widget.glassSurface) {
+          return GlassCard(padding: EdgeInsets.zero, borderRadius: 20, child: body);
+        }
+        return Card(child: body);
       },
     );
   }

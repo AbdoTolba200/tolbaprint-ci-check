@@ -2953,6 +2953,72 @@ fn capability_query_with_deadline(printer: PrinterDevice, deadline_ms: u64) -> V
     bounded_query(deadline_ms, move || capability_query_reply(printer))
 }
 
+/// The `capabilities` object of a capability reply, in the shape the app reads. Pulled out of
+/// the reply so a test can pin the shape: a field this function forgets is a field the app
+/// can never see, which is how the margin quartet was read by the engine and still reported
+/// to the app as unsupported.
+fn capabilities_json(capabilities: &crate::capabilities::models::PrinterCapabilities) -> Value {
+    json!({
+        "supportedMediaSizes": capabilities.supported_media_sizes.iter().map(|s| {
+            json!({
+                "name": s.name,
+                "widthMm": s.width_mm,
+                "heightMm": s.height_mm,
+                "isCustom": s.is_custom
+            })
+        }).collect::<Vec<_>>(),
+        "supportedMediaTypes": capabilities.supported_media_types.iter().map(|t| t.bridge_label()).collect::<Vec<_>>(),
+        "colorSupported": capabilities.is_color_supported(),
+        "duplexSupported": capabilities.is_duplex_supported(),
+        "supportedProtocols": capabilities.supported_protocols.iter().map(|p| {
+            match p {
+                crate::capabilities::models::Protocol::IPP => "IPP",
+                crate::capabilities::models::Protocol::RAW => "RAW",
+                crate::capabilities::models::Protocol::LPD => "LPD",
+                crate::capabilities::models::Protocol::SNMP => "SNMP",
+                crate::capabilities::models::Protocol::PJL => "PJL",
+                crate::capabilities::models::Protocol::HTTP => "HTTP",
+                crate::capabilities::models::Protocol::HTTPS => "HTTPS",
+                crate::capabilities::models::Protocol::FTP => "FTP",
+                crate::capabilities::models::Protocol::SMB => "SMB",
+                crate::capabilities::models::Protocol::WSPrint => "WS-Print",
+                crate::capabilities::models::Protocol::Custom(s) => s,
+            }
+        }).collect::<Vec<_>>(),
+        "confidence": capabilities.confidence,
+        "sourceProtocols": capabilities.source_protocols,
+        // §6.13: the trays the device named, with the kind read from its own
+        // keyword, the attribute they came from, and a paper state that is
+        // "unknown" unless the device reported a level. The tray card needs all
+        // three; without them it can only show a list of names.
+        "inputTrays": capabilities.input_trays.iter().map(|t| {
+            json!({
+                "id": t.id,
+                "name": t.name,
+                "kind": t.kind,
+                "source": t.source,
+                "paperState": t.paper_state,
+                "capacity": t.capacity,
+                "currentLevel": t.current_level
+            })
+        }).collect::<Vec<_>>(),
+        "outputTrays": capabilities.output_trays.iter().map(|t| {
+            json!({
+                "id": t.id,
+                "name": t.name,
+                "capacity": t.capacity
+            })
+        }).collect::<Vec<_>>(),
+        // The three settings that had no host field: each one says whether this
+        // printer advertises it, the device's own values, and in words what it said
+        // or what is missing. A screen renders a control from `available` and
+        // `choosable`, and shows `reason` when it does not.
+        "margins": capabilities.margin_job_support(),
+        "booklet": capabilities.booklet_job_support(),
+        "outputBin": capabilities.output_bin_job_support()
+    })
+}
+
 /// The query and the reply shape it has always had, unchanged: moved out of the JNI body so the deadline
 /// wrapper can run it off the calling thread.
 fn capability_query_reply(printer: PrinterDevice) -> Value {
@@ -2983,58 +3049,7 @@ fn capability_reply_json(result: capabilities::CapabilityQueryResult) -> Value {
                 "model": result.printer.model,
                 "vendor": result.printer.vendor
             },
-            "capabilities": {
-                "supportedMediaSizes": capabilities.supported_media_sizes.iter().map(|s| {
-                    json!({
-                        "name": s.name,
-                        "widthMm": s.width_mm,
-                        "heightMm": s.height_mm,
-                        "isCustom": s.is_custom
-                    })
-                }).collect::<Vec<_>>(),
-                "supportedMediaTypes": capabilities.supported_media_types.iter().map(|t| t.bridge_label()).collect::<Vec<_>>(),
-                "colorSupported": capabilities.is_color_supported(),
-                "duplexSupported": capabilities.is_duplex_supported(),
-                "supportedProtocols": capabilities.supported_protocols.iter().map(|p| {
-                    match p {
-                        crate::capabilities::models::Protocol::IPP => "IPP",
-                        crate::capabilities::models::Protocol::RAW => "RAW",
-                        crate::capabilities::models::Protocol::LPD => "LPD",
-                        crate::capabilities::models::Protocol::SNMP => "SNMP",
-                        crate::capabilities::models::Protocol::PJL => "PJL",
-                        crate::capabilities::models::Protocol::HTTP => "HTTP",
-                        crate::capabilities::models::Protocol::HTTPS => "HTTPS",
-                        crate::capabilities::models::Protocol::FTP => "FTP",
-                        crate::capabilities::models::Protocol::SMB => "SMB",
-                        crate::capabilities::models::Protocol::WSPrint => "WS-Print",
-                        crate::capabilities::models::Protocol::Custom(s) => s,
-                    }
-                }).collect::<Vec<_>>(),
-                "confidence": capabilities.confidence,
-                "sourceProtocols": capabilities.source_protocols,
-                // §6.13: the trays the device named, with the kind read from its own
-                // keyword, the attribute they came from, and a paper state that is
-                // "unknown" unless the device reported a level. The tray card needs all
-                // three; without them it can only show a list of names.
-                "inputTrays": capabilities.input_trays.iter().map(|t| {
-                    json!({
-                        "id": t.id,
-                        "name": t.name,
-                        "kind": t.kind,
-                        "source": t.source,
-                        "paperState": t.paper_state,
-                        "capacity": t.capacity,
-                        "currentLevel": t.current_level
-                    })
-                }).collect::<Vec<_>>(),
-                "outputTrays": capabilities.output_trays.iter().map(|t| {
-                    json!({
-                        "id": t.id,
-                        "name": t.name,
-                        "capacity": t.capacity
-                    })
-                }).collect::<Vec<_>>()
-            },
+            "capabilities": capabilities_json(&capabilities),
             "queryTimeMs": result.query_time_ms,
             "protocolsUsed": result.protocols_used,
             "errors": result.errors,
@@ -3448,6 +3463,79 @@ pub extern "system" fn Java_com_mtolba_printerhubpro_nativecore_RustNetBridge_na
     _class: JClass,
 ) {
     discovery::fingerprint_answers::end();
+}
+
+#[cfg(test)]
+mod capability_bridge_tests {
+    use super::capabilities_json;
+    use crate::capabilities::models::{MediaMargins, OutputTray, PrinterCapabilities};
+
+    /// The app reads this object and nothing else. A field missing here is a field the app
+    /// can never see, which is how the margin quartet was read correctly by the engine and
+    /// still reached the app as unsupported.
+    #[test]
+    fn the_reply_carries_the_three_settings_the_row_could_not_offer() {
+        let mut caps = PrinterCapabilities::new();
+        caps.margins_min = MediaMargins {
+            top: Some(423),
+            bottom: Some(423),
+            left: Some(423),
+            right: Some(423),
+        };
+        caps.media_col_supported = vec![
+            "media-top-margin".to_string(),
+            "media-bottom-margin".to_string(),
+            "media-left-margin".to_string(),
+            "media-right-margin".to_string(),
+        ];
+        caps.finishings_enums = vec![3, 13];
+        caps.output_trays = vec![
+            OutputTray {
+                id: "output-1".to_string(),
+                name: "face-down".to_string(),
+                capacity: None,
+            },
+            OutputTray {
+                id: "output-2".to_string(),
+                name: "stacker-1".to_string(),
+                capacity: None,
+            },
+        ];
+        let reply = capabilities_json(&caps);
+
+        assert_eq!(reply["margins"]["setting"], "margins");
+        assert_eq!(reply["margins"]["available"], true);
+        assert_eq!(reply["margins"]["attribute"], "media-col");
+        assert_eq!(reply["margins"]["minMargins"]["top"], 423);
+        assert_eq!(reply["booklet"]["available"], true);
+        assert_eq!(reply["booklet"]["finishingValue"], 13);
+        assert_eq!(reply["outputBin"]["values"][1], "stacker-1");
+        assert_eq!(reply["outputBin"]["choosable"], true);
+        for key in ["margins", "booklet", "outputBin"] {
+            assert!(
+                !reply[key]["reason"].as_str().unwrap_or("").is_empty(),
+                "{key} must carry words"
+            );
+        }
+    }
+
+    /// A printer that said nothing about any of the three says so in words, and nothing is
+    /// offered for it.
+    #[test]
+    fn a_silent_printer_offers_none_of_the_three_and_says_why() {
+        let reply = capabilities_json(&PrinterCapabilities::new());
+        for key in ["margins", "booklet", "outputBin"] {
+            assert_eq!(reply[key]["available"], false, "{key} must not be offered");
+            assert_eq!(reply[key]["choosable"], false, "{key} must not be choosable");
+            assert!(
+                reply[key]["reason"].as_str().unwrap_or("").contains("did not report"),
+                "{key} reason: {}",
+                reply[key]["reason"]
+            );
+        }
+        assert!(reply["margins"]["minMargins"].is_null());
+        assert!(reply["booklet"]["finishingValue"].is_null());
+    }
 }
 
 #[cfg(test)]

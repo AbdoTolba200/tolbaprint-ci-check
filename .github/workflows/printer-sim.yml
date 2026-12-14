@@ -652,11 +652,19 @@ jobs:
         run: |
           # The stream is passed as well as the dump: a `-d` dump taken at the end of a long run has
           # usually rolled the app's launch line out of its buffer, and the startup check needs it.
+          # The rolled capture goes too. logcat-stream.sh rolls once past its cap to <file>.1 and
+          # keeps writing to <file>, so on a run long enough for that roll the launch line is only
+          # in the rolled file - run 49226435686 had 134 lines of it there and none in the live
+          # stream or the dump, and the check called a started app unstarted.
+          stream_args=()
+          for f in "$GITHUB_WORKSPACE/artifacts/logcat-stream.txt" "$GITHUB_WORKSPACE/artifacts/logcat-stream.txt.1"; do
+            if [ -f "$f" ]; then stream_args+=(--logcat-stream "$f"); fi
+          done
           python3 tools/sim/assert-app-traffic.py \
             --scenario "$SIM_SCENARIO" \
             --log-dir "$GITHUB_WORKSPACE/sim-logs" \
             --logcat "$GITHUB_WORKSPACE/artifacts/logcat.txt" \
-            --logcat-stream "$GITHUB_WORKSPACE/artifacts/logcat-stream.txt"
+            "${stream_args[@]}"
 
       - name: Stop the simulated printer
         if: always()

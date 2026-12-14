@@ -670,6 +670,49 @@ impl IppCapabilityExtractor {
             );
         }
 
+        // PWG 5100.7: the member names this device accepts inside media-col. The quartet
+        // above says how small its margins are; this says whether it takes a margin on a
+        // job at all, and the two are read separately because they are different answers.
+        capabilities.media_col_supported = self.parse_media_col_members(&attributes);
+        if !capabilities.media_col_supported.is_empty() {
+            let evidence_value = serde_json::to_value(&capabilities.media_col_supported)
+                .unwrap_or(serde_json::Value::Null);
+            capabilities.record_attribute(
+                attribute::MEDIA_COL_MEMBERS,
+                evidence_value,
+                CapabilitySource::Ipp,
+                0.9,
+            );
+        }
+
+        // RFC 8011 5.2.6: the finishing enums exactly as the device named them. Kept raw
+        // beside finishing_options so the value sent for a booklet is the one it named.
+        capabilities.finishings_enums = self.parse_finishings_enums(&attributes);
+        if !capabilities.finishings_enums.is_empty() {
+            let evidence_value = serde_json::to_value(&capabilities.finishings_enums)
+                .unwrap_or(serde_json::Value::Null);
+            capabilities.record_attribute(
+                attribute::FINISHINGS_ENUMS,
+                evidence_value,
+                CapabilitySource::Ipp,
+                0.9,
+            );
+        }
+
+        // RFC 8011 4.2.1.4: which Job Template attributes the device takes. None when it
+        // did not report the list: silence is not a refusal, and it is not a yes either.
+        capabilities.job_creation_attributes = self.parse_job_creation_attributes(&attributes);
+        if let Some(list) = &capabilities.job_creation_attributes {
+            let evidence_value =
+                serde_json::to_value(list).unwrap_or(serde_json::Value::Null);
+            capabilities.record_attribute(
+                attribute::JOB_TEMPLATE_ATTRIBUTES,
+                evidence_value,
+                CapabilitySource::Ipp,
+                0.9,
+            );
+        }
+
         // Always add IPP as supported protocol
         capabilities.supported_protocols.push(Protocol::IPP);
 
@@ -734,6 +777,56 @@ impl IppCapabilityExtractor {
             left: least("media-left-margin-supported"),
             right: least("media-right-margin-supported"),
         }
+    }
+
+    /// media-col-supported is a set of member names (PWG 5100.7), lowercased here so a
+    /// comparison against a member this app knows cannot fail on a device's capitals. The
+    /// device's spelling of anything else is kept as it sent it.
+    fn parse_media_col_members(&self, attributes: &ReportedAttributes) -> Vec<String> {
+        let mut members: Vec<String> = Vec::new();
+        for member in attributes.keywords("media-col-supported") {
+            let normalized = member.to_ascii_lowercase();
+            if !members.contains(&normalized) {
+                members.push(normalized);
+            }
+        }
+        members
+    }
+
+    /// finishings-supported is a set of enums (RFC 8011 5.2.6). Kept as numbers, in the
+    /// order the device sent them: 13 is booklet making, 8 is saddle-stitch, and the value
+    /// this app sends later has to be one the device named here.
+    fn parse_finishings_enums(&self, attributes: &ReportedAttributes) -> Vec<i32> {
+        let mut out: Vec<i32> = Vec::new();
+        for value in attributes.integers("finishings-supported") {
+            if value >= 0 && value <= i32::MAX as i64 {
+                let value = value as i32;
+                if !out.contains(&value) {
+                    out.push(value);
+                }
+            }
+        }
+        out
+    }
+
+    /// job-creation-attributes-supported is a set of attribute names. An empty or missing
+    /// set is None: the device did not answer the question, which is not the answer "no".
+    fn parse_job_creation_attributes(
+        &self,
+        attributes: &ReportedAttributes,
+    ) -> Option<Vec<String>> {
+        let names = attributes.keywords("job-creation-attributes-supported");
+        if names.is_empty() {
+            return None;
+        }
+        let mut out: Vec<String> = Vec::new();
+        for name in names {
+            let normalized = name.to_ascii_lowercase();
+            if !out.contains(&normalized) {
+                out.push(normalized);
+            }
+        }
+        Some(out)
     }
 
     /// Borderless needs a zero margin on every edge. A stated edge whose smallest margin
@@ -3035,5 +3128,333 @@ mod marker_supplies_tests {
         assert!(stored_marker_supplies("{}").is_none());
         assert!(stored_marker_supplies("not json").is_none());
         assert!(stored_marker_supplies(r#"{"ippMarkerSupplies":[{"level":50}]}"#).is_none());
+    }
+}
+#[cfg(test)]
+mod job_setting_tests {
+    use super::*;
+
+    /// Production-shaped: one entry per value, its IPP value tag kept, exactly what
+    /// try_extract_from_port hands to parse_attributes.
+    fn extract(rows: Vec<(&'static str, u8, &'static str)>) -> IppCapabilityResult {
+        let entries: Vec<IppAttributeEntry> = rows
+            .into_iter()
+            .map(|(name, tag, value)| IppAttributeEntry {
+                group: "printer-attributes".to_string(),
+                name: name.to_string(),
+                value: value.to_string(),
+                value_tag: format!("0x{tag:02X}"),
+            })
+            .collect();
+        IppCapabilityExtractor::new().parse_attributes(ReportedAttributes::from_entries(&entries))
+    }
+
+    /// media-{top,bottom,left,right}-margin-supported, 423 = 4.23 mm.
+    fn quartet() -> Vec<(&'static str, u8, &'static str)> {
+        vec![
+            ("media-top-margin-supported", 0x21, "423"),
+            ("media-bottom-margin-supported", 0x21, "423"),
+            ("media-left-margin-supported", 0x21, "423"),
+            ("media-right-margin-supported", 0x21, "423"),
+        ]
+    }
+
+    fn all_four_members() -> Vec<(&'static str, u8, &'static str)> {
+        vec![
+            ("media-col-supported", 0x44, "media-top-margin"),
+            ("media-col-supported", 0x44, "media-bottom-margin"),
+            ("media-col-supported", 0x44, "media-left-margin"),
+            ("media-col-supported", 0x44, "media-right-margin"),
+        ]
+    }
+
+    /// The whole margin path: the quartet gives the smallest printable margin on each edge,
+    /// media-col-supported says the device takes them on a job, and both are reported.
+    #[test]
+    fn a_device_that_accepts_all_four_margins_offers_the_setting() {
+        let mut rows = quartet();
+        rows.extend(all_four_members());
+        let caps = extract(rows).capabilities;
+        let support = caps.margin_job_support();
+        assert!(support.available);
+        assert!(support.choosable);
+        assert_eq!(support.attribute, "media-col");
+        assert_eq!(
+            support.values,
+            vec![
+                "media-top-margin",
+                "media-bottom-margin",
+                "media-left-margin",
+                "media-right-margin"
+            ]
+        );
+        let min = support.min_margins.expect("the quartet must be reported");
+        assert_eq!(min.top, Some(423));
+        assert_eq!(min.bottom, Some(423));
+        assert_eq!(min.left, Some(423));
+        assert_eq!(min.right, Some(423));
+        assert!(caps.attribute_evidence.contains(attribute::MEDIA_COL_MEMBERS));
+    }
+
+    /// The quartet alone is not permission to send a margin: it says how small the margins
+    /// are, not that the device takes one in media-col. The setting stays off and the words
+    /// say which half is missing.
+    #[test]
+    fn a_quartet_without_media_col_members_cannot_be_sent() {
+        let caps = extract(quartet()).capabilities;
+        let support = caps.margin_job_support();
+        assert!(!support.available);
+        assert!(support.values.is_empty());
+        // What the device DID state is still reported, so a card can show it.
+        assert_eq!(support.min_margins.expect("stated quartet").top, Some(423));
+        assert!(
+            support.reason.contains("does not accept them in media-col"),
+            "reason: {}",
+            support.reason
+        );
+    }
+
+    /// A device that takes margins but never states how small they can be offers no default,
+    /// so the control is not shown for it even though the attribute is accepted.
+    #[test]
+    fn members_without_a_quartet_leave_no_default_to_offer() {
+        let support = extract(all_four_members()).capabilities.margin_job_support();
+        assert!(!support.available);
+        assert!(support.min_margins.is_none());
+        assert!(
+            support.reason.contains("did not state a minimum margin on any edge"),
+            "reason: {}",
+            support.reason
+        );
+    }
+
+    /// Half a quartet is no default either: the edges the device left out are named.
+    #[test]
+    fn a_partial_quartet_is_not_a_complete_default() {
+        let mut rows = all_four_members();
+        rows.push(("media-top-margin-supported", 0x21, "423"));
+        rows.push(("media-left-margin-supported", 0x21, "423"));
+        let support = extract(rows).capabilities.margin_job_support();
+        assert!(!support.available);
+        assert!(support.reason.contains("media-bottom-margin"), "reason: {}", support.reason);
+        assert!(support.reason.contains("media-right-margin"), "reason: {}", support.reason);
+    }
+
+    /// Two of the four members is not a margin control: a four-edge margin cannot be sent to
+    /// a device that takes two edges, and the reason names the ones it refuses.
+    #[test]
+    fn only_some_margin_members_is_not_a_margin_control() {
+        let mut rows = quartet();
+        rows.push(("media-col-supported", 0x44, "media-left-margin"));
+        rows.push(("media-col-supported", 0x44, "media-right-margin"));
+        let support = extract(rows).capabilities.margin_job_support();
+        assert!(!support.available);
+        assert!(support.reason.contains("media-top-margin"), "reason: {}", support.reason);
+        assert!(support.reason.contains("media-bottom-margin"), "reason: {}", support.reason);
+    }
+
+    /// A device that says nothing about margins offers no margin setting, and its words say
+    /// exactly that. No default quartet is invented for it.
+    #[test]
+    fn a_silent_device_offers_no_margin_setting() {
+        let caps = extract(vec![("printer-name", 0x42, "Quiet 200")]).capabilities;
+        let support = caps.margin_job_support();
+        assert!(!support.available);
+        assert!(support.values.is_empty());
+        assert!(support.min_margins.is_none());
+        assert!(support.reason.contains("did not report"), "reason: {}", support.reason);
+        assert!(!caps.attribute_evidence.contains(attribute::MEDIA_COL_MEMBERS));
+    }
+
+    /// Out-of-band answers are not values: a quartet of 'unsupported' rows is no answer.
+    #[test]
+    fn out_of_band_margins_are_not_a_margin_setting() {
+        let rows = vec![
+            ("media-top-margin-supported", 0x13, ""),
+            ("media-bottom-margin-supported", 0x13, ""),
+            ("media-left-margin-supported", 0x13, ""),
+            ("media-right-margin-supported", 0x13, ""),
+            ("media-col-supported", 0x13, ""),
+        ];
+        let caps = extract(rows).capabilities;
+        assert!(!caps.margin_job_support().available);
+        assert!(caps.media_col_supported.is_empty());
+    }
+
+    /// Booklet making is the device's own 13 in finishings-supported, sent on the finishings
+    /// job attribute it says it accepts.
+    #[test]
+    fn booklet_is_read_from_the_devices_own_finishings() {
+        let caps = extract(vec![
+            ("finishings-supported", 0x23, "3"),
+            ("finishings-supported", 0x23, "13"),
+            ("job-creation-attributes-supported", 0x44, "finishings"),
+        ])
+        .capabilities;
+        let support = caps.booklet_job_support();
+        assert!(support.available);
+        assert_eq!(support.finishing_value, Some(13));
+        assert_eq!(support.values, vec!["13"]);
+        assert_eq!(support.attribute, "finishings");
+        assert!(caps.attribute_evidence.contains(attribute::FINISHINGS_ENUMS));
+    }
+
+    /// Saddle-stitch is not booklet making, and it is never sent in its place. The words say
+    /// what the device does offer so the absence is not a mystery.
+    #[test]
+    fn saddle_stitch_is_not_booklet_making() {
+        let caps = extract(vec![
+            ("finishings-supported", 0x23, "3"),
+            ("finishings-supported", 0x23, "8"),
+        ])
+        .capabilities;
+        let support = caps.booklet_job_support();
+        assert!(!support.available);
+        assert_eq!(support.finishing_value, None);
+        assert!(support.values.is_empty());
+        assert!(support.reason.contains("saddle-stitch"), "reason: {}", support.reason);
+    }
+
+    /// A device that listed its job template attributes and left finishings off the list has
+    /// said it will not take the attribute, so a booklet is not offered even though 13 is in
+    /// its finishings list.
+    #[test]
+    fn booklet_listed_but_finishings_not_accepted_on_a_job() {
+        let caps = extract(vec![
+            ("finishings-supported", 0x23, "13"),
+            ("job-creation-attributes-supported", 0x44, "copies"),
+            ("job-creation-attributes-supported", 0x44, "media"),
+        ])
+        .capabilities;
+        let support = caps.booklet_job_support();
+        assert!(!support.available);
+        assert!(support.reason.contains("does not accept the finishings"), "reason: {}", support.reason);
+    }
+
+    /// A device that lists booklet making AND saddle-stitch but refuses the finishings
+    /// attribute is refused for the attribute, not told it lacks a booklet value.
+    #[test]
+    fn a_refused_attribute_is_named_even_when_saddle_stitch_is_listed() {
+        let caps = extract(vec![
+            ("finishings-supported", 0x23, "8"),
+            ("finishings-supported", 0x23, "13"),
+            ("job-creation-attributes-supported", 0x44, "copies"),
+        ])
+        .capabilities;
+        let support = caps.booklet_job_support();
+        assert!(!support.available);
+        assert!(
+            support.reason.contains("does not accept the finishings"),
+            "reason: {}",
+            support.reason
+        );
+    }
+
+    /// A device that never reported its job template list has not refused anything: it named
+    /// booklet making, so the value it named is the one the caller sends.
+    #[test]
+    fn booklet_without_a_job_template_list_is_still_offered() {
+        let caps = extract(vec![("finishings-supported", 0x23, "13")]).capabilities;
+        assert_eq!(caps.booklet_finishing_value(), Some(13));
+        assert!(caps.booklet_job_support().available);
+    }
+
+    /// No finishings list is no booklet, and the words say which attribute was missing.
+    #[test]
+    fn a_silent_device_offers_no_booklet() {
+        let support = extract(vec![("printer-name", 0x42, "Quiet 200")])
+            .capabilities
+            .booklet_job_support();
+        assert!(!support.available);
+        assert!(support.reason.contains("finishings-supported"), "reason: {}", support.reason);
+    }
+
+    /// The bins are the device's own keywords, in the order it sent them.
+    #[test]
+    fn output_bins_are_read_in_reported_order() {
+        let caps = extract(vec![
+            ("output-bin-supported", 0x44, "face-down"),
+            ("output-bin-supported", 0x44, "stacker-1"),
+            ("job-creation-attributes-supported", 0x44, "output-bin"),
+        ])
+        .capabilities;
+        let support = caps.output_bin_job_support();
+        assert!(support.available);
+        assert!(support.choosable);
+        assert_eq!(support.values, vec!["face-down", "stacker-1"]);
+        assert_eq!(support.attribute, "output-bin");
+    }
+
+    /// One bin is a real, sendable setting with nothing to choose. The reason says so rather
+    /// than the row pretending there is a choice.
+    #[test]
+    fn one_output_bin_is_real_but_not_a_choice() {
+        let caps = extract(vec![("output-bin-supported", 0x44, "default")]).capabilities;
+        let support = caps.output_bin_job_support();
+        assert!(support.available);
+        assert!(!support.choosable);
+        assert!(support.reason.contains("nothing to choose"), "reason: {}", support.reason);
+    }
+
+    /// A device that names bins but does not accept the output-bin job attribute cannot be
+    /// given one.
+    #[test]
+    fn output_bin_not_accepted_on_a_job() {
+        let caps = extract(vec![
+            ("output-bin-supported", 0x44, "face-down"),
+            ("output-bin-supported", 0x44, "stacker-1"),
+            ("job-creation-attributes-supported", 0x44, "copies"),
+        ])
+        .capabilities;
+        let support = caps.output_bin_job_support();
+        assert!(!support.available);
+        assert_eq!(support.values.len(), 2, "what the device named is still reported");
+        assert!(support.reason.contains("does not accept the output-bin"), "reason: {}", support.reason);
+    }
+
+    /// A device that names no bin has no output to choose, and no bin is invented for it.
+    #[test]
+    fn a_silent_device_names_no_output_bin() {
+        let support = extract(vec![("printer-name", 0x42, "Quiet 200")])
+            .capabilities
+            .output_bin_job_support();
+        assert!(!support.available);
+        assert!(support.values.is_empty());
+        assert!(support.reason.contains("output-bin-supported"), "reason: {}", support.reason);
+    }
+
+    /// The three are reported together, in the order the row shows them, and every one of
+    /// them carries words.
+    #[test]
+    fn the_three_settings_are_reported_together() {
+        let mut rows = quartet();
+        rows.extend(all_four_members());
+        rows.push(("finishings-supported", 0x23, "13"));
+        rows.push(("output-bin-supported", 0x44, "face-down"));
+        rows.push(("output-bin-supported", 0x44, "stacker-1"));
+        let settings = extract(rows).capabilities.job_settings();
+        assert_eq!(
+            settings.iter().map(|s| s.setting.as_str()).collect::<Vec<_>>(),
+            vec!["margins", "booklet", "outputBin"]
+        );
+        assert!(settings.iter().all(|s| !s.reason.is_empty()));
+        assert!(settings.iter().all(|s| s.available));
+    }
+
+    /// Two sources that each saw part of media-col-supported are one device: the lists are a
+    /// union, and a job template list one source reported is not erased by another's silence.
+    #[test]
+    fn a_second_source_fills_in_the_rest_of_the_lists() {
+        let mut first = extract(vec![("media-col-supported", 0x44, "media-left-margin")]).capabilities;
+        let second = extract(vec![
+            ("media-col-supported", 0x44, "media-top-margin"),
+            ("media-col-supported", 0x44, "media-bottom-margin"),
+            ("media-col-supported", 0x44, "media-right-margin"),
+            ("job-creation-attributes-supported", 0x44, "output-bin"),
+        ])
+        .capabilities;
+        first.merge(second);
+        assert_eq!(first.accepted_margin_members().len(), 4);
+        assert_eq!(first.accepts_job_attribute("output-bin"), Some(true));
     }
 }

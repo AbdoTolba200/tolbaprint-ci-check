@@ -128,9 +128,12 @@ def crash_checks(result, logcat, have_logcat=True, stream=""):
     anr = re.findall(r"ANR in %s" % re.escape(PACKAGE), both)
     result.check("the app did not hang (no ANR)", not anr,
                  "%d ANR line(s) in logcat" % len(anr))
-    # The start line is looked for in both captures, and the check says which one answered. A `-d`
-    # dump taken at the end of a 22-minute run has usually rolled the launch out of its buffer:
-    # 49100629266's start line was in the stream while artifacts/logcat.txt had none. The pattern
+    # The start line is looked for in every capture supplied, and the check says which one
+    # answered. A `-d` dump taken at the end of a 22-minute run has usually rolled the launch out
+    # of its buffer: 49100629266's start line was in the stream while artifacts/logcat.txt had
+    # none. The stream itself rolls once past its cap, so on a 62-minute run the line can be in
+    # <file>.1 and in neither the live stream nor the dump: 49226435686's was, and the workflow
+    # now passes the rolled capture as a second --logcat-stream. The pattern
     # needs no change - modern Android writes "ActivityTaskManager: START u0 {cmp=<pkg>/<activity>}",
     # which the existing "START u0.*<pkg>" arm already matches.
     start = re.compile(r"Displayed %s|START u0.*%s" % (re.escape(PACKAGE), re.escape(PACKAGE)))
@@ -147,10 +150,15 @@ def main(argv=None):
     parser.add_argument("--log-dir", required=True)
     parser.add_argument("--logcat", help="the device logcat dump; without it the "
                                          "three logcat checks are skipped, not passed")
-    parser.add_argument("--logcat-stream",
+    parser.add_argument("--logcat-stream", action="append",
                         help="the logcat written from the start of the job by "
                              "tools/sim/logcat-stream.sh; preferred for the startup line, "
-                             "because a -d dump taken at the end of a long run has rolled")
+                             "because a -d dump taken at the end of a long run has rolled. "
+                             "Repeatable, and the rolled capture must be passed too: past "
+                             "its cap the stream rolls once to <file>.1 and keeps writing "
+                             "to <file>, so on a long run the launch line is in the rolled "
+                             "one - run 49226435686's was, 134 lines of it, while both the "
+                             "live stream and the dump had none")
     parser.add_argument("--rounds", type=int, default=3,
                         help="how many submissions the repeat-print scenario makes")
     parser.add_argument("--snmp", choices=("expect", "skip"), default="expect",
@@ -165,11 +173,11 @@ def main(argv=None):
         return 2
     logcat = logcat_text(args.logcat) if args.logcat else ""
     stream = ""
-    if args.logcat_stream:
-        if not os.path.isfile(args.logcat_stream):
-            print("no such logcat stream file: %s" % args.logcat_stream, file=sys.stderr)
+    for path in args.logcat_stream or []:
+        if not os.path.isfile(path):
+            print("no such logcat stream file: %s" % path, file=sys.stderr)
             return 2
-        stream = logcat_text(args.logcat_stream)
+        stream += "\n" + logcat_text(path)
     result = Result(scenario)
 
     print("Scenario: %s" % scenario)

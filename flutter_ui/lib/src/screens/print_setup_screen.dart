@@ -18,6 +18,7 @@ import '../widgets/premium_widgets.dart';
 import '../widgets/section_card.dart';
 import '../widgets/print_request_field.dart';
 import '../widgets/suggestion_line.dart';
+import '../models/capability_summary.dart';
 import '../widgets/capability_summary_card.dart';
 import 'capabilities_screen.dart';
 import 'print_flow_shared.dart';
@@ -125,6 +126,9 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
   /// multiple-document-handling when the printer reported the collated keyword, and when it did not the
   /// screen says so below instead of leaving the person to find out at the printer.
   bool _collate = true;
+
+  /// The capability summary is folded behind its row until someone opens it.
+  bool _capabilitiesOpen = false;
   /// 34.26.b: the output order the person picked, in the printer's own keyword, or '' when nobody picked one.
   /// Empty is not "standard": it means the app sends no page-delivery attribute and the printer prints in the
   /// order the file has, which is what it would have done before this control existed.
@@ -517,6 +521,10 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
   }
 
   bool _isAvailable(String? state) => state == 'available' || state == 'limited';
+
+  void _toggleCapabilities() {
+    setState(() => _capabilitiesOpen = !_capabilitiesOpen);
+  }
 
   /// 6.20: the draft stores the picker's value as the engine's own keyword ("fit", "actual"); an
   /// older draft may hold the display word it was shown ("Fit", "Actual size"). Map both onto the
@@ -1246,21 +1254,70 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                         const SizedBox(height: 20),
                                                 // Spec 50.17: the plain summary sits at the top of the setup.
                         if (selectedPrinter != null) ...[
-                          CapabilitySummaryCard(
-                            key: ValueKey('capsum-${selectedPrinter.id}'),
-                            bridge: widget.bridge,
-                            printerId: selectedPrinter.id,
-                            localeName: l10n.localeName,
-                            onOpenDetails: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => CapabilitiesScreen(
-                                  bridge: widget.bridge,
-                                  printerId: selectedPrinter.id,
+                          // Spec 50.17: the plain summary sits at the top of the setup, folded
+                          // behind one row. What the printer reports is a fact about the printer,
+                          // not a setting, and the card was taking the whole first screen above
+                          // the settings a person came here to change.
+                          //
+                          // Built by hand rather than with ExpansionTile, for the semantics: in
+                          // Flutter 3.47.7 the tile never sets the expanded flag, it announces
+                          // state through a live-region label and a hint (expansion_tile.dart,
+                          // _buildHeader). The row below carries `expanded`, so the state is in
+                          // the semantics tree as a flag, and it flips in the same tap that
+                          // shows the card.
+                          Semantics(
+                            container: true,
+                            button: true,
+                            expanded: _capabilitiesOpen,
+                            label: capabilitySummaryText(l10n.localeName, 'title'),
+                            onTap: _toggleCapabilities,
+                            child: ExcludeSemantics(
+                              child: InkWell(
+                                key: const ValueKey('setup-capability-row'),
+                                onTap: _toggleCapabilities,
+                                borderRadius: BorderRadius.circular(12),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 8),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          capabilitySummaryText(l10n.localeName, 'title'),
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.w900, fontSize: 14),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      AnimatedRotation(
+                                        turns: _capabilitiesOpen ? 0.5 : 0,
+                                        duration: const Duration(milliseconds: 180),
+                                        child: const Icon(Icons.expand_more),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                          const SizedBox(height: 16),
+                          if (_capabilitiesOpen)
+                            CapabilitySummaryCard(
+                              key: ValueKey('capsum-${selectedPrinter.id}'),
+                              bridge: widget.bridge,
+                              printerId: selectedPrinter.id,
+                              localeName: l10n.localeName,
+                              // Every other card on this screen is glass; a white Material
+                              // card inside the opened row read as a different widget.
+                              glassSurface: true,
+                              onOpenDetails: () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => CapabilitiesScreen(
+                                    bridge: widget.bridge,
+                                    printerId: selectedPrinter.id,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          const SizedBox(height: 8),
                         ],
                         if (selectedPrinter != null)
                           SuggestionLine(
@@ -1277,24 +1334,6 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                             onApply: (values) => _applySuggestedValues(setup, values),
                             onDocKind: _setDocKind,
                           ),
-                        if (selectedPrinter != null)
-                          PrintRequestField(
-                            bridge: widget.bridge,
-                            printerId: selectedPrinter.id,
-                            setup: setup,
-                            readCurrent: () => <String, String>{
-                              'paperSize': _paperSize,
-                              'colorMode': _colorMode,
-                              'duplexMode': _duplexMode,
-                              'quality': _quality,
-                              'paperSource': _paperSource,
-                              'copies': '$_copies',
-                            },
-                            supportsCopies: _isAvailable(setup.support['copies']),
-                            supportsTray: _isAvailable(setup.support['tray']),
-                            onApply: (values) => _applySuggestedValues(setup, values),
-                            onDocKind: _setDocKind,
-                          ),
                         // 34.26.b: output order. Offered only for a printer whose own Get-Printer-Attributes
                         // answer listed page-delivery-supported: IPP can carry the order the pages come out in,
                         // and RAW, LPD and PJL cannot - the file's own order prints. Where the printer reported
@@ -1306,9 +1345,14 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                               l10n.localeName == 'ar'
                                   ? 'ترتيب الإخراج غير متاح على هذه الطابعة: طريقة اتصالها لا تحمله، فتُطبع الصفحات بالترتيب الذي في الملف.'
                                   : 'Output order is not available on this printer: its connection cannot carry it, so the pages print in the order the file has.',
+                              // One step down, not gone: the sentence is true and it stays. It was the
+                              // loudest thing on the screen, so it drops from w700 to w500. The colour
+                              // stays warningStrong on purpose - the base `warning` token reads about
+                              // 2.1:1 on this glass, and an honest warning nobody can read is worse
+                              // than a quiet one.
                               style: TextStyle(
                                 fontSize: 12,
-                                fontWeight: FontWeight.w700,
+                                fontWeight: FontWeight.w500,
                                 color: Theme.of(context).brightness == Brightness.dark
                                     ? TolbaColors.warningOnDark
                                     : TolbaColors.warningStrong,
@@ -1651,6 +1695,27 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                             ),
                           ),
                         ],
+                        // The request box is a way to change the settings, not a setting: it sat above
+                        // every one of them, so the screen opened on a text field. It is the last thing
+                        // in the list now, after the settings it writes to.
+                        if (selectedPrinter != null)
+                          PrintRequestField(
+                            bridge: widget.bridge,
+                            printerId: selectedPrinter.id,
+                            setup: setup,
+                            readCurrent: () => <String, String>{
+                              'paperSize': _paperSize,
+                              'colorMode': _colorMode,
+                              'duplexMode': _duplexMode,
+                              'quality': _quality,
+                              'paperSource': _paperSource,
+                              'copies': '$_copies',
+                            },
+                            supportsCopies: _isAvailable(setup.support['copies']),
+                            supportsTray: _isAvailable(setup.support['tray']),
+                            onApply: (values) => _applySuggestedValues(setup, values),
+                            onDocKind: _setDocKind,
+                          ),
                         // Real warnings from the capability payload.
                         if (setup.warnings.isNotEmpty) ...[
                           const SizedBox(height: 20),
