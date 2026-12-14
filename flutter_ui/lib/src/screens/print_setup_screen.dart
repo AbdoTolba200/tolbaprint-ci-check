@@ -965,7 +965,7 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                 children: [
                   Expanded(
                     child: ListView(
-                      padding: const EdgeInsets.all(24),
+                      padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
                       children: [
                         // The step, compact. The spoken sentence is the one the stepper carried
                         // ("Step 3 of 5: Setup"), unchanged: it is the harness's page anchor for
@@ -994,8 +994,15 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                             ),
                             const SizedBox(width: 10),
                             Expanded(
+                              // One line, always. The title shares its row with the step pill and the
+                              // menu, and a longer translation - "Ready to print" against "جاهز
+                              // للطباعة" - wrapped it to two lines, which pushed the whole list down
+                              // by a line and put the first setting back under the fold in English
+                              // while Arabic was fine.
                               child: Text(
                                 pfs(l10n.localeName, 'setupReadyTitle'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
                               ),
                             ),
@@ -1043,7 +1050,7 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                         // count lives in this card instead of a screenful below it (device run
                         // 49140686117 measured it at content y 922, about 600 px under the fold).
                         GlassCard(
-                          padding: const EdgeInsets.all(20),
+                          padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
@@ -1071,22 +1078,21 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                     const SizedBox(height: 4),
+                                    // The printer and the page count share one line. The count had its own
+                                    // line, and that line was the difference between the first setting
+                                    // sitting nine pixels under the fold at 320x640 and being visible
+                                    // without a scroll. Nothing is dropped: the count is still on the
+                                    // screen, on the line that names the printer it belongs to.
                                     BidiText(
-                                      selectedPrinter?.displayName ?? l10n.setupPrinterUnspecified,
-                                      style: TextStyle(
-                                        color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      setup.pageCount > 0
-                                          ? l10n.setupPagesCount('${setup.pageCount}')
-                                          : l10n.setupPagesUnavailable,
+                                      '${selectedPrinter?.displayName ?? l10n.setupPrinterUnspecified} · '
+                                      '${setup.pageCount > 0 ? l10n.setupPagesCount('${setup.pageCount}') : l10n.setupPagesUnavailable}',
                                       style: TextStyle(
                                         fontSize: 12,
-                                        fontWeight: FontWeight.bold,
+                                        fontWeight: FontWeight.w700,
                                         color: TolbaColors.accentTextOf(context),
                                       ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
                                     ),
                                     DocKindLabel(
                                       languageCode: Localizations.localeOf(context).languageCode,
@@ -1105,9 +1111,9 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                               ),
                             ],
                           ),
-                              const SizedBox(height: 14),
+                              const SizedBox(height: 10),
                               const Divider(height: 1),
-                              const SizedBox(height: 4),
+                              const SizedBox(height: 2),
                               Wrap(
                             alignment: WrapAlignment.spaceBetween,
                             crossAxisAlignment: WrapCrossAlignment.center,
@@ -1464,7 +1470,30 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                               // one entry that says so. The system print framework cannot offer this at
                               // all (PrintAttributes has no number-up), so this picker is for the app's
                               // own send path only.
-                              if (setup.pagesPerSheetModes.isNotEmpty)
+                              // The row is always here. A printer that reported no number-up modes gets
+                              // the same read-only line the finishing field draws - it says the printer
+                              // did not report it, in words - instead of the row vanishing while every
+                              // other unreported option keeps its place. Nothing is offered that the
+                              // printer did not advertise, and nothing that could be set is missing
+                              // from the screen.
+                              if (setup.pagesPerSheetModes.isEmpty)
+                                Padding(
+                                  key: const ValueKey('setup-option-pagesPerSheet-readonly'),
+                                  padding: const EdgeInsets.only(bottom: 16),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(l10n.setupPagesPerSheet,
+                                          style: const TextStyle(fontWeight: FontWeight.bold)),
+                                      const SizedBox(height: 4),
+                                      _SupportMark(
+                                        label: pfs(l10n.localeName, 'setupValueNotReported'),
+                                        warn: false,
+                                      ),
+                                    ],
+                                  ),
+                                )
+                              else
                                 _optionDropdown(
                                   label: l10n.setupPagesPerSheet,
                                   optionKey: 'pagesPerSheet',

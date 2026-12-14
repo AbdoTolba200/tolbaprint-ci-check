@@ -251,6 +251,33 @@ pub struct IppCapabilityExtractor {
     timeout_ms: u64,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Test-only: the IPP port a capability query dials instead of the production list, so the
+    /// printer simulator can bind an unprivileged loopback port. Production always dials the
+    /// printer's own ports.
+    static TEST_IPP_PORT: std::cell::Cell<Option<u16>> = std::cell::Cell::new(None);
+}
+
+/// Test-only: aim capability queries on this thread at `port` (`None` restores the production
+/// list). The same seam and the same shape as `net::set_test_lpd_port`; production never sees it.
+#[cfg(test)]
+pub fn set_test_ipp_port(port: Option<u16>) {
+    TEST_IPP_PORT.with(|slot| slot.set(port));
+}
+
+/// The ports a capability query tries, in order: the one the test seam names, otherwise the ports
+/// a printer actually answers IPP on.
+fn capability_query_ports() -> Vec<u16> {
+    #[cfg(test)]
+    {
+        if let Some(port) = TEST_IPP_PORT.with(|slot| slot.get()) {
+            return vec![port];
+        }
+    }
+    vec![631, 80, 443, 8080, 8443]
+}
+
 /// §6.13: reads the feed kind out of the device's own keyword.
 ///
 /// The device names its feeds in `media-source-supported` with its own words ("tray-1",
@@ -308,7 +335,7 @@ impl IppCapabilityExtractor {
     /// Extract capabilities from a printer using IPP
     pub fn extract_capabilities(&self, printer: &PrinterDevice) -> Option<IppCapabilityResult> {
         // Try common IPP ports
-        let ports = [631, 80, 443, 8080, 8443];
+        let ports = capability_query_ports();
 
         for port in &ports {
             if let Some(result) = self.try_extract_from_port(printer, *port) {

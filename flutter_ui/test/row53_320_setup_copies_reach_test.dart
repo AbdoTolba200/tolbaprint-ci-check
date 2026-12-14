@@ -105,7 +105,8 @@ void main() {
         'capabilitySource': 'ipp',
       };
 
-  Future<TolbaBridge> mount(WidgetTester t, Map<String, dynamic> payload) async {
+  Future<TolbaBridge> mount(WidgetTester t, Map<String, dynamic> payload,
+      {Locale locale = const Locale('en')}) async {
     t.view.physicalSize = const Size(320, kWindowHeight);
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.reset);
@@ -162,7 +163,7 @@ void main() {
     await b.bootstrap();
     b.selectPrinter('p1');
     await t.pumpWidget(MaterialApp(
-      locale: const Locale('en'),
+      locale: locale,
       theme: buildTolbaTheme(Brightness.light),
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -179,8 +180,13 @@ void main() {
     return b;
   }
 
-  testWidgets('320x640 setup: the copies control is on the first screenful, in a 326 px list', (t) async {
-    final b = await mount(t, setupPayload());
+  for (final locale in const [Locale('ar'), Locale('en')]) {
+  testWidgets('320x640 setup: the copies control is on the first screenful, in a 326 px list (${locale.languageCode})',
+      (t) async {
+    // Both languages. They did differ - the page title beside the step pill wrapped to two lines in
+    // English, which pushed the list down by a line - so the assertion is run twice rather than once
+    // in the language that happened to fit.
+    final b = await mount(t, setupPayload(), locale: locale);
     final page = find.byType(Scrollable).first;
     final state = t.state<ScrollableState>(page);
     final copies = find.byKey(const Key('setup-copies-value'));
@@ -194,6 +200,13 @@ void main() {
     // y 922, about 600 px below the fold, with only a summary card and a header above it.
     expect(state.position.pixels, 0);
     expect(copies.evaluate(), isNotEmpty, reason: 'built on the first frame, inside the document card');
+    // The stronger assertion, and the one that matters to a person: the first setting is wholly
+    // visible with no scroll at all. The printer and the page count share one line now, which is
+    // where the room came from - nine pixels was the difference between "on the screen" and
+    // "something you have to know to look for".
+    final firstFrame = t.getRect(copies);
+    expect(firstFrame.bottom, lessThanOrEqualTo(t.getSize(page).height),
+        reason: 'the copies row is inside the viewport before any drag: $firstFrame');
     // At most one drag puts it wholly inside the viewport; it used to take five, and before that the row
     // was not built at all until the list had been scrolled a screenful.
     var drags = 0;
@@ -213,7 +226,7 @@ void main() {
 
     // And it is the control, not a label: the tap the accessibility layer sends changes the count.
     final h = t.ensureSemantics();
-    final more = a11yLabelFor('en', 'moreCopies');
+    final more = a11yLabelFor(locale.languageCode, 'moreCopies');
     // ignore: deprecated_member_use
     final node = t.binding.pipelineOwner.semanticsOwner!.rootSemanticsNode!;
     SemanticsNode? named;
@@ -237,6 +250,7 @@ void main() {
     await t.pumpWidget(const SizedBox());
     b.dispose();
   });
+  }
 
   testWidgets('320x640 setup: the paper size control is live for a printer that reported sizes', (t) async {
     final b = await mount(t, setupPayload());

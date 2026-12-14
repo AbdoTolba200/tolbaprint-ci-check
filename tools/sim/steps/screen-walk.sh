@@ -203,7 +203,11 @@ walk_one printSource      "$L10N_navFiles_ar" "$L10N_navFiles_en" "$L10N_sourceT
 walk_one settings         "$L10N_navSettings_ar" "$L10N_navSettings_en" "$L10N_settingsTitle_ar" "$L10N_settingsTitle_en"
 walk_one discovery        "$L10N_navDiscovery_ar" "$L10N_navDiscovery_en" "اكتشاف الطابعات" "Discover printers"
 walk_one printerDetails   "$L10N_navPrinterDetails_ar" "$L10N_navPrinterDetails_en" "$L10N_detailsCapabilitiesTitle_ar" "$L10N_detailsCapabilitiesTitle_en"
-walk_one printSetup       "$L10N_setupTitle_ar" "$L10N_setupTitle_en"  "$L10N_setupTitle_ar" "$L10N_setupTitle_en"
+walk_one printSetup       "$L10N_navPrintSetup_ar" "$L10N_navPrintSetup_en"  "$L10N_navPrintSetup_ar" "$L10N_navPrintSetup_en"
+# setupTitle and setupSubtitle were deleted when 0155 moved the setup page onto the job: the
+# header and the summary that read them are gone, and the key went with them (the reachability
+# ratchet fails on a newly dead key). What this walk asserts is the screen's own title, and the
+# screen now draws navPrintSetup in its app bar - "Print setup" / "إعدادات الطباعة".
 walk_one presets          "$L10N_navPresets_ar" "$L10N_navPresets_en" "$L10N_presetsScreenTitle_ar" "$L10N_presetsScreenTitle_en"
 walk_one preview          "$L10N_navPreview_ar" "$L10N_navPreview_en" "$L10N_previewTitle_ar" "$L10N_previewTitle_en"
 walk_one printConfirm     "$L10N_navPrintConfirm_ar" "$L10N_navPrintConfirm_en" "$L10N_confirmTitle_ar" ""

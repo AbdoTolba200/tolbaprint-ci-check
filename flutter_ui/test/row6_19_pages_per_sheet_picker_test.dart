@@ -194,11 +194,16 @@ void main() {
     await finish(tester);
   });
 
-  testWidgets('Row6_19APrinterThatAdvertisedNothingGetsNoControl', (tester) async {
+  testWidgets('Row6_19APrinterThatAdvertisedNothingGetsARowThatSaysSo', (tester) async {
     await pumpSetup(tester);
+    // Still no control: nothing offers a value this printer never advertised.
     expect(fieldFinder('pagesPerSheet'), findsNothing);
-    // Not a disabled control and not a one-entry dropdown: nothing is rendered at all.
-    expect(find.text('صفحات لكل ورقة'), findsNothing);
+    // But the row stays, with the same read-only line the finishing field draws. A setting that
+    // vanishes is indistinguishable from a setting that does not exist, and the person cannot tell
+    // whether their printer cannot do it or the app never asked.
+    expect(find.text('صفحات لكل ورقة'), findsWidgets);
+    expect(find.byKey(const ValueKey('setup-option-pagesPerSheet-readonly')), findsOneWidget);
+    expect(find.text('لم تُبلّغ الطابعة'), findsWidgets);
     await finish(tester);
   });
 

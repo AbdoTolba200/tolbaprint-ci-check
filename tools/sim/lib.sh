@@ -193,6 +193,7 @@ declare -a _L10N_REGISTRY=(
   navPresets
   navPreview
   navPrintConfirm
+  navPrintSetup
   navPrinterDetails
   navPrinters
   navSavedPrinters
@@ -207,7 +208,6 @@ declare -a _L10N_REGISTRY=(
   setupConfirmPrint
   setupPaperSize
   setupPaperSource
-  setupTitle
   sourceContinuePreview
   sourceTitle
   testConnection

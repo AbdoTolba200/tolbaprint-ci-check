@@ -3,7 +3,7 @@
 # read from. No emulator, no dispatch: the wire log and both logcat captures are files built here.
 # Every case is given a stream containing the launch line, so only the wire varies.
 set -uo pipefail
-ROOT=${ROOT:-/tmp/wt-ec}
+ROOT=${ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}
 CHECK="$ROOT/tools/sim/assert-app-traffic.py"
 OUT=$(mktemp -d); FAILS=0
 PASS='12-13 11:15:30.592 I ActivityTaskManager: START u0 {flg=0x10000000 cmp=com.mtolba.printerhubpro/.FlutterFrontendActivity} with LAUNCH_SINGLE_TOP from uid 2000'
