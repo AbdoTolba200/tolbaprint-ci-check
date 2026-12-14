@@ -4,6 +4,7 @@ import com.mtolba.printerhubpro.nativecore.RustNetBridge
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -25,6 +26,10 @@ import org.junit.Test
  * only a user request, and it does not tie the refusal to the clamp's numbers.
  */
 class Row34_26MarginSeparationTest {
+    /** Resets the engine's rule before and after every test, so a lost finally cannot leak a stub. */
+    @get:Rule
+    val marginRule = MarginRuleStub()
+
 
     private val printerMinMarginMm = 5
     private val userRequestedMm = 2

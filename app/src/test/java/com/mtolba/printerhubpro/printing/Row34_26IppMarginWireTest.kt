@@ -4,6 +4,7 @@ import com.mtolba.printerhubpro.nativecore.RustNetBridge
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -16,6 +17,10 @@ import org.junit.Test
  * Without both halves the attribute is either never asked for or always asked for.
  */
 class Row34_26IppMarginWireTest {
+    /** Resets the engine's rule before and after every test, so a lost finally cannot leak a stub. */
+    @get:Rule
+    val marginRule = MarginRuleStub()
+
 
     @Test
     fun `a chosen margin is in the options the engine receives`() {
@@ -47,7 +52,10 @@ class Row34_26IppMarginWireTest {
     @Test
     fun `the IPP path is offered the margin because it now sends it`() {
         assertEquals(OptionAvailability.AVAILABLE, MarginPolicy.availabilityFor(MarginPath.IPP))
-        // And the path still never refuses: a clamped request reports both numbers instead.
+        // And the path still never refuses: a clamped request reports both numbers instead. The rule
+        // itself is the engine's, so this says what the engine answered for a 2 mm request against a
+        // printer advertising 5 mm and 8.47 mm.
+        marginRule.answer(MarginRuleStub.movedTo(sent = 500, requested = 200))
         val clamped = MarginPolicy.describe(
             MarginPath.IPP,
             MarginValues.everywhere(listOf(500, 847)),

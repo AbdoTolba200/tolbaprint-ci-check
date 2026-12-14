@@ -6,6 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -22,6 +23,10 @@ import org.robolectric.RobolectricTestRunner
  */
 @RunWith(RobolectricTestRunner::class)
 class Row34_26MarginPayloadTest {
+    /** Resets the engine's rule before and after every test, so a lost finally cannot leak a stub. */
+    @get:Rule
+    val marginRule = MarginRuleStub()
+
 
     private val advertised = MarginValues.everywhere(listOf(423, 847))
     private val paperRow = ReportedMediaSizes.withMillimetres(

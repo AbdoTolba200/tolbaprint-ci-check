@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -18,6 +19,10 @@ import org.junit.Test
  *    5 mm minimum yields applied 5 with both numbers in the note, and produces no blocker at all.
  */
 class Row34_26DecisionMarginMapTest {
+    /** Resets the engine's rule before and after every test, so a lost finally cannot leak a stub. */
+    @get:Rule
+    val marginRule = MarginRuleStub()
+
 
     private fun printer(id: String = "p1", protocol: String = "IPP", minMargin: Int? = null) = PrinterSnapshot(
         printerId = id, displayName = "P$id", protocol = protocol, reachable = true, operationalState = "IDLE",
@@ -44,6 +49,9 @@ class Row34_26DecisionMarginMapTest {
         // This case previously expected 0 applied and no clamp, which was the test being wrong, not the
         // policy: a printer that says it cannot print closer than 5 mm does not print at 0 because the
         // user asked for it.
+        // A margin request reaches the engine's rule, which is stubbed here to the answer that printer
+        // gives: 5 mm on every edge, moved from what was asked.
+        marginRule.answer(MarginRuleStub.movedTo(sent = 500, requested = 200))
         val zero = PrintDecisionEngine.decide(JobNeeds(pages = 3), listOf(printer(minMargin = 5)), requestedMarginMm = 0)
         assertEquals(0, zero.requestedMarginMm)
         assertEquals(5, zero.appliedMarginMm)
@@ -55,6 +63,7 @@ class Row34_26DecisionMarginMapTest {
 
     @Test
     fun `a margin below the advertised minimum is clamped and both numbers are reported`() {
+        marginRule.answer(MarginRuleStub.movedTo(sent = 500, requested = 200))
         val decision = PrintDecisionEngine.decide(JobNeeds(pages = 3), listOf(printer(minMargin = 5)), requestedMarginMm = 2)
 
         assertEquals(2, decision.requestedMarginMm)

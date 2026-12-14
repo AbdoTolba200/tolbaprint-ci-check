@@ -7,6 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -17,6 +18,10 @@ import org.junit.Test
  * never be PRINTER_ADVERTISED, and the byte-only paths carry nothing at all.
  */
 class MarginPolicyTest {
+    /** Resets the engine's rule before and after every test, so a lost finally cannot leak a stub. */
+    @get:Rule
+    val marginRule = MarginRuleStub()
+
 
     /**
      * The rule lives in the engine now. These tests stub its answer instead of reimplementing it: what

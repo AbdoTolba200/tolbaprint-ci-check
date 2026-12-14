@@ -9,6 +9,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -20,6 +21,10 @@ import org.junit.Test
  * is the host's answer, not a rendering of it.
  */
 class Row34_26MarginResolveTest {
+    /** Resets the engine's rule before and after every test, so a lost finally cannot leak a stub. */
+    @get:Rule
+    val marginRule = MarginRuleStub()
+
 
     private fun printer() = PrinterDevice(
         name = "HP LaserJet",
@@ -72,6 +77,8 @@ class Row34_26MarginResolveTest {
 
     @Test
     fun `a clamped request reports both numbers in both languages and is never a refusal`() {
+        // The engine's answer for a 2 mm request against a printer advertising 5 mm and 8.47 mm.
+        marginRule.answer(MarginRuleStub.movedTo(sent = 500, requested = 200))
         val ipp = MarginPolicy.describe(MarginPath.IPP, MarginValues.everywhere(listOf(500, 847)), requestedHundredths = 200)
         assertTrue(ipp.canCarry)
         assertTrue(ipp.clamped)
