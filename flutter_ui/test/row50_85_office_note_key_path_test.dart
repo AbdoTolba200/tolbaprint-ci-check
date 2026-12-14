@@ -19,6 +19,10 @@ void main() {
     'OFFICE_NOTE_POLICY_REFUSES_TEXT',
     'OFFICE_NOTE_TEXT_NOT_APPROVED',
     'OFFICE_NOTE_NO_TEXT',
+    // The converted route and a conversion that produced no PDF: the host sends both, so the table
+    // words both. Added with the converted-path patch; the equality below is unchanged.
+    'OFFICE_NOTE_CONVERTED',
+    'OFFICE_NOTE_CONVERSION_FAILED',
   ];
 
   test('the table words exactly the keys the host can send', () {

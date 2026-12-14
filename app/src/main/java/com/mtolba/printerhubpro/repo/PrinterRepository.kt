@@ -5090,6 +5090,62 @@ class PrinterRepository(
                             step = com.mtolba.printerhubpro.printing.JourneyLog.Step.TRANSPORT
                         )
                     }
+                    // 8.30-8.32: a new attempt on this printer and file. Whatever route was recorded for an
+                    // older job with the same name describes that job, not this one, so it stops being the
+                    // answer the note gives from here on.
+                    officeRouteOutcomes.beginAttempt(printer.id, file.displayName)
+                    // 8.25: an Office file this printer cannot take as itself, on a printer that advertised
+                    // PDF, is converted once - before any candidate protocol is tried - so a fallback cannot
+                    // convert it a second time and cannot send the raw document to a printer that would not
+                    // understand it. No converter installed means no conversion: the ordinary plan still runs.
+                    var outgoing = slideWire?.bytes ?: outgoingBytes
+                    val officeWire: com.mtolba.printerhubpro.printing.WireDocument? =
+                        if (slideWire != null) {
+                            null
+                        } else {
+                            val wanted = com.mtolba.printerhubpro.printing.OfficePrintPlan.convertedRouteFor(
+                                name = file.displayName,
+                                protocol = protocols.firstOrNull() ?: PrinterProtocol.AUTO,
+                                isNetwork = printer.jobTransport() == JobTransport.NETWORK,
+                                advertised = com.mtolba.printerhubpro.printing.OfficePrintPlan
+                                    .advertisedFormats(printer.capabilitiesJson)
+                            )
+                            val converter = officePdfConversion
+                            if (wanted != null && converter != null) {
+                                val converted = try {
+                                    converter.convert(
+                                        name = file.displayName,
+                                        bytes = outgoing,
+                                        outputDir = java.io.File(
+                                            context.cacheDir,
+                                            com.mtolba.printerhubpro.office.AndroidOfficePdfConversion.OUT_DIR
+                                        )
+                                    )
+                                } catch (t: Throwable) {
+                                    // Pre-send: nothing has been transmitted, and the refusal says so.
+                                    throw com.mtolba.printerhubpro.printing.OfficeRefused(
+                                        "OFFICE_CONVERSION_FAILED",
+                                        "تعذّر تحويل الملف إلى PDF، ولم يُرسل شيء إلى الطابعة.",
+                                        com.mtolba.printerhubpro.printing.OfficePrintPlan.CONVERSION_FAILED_NOTE,
+                                        emptyMap()
+                                    )
+                                }
+                                outgoing = converted.bytes
+                                logPipeline(
+                                    submissionId,
+                                    "office converted file=${file.displayName} pages=${converted.pages} mime=${wanted.mime}",
+                                    step = com.mtolba.printerhubpro.printing.JourneyLog.Step.TRANSPORT
+                                )
+                                com.mtolba.printerhubpro.printing.WireDocument(
+                                    mime = wanted.mime,
+                                    pages = converted.pages,
+                                    origin = com.mtolba.printerhubpro.printing.WireDocument.Origin.OFFICE_CONVERTED,
+                                    noteKey = wanted.noteKey
+                                )
+                            } else {
+                                null
+                            }
+                        }
                     var used: PrinterProtocol? = null
                     var lastError: Throwable? = null
                     var retried = false
@@ -5102,7 +5158,7 @@ class PrinterRepository(
                                 step = com.mtolba.printerhubpro.printing.JourneyLog.Step.TRANSPORT
                             )
                             sendFileByProtocol(
-                                printer, candidate, slideWire?.bytes ?: outgoingBytes, trackedPayload, file.displayName, submissionId, submissionKey,
+                                printer, candidate, outgoing, trackedPayload, file.displayName, submissionId, submissionKey,
                                 unitsAreWholeSubmission = files.size == 1,
                                 // 38.21 / 50.91: the answer this submit carries, and the plan's confirmation as
                                 // a second condition. An absent answer resolves to false - nothing stands in for
@@ -5114,9 +5170,16 @@ class PrinterRepository(
                                     ),
                                     planConfirmed
                                 ),
-                                // Non-null only for a converted deck: the bytes above are then that PDF, and
-                                // this is the MIME they travel as.
-                                wireMime = slideWire?.mime
+                                // Non-null when the bytes are not the user's file: a converted deck, or an Office
+                                // document turned into PDF. The descriptor says which, so the job's sentence and
+                                // the recorded MIME cannot be a slide's when they are not.
+                                wire = officeWire ?: slideWire?.let {
+                                    com.mtolba.printerhubpro.printing.WireDocument(
+                                        mime = it.mime,
+                                        pages = it.pages,
+                                        origin = com.mtolba.printerhubpro.printing.WireDocument.Origin.SLIDES_PDF
+                                    )
+                                }
                             )
                             used = candidate
                             // 8.30-8.32: the promise was made from the first candidate, but a fallback can
@@ -7873,7 +7936,14 @@ class PrinterRepository(
      * a fallback changed the route, and read back by [officeRouteNote] so the note answers with what
      * happened instead of what was predicted. Empty until a job falls back.
      */
-    private val officeRouteOutcomes = java.util.concurrent.ConcurrentHashMap<String, Map<String, Any?>>()
+    private val officeRouteOutcomes = com.mtolba.printerhubpro.printing.OfficeOutcomeLedger()
+
+    /**
+     * 8.25: the device-side converter, installed once at startup. Null means this build has none, and then
+     * a PDF-only printer is answered exactly as it was before this patch: extracted text, or a refusal that
+     * says what to save as. A missing converter never becomes a silent conversion.
+     */
+    var officePdfConversion: com.mtolba.printerhubpro.printing.OfficePdfConversion? = null
 
     private fun recordOfficeRouteOutcome(
         printerId: String,
@@ -7882,8 +7952,7 @@ class PrinterRepository(
     ) {
         // 50.85: the recorded answer is built by the outcome itself, so the key and its values are stored
         // with the sentence and a replay is worded by the app like a live answer.
-        officeRouteOutcomes["$printerId|${fileName.trim()}"] =
-            com.mtolba.printerhubpro.printing.OfficeRouteAttempts.replayPayload(outcome)
+        officeRouteOutcomes.record(printerId, fileName, outcome)
     }
 
     /**
@@ -7906,7 +7975,7 @@ class PrinterRepository(
             )
         // 8.30-8.32: once a job for this printer and file has run by a different route than the promise
         // named, the answer is what happened, not a second prediction.
-        officeRouteOutcomes["${printer.id}|${fileName.trim()}"]?.let { return it }
+        officeRouteOutcomes.read(printer.id, fileName)?.let { return it }
         val currentSettings = settings.first()
         val selected = PrinterProtocol.entries.firstOrNull {
             it.name.equals(currentSettings.lastJobProtocol.orEmpty().trim(), ignoreCase = true)
@@ -7955,23 +8024,37 @@ class PrinterRepository(
          * converted to one page per slide. Non-null means the bytes are that converted file and the office
          * decision below must not run again, or it would turn the PDF back into text.
          */
-        wireMime: String? = null
+        wire: com.mtolba.printerhubpro.printing.WireDocument? = null
     ) {
         // Office files: one decision (printing/OfficePrintPlan), from the file and from the
         // document-format-supported list the printer itself reported. Native bytes when the printer
         // advertised the MIME, extracted text otherwise, refusal only when neither exists. The job
         // message says which route ran.
-        var nativeMime: String? = wireMime
-        if (wireMime != null) {
-            // The slides are already pages: this document is the converted PDF, and the printer's engine draws
-            // it. Saying so in the job's own words, because "preparing the payload" would be a claim about a
-            // conversion that has already happened.
-            logPipeline(submissionId, "office route=slides-pdf file=$name mime=$wireMime")
+        var nativeMime: String? = wire?.mime
+        if (wire != null) {
+            // The bytes are already the document the printer will draw: a deck turned into pages, or an Office
+            // file turned into PDF. Which one decides the sentence, because a slide's sentence over a converted
+            // document is the app describing a job it is not running.
+            logPipeline(
+                submissionId,
+                "office route=" +
+                    (if (wire.origin == com.mtolba.printerhubpro.printing.WireDocument.Origin.OFFICE_CONVERTED) {
+                        "converted-pdf"
+                    } else {
+                        "slides-pdf"
+                    }) +
+                    " file=$name mime=${wire.mime} pages=${wire.pages ?: "unknown"}"
+            )
             JobTrackingEngine.markSpooling(
                 submissionId,
                 10,
                 truthfulEstimate = false,
-                message = "جارٍ إرسال الشرائح كصور، كل شريحة صفحة."
+                message = when (wire.origin) {
+                    com.mtolba.printerhubpro.printing.WireDocument.Origin.SLIDES_PDF ->
+                        "جارٍ إرسال الشرائح كصور، كل شريحة صفحة."
+                    com.mtolba.printerhubpro.printing.WireDocument.Origin.OFFICE_CONVERTED ->
+                        "جارٍ إرسال الملف بعد تحويله إلى PDF."
+                }
             )
         } else when (val officePlan = com.mtolba.printerhubpro.printing.OfficePrintPlan.prepare(
             name = name,

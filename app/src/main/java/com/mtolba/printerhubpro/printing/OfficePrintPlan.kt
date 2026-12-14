@@ -51,6 +51,12 @@ object OfficePrintPlan {
         object NotOffice : Route()
         data class Native(val mime: String) : Route()
         /**
+         * 8.25: this printer advertised PDF but not the file's own format, and the format is one this
+         * build can lay out. Decided from capability evidence alone - never because a port answered -
+         * and refused before sending when no converter is installed.
+         */
+        data class Converted(val mime: String, val noteKey: String = "OFFICE_NOTE_CONVERTED") : Route()
+        /**
          * 38.21: the text route. [needsUserApproval] is true when the policy asks before the file is replaced by
          * its text - the default - and false only when the user's policy already says to print text.
          */
@@ -100,6 +106,14 @@ object OfficePrintPlan {
         if (protocol == PrinterProtocol.IPP && isNetwork && advertisesIt) {
             return Route.Native(fmt.mime)
         }
+        // 8.25: the file's own format was not advertised, but PDF was, and this build can lay the format
+        // out. Converting is a different document from the one the person chose - the layout is ours, not
+        // Word's - so it is its own route with its own sentence, never a silent downgrade of a native send
+        // and never a text print wearing a PDF's name. Restricted to the formats the converter handles.
+        val advertisesPdf = advertised.any { it.equals("application/pdf", ignoreCase = true) }
+        if (protocol == PrinterProtocol.IPP && isNetwork && advertisesPdf && extOf(name) in CONVERTIBLE_EXTENSIONS) {
+            return Route.Converted("application/pdf")
+        }
         if (!fmt.hasExtractor) {
             return Route.Refused(
                 "NO_EXTRACTOR_FOR_" + extOf(name).uppercase(Locale.US),
@@ -127,6 +141,9 @@ object OfficePrintPlan {
     fun noteFor(route: Route): String = when (route) {
         is Route.NotOffice -> ""
         is Route.Native -> NATIVE_NOTE
+        // 8.25: says what will happen to the file, and that the layout is the app's rather than the
+        // document's. A conversion nobody was told about is the same defect as a silent text print.
+        is Route.Converted -> CONVERTED_NOTE
         // 38.21: the loss is always said; the question is added when the policy has not been answered yet.
         is Route.Text -> if (route.needsUserApproval) "$TEXT_NOTE $TEXT_ASK_NOTE" else TEXT_NOTE
         is Route.Refused -> route.message
@@ -152,6 +169,7 @@ object OfficePrintPlan {
     fun noteKeyFor(route: Route): NoteKey? = when (route) {
         is Route.NotOffice -> null
         is Route.Native -> NoteKey("OFFICE_NOTE_NATIVE")
+        is Route.Converted -> NoteKey(route.noteKey)
         is Route.Text -> if (route.needsUserApproval) {
             NoteKey("OFFICE_NOTE_TEXT_ASK")
         } else {
@@ -172,11 +190,40 @@ object OfficePrintPlan {
     fun routeName(route: Route): String = when (route) {
         is Route.NotOffice -> "NOT_OFFICE"
         is Route.Native -> "NATIVE"
+        is Route.Converted -> "CONVERTED_PDF"
         // 38.21: the route keeps its name whatever the policy says, so the screen's contract does not change
         // with a setting; whether the user still has to answer is a separate value.
         is Route.Text -> "TEXT"
         is Route.Refused -> "REFUSED"
     }
+
+    /**
+     * 8.25: the conversion decision on its own, for the send path, which holds the bytes and the converter.
+     *
+     * Null means "this is not a conversion": not an Office file, not a format this build can lay out, a
+     * printer that did not advertise PDF, or a transport that is not IPP. The caller then runs the
+     * ordinary [prepare] decision, which is unchanged.
+     */
+    fun convertedRouteFor(
+        name: String,
+        protocol: PrinterProtocol,
+        isNetwork: Boolean,
+        advertised: List<String>
+    ): Route.Converted? = route(name, protocol, isNetwork, advertised) as? Route.Converted
+
+    /** The formats the converter handles today: one list, read by the decision and by the note. */
+    val CONVERTIBLE_EXTENSIONS: Set<String> = setOf("docx", "xlsx")
+
+    /**
+     * The note key for a conversion that did not produce a usable PDF. The repository sends it, but the
+     * key is named here so there is one place that lists every Office note key the app can put on a
+     * screen - the ratchet in row19_18 reads this file for exactly that reason.
+     */
+    const val CONVERSION_FAILED_NOTE: String = "OFFICE_NOTE_CONVERSION_FAILED"
+
+    /** 8.25: the sentence for a conversion, worded once. */
+    const val CONVERTED_NOTE: String =
+        "الطابعة لا تقبل ملف المكتب كما هو، وستُرسل نسخة PDF منه بعد تنسيقه داخل التطبيق. قد يختلف التنسيق قليلًا عن الملف الأصلي."
 
     private data class Fmt(val mime: String, val kind: DocumentTypeRouter.Kind, val hasExtractor: Boolean, val label: String)
 

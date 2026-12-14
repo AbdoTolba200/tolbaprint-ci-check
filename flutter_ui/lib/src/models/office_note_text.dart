@@ -83,6 +83,21 @@ class OfficeNoteText {
   static const String noTextEn =
       'No text could be extracted from the {ext} file: {why}, so nothing will print.';
 
+  /// OfficePrintPlan.Route.Converted - the file was rendered to PDF on this device because the
+  /// printer did not advertise the file's own format and did advertise PDF.
+  static const String convertedAr =
+      'الطابعة لا تقبل هذا النوع من الملفات، فحُوّل الملف إلى PDF على هذا الجهاز، وهذا الـPDF هو ما يُطبع.';
+  static const String convertedEn =
+      'The printer does not take this kind of file, so it was turned into a PDF on this device and '
+      'that PDF is what prints.';
+
+  /// OfficePrintPlan's OFFICE_NOTE_CONVERSION_FAILED - the conversion itself did not produce a
+  /// usable PDF, so nothing was sent.
+  static const String conversionFailedAr =
+      'تعذّر تحويل الملف إلى PDF على هذا الجهاز، فلم يُرسل شيء إلى الطابعة.';
+  static const String conversionFailedEn =
+      'This file could not be turned into a PDF on this device, so nothing was sent to the printer.';
+
   /// The reason clause for each code the host can send with OFFICE_NOTE_NO_TEXT (ExtractFailureCodes.kt).
   ///
   /// The codes are identifiers, so they are never printed: a code this table does not know - a newer host,
@@ -175,6 +190,8 @@ class OfficeNoteText {
     'OFFICE_NOTE_POLICY_REFUSES_TEXT',
     'OFFICE_NOTE_TEXT_NOT_APPROVED',
     'OFFICE_NOTE_NO_TEXT',
+    'OFFICE_NOTE_CONVERTED',
+    'OFFICE_NOTE_CONVERSION_FAILED',
   };
 
   /// The sentence for the key the host named, or null when this table has no sentence for it. The
@@ -201,6 +218,10 @@ class OfficeNoteText {
       case 'OFFICE_NOTE_NO_TEXT':
         template = ar ? noTextAr : noTextEn;
         break;
+      case 'OFFICE_NOTE_CONVERTED':
+        return ar ? convertedAr : convertedEn;
+      case 'OFFICE_NOTE_CONVERSION_FAILED':
+        return ar ? conversionFailedAr : conversionFailedEn;
       default:
         return null;
     }
