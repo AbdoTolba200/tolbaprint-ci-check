@@ -519,8 +519,6 @@
   "previewGalleryLimited": "Only the first {count} pages are shown for speed.",
   "previewThumbnailPage": "Page {page}",
   "previewChoosePrinter": "Choose a printer now",
-  "setupTitle": "Print settings",
-  "setupSubtitle": "The last step before printing",
   "setupLoadFailed": "Couldn't load print settings.",
   "setupFileUnspecified": "Unspecified",
   "setupPrinterUnspecified": "Unspecified",

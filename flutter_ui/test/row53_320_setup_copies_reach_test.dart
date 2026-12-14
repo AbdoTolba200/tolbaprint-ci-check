@@ -214,6 +214,7 @@ void main() {
     // And it is the control, not a label: the tap the accessibility layer sends changes the count.
     final h = t.ensureSemantics();
     final more = a11yLabelFor('en', 'moreCopies');
+    // ignore: deprecated_member_use
     final node = t.binding.pipelineOwner.semanticsOwner!.rootSemanticsNode!;
     SemanticsNode? named;
     void walk(SemanticsNode n) {
@@ -227,6 +228,7 @@ void main() {
     walk(node);
     expect(named, isNotNull, reason: 'the increment keeps its spoken name');
     expect(t.widget<Text>(find.byKey(const Key('setup-copies-value'))).data!, '1');
+    // ignore: deprecated_member_use
     t.binding.pipelineOwner.semanticsOwner!.performAction(named!.id, SemanticsAction.tap);
     await t.pump();
     expect(t.widget<Text>(find.byKey(const Key('setup-copies-value'))).data!, '2');

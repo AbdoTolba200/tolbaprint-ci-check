@@ -2402,18 +2402,6 @@ abstract class AppLocalizations {
   /// **'اختيار الطابعة الآن'**
   String get previewChoosePrinter;
 
-  /// No description provided for @setupTitle.
-  ///
-  /// In ar, this message translates to:
-  /// **'إعدادات الطباعة'**
-  String get setupTitle;
-
-  /// No description provided for @setupSubtitle.
-  ///
-  /// In ar, this message translates to:
-  /// **'الخطوة الأخيرة قبل التنفيذ'**
-  String get setupSubtitle;
-
   /// No description provided for @setupLoadFailed.
   ///
   /// In ar, this message translates to:

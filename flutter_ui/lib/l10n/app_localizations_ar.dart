@@ -1269,12 +1269,6 @@ class AppLocalizationsAr extends AppLocalizations {
   String get previewChoosePrinter => 'اختيار الطابعة الآن';
 
   @override
-  String get setupTitle => 'إعدادات الطباعة';
-
-  @override
-  String get setupSubtitle => 'الخطوة الأخيرة قبل التنفيذ';
-
-  @override
   String get setupLoadFailed => 'تعذر تحميل إعدادات الطباعة.';
 
   @override

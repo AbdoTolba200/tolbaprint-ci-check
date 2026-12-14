@@ -5251,11 +5251,12 @@ class FlutterFrontendActivity : FlutterActivity() {
                 ?.toMap()
                 .orEmpty()
             val refusalCodes = SubmitRefusalVocabulary.codesIn(refusalParams)
-            // The gate's own sentence when it is there, so a person reads a real sentence and not a code.
-            // If it is ever absent the refusal still names every blocking finding instead of going out bare.
-            val refusalText = review["refusalMessage"] as? String
-                ?: if (refusalCodes.isEmpty()) refusalReason
-                   else "$refusalReason: ${refusalCodes.joinToString(" | ")}"
+            // The review carries no sentence of its own: 51.69 removed it, and DocumentPlanReviewTest
+            // asserts the key is absent in every case, so reading it here would always fall through and
+            // only tell the next reader that the gate still sends one. The refusal names every blocking
+            // finding itself, so a person reads a reason and its codes rather than going out bare.
+            val refusalText = if (refusalCodes.isEmpty()) refusalReason
+                else "$refusalReason: ${refusalCodes.joinToString(" | ")}"
             return mapOf("submitted" to false, "error" to "PRINT_SETTINGS_INCOMPATIBLE", "review" to review,
                 "message" to refusalText)
         }

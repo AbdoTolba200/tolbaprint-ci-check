@@ -259,9 +259,13 @@ const Map<String, Map<String, String>> kRefusalWording = {
   },
   // The screen's own refusal, composed in Dart: a draft value the printer's own list does not offer.
   // tools/check-refusal-wording.py counts it as a Dart-only key, so it is listed there on purpose.
+  // The setting's name sits inside an optional clause, because refusalFieldName renders an unknown
+  // field as nothing: inline, an unknown setting read "The chosen  is not one this printer offers",
+  // two spaces where a name should be. Wrapped, the same case reads "The chosen value is not one
+  // this printer offers", which is a sentence, and a known setting is still named.
   'SETUP_VALUE_NOT_OFFERED': {
-    'ar': 'القيمة المختارة لـ{field} غير متاحة في هذه الطابعة[[ ({value})]].',
-    'en': 'The chosen {field} is not one this printer offers[[ ({value})]].',
+    'ar': 'القيمة المختارة[[ لـ{field}]] غير متاحة في هذه الطابعة[[ ({value})]].',
+    'en': 'The chosen value[[ for {field}]] is not one this printer offers[[ ({value})]].',
   },
   // 50.85: the host's own refusals, keys the app can word instead of sentences it cannot.
   'ROTATION_NOT_A_QUARTER_TURN': {
@@ -457,11 +461,23 @@ const Map<String, Map<String, String>> kRefusalFieldNames = {
   'borderless': {'ar': 'الطباعة بلا حواف', 'en': 'borderless printing'},
   'finishing': {'ar': 'التشطيب', 'en': 'finishing'},
   'preset': {'ar': 'الإعداد المحفوظ', 'en': 'saved preset'},
+  // The one field print_field_names.dart carried that this table did not have. One table, not two:
+  // the rest of that file's list is already here, and it stays in this table's own wording -
+  // lowercase English, because every one of these reads after a colon and not as a heading.
+  'pageRange': {'ar': 'نطاق الصفحات', 'en': 'page range'},
 };
 
-/// The words for one setting's machine name, or the name itself when this build has no words for it.
+/// The words for one setting's machine name, or an EMPTY string when this build has no words for it.
+///
+/// Empty, not the identifier: a person reading "paperSize: COPIES_ABOVE_MAX" is reading the app's
+/// internals, and an unknown field printed raw looks like a bug in the app rather than a refusal
+/// from the printer. An empty label costs the setting's name and nothing else - the sentence still
+/// says what was refused - so an unknown field is silent and a known one is worded.
+///
+/// The machine form is still available where it belongs: [RefusalItem.toString] keeps
+/// `field: key` for logs and tests, which is the only place an identifier should be read.
 String refusalFieldName(String lang, String field) =>
-    kRefusalFieldNames[field]?[lang == 'en' ? 'en' : 'ar'] ?? field;
+    kRefusalFieldNames[field]?[lang == 'en' ? 'en' : 'ar'] ?? '';
 
 /// One refusal as the host sent it: the setting it is about, the key, and the values for its sentence.
 class RefusalItem {
@@ -507,20 +523,26 @@ String refusalText(String lang, String key, {Map<String, String> params = const 
   if (!_keyShape.hasMatch(key)) return key.trim();
   final template = kRefusalWording[key]?[l] ?? '';
   if (template.isEmpty) return refusalFallback(l);
+  // What a placeholder becomes. `{field}` is a setting's machine name, so it is worded and may come
+  // out empty; every other placeholder is a value the host reported and goes in as one isolated run.
+  String rendered(String name) {
+    final raw = params[name] ?? '';
+    if (raw.isEmpty) return '';
+    return name == 'field' ? refusalFieldName(l, raw) : isolateValue(raw);
+  }
+
   final optional = RegExp(r'\[\[(.*?)\]\]', dotAll: true);
+  // An optional clause is kept only when every placeholder in it renders to something. The test has
+  // to read the RENDERED value, not the raw parameter: a field the host named but this build has no
+  // words for arrives as a non-empty parameter and renders as nothing, so a group guarded on the
+  // parameter stayed in the sentence and left "The chosen value for  is not one this printer
+  // offers" - the double space the clause was added to remove.
   final withOptionals = template.replaceAllMapped(optional, (m) {
     final inner = m.group(1)!;
     final needs = RegExp(r'\{(\w+)\}').allMatches(inner).map((x) => x.group(1)!);
-    return needs.every((n) => (params[n] ?? '').isNotEmpty) ? inner : '';
+    return needs.every((n) => rendered(n).isNotEmpty) ? inner : '';
   });
-  return withOptionals.replaceAllMapped(RegExp(r'\{(\w+)\}'), (m) {
-    final name = m.group(1)!;
-    final v = params[name] ?? '';
-    if (v.isEmpty) return '';
-    // `{field}` is a setting's machine name, so it is worded; every other placeholder is a value the
-    // host reported and goes in as one isolated run.
-    return name == 'field' ? refusalFieldName(l, v) : isolateValue(v);
-  });
+  return withOptionals.replaceAllMapped(RegExp(r'\{(\w+)\}'), (m) => rendered(m.group(1)!));
 }
 
 /// The sentences for [items], one after another, as a person reads them.

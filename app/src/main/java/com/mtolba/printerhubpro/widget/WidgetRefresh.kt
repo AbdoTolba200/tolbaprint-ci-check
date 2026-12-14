@@ -59,7 +59,11 @@ object WidgetRefresh {
     fun refreshIfChanged(
         context: Context,
         currentJobs: List<PrintJob>,
-        repaint: (Context) -> Unit = QuickPrintWidgetProvider::refreshAll
+        // A lambda, not QuickPrintWidgetProvider::refreshAll: refreshAll lives in the provider's
+        // companion, so the reference is a KFunction2 (companion + Context) and does not satisfy
+        // (Context) -> Unit - :app:compileDebugKotlin said exactly that, at this line, in run
+        // 49226942177.
+        repaint: (Context) -> Unit = { QuickPrintWidgetProvider.refreshAll(it) }
     ): Boolean {
         val changed = shouldRefresh(lastPaintedJobs, currentJobs)
         recordPaintedJobs(currentJobs)

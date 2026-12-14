@@ -573,8 +573,6 @@
     }
   },
   "previewChoosePrinter": "اختيار الطابعة الآن",
-  "setupTitle": "إعدادات الطباعة",
-  "setupSubtitle": "الخطوة الأخيرة قبل التنفيذ",
   "setupLoadFailed": "تعذر تحميل إعدادات الطباعة.",
   "setupFileUnspecified": "غير محدد",
   "setupPrinterUnspecified": "غير محددة",

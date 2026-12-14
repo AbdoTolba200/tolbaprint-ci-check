@@ -176,6 +176,7 @@ void main() {
       });
     }
 
+    // ignore: deprecated_member_use
     walk(t.binding.pipelineOwner.semanticsOwner!.rootSemanticsNode!);
     return out;
   }
@@ -227,11 +228,13 @@ void main() {
     // The tap the platform sends to that node is the tap that changes the count: a name on a node
     // whose action goes nowhere would pass every check above.
     expect(valueText(t), '1');
+    // ignore: deprecated_member_use
     t.binding.pipelineOwner.semanticsOwner!
         .performAction(named(t, more).single.id, SemanticsAction.tap);
     await t.pump();
     expect(valueText(t), '2', reason: 'the named node is the increment');
 
+    // ignore: deprecated_member_use
     t.binding.pipelineOwner.semanticsOwner!
         .performAction(named(t, fewer).single.id, SemanticsAction.tap);
     await t.pump();

@@ -1283,12 +1283,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get previewChoosePrinter => 'Choose a printer now';
 
   @override
-  String get setupTitle => 'Print settings';
-
-  @override
-  String get setupSubtitle => 'The last step before printing';
-
-  @override
   String get setupLoadFailed => 'Couldn\'t load print settings.';
 
   @override
