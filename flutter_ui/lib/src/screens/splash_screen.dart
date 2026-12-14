@@ -35,7 +35,34 @@ class _TolbaSplashScreenState extends State<TolbaSplashScreen> with SingleTicker
   late final AnimationController _pulse = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1600),
-  )..repeat(reverse: true);
+  );
+
+  /// Row 50.74: whether the system asked for reduced motion. Known only after the first dependency
+  /// change, because MediaQuery is not available in initState - the same reason the fault animations
+  /// read it there.
+  bool _reduce = false;
+
+  /// The frame the pulse holds when motion is off.
+  ///
+  /// Half a breath: the halo at its mid size and the arc at half a turn. The splash is the screen that
+  /// tells a person the app is doing something, so the still has to keep saying that. 0.0 would draw the
+  /// arc at zero progress, which reads as a missing spinner rather than a waiting one, and 1.0 draws the
+  /// halo at its widest, which is the frame that looks like it has finished arriving.
+  static const double _stillFrame = 0.5;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (reduce == _reduce) return;
+    _reduce = reduce;
+    if (reduce) {
+      _pulse.stop();
+      _pulse.value = _stillFrame;
+    } else {
+      _pulse.repeat(reverse: true);
+    }
+  }
 
   @override
   void dispose() {
@@ -81,6 +108,9 @@ class _TolbaSplashScreenState extends State<TolbaSplashScreen> with SingleTicker
                           children: [
                             // Halo — breathes while connecting, still on failure.
                             Container(
+                              // Named for the row 50.74 witness: with motion off this halo must hold one
+                              // size across pumps, and a size is only measurable by finding it.
+                              key: const Key('splash-halo'),
                               width: 132 + (26 * t),
                               height: 132 + (26 * t),
                               decoration: BoxDecoration(

@@ -1234,7 +1234,8 @@ class _PviPulsingDotState extends State<_PviPulsingDot> with SingleTickerProvide
   Widget build(BuildContext context) {
     final size = widget.selected ? 34.0 : 28.0;
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 180),
+      // Row 50.74: zero under reduce motion, so the dot arrives at its size instead of growing to it.
+      duration: TolbaMotion.of(context, const Duration(milliseconds: 180)),
       curve: Curves.easeOut,
       width: size,
       height: size,
@@ -2645,7 +2646,9 @@ class _SheetInkRow extends StatelessWidget {
                     borderRadius: BorderRadius.circular(TolbaRadius.sm),
                     child: TweenAnimationBuilder<double>(
                       tween: Tween(begin: 0, end: percent / 100.0),
-                      duration: const Duration(milliseconds: 700),
+                      // Row 50.74: zero under reduce motion, so the bar shows the level it has rather than
+                      // filling to it.
+                      duration: TolbaMotion.of(context, const Duration(milliseconds: 700)),
                       curve: Curves.easeOutCubic,
                       builder: (context, value, _) => LinearProgressIndicator(
                         value: value,
@@ -2766,7 +2769,8 @@ class _PulsingDotState extends State<_PulsingDot> with SingleTickerProviderState
   Widget build(BuildContext context) {
     final size = widget.active ? 38.0 : 30.0;
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 180),
+      // Row 50.74: zero under reduce motion, so the dot arrives at its size instead of growing to it.
+      duration: TolbaMotion.of(context, const Duration(milliseconds: 180)),
       curve: Curves.easeOut,
       width: size,
       height: size,

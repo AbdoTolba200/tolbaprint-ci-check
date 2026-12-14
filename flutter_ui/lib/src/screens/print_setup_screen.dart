@@ -1290,7 +1290,10 @@ class _PrintSetupScreenState extends State<PrintSetupScreen> {
                                       const SizedBox(width: 8),
                                       AnimatedRotation(
                                         turns: _capabilitiesOpen ? 0.5 : 0,
-                                        duration: const Duration(milliseconds: 180),
+                                        // Row 50.74: zero under reduce motion, which lands the arrow on its
+                                        // final angle instead of turning it there.
+                                        duration: TolbaMotion.of(
+                                            context, const Duration(milliseconds: 180)),
                                         child: const Icon(Icons.expand_more),
                                       ),
                                     ],

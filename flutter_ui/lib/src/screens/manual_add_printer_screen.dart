@@ -206,7 +206,9 @@ class _ManualAddPrinterScreenState extends State<ManualAddPrinterScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final ctx = _probeCardKey.currentContext;
       if (ctx != null && mounted) {
-        Scrollable.ensureVisible(ctx, duration: const Duration(milliseconds: 250), alignment: 0.1);
+        // Row 50.74: zero under reduce motion - the field is brought into view without the glide.
+        Scrollable.ensureVisible(ctx,
+            duration: TolbaMotion.of(ctx, const Duration(milliseconds: 250)), alignment: 0.1);
       }
     });
     if (!result.available) {
