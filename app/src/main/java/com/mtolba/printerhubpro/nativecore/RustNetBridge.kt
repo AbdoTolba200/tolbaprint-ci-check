@@ -3537,8 +3537,6 @@ object RustNetBridge {
             "evidenceJson"
         )
 
-            "storedVerdictJson"
-        )
 
     /** 51.24: the user's correction applied to a verdict. */
     fun fingerprintApplyUserCorrection(
