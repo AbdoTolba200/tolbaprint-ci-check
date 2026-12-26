@@ -98,7 +98,15 @@ def goto_source(nodes,tag):
                 if n is None:raise RuntimeError("Change file CTA not visible after scroll")
                 b=list(map(int,re.findall(r"\d+",n.get("bounds",""))))
                 if len(b)!=4 or b[3]>=800 or b[3]-b[1]<45:raise RuntimeError("Change file card not fully visible")
-                adb("shell","input","tap",str((b[0]+b[2])//2),str(b[3]-40))
+                # The card contains a second outlined button, Use the last
+                # document; the Change file CTA is above it, not at card bottom.
+                last=find(nodes,["Use the last document"])
+                if last is None:raise RuntimeError("secondary control not visible for safe CTA targeting")
+                lb=list(map(int,re.findall(r"\d+",last.get("bounds",""))))
+                cy=lb[1]-44
+                if len(lb)!=4 or not b[1]<cy<b[3] or cy<145:
+                    raise RuntimeError("Change file CTA geometry not verified")
+                adb("shell","input","tap",str((b[0]+b[2])//2),str(cy))
             else:tap(n)
             time.sleep(3);nodes,_=screenshot(tag+"-picker")
             if not any(x.get("package","") in ("com.google.android.documentsui","com.android.documentsui") for x in nodes):

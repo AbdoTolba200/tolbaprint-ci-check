@@ -141,13 +141,24 @@ def confirm_isolated_network(nodes):
         raise RuntimeError("explicit network trust confirmation not offered")
     nodes,_=click_known(nodes,["I trust this network"],"trust-confirmed-via-ui",4)
     result["network_trust_ui_user_confirmed"]=True
+    # On this isolated emulator the normal Android runtime permission dialog
+    # precedes discovery. Grant only precise location while using this app
+    # and the nearby devices permission if the literal TolbaPrint prompt appears.
+    for i in range(4):
+        d=visible(nodes)
+        if "Allow TolbaPrint to access this device’s location?" in d or "Allow TolbaPrint to access this device's location?" in d:
+            nodes,_=click_known(nodes,["While using the app"],"isolated-location-permission",3)
+        elif "Allow TolbaPrint" in d and ("nearby devices" in d.lower() or "nearby bluetooth devices" in d.lower()):
+            nodes,_=click_known(nodes,["Allow"],"isolated-nearby-permission",3)
+        else:break
     # No print occurs in this independent discovery step. Stop discovery if
     # it remains active, then use exact manual endpoint and file flow.
     for i in range(5):
         n=next((x for x in nodes if re.search(r"^(stop|cancel)( (search|scan|discovery))?$",label(x),re.I)),None)
         if n is not None:
             tap(n);time.sleep(3);nodes,_=screenshot("trust-discovery-stop");break
-        if find(nodes,["Start a real discovery cycle"]) is not None:break
+        start_scan=find(nodes,["Start a real discovery cycle"])
+        if start_scan is not None and start_scan.get("enabled")!="false":break
         if "Printer discovery" not in visible(nodes):break
         adb("shell","input","swipe","1100","670","1100","350","400")
         time.sleep(.7);nodes,_=screenshot("trust-discovery-inspect")
