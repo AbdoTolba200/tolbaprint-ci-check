@@ -38,7 +38,15 @@ def tap(node):
     if len(b)!=4 or b[0]>=b[2] or b[1]>=b[3]:raise ValueError("bad node bounds")
     adb("shell","input","tap",str((b[0]+b[2])//2),str((b[1]+b[3])//2))
 def text(node,s):
-    tap(node);adb("shell","input","text",s.replace(" ","%s"))
+    tap(node)
+    adb("shell","input","text",s.replace(" ","%s"))
+    # Android IME covers Port and Test connection in the observed emulator
+    # landscape layout. Hide it after each field, then reacquire labels/XML.
+    time.sleep(0.4)
+    ime=adb("shell","dumpsys","input_method").stdout.decode(errors="replace")
+    if re.search(r"(?:mInputShown|mShowRequested|mIsInputViewShown)\s*=\s*true",ime):
+        adb("shell","input","keyevent","4")
+        time.sleep(0.5)
 result={"case":"RAW-001","spec_ids":["PUBLIC-CASE","PUBLIC-CASE","PUBLIC-CASE","PUBLIC-CASE"],"app_acceptance":"BLOCKED","reason":"Navigation not yet verified","commit":args.commit}
 import hashlib
 result["apk_sha256"]=hashlib.sha256(pathlib.Path(args.apk).read_bytes()).hexdigest()
@@ -46,7 +54,7 @@ try:
     nodes,d=screenshot("start")
     # Only click visible exact semantic controls; no coordinate guesses.
     for i in range(8):
-        if find(nodes,["Friendly name","IP or hostname","Test connection","الاسم الودي","IP أو Hostname","اختبار الاتصال"]):break
+        if find(nodes,["Friendly name","IP or hostname","Test connection","الاسم الودي","IP أو Hostname","اختبار الاتصال"]) is not None:break
         for names in [["Skip","تخطي"],["Manual add","Add a printer manually","إضافة يدويًا","إضافة طابعة يدويًا"],["Advanced discovery","Printer discovery","اكتشاف متقدم"],["Printers","Saved printers","الطابعات"],["Open navigation menu","Menu"]]:
             n=find(nodes,names)
             if n is not None:tap(n);time.sleep(2);nodes,d=screenshot("navigate");break
@@ -65,10 +73,27 @@ try:
         if proto is None:raise RuntimeError("protocol control disappeared")
         text(proto,"RAW");nodes,_=screenshot("proto")
         port=find(nodes,["Port","المنفذ"])
-        if port is None:raise RuntimeError("port control disappeared")
-        text(port,"9100");adb("shell","input","keyevent","4");nodes,d=screenshot("before-probe")
+        if port is None:
+            # The first run observed the focused protocol edit and the IME;
+            # a single BACK dismisses that keyboard, then re-read the UI.
+            focused=any(x.get("class","").endswith("EditText") and x.get("focused")=="true" for x in nodes)
+            if focused:
+                adb("shell","input","keyevent","4")
+                nodes,_=screenshot("port-after-ime-dismiss")
+                port=find(nodes,["Port","المنفذ"])
+        if port is None:raise RuntimeError("port control not visible after IME dismissal")
+        text(port,"9100");nodes,d=screenshot("before-probe")
         button=find(nodes,["Test connection","اختبار الاتصال"])
+        if button is None:
+            focused=any(x.get("class","").endswith("EditText") and x.get("focused")=="true" for x in nodes)
+            if focused:
+                adb("shell","input","keyevent","4")
+                nodes,d=screenshot("before-probe-ime-dismiss")
+                button=find(nodes,["Test connection","اختبار الاتصال"])
         if button is None:raise RuntimeError("test control not visible")
+        vals={x.get("text","") for x in nodes if x.get("class","").endswith("EditText")}
+        if not {"TolbaLab","10.0.2.2","RAW","9100"}.issubset(vals):
+            raise RuntimeError("manual probe values not independently visible")
         r.event("lab","probe_start",action="manual UI Test connection, no Print")
         tap(button);time.sleep(30);nodes,d=screenshot("after-probe")
         r.event("lab","probe_end",action="observation complete")
