@@ -115,7 +115,7 @@ host_b="127.0.0.1" if args.distinct_addresses else "10.0.2.2"
 result={"case":case,"app_acceptance":"BLOCKED","reason":"No distinct saved cards verified","commit":args.commit,"apk_sha256":hashlib.sha256(pathlib.Path(args.apk).read_bytes()).hexdigest(),"endpoints":[{"label":"TolbaLabTwin","uri":"ipp://10.0.2.2:631/ipp/print","uuid":p.uuid},{"label":"TolbaLabTwin","uri":f"ipp://{host_b}:8631/ipp/print","uuid":p2.uuid}],"limit":"Two emulator-visible addresses via host NAT and ADB reverse; distinct ports and UUIDs; loopback route may be refused by app policy. No physical printer." if args.distinct_addresses else "Same emulator host address, distinct ports and distinct simulated device UUIDs; no physical printer."}
 def save_endpoint(nodes,port,ident,host):
     nodes=goto_manual(nodes)
-    for labels,value,stage in [(["Friendly name","الاسم الودي"],"TolbaLabTwin","name"),(["IP or hostname","IP أو Hostname"],"10.0.2.2","host"),(["Protocol","البروتوكول"],"IPP","protocol"),(["Port","المنفذ"],str(port),"port")]:
+    for labels,value,stage in [(["Friendly name","الاسم الودي"],"TolbaLabTwin","name"),(["IP or hostname","IP أو Hostname"],host,"host"),(["Protocol","البروتوكول"],"IPP","protocol"),(["Port","المنفذ"],str(port),"port")]:
         nodes=enter_field(nodes,labels,value,ident+"-"+stage)
     nodes,_=screenshot(ident+"-before-test")
     for labels,value in [(["Friendly name","الاسم الودي"],"TolbaLabTwin"),(["IP or hostname","IP أو Hostname"],host),(["Protocol","البروتوكول"],"IPP"),(["Port","المنفذ"],str(port))]:

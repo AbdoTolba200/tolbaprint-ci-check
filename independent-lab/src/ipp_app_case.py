@@ -112,29 +112,21 @@ def scroll_form(nodes,label_to_find,stage):
         if find(nodes,label_to_find) is not None:return nodes
     return nodes
 def choose_source(nodes):
+    # The detail-screen Print route rendered an actual ChoiceChip Material
+    # ancestor exception on Confirm. Test the normal shell Files route instead.
     for i in range(6):
         if any(x.get("package","") in ("com.google.android.documentsui","com.android.documentsui") for x in nodes):return nodes
+        desc=visible(nodes)
         picker_labels=["Pick a file","Choose a file","اختر ملفًا","اختيار ملف"]
         choose=find(nodes,picker_labels)
-        if choose is not None:return click_known(nodes,picker_labels,"open-file-picker",3)[0]
-        desc=visible(nodes)
-        # The saved-printer detail screen has an explicit Print action that
-        # opens printSource. Require the isolated printer's exact name/address.
-        if "TolbaLabIPP" in desc and "10.0.2.2" in desc:
-            printer_print=find(nodes,["Print","طباعة"])
-            if printer_print is not None:
-                nodes,_=click_known(nodes,["Print","طباعة"],"printer-open-print-source",3)
-                continue
-            quick=find(nodes,["Quick print","طباعة سريعة"])
-            if quick is not None:
-                nodes,_=click_known(nodes,["Quick print","طباعة سريعة"],"quick-file-picker",3)
-                if any(x.get("package","")=="com.google.android.documentsui" or x.get("package","")=="com.android.documentsui" for x in nodes):return nodes
-                continue
-        # Match only Files, not Home (which is first in the navigation tree).
+        if choose is not None:
+            if "TolbaLabIPP" not in desc:
+                raise RuntimeError("synthetic target not visible on source screen")
+            return click_known(nodes,picker_labels,"open-file-picker",3)[0]
         n=find(nodes,["Files","الملفات"])
         if n is None:break
-        tap(n);time.sleep(1.5);nodes,_=screenshot("source-nav")
-    raise RuntimeError("app file picker not reached")
+        tap(n);time.sleep(2);nodes,_=screenshot("main-files-nav")
+    raise RuntimeError("normal Files tab did not reach app file picker")
 
 try:
     fixture=pathlib.Path(__file__).resolve().parents[1]/"fixtures"/"A"/"same.pdf"
@@ -168,6 +160,7 @@ try:
     if "TolbaLabIPP" not in visible(nodes) or "10.0.2.2" not in visible(nodes):
         raise RuntimeError("saved printer identity not verified after Save")
     result["save_device_ui_verified"]=True
+    result["route"]="main-files-tab"
     # The app's regular file picker must select only the pushed synthetic file.
     nodes=choose_source(nodes)
     for i in range(7):

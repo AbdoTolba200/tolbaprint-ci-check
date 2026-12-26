@@ -64,4 +64,16 @@ r=json.load(open(sys.argv[1]))
 sys.exit(0 if r["app_acceptance"]=="REVIEW_REQUIRED" else 1)
 PY3
 then overall=1; fi
+# Compare same-named PDFs independently of printer network or final submission.
+adb shell pm clear com.mtolba.printerhubpro > "$OUT/reset-for-file-identity.txt"
+adb shell monkey -p com.mtolba.printerhubpro -c android.intent.category.LAUNCHER 1 > "$OUT/relaunch-files.txt"
+sleep 12
+python independent-lab/src/same_filename_case.py --adb "$(command -v adb)" --serial emulator-5554 --out "$OUT/FILES-SAME-NAME-001" --apk "$APK" --commit a604742a9870b652275ce187e16c6dc5d44c4695
+adb logcat -d -t 1000 > "$OUT/after-file-identity.log"
+if ! python - "$OUT/FILES-SAME-NAME-001/result.json" <<'PY4'
+import sys,json
+r=json.load(open(sys.argv[1]))
+sys.exit(0 if r["app_acceptance"]=="REVIEW_REQUIRED" else 1)
+PY4
+then overall=1; fi
 exit "$overall"
