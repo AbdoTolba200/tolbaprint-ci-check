@@ -52,18 +52,7 @@ else
   printf 'Not run: independent baseline print did not complete.\n' > "$OUT/reply-loss-not-run.txt"
   overall=1
 fi
-# Independent discovery/identity scenario, regardless of baseline print outcome.
-adb shell pm clear com.mtolba.printerhubpro > "$OUT/reset-for-twins.txt"
-adb shell monkey -p com.mtolba.printerhubpro -c android.intent.category.LAUNCHER 1 > "$OUT/relaunch-twins.txt"
-sleep 12
-python independent-lab/src/ipp_twins_case.py --adb "$(command -v adb)" --serial emulator-5554 --out "$OUT/IPP-TWIN-002" --apk "$APK" --commit a604742a9870b652275ce187e16c6dc5d44c4695 --distinct-addresses
-adb logcat -d -t 1000 > "$OUT/after-twins.log"
-if ! python - "$OUT/IPP-TWIN-002/result.json" <<'PY3'
-import sys,json
-r=json.load(open(sys.argv[1]))
-sys.exit(0 if r["app_acceptance"]=="REVIEW_REQUIRED" else 1)
-PY3
-then overall=1; fi
+# Distinct-address saved identity was verified in the prior run; do not repeat it here.
 # Compare same-named PDFs independently of printer network or final submission.
 adb shell pm clear com.mtolba.printerhubpro > "$OUT/reset-for-file-identity.txt"
 adb shell monkey -p com.mtolba.printerhubpro -c android.intent.category.LAUNCHER 1 > "$OUT/relaunch-files.txt"

@@ -111,6 +111,48 @@ def scroll_form(nodes,label_to_find,stage):
         time.sleep(.7);nodes,_=screenshot(stage)
         if find(nodes,label_to_find) is not None:return nodes
     return nodes
+def confirm_isolated_network(nodes):
+    # A prior normal Files journey was correctly refused because network
+    # trust had not been confirmed. Use only the normal user-facing trust
+    # dialog, not a debug receiver, preference injection or native bridge.
+    # Only a disposable standard emulator on the CI runner may enter this path.
+    import os,ipaddress
+    if os.environ.get("GITHUB_ACTIONS")!="true" or args.serial!="emulator-5554":
+        raise RuntimeError("trust flow restricted to isolated CI emulator")
+    addresses=adb("shell","ip","-4","addr","show").stdout.decode(errors="replace")
+    (out/"emulator-ipv4.txt").write_text(addresses)
+    ips=re.findall(r"inet (\d+\.\d+\.\d+\.\d+)/\d+",addresses)
+    nonloop=[ipaddress.ip_address(v) for v in ips if not ipaddress.ip_address(v).is_loopback]
+    if not nonloop or any(ip not in ipaddress.ip_network("10.0.2.0/24") for ip in nonloop):
+        raise RuntimeError("emulator isolated 10.0.2.0/24 interface not verified")
+    for i in range(8):
+        d=visible(nodes)
+        if find(nodes,["Start a real discovery cycle"]) is not None:break
+        n=find(nodes,["Skip","تخطي","Advanced discovery","Printer discovery","اكتشاف متقدم"])
+        if n is not None:
+            tap(n);time.sleep(2);nodes,_=screenshot("trust-discovery-nav")
+        elif "Printer discovery" in d:
+            adb("shell","input","swipe","1100","700","1100","300","450")
+            time.sleep(.7);nodes,_=screenshot("trust-discovery-scroll")
+        else:raise RuntimeError("user-facing discovery navigation unavailable")
+    else:raise RuntimeError("discovery start control not found")
+    nodes,_=click_known(nodes,["Start a real discovery cycle"],"trust-request",3)
+    if "Do you trust this network?" not in visible(nodes):
+        raise RuntimeError("explicit network trust confirmation not offered")
+    nodes,_=click_known(nodes,["I trust this network"],"trust-confirmed-via-ui",4)
+    result["network_trust_ui_user_confirmed"]=True
+    # No print occurs in this independent discovery step. Stop discovery if
+    # it remains active, then use exact manual endpoint and file flow.
+    for i in range(5):
+        n=next((x for x in nodes if re.search(r"^(stop|cancel)( (search|scan|discovery))?$",label(x),re.I)),None)
+        if n is not None:
+            tap(n);time.sleep(3);nodes,_=screenshot("trust-discovery-stop");break
+        if find(nodes,["Start a real discovery cycle"]) is not None:break
+        if "Printer discovery" not in visible(nodes):break
+        adb("shell","input","swipe","1100","670","1100","350","400")
+        time.sleep(.7);nodes,_=screenshot("trust-discovery-inspect")
+    return nodes
+
 def choose_source(nodes):
     # The detail-screen Print route rendered an actual ChoiceChip Material
     # ancestor exception on Confirm. Test the normal shell Files route instead.
@@ -135,6 +177,7 @@ try:
     if adb("push",str(fixture),"/sdcard/Download/"+name).returncode:raise RuntimeError("ADB push fixture failed")
     result["input_sha256"]=hashlib.sha256(fixture.read_bytes()).hexdigest()
     nodes,_=screenshot("start")
+    nodes=confirm_isolated_network(nodes)
     nodes=goto_manual(nodes)
     for labels,value,stage in [(["Friendly name","الاسم الودي"],"TolbaLabIPP","name"),(["IP or hostname","IP أو Hostname"],"10.0.2.2","host"),(["Protocol","البروتوكول"],"IPP","protocol"),(["Port","المنفذ"],"631","port")]:
         nodes=enter_field(nodes,labels,value,stage)
@@ -225,6 +268,8 @@ try:
     tap(start_print)
     time.sleep(45 if args.fault=="none" else 110)
     nodes,d=screenshot("after-print")
+    if "Allow TolbaPrint to send you notifications?" in visible(nodes):
+        nodes,d=click_known(nodes,["Allow"],"notification-permission-allowed",10)
     r.event("lab","print_end",action="observation done")
     ev=[json.loads(l) for l in ep.read_text().splitlines()]
     docs=[x for x in ev if x.get("event")=="document" and x.get("protocol")=="ipp"]

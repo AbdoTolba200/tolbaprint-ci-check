@@ -88,7 +88,22 @@ def goto_source(nodes,tag):
     for attempt in range(6):
         n=find(nodes,["Pick a file","Choose a file","Change file","Change the file","اختر ملفًا","اختيار ملف"])
         if n is not None:
-            tap(n);time.sleep(2);return screenshot(tag+"-picker")[0]
+            # The selected-file screen merges the Change file CTA into a
+            # card accessibility node. Scroll until the entire card is visible,
+            # then tap its lower button (actual screenshot shows this layout).
+            if "Change file" in label(n) or "Change the file" in label(n):
+                adb("shell","input","swipe","1100","710","1100","350","450")
+                time.sleep(.8);nodes,_=screenshot(tag+"-change-file-scroll")
+                n=find(nodes,["Change file","Change the file"])
+                if n is None:raise RuntimeError("Change file CTA not visible after scroll")
+                b=list(map(int,re.findall(r"\d+",n.get("bounds",""))))
+                if len(b)!=4 or b[3]>=800 or b[3]-b[1]<45:raise RuntimeError("Change file card not fully visible")
+                adb("shell","input","tap",str((b[0]+b[2])//2),str(b[3]-40))
+            else:tap(n)
+            time.sleep(3);nodes,_=screenshot(tag+"-picker")
+            if not any(x.get("package","") in ("com.google.android.documentsui","com.android.documentsui") for x in nodes):
+                raise RuntimeError("native file picker not opened")
+            return nodes
         f=find(nodes,["Files","الملفات"])
         if f is not None:
             tap(f);time.sleep(2);nodes,_=screenshot(tag+"-files");continue
