@@ -37,16 +37,46 @@ def tap(node):
     b=list(map(int,re.findall(r"\d+",node.get("bounds",""))))
     if len(b)!=4 or b[0]>=b[2] or b[1]>=b[3]:raise ValueError("bad node bounds")
     adb("shell","input","tap",str((b[0]+b[2])//2),str((b[1]+b[3])//2))
-def text(node,s):
-    tap(node)
-    adb("shell","input","text",s.replace(" ","%s"))
-    # Android IME covers Port and Test connection in the observed emulator
-    # landscape layout. Hide it after each field, then reacquire labels/XML.
-    time.sleep(0.4)
+def edit_for_label(nodes, labels):
+    control=find(nodes,labels)
+    if control is None:return None,None
+    edit=next((x for x in nodes if x.get("class","").endswith("EditText")
+               and x.get("bounds")==control.get("bounds")),None)
+    return control,edit
+def hide_ime():
     ime=adb("shell","dumpsys","input_method").stdout.decode(errors="replace")
     if re.search(r"(?:mInputShown|mShowRequested|mIsInputViewShown)\s*=\s*true",ime):
         adb("shell","input","keyevent","4")
-        time.sleep(0.5)
+        time.sleep(0.6)
+def enter_field(nodes,labels,value,stage):
+    # In actual run, host lost the first character while focus was settling.
+    # Read the matching EditText, wait for focus, clear any erroneous entry,
+    # and check the actual UI value before going to the next field.
+    for attempt in range(3):
+        control,edit=edit_for_label(nodes,labels)
+        if control is None or edit is None:
+            hide_ime();nodes,_=screenshot(stage+"-reacquire")
+            control,edit=edit_for_label(nodes,labels)
+        if control is None or edit is None:
+            raise RuntimeError("missing labelled EditText for "+stage)
+        if edit.get("text","")==value:return nodes
+        tap(edit);time.sleep(1.1)
+        focused,_=screenshot(stage+"-focus")
+        fc,fe=edit_for_label(focused,labels)
+        if fe is None or fe.get("focused")!="true":
+            nodes=focused;continue
+        old=fe.get("text","")
+        if old:
+            adb("shell","input","keyevent","KEYCODE_MOVE_END")
+            adb("shell","input","keyevent",*(["KEYCODE_DEL"]*len(old)))
+        time.sleep(0.35)
+        adb("shell","input","text",value.replace(" ","%s"))
+        time.sleep(0.6)
+        hide_ime()
+        nodes,_=screenshot(stage+"-verify-"+str(attempt+1))
+        _,current=edit_for_label(nodes,labels)
+        if current is not None and current.get("text","")==value:return nodes
+    raise RuntimeError("could not reliably enter "+stage)
 result={"case":"RAW-001","spec_ids":["PUBLIC-CASE","PUBLIC-CASE","PUBLIC-CASE","PUBLIC-CASE"],"app_acceptance":"BLOCKED","reason":"Navigation not yet verified","commit":args.commit}
 import hashlib
 result["apk_sha256"]=hashlib.sha256(pathlib.Path(args.apk).read_bytes()).hexdigest()
@@ -65,24 +95,11 @@ try:
         # Preserve actual screen for human review rather than guessing.
         result["reason"]="Manual-add fields not observable by exact labels"
     else:
-        text(name,"TolbaLab");nodes,_=screenshot("name")
-        host=find(nodes,["IP or hostname","IP أو Hostname"])
-        if host is None:raise RuntimeError("host control disappeared")
-        text(host,"10.0.2.2");nodes,_=screenshot("host")
-        proto=find(nodes,["Protocol","البروتوكول"])
-        if proto is None:raise RuntimeError("protocol control disappeared")
-        text(proto,"RAW");nodes,_=screenshot("proto")
-        port=find(nodes,["Port","المنفذ"])
-        if port is None:
-            # The first run observed the focused protocol edit and the IME;
-            # a single BACK dismisses that keyboard, then re-read the UI.
-            focused=any(x.get("class","").endswith("EditText") and x.get("focused")=="true" for x in nodes)
-            if focused:
-                adb("shell","input","keyevent","4")
-                nodes,_=screenshot("port-after-ime-dismiss")
-                port=find(nodes,["Port","المنفذ"])
-        if port is None:raise RuntimeError("port control not visible after IME dismissal")
-        text(port,"9100");nodes,d=screenshot("before-probe")
+        nodes=enter_field(nodes,["Friendly name","الاسم الودي"],"TolbaLab","name")
+        nodes=enter_field(nodes,["IP or hostname","IP أو Hostname"],"10.0.2.2","host")
+        nodes=enter_field(nodes,["Protocol","البروتوكول"],"RAW","proto")
+        nodes=enter_field(nodes,["Port","المنفذ"],"9100","port")
+        nodes,d=screenshot("before-probe")
         button=find(nodes,["Test connection","اختبار الاتصال"])
         if button is None:
             focused=any(x.get("class","").endswith("EditText") and x.get("focused")=="true" for x in nodes)
@@ -91,9 +108,10 @@ try:
                 nodes,d=screenshot("before-probe-ime-dismiss")
                 button=find(nodes,["Test connection","اختبار الاتصال"])
         if button is None:raise RuntimeError("test control not visible")
-        vals={x.get("text","") for x in nodes if x.get("class","").endswith("EditText")}
-        if not {"TolbaLab","10.0.2.2","RAW","9100"}.issubset(vals):
-            raise RuntimeError("manual probe values not independently visible")
+        for labels,expected in [(["Friendly name","الاسم الودي"],"TolbaLab"),(["IP or hostname","IP أو Hostname"],"10.0.2.2"),(["Protocol","البروتوكول"],"RAW"),(["Port","المنفذ"],"9100")]:
+            _,edit=edit_for_label(nodes,labels)
+            if edit is None or edit.get("text","")!=expected:
+                raise RuntimeError("manual probe value not independently visible: "+labels[0])
         r.event("lab","probe_start",action="manual UI Test connection, no Print")
         tap(button);time.sleep(30);nodes,d=screenshot("after-probe")
         r.event("lab","probe_end",action="observation complete")
