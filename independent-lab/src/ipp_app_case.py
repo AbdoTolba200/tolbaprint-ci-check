@@ -102,9 +102,12 @@ def goto_manual(nodes):
 def scroll_form(nodes,label_to_find,stage):
     if find(nodes,label_to_find) is not None:return nodes
     # Scroll only within the app content pane found in the landscape UI.
-    for _ in range(3):
+    # Probe result is BELOW the manual form; when visible, scroll toward the
+    # form (finger downward) instead of deeper into the results.
+    directions=[("300","700")]*6+ [("690","270")]*6 if any("Probe result" in label(x) for x in nodes) else [("690","270")]*4+[("300","700")]*6
+    for y1,y2 in directions:
         if not any("TolbaPrint" in label(x) or "Add a printer manually" in label(x) for x in nodes):break
-        adb("shell","input","swipe","1100","675","1100","300","400")
+        adb("shell","input","swipe","1100",y1,"1100",y2,"400")
         time.sleep(.7);nodes,_=screenshot(stage)
         if find(nodes,label_to_find) is not None:return nodes
     return nodes
@@ -134,8 +137,15 @@ try:
     nodes,_=click_known(nodes,["Test connection","اختبار الاتصال"],"test-synthetic-ipp",20)
     ep=out/"receiver/events.jsonl"
     events=[json.loads(l) for l in ep.read_text().splitlines()]
-    if not any(x.get("protocol")=="ipp" and x.get("op")==11 for x in events):
+    attributes=[x for x in events if x.get("protocol")=="ipp" and x.get("event")=="request" and x.get("op")==11]
+    if not attributes:
         raise RuntimeError("receiver did not record Get-Printer-Attributes from app; target not verified")
+    preprint_docs=[x for x in events if x.get("event")=="document"]
+    result["preprint_ipp_attribute_requests"]=len(attributes)
+    result["preprint_document_count"]=len(preprint_docs)
+    if preprint_docs:
+        result.update(app_acceptance="FAIL",reason="Document sent during IPP discovery before print")
+        raise RuntimeError("unexpected document before explicit print")
     nodes=scroll_form(nodes,["Save printer","حفظ الطابعة"],"scroll-to-save")
     nodes,_=click_known(nodes,["Save printer","حفظ الطابعة"],"save-synthetic-device",10)
     # The app's regular file picker must select only the pushed synthetic file.
@@ -190,7 +200,8 @@ try:
         if result["reply_drops"]!=1:result.update(app_acceptance="BLOCKED",reason="Fault not observed exactly once")
         else:result.update(app_acceptance="REVIEW_REQUIRED",reason="One expected PDF and dropped reply; review UI uncertainty and observation duration")
     else:result.update(app_acceptance="REVIEW_REQUIRED",reason="One expected PDF independently decoded; verify UI state and no physical claim")
-except Exception as exc:result.update(app_acceptance="BLOCKED",reason=repr(exc))
+except Exception as exc:
+    if result["app_acceptance"]!="FAIL":result.update(app_acceptance="BLOCKED",reason=repr(exc))
 finally:
     stop(servers)
     (out/"commands.json").write_text(json.dumps(commands,indent=2))
