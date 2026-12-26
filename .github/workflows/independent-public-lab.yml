@@ -1,0 +1,67 @@
+name: Independent synthetic Android lab
+on:
+  push:
+    branches: [codex/independent-public-lab]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install lab dependencies
+        run: python -m pip install -r independent-lab/requirements.txt
+      - name: Receiver controls
+        run: |
+          mkdir -p independent-lab/evidence
+          python independent-lab/tests/selftest.py --out independent-lab/evidence/receiver > independent-lab/evidence/receiver.log 2>&1
+          python independent-lab/src/fixtures.py
+          python independent-lab/tests/source_controls.py independent-lab/evidence/sources > independent-lab/evidence/sources.log 2>&1
+      - name: Fetch existing public mirror APK
+        uses: actions/download-artifact@v4
+        with:
+          name: app-debug-a604742a9870b652275ce187e16c6dc5d44c4695
+          repository: AbdoTolba200/tolbaprint-ci-check
+          run-id: 49285842029
+          github-token: ${{ github.token }}
+          path: apk-public
+      - name: Verify pinned public APK
+        run: |
+          echo 'c3b868fb6292510ea2a30b3cc224b2cafa63a096118d805f61e84e8ed7bbde3b  apk-public/app-debug-a604742a-x86_64-green.apk' | sha256sum -c -
+      - name: Enable KVM on isolated runner
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+      - name: Run Android evidence collection
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          avd-name: IndependentLab
+          disk-size: 2048M
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash independent-lab/ci/run-android.sh
+      - name: Encrypt collection before artifact upload
+        if: always()
+        run: python independent-lab/ci/encrypt-evidence.py --source independent-lab/evidence --public independent-lab/ci/evidence-public.pem --out encrypted-evidence
+      - name: Upload encrypted evidence only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: independent-lab-encrypted-evidence
+          path: |
+            encrypted-evidence/evidence.zip.enc
+            encrypted-evidence/envelope.json
+          if-no-files-found: warn
+          retention-days: 14
