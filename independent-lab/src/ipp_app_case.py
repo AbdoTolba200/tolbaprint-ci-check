@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""Drive one synthetic IPP print through the actual app UI.
+The only print target is the isolated simulator and synthetic fixture.
+Run in SAME execution environment as the emulator, with isolated synthetic receiver.
+"""
+import argparse,datetime,json,pathlib,re,subprocess,sys,time,xml.etree.ElementTree as ET
+sys.path.insert(0,str(pathlib.Path(__file__).parent))
+from receiver import Recorder,Printer,start,stop
+a=argparse.ArgumentParser();a.add_argument("--adb",default="adb");a.add_argument("--serial",default="emulator-5554");a.add_argument("--apk",required=True);a.add_argument("--commit",required=True);a.add_argument("--out",required=True);a.add_argument("--fault",choices=["none","drop_after_accept"],default="none");args=a.parse_args()
+out=pathlib.Path(args.out);out.mkdir(parents=True,exist_ok=False)
+r=Recorder(out/"receiver")
+p=Printer("TolbaLabIPP","ipp-A",r,["application/pdf"],"lp",args.fault,"ready","disabled")
+servers=start(p,"127.0.0.1",{"ipp":631})
+commands=[];step=0
+def adb(*parts,timeout=45):
+    cmd=[args.adb,"-s",args.serial,*parts];t=time.monotonic()
+    res=subprocess.run(cmd,capture_output=True,timeout=timeout)
+    commands.append(dict(cmd=cmd,exit=res.returncode,seconds=time.monotonic()-t,utc=datetime.datetime.now(datetime.timezone.utc).isoformat(),stderr=res.stderr.decode(errors="replace")[:1000]))
+    return res
+def screenshot(label):
+    global step
+    step+=1;d=out/f"{step:02d}-{label}";d.mkdir()
+    res=adb("exec-out","screencap","-p");(d/"screen.png").write_bytes(res.stdout)
+    x=adb("shell","uiautomator","dump","/sdcard/tolba-lab.xml")
+    y=adb("shell","cat","/sdcard/tolba-lab.xml");(d/"screen.xml").write_bytes(y.stdout)
+    if x.returncode or y.returncode: return [],d
+    try: nodes=list(ET.fromstring(y.stdout).iter("node"))
+    except ET.ParseError:return [],d
+    return nodes,d
+def label(node):return " ".join((node.get("text",""),node.get("content-desc",""))).strip()
+def find(nodes,labels):
+    def matches(x,q):
+        values=[x.get("text","").strip(),x.get("content-desc","").strip()]
+        return any(v.casefold()==q.casefold() or q.casefold() in [a.strip().casefold() for a in v.splitlines()] for v in values)
+    return next((x for x in nodes if any(matches(x,q) for q in labels)),None)
+def tap(node):
+    b=list(map(int,re.findall(r"\d+",node.get("bounds",""))))
+    if len(b)!=4 or b[0]>=b[2] or b[1]>=b[3]:raise ValueError("bad node bounds")
+    adb("shell","input","tap",str((b[0]+b[2])//2),str((b[1]+b[3])//2))
+def edit_for_label(nodes, labels):
+    control=find(nodes,labels)
+    if control is None:return None,None
+    edit=next((x for x in nodes if x.get("class","").endswith("EditText")
+               and x.get("bounds")==control.get("bounds")),None)
+    return control,edit
+def hide_ime():
+    ime=adb("shell","dumpsys","input_method").stdout.decode(errors="replace")
+    if re.search(r"(?:mInputShown|mShowRequested|mIsInputViewShown)\s*=\s*true",ime):
+        adb("shell","input","keyevent","4")
+        time.sleep(0.6)
+def enter_field(nodes,labels,value,stage):
+    # In actual run, host lost the first character while focus was settling.
+    # Read the matching EditText, wait for focus, clear any erroneous entry,
+    # and check the actual UI value before going to the next field.
+    for attempt in range(3):
+        control,edit=edit_for_label(nodes,labels)
+        if control is None or edit is None:
+            hide_ime();nodes,_=screenshot(stage+"-reacquire")
+            control,edit=edit_for_label(nodes,labels)
+        if control is None or edit is None:
+            raise RuntimeError("missing labelled EditText for "+stage)
+        if edit.get("text","")==value:return nodes
+        tap(edit);time.sleep(1.1)
+        focused,_=screenshot(stage+"-focus")
+        fc,fe=edit_for_label(focused,labels)
+        if fe is None or fe.get("focused")!="true":
+            nodes=focused;continue
+        old=fe.get("text","")
+        if old:
+            adb("shell","input","keyevent","KEYCODE_MOVE_END")
+            adb("shell","input","keyevent",*(["KEYCODE_DEL"]*len(old)))
+        time.sleep(0.35)
+        adb("shell","input","text",value.replace(" ","%s"))
+        time.sleep(0.6)
+        hide_ime()
+        nodes,_=screenshot(stage+"-verify-"+str(attempt+1))
+        _,current=edit_for_label(nodes,labels)
+        if current is not None and current.get("text","")==value:return nodes
+    raise RuntimeError("could not reliably enter "+stage)
+
+import hashlib
+from pypdf import PdfReader
+from io import BytesIO
+case="IPP-PRINT-001" if args.fault=="none" else "IPP-REPLY-LOSS-001"
+result={"case":case,"app_acceptance":"BLOCKED","reason":"No independently verified Print action yet","commit":args.commit,"apk_sha256":hashlib.sha256(pathlib.Path(args.apk).read_bytes()).hexdigest()}
+def click_known(nodes,labels,stage,wait=2):
+    n=find(nodes,labels)
+    if n is None: raise RuntimeError("visible control missing: "+stage)
+    if n.get("enabled")=="false":raise RuntimeError("control disabled: "+stage)
+    tap(n);time.sleep(wait);return screenshot(stage)
+def visible(nodes):
+    return "\n".join(label(x) for x in nodes if label(x))
+def goto_manual(nodes):
+    for i in range(8):
+        if find(nodes,["Friendly name","الاسم الودي"]) is not None:return nodes
+        for labels in [["Skip","تخطي"],["Manual add","Add a printer manually","إضافة يدويًا","إضافة طابعة يدويًا"],["Advanced discovery","Printer discovery","اكتشاف متقدم"],["Printers","Saved printers","الطابعات"]]:
+            n=find(nodes,labels)
+            if n is not None:
+                tap(n);time.sleep(2);nodes,_=screenshot("manual-nav");break
+        else:break
+    raise RuntimeError("manual-add navigation not verified")
+def scroll_form(nodes,label_to_find,stage):
+    if find(nodes,label_to_find) is not None:return nodes
+    # Scroll only within the app content pane found in the landscape UI.
+    for _ in range(3):
+        if not any("TolbaPrint" in label(x) or "Add a printer manually" in label(x) for x in nodes):break
+        adb("shell","input","swipe","1100","675","1100","300","400")
+        time.sleep(.7);nodes,_=screenshot(stage)
+        if find(nodes,label_to_find) is not None:return nodes
+    return nodes
+def choose_source(nodes):
+    for i in range(8):
+        choose=find(nodes,["Choose a file","اختر ملفًا","اختيار ملف"])
+        if choose is not None:return click_known(nodes,["Choose a file","اختر ملفًا","اختيار ملف"],"open-file-picker",2)[0]
+        n=find(nodes,["Files","الملفات","Home","الرئيسية"])
+        if n is None:break
+        tap(n);time.sleep(1.5);nodes,_=screenshot("source-nav")
+    raise RuntimeError("app file picker not reached")
+try:
+    fixture=pathlib.Path(__file__).resolve().parents[1]/"fixtures"/"A"/"same.pdf"
+    name="TolbaLab-A.pdf"
+    if not fixture.is_file():raise RuntimeError("synthetic input fixture missing")
+    if adb("push",str(fixture),"/sdcard/Download/"+name).returncode:raise RuntimeError("ADB push fixture failed")
+    result["input_sha256"]=hashlib.sha256(fixture.read_bytes()).hexdigest()
+    nodes,_=screenshot("start")
+    nodes=goto_manual(nodes)
+    for labels,value,stage in [(["Friendly name","الاسم الودي"],"TolbaLabIPP","name"),(["IP or hostname","IP أو Hostname"],"10.0.2.2","host"),(["Protocol","البروتوكول"],"IPP","protocol"),(["Port","المنفذ"],"631","port")]:
+        nodes=enter_field(nodes,labels,value,stage)
+    nodes,_=screenshot("before-test")
+    for labels,value in [(["Friendly name","الاسم الودي"],"TolbaLabIPP"),(["IP or hostname","IP أو Hostname"],"10.0.2.2"),(["Protocol","البروتوكول"],"IPP"),(["Port","المنفذ"],"631")]:
+        _,edit=edit_for_label(nodes,labels)
+        if edit is None or edit.get("text","")!=value:raise RuntimeError("manual target value not verified")
+    nodes=scroll_form(nodes,["Test connection","اختبار الاتصال"],"scroll-to-probe")
+    nodes,_=click_known(nodes,["Test connection","اختبار الاتصال"],"test-synthetic-ipp",20)
+    ep=out/"receiver/events.jsonl"
+    events=[json.loads(l) for l in ep.read_text().splitlines()]
+    if not any(x.get("protocol")=="ipp" and x.get("op")==11 for x in events):
+        raise RuntimeError("receiver did not record Get-Printer-Attributes from app; target not verified")
+    nodes=scroll_form(nodes,["Save printer","حفظ الطابعة"],"scroll-to-save")
+    nodes,_=click_known(nodes,["Save printer","حفظ الطابعة"],"save-synthetic-device",10)
+    # The app's regular file picker must select only the pushed synthetic file.
+    nodes=choose_source(nodes)
+    for i in range(5):
+        n=find(nodes,[name])
+        if n is not None:
+            tap(n);time.sleep(5);nodes,_=screenshot("file-selected");break
+        root=find(nodes,["Show roots","Open","Open from","Downloads","التنزيلات","إظهار الجذور"])
+        if root is None:raise RuntimeError("synthetic file not visible in system picker")
+        tap(root);time.sleep(1.3);nodes,_=screenshot("picker-nav")
+    else:raise RuntimeError("synthetic file not selected")
+    # Use regular preview/setup/confirm UI only. Never invoke internal bridge or print intent directly.
+    for i in range(8):
+        start_print=find(nodes,["Start printing","بدء الطباعة"])
+        if start_print is not None and "Job summary" in visible(nodes): break
+        for labels in [["Continue to preview","المتابعة إلى المعاينة"],["Continue to print","المتابعة للطباعة"],["Use printer defaults","Print with printer defaults"],["Confirm printing","تأكيد الطباعة"],["Print setup","إعداد الطباعة"],["Preview","معاينة"]]:
+            n=find(nodes,labels)
+            if n is not None and n.get("enabled")!="false":
+                tap(n);time.sleep(3);nodes,_=screenshot("print-nav");break
+        else:raise RuntimeError("print confirmation not reachable through observed controls")
+    else:raise RuntimeError("print confirmation navigation exceeded bound")
+    summary=visible(nodes)
+    if name not in summary or "TolbaLabIPP" not in summary:
+        raise RuntimeError("confirmation does not visibly identify the exact synthetic file and printer")
+    (out/"confirmed-ui.txt").write_text(summary)
+    r.event("lab","print_start",action="one explicit Print, synthetic fixture and verified synthetic printer")
+    tap(start_print)
+    time.sleep(45 if args.fault=="none" else 110)
+    nodes,d=screenshot("after-print")
+    r.event("lab","print_end",action="observation done")
+    ev=[json.loads(l) for l in ep.read_text().splitlines()]
+    docs=[x for x in ev if x.get("event")=="document" and x.get("protocol")=="ipp"]
+    result["documents"]=len(docs);result["ui_evidence"]=str(d.relative_to(out))
+    result["reply_drops"]=sum(x["event"]=="reply_dropped" for x in ev)
+    checked=[]
+    for doc in docs:
+        raw=(out/"receiver"/doc["file"]).read_bytes()
+        assert hashlib.sha256(raw).hexdigest()==doc["sha256"]
+        item={"sha256":doc["sha256"],"bytes":len(raw),"job_id":doc.get("job_id"),"format":doc.get("mime")}
+        try:
+            reader=PdfReader(BytesIO(raw),strict=True)
+            item["pages"]=len(reader.pages);item["text"]=" ".join((p.extract_text() or "") for p in reader.pages)
+        except Exception as e:item["decode_error"]=repr(e)
+        checked.append(item)
+    result["payload_checks"]=checked
+    if len(docs)>1:result.update(app_acceptance="FAIL",reason="More than one document received after one explicit Print")
+    elif not docs:result.update(app_acceptance="BLOCKED",reason="No received document; review app UI and protocol events")
+    elif checked[0].get("pages")!=1 or "SYNTHETIC DOC A PAGE 1" not in checked[0].get("text",""):
+        result.update(app_acceptance="FAIL",reason="Received document not independently verified as expected one-page PDF")
+    elif args.fault=="drop_after_accept":
+        if result["reply_drops"]!=1:result.update(app_acceptance="BLOCKED",reason="Fault not observed exactly once")
+        else:result.update(app_acceptance="REVIEW_REQUIRED",reason="One expected PDF and dropped reply; review UI uncertainty and observation duration")
+    else:result.update(app_acceptance="REVIEW_REQUIRED",reason="One expected PDF independently decoded; verify UI state and no physical claim")
+except Exception as exc:result.update(app_acceptance="BLOCKED",reason=repr(exc))
+finally:
+    stop(servers)
+    (out/"commands.json").write_text(json.dumps(commands,indent=2))
+    (out/"result.json").write_text(json.dumps(result,indent=2))
+    print(json.dumps(result,indent=2))
