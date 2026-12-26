@@ -6,7 +6,7 @@ Run in SAME execution environment as the emulator, with isolated synthetic recei
 import argparse,datetime,json,pathlib,re,subprocess,sys,time,xml.etree.ElementTree as ET
 sys.path.insert(0,str(pathlib.Path(__file__).parent))
 from receiver import Recorder,Printer,start,stop
-a=argparse.ArgumentParser();a.add_argument("--adb",default="adb");a.add_argument("--serial",default="emulator-5554");a.add_argument("--apk",required=True);a.add_argument("--commit",required=True);a.add_argument("--out",required=True);a.add_argument("--fault",choices=["none","drop_after_accept"],default="none");args=a.parse_args()
+a=argparse.ArgumentParser();a.add_argument("--adb",default="adb");a.add_argument("--serial",default="emulator-5554");a.add_argument("--apk",required=True);a.add_argument("--commit",required=True);a.add_argument("--out",required=True);a.add_argument("--fault",choices=["none","drop_after_accept"],default="none");a.add_argument("--negative-input",choices=["encrypted","truncated"]);args=a.parse_args()
 out=pathlib.Path(args.out);out.mkdir(parents=True,exist_ok=False)
 r=Recorder(out/"receiver")
 p=Printer("TolbaLabIPP","ipp-A",r,["application/pdf"],"lp",args.fault,"ready","disabled")
@@ -81,7 +81,7 @@ def enter_field(nodes,labels,value,stage):
 import hashlib
 from pypdf import PdfReader
 from io import BytesIO
-case="IPP-PRINT-001" if args.fault=="none" else "IPP-REPLY-LOSS-001"
+case=("PDF-PREFLIGHT-"+args.negative_input.upper()) if args.negative_input else ("IPP-PRINT-001" if args.fault=="none" else "IPP-REPLY-LOSS-001")
 result={"case":case,"app_acceptance":"BLOCKED","reason":"No independently verified Print action yet","commit":args.commit,"apk_sha256":hashlib.sha256(pathlib.Path(args.apk).read_bytes()).hexdigest()}
 def click_known(nodes,labels,stage,wait=2):
     n=find(nodes,labels)
@@ -175,7 +175,19 @@ def choose_source(nodes):
         if choose is not None:
             if "TolbaLabIPP" not in desc:
                 raise RuntimeError("synthetic target not visible on source screen")
-            return click_known(nodes,picker_labels,"open-file-picker",3)[0]
+            # Flutter merges the card and button. The actual CTA center is
+            # 125 dp below the fully visible card top in the observed layout.
+            # The prior center-of-card tap missed when Android's taskbar reduced
+            # the visible viewport from 800 to 740 dp.
+            b=list(map(int,re.findall(r"\d+",choose.get("bounds",""))))
+            if len(b)!=4 or b[1]<145 or b[1]+125>=b[3]:
+                adb("shell","input","swipe","1100","675","1100","360","450")
+                time.sleep(.8);nodes,_=screenshot("pick-file-card-scroll")
+                continue
+            adb("shell","input","tap",str((b[0]+b[2])//2),str(b[1]+125))
+            time.sleep(3);nodes,_=screenshot("open-file-picker")
+            if any(x.get("package","") in ("com.google.android.documentsui","com.android.documentsui") for x in nodes):return nodes
+            continue
         n=find(nodes,["Files","الملفات"])
         if n is None:break
         tap(n);time.sleep(2);nodes,_=screenshot("main-files-nav")
@@ -184,6 +196,11 @@ def choose_source(nodes):
 try:
     fixture=pathlib.Path(__file__).resolve().parents[1]/"fixtures"/"A"/"same.pdf"
     name="TolbaLab-A.pdf"
+    if args.negative_input:
+        fixture=fixture.parents[1]/(args.negative_input+".pdf")
+        name="TolbaLab-"+args.negative_input+".pdf"
+        result["negative_input"]=args.negative_input
+        result["scope"]="Preflight with verified saved IPP target, plus RAW/LPD listeners after manual save; observe all document and RAW bytes. No print claim."
     if not fixture.is_file():raise RuntimeError("synthetic input fixture missing")
     if adb("push",str(fixture),"/sdcard/Download/"+name).returncode:raise RuntimeError("ADB push fixture failed")
     result["input_sha256"]=hashlib.sha256(fixture.read_bytes()).hexdigest()
@@ -214,6 +231,10 @@ try:
     if "TolbaLabIPP" not in visible(nodes) or "10.0.2.2" not in visible(nodes):
         raise RuntimeError("saved printer identity not verified after Save")
     result["save_device_ui_verified"]=True
+    if args.negative_input:
+        servers.update(start(p,"127.0.0.1",{"raw":9100,"lpd":515}))
+        r.event("lab","negative_preflight_begin",name=name)
+        result["preflight_watch_ports"]=[631,9100,515]
     result["route"]="main-files-tab"
     # The app's regular file picker must select only the pushed synthetic file.
     nodes=choose_source(nodes)
@@ -223,7 +244,7 @@ try:
             matches=[x for x in nodes if any(v.startswith(name+",") or v.startswith(name+"\n") for v in (x.get("text",""),x.get("content-desc","")))]
             if len(matches)==1: n=matches[0]
         if n is not None:
-            tap(n);time.sleep(5);nodes,_=screenshot("file-selected");break
+            tap(n);time.sleep(1 if args.negative_input else 5);nodes,_=screenshot("file-selected");break
         root=find(nodes,["Downloads","التنزيلات"])
         if root is None:root=find(nodes,["Show roots","Open from","إظهار الجذور"])
         if root is None:
@@ -234,6 +255,29 @@ try:
         if root is None:raise RuntimeError("synthetic file not visible in system picker")
         tap(root);time.sleep(1.3);nodes,_=screenshot("picker-nav")
     else:raise RuntimeError("synthetic file not selected")
+    if args.negative_input:
+        descriptions=[visible(nodes)]
+        for j in range(3):
+            time.sleep(2);nodes,_=screenshot("negative-preflight-observation-"+str(j+1))
+            descriptions.append(visible(nodes))
+        desc="\n".join(descriptions)
+        (out/"negative-preflight-ui.txt").write_text(desc)
+        time.sleep(10)
+        ev=[json.loads(l) for l in ep.read_text().splitlines()]
+        begin=max(x["seq"] for x in ev if x["event"]=="negative_preflight_begin")
+        after=[x for x in ev if x["seq"]>begin]
+        result["document_events_after_selection"]=[x for x in after if x["event"]=="document"]
+        result["raw_bytes_after_selection"]=sum(x.get("bytes",0) for x in after if x["protocol"]=="raw" and x["event"]=="receive")
+        result["actual_ipp_payload_bytes_after_selection"]=sum(x.get("document_bytes",0) for x in after if x["protocol"]=="ipp" and x["event"]=="request")
+        result["file_selection_evidence"]="file-selected and bounded observation screenshots"
+        result["actual_ui_error_text"]=desc
+        if result["document_events_after_selection"] or result["actual_ipp_payload_bytes_after_selection"]:
+            result.update(app_acceptance="FAIL",reason="Actual document payload observed during preflight before Print")
+        elif result["raw_bytes_after_selection"]:
+            result.update(app_acceptance="REVIEW_REQUIRED",reason="RAW bytes observed; inspect type and UI, do not confuse probe with document")
+        else:
+            result.update(app_acceptance="REVIEW_REQUIRED",reason="No document payload during attempted invalid file selection; review actual error and ability to proceed. No final print invoked.")
+        raise SystemExit(0)
     # Use regular preview/setup/confirm UI only. Never invoke internal bridge or print intent directly.
     # Setup and Confirm have substantial content above the final action. Capture the
     # actual verified file/printer in Setup, and confirm the same job before pressing.
@@ -263,7 +307,8 @@ try:
         confirm_pages.append(desc)
         start_print=find(nodes,["Start printing","بدء الطباعة"])
         if start_print is not None:
-            break
+            bounds=list(map(int,re.findall(r"\d+",start_print.get("bounds",""))))
+            if len(bounds)==4 and bounds[3]-bounds[1]>=35:break
         adb("shell","input","swipe","1100","700","1100","290","450")
         time.sleep(0.9);nodes,_=screenshot("confirm-scroll-"+str(k+1))
     else:raise RuntimeError("confirm page observed but Start printing not visible after bounded scroll")

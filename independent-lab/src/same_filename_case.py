@@ -107,7 +107,12 @@ def goto_source(nodes,tag):
                 if len(lb)!=4 or not b[1]<cy<b[3] or cy<145:
                     raise RuntimeError("Change file CTA geometry not verified")
                 adb("shell","input","tap",str((b[0]+b[2])//2),str(cy))
-            else:tap(n)
+            else:
+                b=list(map(int,re.findall(r"\d+",n.get("bounds",""))))
+                if len(b)!=4 or b[1]<145 or b[1]+125>=b[3]:
+                    adb("shell","input","swipe","1100","680","1100","350","450")
+                    time.sleep(.8);nodes,_=screenshot(tag+"-initial-card-scroll");continue
+                adb("shell","input","tap",str((b[0]+b[2])//2),str(b[1]+125))
             time.sleep(3);nodes,_=screenshot(tag+"-picker")
             if not any(x.get("package","") in ("com.google.android.documentsui","com.android.documentsui") for x in nodes):
                 raise RuntimeError("native file picker not opened")
