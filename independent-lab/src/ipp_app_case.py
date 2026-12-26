@@ -113,8 +113,10 @@ def scroll_form(nodes,label_to_find,stage):
     return nodes
 def choose_source(nodes):
     for i in range(6):
-        choose=find(nodes,["Choose a file","اختر ملفًا","اختيار ملف"])
-        if choose is not None:return click_known(nodes,["Choose a file","اختر ملفًا","اختيار ملف"],"open-file-picker",2)[0]
+        if any(x.get("package","") in ("com.google.android.documentsui","com.android.documentsui") for x in nodes):return nodes
+        picker_labels=["Pick a file","Choose a file","اختر ملفًا","اختيار ملف"]
+        choose=find(nodes,picker_labels)
+        if choose is not None:return click_known(nodes,picker_labels,"open-file-picker",3)[0]
         desc=visible(nodes)
         # The saved-printer detail screen has an explicit Print action that
         # opens printSource. Require the isolated printer's exact name/address.
@@ -168,12 +170,20 @@ try:
     result["save_device_ui_verified"]=True
     # The app's regular file picker must select only the pushed synthetic file.
     nodes=choose_source(nodes)
-    for i in range(5):
+    for i in range(7):
         n=find(nodes,[name])
+        if n is None:
+            matches=[x for x in nodes if any(v.startswith(name+",") or v.startswith(name+"\n") for v in (x.get("text",""),x.get("content-desc","")))]
+            if len(matches)==1: n=matches[0]
         if n is not None:
             tap(n);time.sleep(5);nodes,_=screenshot("file-selected");break
         root=find(nodes,["Downloads","التنزيلات"])
         if root is None:root=find(nodes,["Show roots","Open from","إظهار الجذور"])
+        if root is None:
+            # Native DocumentsUI's navigation drawer button can have a localized
+            # description, and its stable resource-id is available via XML.
+            roots=[x for x in nodes if x.get("resource-id","").endswith(":id/toolbar") or x.get("resource-id","").endswith(":id/drawer_button")]
+            if len(roots)==1 and roots[0].get("clickable")=="true":root=roots[0]
         if root is None:raise RuntimeError("synthetic file not visible in system picker")
         tap(root);time.sleep(1.3);nodes,_=screenshot("picker-nav")
     else:raise RuntimeError("synthetic file not selected")

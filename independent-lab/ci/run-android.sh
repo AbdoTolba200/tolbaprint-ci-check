@@ -28,6 +28,7 @@ sleep 5
 # consume more CI re-running an unchanged product defect. Exercise independent IPP.
 python independent-lab/src/ipp_app_case.py --adb "$(command -v adb)" --serial emulator-5554 --out "$OUT/IPP-PRINT-001" --apk "$APK" --commit a604742a9870b652275ce187e16c6dc5d44c4695
 adb logcat -d -t 1000 > "$OUT/after-ipp.log"
+overall=0
 # Only proceed to loss-of-response scenario if the app actually submitted the expected document.
 if python - "$OUT/IPP-PRINT-001/result.json" <<'PY1'
 import sys,json
@@ -41,12 +42,26 @@ then
   sleep 15
   python independent-lab/src/ipp_app_case.py --adb "$(command -v adb)" --serial emulator-5554 --out "$OUT/IPP-REPLY-LOSS-001" --apk "$APK" --commit a604742a9870b652275ce187e16c6dc5d44c4695 --fault drop_after_accept
   adb logcat -d -t 1000 > "$OUT/after-reply-loss.log"
-  python - "$OUT/IPP-REPLY-LOSS-001/result.json" <<'PY2'
+  if ! python - "$OUT/IPP-REPLY-LOSS-001/result.json" <<'PY2'
 import sys,json
 r=json.load(open(sys.argv[1]))
 sys.exit(0 if r["app_acceptance"]=="REVIEW_REQUIRED" else 1)
 PY2
+  then overall=1; fi
 else
   printf 'Not run: independent baseline print did not complete.\n' > "$OUT/reply-loss-not-run.txt"
-  exit 1
+  overall=1
 fi
+# Independent discovery/identity scenario, regardless of baseline print outcome.
+adb shell pm clear com.mtolba.printerhubpro > "$OUT/reset-for-twins.txt"
+adb shell monkey -p com.mtolba.printerhubpro -c android.intent.category.LAUNCHER 1 > "$OUT/relaunch-twins.txt"
+sleep 12
+python independent-lab/src/ipp_twins_case.py --adb "$(command -v adb)" --serial emulator-5554 --out "$OUT/IPP-TWIN-001" --apk "$APK" --commit a604742a9870b652275ce187e16c6dc5d44c4695
+adb logcat -d -t 1000 > "$OUT/after-twins.log"
+if ! python - "$OUT/IPP-TWIN-001/result.json" <<'PY3'
+import sys,json
+r=json.load(open(sys.argv[1]))
+sys.exit(0 if r["app_acceptance"]=="REVIEW_REQUIRED" else 1)
+PY3
+then overall=1; fi
+exit "$overall"
