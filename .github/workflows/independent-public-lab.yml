@@ -22,6 +22,7 @@ jobs:
           mkdir -p independent-lab/evidence
           python independent-lab/tests/selftest.py --out independent-lab/evidence/receiver > independent-lab/evidence/receiver.log 2>&1
           python independent-lab/src/fixtures.py
+          cp -a independent-lab/fixtures independent-lab/evidence/input-fixtures
           python independent-lab/tests/source_controls.py independent-lab/evidence/sources > independent-lab/evidence/sources.log 2>&1
       - name: Fetch existing public mirror APK
         uses: actions/download-artifact@v4

@@ -130,15 +130,28 @@ def goto_source(nodes,tag):
 def open_fixture(nodes,folder,tag):
     # Explicitly select the internal-storage root and Download folder first.
     # Never pick an ambiguous same.pdf from Recent.
-    n=find(nodes,["Show roots","إظهار الجذور"])
-    if n is not None:
-        tap(n);time.sleep(1.0);nodes,_=screenshot(tag+"-roots")
-    storage=find(nodes,["sdk_gphone64_x86_64","Internal storage"])
-    if storage is not None:
-        tap(storage);time.sleep(1.0);nodes,_=screenshot(tag+"-internal-storage")
-        nodes=click_known(nodes,["Download","Downloads"],tag+"-download-folder",1)
+    # When Android reopens the previous fixture folder, the breadcrumb
+    # directly above the file list safely returns to Download. Do not tap
+    # the root name in the old underlying view after opening the drawer.
+    crumbs=[]
+    for x in nodes:
+        b=list(map(int,re.findall(r"\d+",x.get("bounds",""))))
+        if label(x)=="Download" and len(b)==4 and 80<=b[1]<=140:crumbs.append(x)
+    if len(crumbs)==1:
+        tap(crumbs[0]);time.sleep(1.2);nodes,_=screenshot(tag+"-download-breadcrumb")
     else:
-        nodes=click_known(nodes,["Downloads","التنزيلات"],tag+"-downloads-root",1)
+        n=find(nodes,["Show roots","إظهار الجذور"])
+        if n is not None:
+            tap(n);time.sleep(1.0);nodes,_=screenshot(tag+"-roots")
+        roots=[]
+        for x in nodes:
+            b=list(map(int,re.findall(r"\d+",x.get("bounds",""))))
+            if label(x) in ("sdk_gphone64_x86_64","Internal storage") and len(b)==4 and b[0]<100 and b[1]>200:roots.append(x)
+        if len(roots)==1:
+            tap(roots[0]);time.sleep(1.0);nodes,_=screenshot(tag+"-internal-storage")
+            nodes=click_known(nodes,["Download","Downloads"],tag+"-download-folder",1)
+        else:
+            nodes=click_known(nodes,["Downloads","التنزيلات"],tag+"-downloads-root",1)
     nodes=click_known(nodes,[folder],tag+"-exact-folder",1)
     # Breadcrumb/title near top must match the selected folder; do not accept
     # a folder label appearing among an unrelated directory listing.

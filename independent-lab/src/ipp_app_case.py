@@ -164,6 +164,46 @@ def confirm_isolated_network(nodes):
         time.sleep(.7);nodes,_=screenshot("trust-discovery-inspect")
     return nodes
 
+def allow_plaintext_for_synthetic_printer(nodes):
+    # The previous run fully exercised the refusal and recorded zero bytes.
+    # This case is the independent positive-control path: explicitly opt in
+    # using the app's per-printer switch, only for the isolated synthetic IPP
+    # endpoint and synthetic fixture, before any Print action.
+    if "TolbaLabIPP" not in visible(nodes) or "10.0.2.2" not in visible(nodes):
+        raise RuntimeError("saved synthetic printer not verified for consent")
+    if "Printer details" not in visible(nodes):
+        raise RuntimeError("printer details not open")
+    labels=["Allow unencrypted sending","السماح بالإرسال بدون تشفير"]
+    for i in range(25):
+        n=find(nodes,labels)
+        if n is not None:
+            bounds=list(map(int,re.findall(r"\d+",n.get("bounds",""))))
+            if len(bounds)==4 and bounds[3]-bounds[1]>=45:
+                break
+        if any(x.get("package","") not in ("","com.mtolba.printerhubpro") for x in nodes):
+            raise RuntimeError("unexpected app during printer consent navigation")
+        adb("shell","input","swipe","1050","675","1050","235","400")
+        time.sleep(.7);nodes,_=screenshot("plaintext-consent-scroll-"+str(i+1))
+    else:raise RuntimeError("per-printer unencrypted sending option not visible")
+    warning=visible(nodes)
+    if not ("no encryption" in warning.lower() or "without encryption" in warning.lower() or "بدون تشفير" in warning):
+        raise RuntimeError("plaintext risk wording not visible")
+    if n.get("checked")=="true":
+        raise RuntimeError("unexpected preexisting plaintext consent on clean app")
+    result["plaintext_consent_prior_ui"]=warning
+    r.event("lab","plaintext_consent_click",printer="ipp-A")
+    nodes,d=click_known(nodes,labels,"plaintext-consent-clicked",3)
+    n=find(nodes,labels)
+    result["plaintext_consent_after_ui"]=visible(nodes)
+    result["plaintext_consent_evidence"]=str(d.relative_to(out))
+    if n is None:raise RuntimeError("consent switch disappeared")
+    checked=n.get("checked")=="true" or any(x.get("bounds")==n.get("bounds") and x.get("checked")=="true" for x in nodes)
+    if not checked:
+        raise RuntimeError("per-printer plaintext consent not verified ON")
+    result["plaintext_consent_ui_verified"]=True
+    r.event("lab","plaintext_consent_verified",printer="ipp-A")
+    return nodes
+
 def choose_source(nodes):
     # The detail-screen Print route rendered an actual ChoiceChip Material
     # ancestor exception on Confirm. Test the normal shell Files route instead.
@@ -235,6 +275,8 @@ try:
         servers.update(start(p,"127.0.0.1",{"raw":9100,"lpd":515}))
         r.event("lab","negative_preflight_begin",name=name)
         result["preflight_watch_ports"]=[631,9100,515]
+    else:
+        nodes=allow_plaintext_for_synthetic_printer(nodes)
     result["route"]="main-files-tab"
     # The app's regular file picker must select only the pushed synthetic file.
     nodes=choose_source(nodes)
