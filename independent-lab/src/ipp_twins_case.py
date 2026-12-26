@@ -6,7 +6,7 @@ Run in SAME execution environment as the emulator, with isolated synthetic recei
 import argparse,datetime,json,pathlib,re,subprocess,sys,time,xml.etree.ElementTree as ET
 sys.path.insert(0,str(pathlib.Path(__file__).parent))
 from receiver import Recorder,Printer,start,stop
-a=argparse.ArgumentParser();a.add_argument("--adb",default="adb");a.add_argument("--serial",default="emulator-5554");a.add_argument("--apk",required=True);a.add_argument("--commit",required=True);a.add_argument("--out",required=True);a.add_argument("--fault",choices=["none","drop_after_accept"],default="none");args=a.parse_args()
+a=argparse.ArgumentParser();a.add_argument("--adb",default="adb");a.add_argument("--serial",default="emulator-5554");a.add_argument("--apk",required=True);a.add_argument("--commit",required=True);a.add_argument("--out",required=True);a.add_argument("--fault",choices=["none","drop_after_accept"],default="none");a.add_argument("--distinct-addresses",action="store_true");args=a.parse_args()
 out=pathlib.Path(args.out);out.mkdir(parents=True,exist_ok=False)
 r=Recorder(out/"receiver")
 p=Printer("TolbaLabTwin","ipp-twin-A",r,["application/pdf"],"lp","none","ready","disabled")
@@ -110,17 +110,18 @@ def scroll_form(nodes,label_to_find,stage):
     return nodes
 
 import hashlib
-case="IPP-TWIN-001"
-result={"case":case,"app_acceptance":"BLOCKED","reason":"No distinct saved cards verified","commit":args.commit,"apk_sha256":hashlib.sha256(pathlib.Path(args.apk).read_bytes()).hexdigest(),"endpoints":[{"label":"TolbaLabTwin","uri":"ipp://10.0.2.2:631/ipp/print","uuid":p.uuid},{"label":"TolbaLabTwin","uri":"ipp://10.0.2.2:8631/ipp/print","uuid":p2.uuid}],"limit":"Same emulator host address, distinct ports and distinct simulated device UUIDs; no physical printer."}
-def save_endpoint(nodes,port,ident):
+case="IPP-TWIN-002" if args.distinct_addresses else "IPP-TWIN-001"
+host_b="127.0.0.1" if args.distinct_addresses else "10.0.2.2"
+result={"case":case,"app_acceptance":"BLOCKED","reason":"No distinct saved cards verified","commit":args.commit,"apk_sha256":hashlib.sha256(pathlib.Path(args.apk).read_bytes()).hexdigest(),"endpoints":[{"label":"TolbaLabTwin","uri":"ipp://10.0.2.2:631/ipp/print","uuid":p.uuid},{"label":"TolbaLabTwin","uri":f"ipp://{host_b}:8631/ipp/print","uuid":p2.uuid}],"limit":"Two emulator-visible addresses via host NAT and ADB reverse; distinct ports and UUIDs; loopback route may be refused by app policy. No physical printer." if args.distinct_addresses else "Same emulator host address, distinct ports and distinct simulated device UUIDs; no physical printer."}
+def save_endpoint(nodes,port,ident,host):
     nodes=goto_manual(nodes)
     for labels,value,stage in [(["Friendly name","الاسم الودي"],"TolbaLabTwin","name"),(["IP or hostname","IP أو Hostname"],"10.0.2.2","host"),(["Protocol","البروتوكول"],"IPP","protocol"),(["Port","المنفذ"],str(port),"port")]:
         nodes=enter_field(nodes,labels,value,ident+"-"+stage)
     nodes,_=screenshot(ident+"-before-test")
-    for labels,value in [(["Friendly name","الاسم الودي"],"TolbaLabTwin"),(["IP or hostname","IP أو Hostname"],"10.0.2.2"),(["Protocol","البروتوكول"],"IPP"),(["Port","المنفذ"],str(port))]:
+    for labels,value in [(["Friendly name","الاسم الودي"],"TolbaLabTwin"),(["IP or hostname","IP أو Hostname"],host),(["Protocol","البروتوكول"],"IPP"),(["Port","المنفذ"],str(port))]:
         _,edit=edit_for_label(nodes,labels)
         if edit is None or edit.get("text","")!=value:raise RuntimeError("unverified twin endpoint field "+labels[0])
-    r.event("lab","twin_probe_start",endpoint=ident,port=port)
+    r.event("lab","twin_probe_start",endpoint=ident,port=port,host=host)
     nodes=scroll_form(nodes,["Test connection","اختبار الاتصال"],ident+"-scroll-probe")
     nodes,_=click_known(nodes,["Test connection","اختبار الاتصال"],ident+"-test",20)
     ev=[json.loads(x) for x in (out/"receiver/events.jsonl").read_text().splitlines()]
@@ -129,16 +130,20 @@ def save_endpoint(nodes,port,ident):
     if not msgs:raise RuntimeError("matching twin receiver got no attributes request")
     nodes=scroll_form(nodes,["Save printer","حفظ الطابعة"],ident+"-scroll-save")
     nodes,_=click_known(nodes,["Save printer","حفظ الطابعة"],ident+"-save",10)
-    result.setdefault("save_actions",[]).append({"receiver":ident,"port":port,"attribute_requests":len(msgs),"saved_name_visible":"TolbaLabTwin" in visible(nodes)})
+    result.setdefault("save_actions",[]).append({"receiver":ident,"port":port,"host":host,"attribute_requests":len(msgs),"saved_name_visible":"TolbaLabTwin" in visible(nodes)})
     return nodes
 try:
+    if args.distinct_addresses:
+        reverse=adb("reverse","tcp:8631","tcp:8631")
+        if reverse.returncode:raise RuntimeError("ADB reverse for isolated second destination failed")
+        (out/"reverse-list.txt").write_bytes(adb("reverse","--list").stdout)
     nodes,_=screenshot("start")
-    nodes=save_endpoint(nodes,631,"ipp-twin-A")
-    nodes=save_endpoint(nodes,8631,"ipp-twin-B")
+    nodes=save_endpoint(nodes,631,"ipp-twin-A","10.0.2.2")
+    nodes=save_endpoint(nodes,8631,"ipp-twin-B",host_b)
     nodes,_=click_known(nodes,["Saved printers","الطابعات المحفوظة"],"inspect-saved-twins",4)
     # Preserve exact accessible card evidence; count distinct card bounds
     # with the known common name (a duplicate label within one card is not a second card).
-    cards=[x for x in nodes if "TolbaLabTwin" in label(x) and ("10.0.2.2" in label(x) or "Generic Network Printer" in label(x))]
+    cards=[x for x in nodes if "TolbaLabTwin" in label(x) and ("10.0.2.2" in label(x) or "127.0.0.1" in label(x) or "Generic Network Printer" in label(x))]
     seen={x.get("bounds"):label(x) for x in cards}
     result["visible_distinct_cards"]=seen
     ev=[json.loads(x) for x in (out/"receiver/events.jsonl").read_text().splitlines()]
@@ -149,6 +154,8 @@ try:
     else:result.update(app_acceptance="REVIEW_REQUIRED",reason="Fewer than two observed cards after both saves; inspect full list and UI save evidence before deciding.")
 except Exception as exc:result.update(app_acceptance="BLOCKED",reason=repr(exc))
 finally:
+    if args.distinct_addresses:
+        adb("reverse","--remove","tcp:8631")
     stop(servers);stop(servers2)
     (out/"commands.json").write_text(json.dumps(commands,indent=2))
     (out/"result.json").write_text(json.dumps(result,indent=2))

@@ -188,19 +188,45 @@ try:
         tap(root);time.sleep(1.3);nodes,_=screenshot("picker-nav")
     else:raise RuntimeError("synthetic file not selected")
     # Use regular preview/setup/confirm UI only. Never invoke internal bridge or print intent directly.
-    for i in range(8):
-        start_print=find(nodes,["Start printing","بدء الطباعة"])
-        if start_print is not None and ("Job summary" in visible(nodes) or "confirm printing" in visible(nodes).casefold()): break
-        for labels in [["Continue to preview","المتابعة إلى المعاينة"],["Continue to print","المتابعة للطباعة"],["Use printer defaults","Print with printer defaults"],["Confirm printing","تأكيد الطباعة"],["Print setup","إعداد الطباعة"],["Preview","معاينة"]]:
+    # Setup and Confirm have substantial content above the final action. Capture the
+    # actual verified file/printer in Setup, and confirm the same job before pressing.
+    setup_verified=False
+    confirm_pages=[]
+    confirmed_screen=False
+    for i in range(10):
+        desc=visible(nodes)
+        if "Step 3 of 5: Setup" in desc and name in desc and "TolbaLabIPP" in desc and "Pages: 1" in desc:
+            setup_verified=True
+            (out/"verified-setup-ui.txt").write_text(desc)
+            result["setup_file_printer_pages_verified"]=True
+        if "Step 4 of 5: Confirm" in desc or "Step 4: confirm printing" in desc or "Job summary" in desc:
+            confirmed_screen=True
+            confirm_pages.append(desc)
+            break
+        for labels in [["Continue to preview","المتابعة إلى المعاينة"],["Continue to print","المتابعة للطباعة"],["Use the printer defaults","Use printer defaults","Print with printer defaults"],["Confirm printing","تأكيد الطباعة"],["Print setup","إعداد الطباعة"],["Preview","معاينة"]]:
             n=find(nodes,labels)
             if n is not None and n.get("enabled")!="false":
                 tap(n);time.sleep(3);nodes,_=screenshot("print-nav");break
         else:raise RuntimeError("print confirmation not reachable through observed controls")
-    else:raise RuntimeError("print confirmation navigation exceeded bound")
-    summary=visible(nodes)
+    if not confirmed_screen:raise RuntimeError("print confirmation navigation exceeded bound")
+    # Captured actual confirm screenshot shows a scrollable document plan with
+    # final button below fold. Scroll only once confirm page is verified.
+    for k in range(10):
+        desc=visible(nodes)
+        confirm_pages.append(desc)
+        start_print=find(nodes,["Start printing","بدء الطباعة"])
+        if start_print is not None:
+            break
+        adb("shell","input","swipe","1100","700","1100","290","450")
+        time.sleep(0.9);nodes,_=screenshot("confirm-scroll-"+str(k+1))
+    else:raise RuntimeError("confirm page observed but Start printing not visible after bounded scroll")
+    summary="\n".join(confirm_pages)
     if start_print.get("enabled")=="false":raise RuntimeError("verified print button disabled")
-    if name not in summary or "TolbaLabIPP" not in summary:
-        raise RuntimeError("confirmation does not visibly identify the exact synthetic file and printer")
+    # Require exact file and target evidence on the same continuous Setup/Confirm
+    # flow, with the printer also identified in the captured Confirm viewport.
+    if "TolbaLabIPP" not in summary or (name not in summary and not setup_verified):
+        raise RuntimeError("confirmation and prior setup do not establish exact synthetic file and printer")
+    result["confirm_printer_verified"]=True
     (out/"confirmed-ui.txt").write_text(summary)
     r.event("lab","print_start",action="one explicit Print, synthetic fixture and verified synthetic printer")
     tap(start_print)
