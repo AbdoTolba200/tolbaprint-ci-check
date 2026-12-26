@@ -6,11 +6,15 @@ Run in SAME execution environment as the emulator, with isolated synthetic recei
 import argparse,datetime,json,pathlib,re,subprocess,sys,time,xml.etree.ElementTree as ET
 sys.path.insert(0,str(pathlib.Path(__file__).parent))
 from receiver import Recorder,Printer,start,stop
-a=argparse.ArgumentParser();a.add_argument("--adb",default="adb");a.add_argument("--serial",default="emulator-5554");a.add_argument("--apk",required=True);a.add_argument("--commit",required=True);a.add_argument("--out",required=True);a.add_argument("--fault",choices=["none","drop_after_accept"],default="none");a.add_argument("--negative-input",choices=["encrypted","truncated"]);args=a.parse_args()
+a=argparse.ArgumentParser();a.add_argument("--adb",default="adb");a.add_argument("--serial",default="emulator-5554");a.add_argument("--apk",required=True);a.add_argument("--commit",required=True);a.add_argument("--out",required=True);a.add_argument("--fault",choices=["none","drop_after_accept"],default="none");a.add_argument("--negative-input",choices=["encrypted","truncated"]);a.add_argument("--snmp-mode",choices=["available","disabled"]);args=a.parse_args()
 out=pathlib.Path(args.out);out.mkdir(parents=True,exist_ok=False)
 r=Recorder(out/"receiver")
-p=Printer("TolbaLabIPP","ipp-A",r,["application/pdf"],"lp",args.fault,"ready","disabled")
-servers=start(p,"127.0.0.1",{"ipp":631})
+p=Printer("TolbaLabIPP","ipp-A",r,["application/pdf"],"lp",args.fault,"ready",args.snmp_mode or "disabled")
+if args.snmp_mode:
+    # Only the loopback synthetic receiver uses a dummy standard community.
+    # It is not a credential from a real device.
+    p.snmp_community=b"public"
+servers=start(p,"127.0.0.1",dict(ipp=631,**({"snmp":161} if args.snmp_mode else {})))
 commands=[];step=0
 def adb(*parts,timeout=45):
     cmd=[args.adb,"-s",args.serial,*parts];t=time.monotonic()
@@ -81,7 +85,7 @@ def enter_field(nodes,labels,value,stage):
 import hashlib
 from pypdf import PdfReader
 from io import BytesIO
-case=("PDF-PREFLIGHT-"+args.negative_input.upper()) if args.negative_input else ("IPP-PRINT-001" if args.fault=="none" else "IPP-REPLY-LOSS-001")
+case=("SNMP-DIAGNOSTICS-"+args.snmp_mode.upper()) if args.snmp_mode else (("PDF-PREFLIGHT-"+args.negative_input.upper()) if args.negative_input else ("IPP-PRINT-001" if args.fault=="none" else "IPP-REPLY-LOSS-001"))
 result={"case":case,"app_acceptance":"BLOCKED","reason":"No independently verified Print action yet","commit":args.commit,"apk_sha256":hashlib.sha256(pathlib.Path(args.apk).read_bytes()).hexdigest()}
 def click_known(nodes,labels,stage,wait=2):
     n=find(nodes,labels)
@@ -173,6 +177,15 @@ def allow_plaintext_for_synthetic_printer(nodes):
         raise RuntimeError("saved synthetic printer not verified for consent")
     if "Printer details" not in visible(nodes):
         raise RuntimeError("printer details not open")
+    # Header and actions occupy most of the 800dp display. Overview is a
+    # nested ListView beginning near y=700, so earlier swipes starting at
+    # y=675 only hit the fixed header. Temporarily enlarge this test display
+    # to reach the actual Overview list, then restore before the print journey.
+    if adb("shell","wm","size","1280x1100").returncode:
+        raise RuntimeError("could not enlarge synthetic emulator viewport")
+    time.sleep(2);nodes,_=screenshot("plaintext-expanded-viewport")
+    if "Printer details" not in visible(nodes) or "TolbaLabIPP" not in visible(nodes):
+        raise RuntimeError("printer details not preserved during viewport expansion")
     labels=["Allow unencrypted sending","السماح بالإرسال بدون تشفير"]
     for i in range(25):
         n=find(nodes,labels)
@@ -182,7 +195,7 @@ def allow_plaintext_for_synthetic_printer(nodes):
                 break
         if any(x.get("package","") not in ("","com.mtolba.printerhubpro") for x in nodes):
             raise RuntimeError("unexpected app during printer consent navigation")
-        adb("shell","input","swipe","1050","675","1050","235","400")
+        adb("shell","input","swipe","1050","1000","1050","710","400")
         time.sleep(.7);nodes,_=screenshot("plaintext-consent-scroll-"+str(i+1))
     else:raise RuntimeError("per-printer unencrypted sending option not visible")
     warning=visible(nodes)
@@ -202,6 +215,8 @@ def allow_plaintext_for_synthetic_printer(nodes):
         raise RuntimeError("per-printer plaintext consent not verified ON")
     result["plaintext_consent_ui_verified"]=True
     r.event("lab","plaintext_consent_verified",printer="ipp-A")
+    adb("shell","wm","size","1280x800")
+    time.sleep(2);nodes,_=screenshot("plaintext-restored-viewport")
     return nodes
 
 def choose_source(nodes):
@@ -271,6 +286,28 @@ try:
     if "TolbaLabIPP" not in visible(nodes) or "10.0.2.2" not in visible(nodes):
         raise RuntimeError("saved printer identity not verified after Save")
     result["save_device_ui_verified"]=True
+    if args.snmp_mode:
+        # Independent state/diagnostic observation: no Print. Compare the
+        # renderer and wire responses with the controlled SNMP mode.
+        result["snmp_mode"]=args.snmp_mode
+        adb("shell","wm","size","1280x1100")
+        time.sleep(2);nodes,_=screenshot("diagnostic-expanded-viewport")
+        for tab in ("Supplies","Diagnostics"):
+            matches=[x for x in nodes if label(x).split("\n",1)[0]==tab and "Tab " in label(x)]
+            if len(matches)!=1:raise RuntimeError("exact printer detail tab not verified: "+tab)
+            tap(matches[0]);time.sleep(5);nodes,d=screenshot("diagnostic-"+tab.lower())
+            result[tab.lower()+"_ui"]=visible(nodes)
+            for j in range(3):
+                adb("shell","input","swipe","1050","1000","1050","710","400")
+                time.sleep(.8);nodes,d=screenshot("diagnostic-"+tab.lower()+"-scroll-"+str(j+1))
+                result[tab.lower()+"_ui"]+="\n"+visible(nodes)
+        time.sleep(10)
+        ev=[json.loads(l) for l in ep.read_text().splitlines()]
+        result["snmp_requests"]=[x for x in ev if x["protocol"]=="snmp" and x["event"]=="request"]
+        result["snmp_responses"]=[x for x in ev if x["protocol"]=="snmp" and x["event"]=="response"]
+        result["documents"]=sum(x["event"]=="document" for x in ev)
+        result.update(app_acceptance="REVIEW_REQUIRED",reason="Inspect actual SNMP requests/responses and UI source truth; no final print invoked")
+        raise SystemExit(0)
     if args.negative_input:
         servers.update(start(p,"127.0.0.1",{"raw":9100,"lpd":515}))
         r.event("lab","negative_preflight_begin",name=name)
@@ -395,6 +432,7 @@ try:
 except Exception as exc:
     if result["app_acceptance"]!="FAIL":result.update(app_acceptance="BLOCKED",reason=repr(exc))
 finally:
+    adb("shell","wm","size","1280x800")
     stop(servers)
     (out/"commands.json").write_text(json.dumps(commands,indent=2))
     (out/"result.json").write_text(json.dumps(result,indent=2))

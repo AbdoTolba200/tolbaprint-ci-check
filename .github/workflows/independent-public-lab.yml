@@ -41,7 +41,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm
-          sudo sysctl -w net.ipv4.ip_unprivileged_port_start=515
+          sudo sysctl -w net.ipv4.ip_unprivileged_port_start=161
       - name: Run Android evidence collection
         uses: reactivecircus/android-emulator-runner@v2
         with:

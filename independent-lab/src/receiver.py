@@ -267,7 +267,7 @@ class SNMP(socketserver.BaseRequestHandler):
             p.rec.event("snmp","request",printer=p.ident,version=ver,bytes=len(dat))
             if p.snmp!="available" or ver not in (0,1):return
             comm=outer[1][1];tag,v=outer[2]
-            if comm!=b"lab-test" or tag not in (0xa0,0xa1):return
+            if comm!=getattr(p,"snmp_community",b"lab-test") or tag not in (0xa0,0xa1):return
             req=children(v);binds=children(req[3][1]);ans=[]
             values={"1.3.6.1.2.1.1.1.0":tlv(4,b"TolbaLab Synthetic Printer"),
                     "1.3.6.1.2.1.1.5.0":tlv(4,p.name.encode()),
