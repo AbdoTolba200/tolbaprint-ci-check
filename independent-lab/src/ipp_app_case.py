@@ -6,7 +6,7 @@ Run in SAME execution environment as the emulator, with isolated synthetic recei
 import argparse,datetime,hashlib,json,pathlib,re,subprocess,sys,tempfile,time,xml.etree.ElementTree as ET
 sys.path.insert(0,str(pathlib.Path(__file__).parent))
 from receiver import Recorder,Printer,start,stop
-a=argparse.ArgumentParser();a.add_argument("--adb",default="adb");a.add_argument("--serial",default="emulator-5554");a.add_argument("--apk",required=True);a.add_argument("--commit",required=True);a.add_argument("--out",required=True);a.add_argument("--fault",choices=["none","drop_after_accept"],default="none");a.add_argument("--negative-input",choices=["encrypted","truncated"]);a.add_argument("--snmp-mode",choices=["available","disabled","v3-required"]);a.add_argument("--state-sweep",action="store_true");a.add_argument("--format-mode",choices=["pdf","pwg","pcl","ps","incompatible"],default="pdf");a.add_argument("--tls-mode",choices=["untrusted","trusted"]);a.add_argument("--lpd-queue",choices=["lp","PASSTHRU"]);a.add_argument("--raw-unknown",action="store_true");a.add_argument("--lifecycle",choices=["undo-cancel","double-tap","terminal-cleanup","diagnostic-failure","process-death","network-doze","same-file-print","twin-route","mixed-pages","reprint-cache"]);args=a.parse_args()
+a=argparse.ArgumentParser();a.add_argument("--adb",default="adb");a.add_argument("--serial",default="emulator-5554");a.add_argument("--apk",required=True);a.add_argument("--commit",required=True);a.add_argument("--out",required=True);a.add_argument("--fault",choices=["none","drop_after_accept"],default="none");a.add_argument("--negative-input",choices=["encrypted","truncated"]);a.add_argument("--snmp-mode",choices=["available","disabled","v3-required"]);a.add_argument("--state-sweep",action="store_true");a.add_argument("--format-mode",choices=["pdf","pwg","pcl","ps","incompatible"],default="pdf");a.add_argument("--tls-mode",choices=["untrusted","trusted"]);a.add_argument("--lpd-queue",choices=["lp","PASSTHRU"]);a.add_argument("--raw-unknown",action="store_true");a.add_argument("--lifecycle",choices=["undo-cancel","double-tap","terminal-cleanup","diagnostic-failure","process-death","network-doze","same-file-print","twin-route","mixed-pages","reprint-cache","alternative-incompatible","alternative-compatible"]);args=a.parse_args()
 out=pathlib.Path(args.out);out.mkdir(parents=True,exist_ok=False)
 r=Recorder(out/"receiver")
 formats={"pdf":["application/pdf"],"pwg":["image/pwg-raster"],"pcl":["application/vnd.hp-PCL"],"ps":["application/postscript"],"incompatible":["application/x-lab-unsupported"]}[args.format_mode]
@@ -39,8 +39,10 @@ else:
     servers=start(p,"127.0.0.1",dict(ipp=631,**({"snmp":161} if args.snmp_mode else {})))
 servers2={}
 p2=None
-if args.lifecycle=="twin-route":
-    p2=Printer("TolbaLabIPP","ipp-B",r,["application/pdf"],"lp","none","ready","disabled")
+alternative=args.lifecycle in ("alternative-incompatible","alternative-compatible")
+two_endpoints=args.lifecycle=="twin-route" or alternative
+if two_endpoints:
+    p2=Printer("TolbaLabIPP","ipp-B",r,["application/vnd.hp-PCL"] if args.lifecycle=="alternative-incompatible" else ["application/pdf"],"lp","none","ready","disabled")
     p2.complete_after_queries=2
     servers2=start(p2,"127.0.0.1",{"ipp":8631})
 commands=[];step=0
@@ -713,7 +715,7 @@ try:
         name="TolbaLab-"+args.negative_input+".pdf"
         result["negative_input"]=args.negative_input
         result["scope"]="Preflight with verified saved IPP target, plus RAW/LPD listeners after manual save; observe all document and RAW bytes. No print claim."
-    if args.lifecycle=="twin-route":
+    if two_endpoints:
         if adb("reverse","tcp:8631","tcp:8631").returncode:raise RuntimeError("second isolated endpoint reverse failed")
         (out/"reverse-list.txt").write_bytes(adb("reverse","--list").stdout)
         result["twin_endpoints"]=[{"name":"TolbaLabIPP","host":"10.0.2.2","port":631,"uuid":p.uuid},{"name":"TolbaLabIPP","host":"127.0.0.1","port":8631,"uuid":p2.uuid}]
@@ -847,6 +849,17 @@ try:
     elif not args.tls_mode:
         nodes=allow_plaintext_for_synthetic_printer(nodes)
     result["route"]="main-files-tab"
+    if alternative:
+        result["twin_A_consent_ui_verified"]=result.get("plaintext_consent_ui_verified")
+        nodes=save_second_twin(nodes)
+        result["twin_B_consent_ui_verified"]=result.get("plaintext_consent_ui_verified")
+        result["alternative_formats"]={"A":p.formats,"B":p2.formats}
+        nodes=choose_twin(nodes,"10.0.2.2")
+        # Select primary while ready, then independently change its advertised
+        # state before final confirmation. No content sent and no alt approved.
+        with p.lock:p.state="jam"
+        r.event("lab","alternative_primary_jam",primary="ipp-A",candidate="ipp-B",candidate_formats=p2.formats)
+        result["alternative_scope"]="two distinct emulator addresses, same display name, A PDF then jam; B ready PDF or PCL only. Explicit alternative selection/partial job replay not exercised."
     if args.lifecycle in ("same-file-print","twin-route"):
         if args.lifecycle=="twin-route":
             result["twin_A_consent_ui_verified"]=result.get("plaintext_consent_ui_verified")
@@ -948,6 +961,16 @@ try:
         time.sleep(0.9);nodes,_=screenshot("confirm-scroll-"+str(k+1))
     else:raise RuntimeError("confirm page observed but Start printing not visible after bounded scroll")
     summary="\n".join(confirm_pages)
+    if alternative:
+        result["alternative_confirm_ui"]=summary
+        result["alternative_start_enabled"]=start_print.get("enabled")
+        result["alternative_primary_confirmed"]="Printer\nTolbaLabIPP\n10.0.2.2" in summary
+        # Do not choose an alternative or press Print. Allow refresh and
+        # collect the current visible confirmation, receiver capability events.
+        time.sleep(15);nodes,d=screenshot("alternative-confirm-observe")
+        result["alternative_after_ui"]=visible(nodes)
+        result.update(app_acceptance="REVIEW_REQUIRED",reason="Inspect alternative offer, compatible vs unsupported candidate, actual jam state and zero content before user selection. Not D05 full recovery.")
+        raise SystemExit(0)
     if args.lifecycle in ("undo-cancel","process-death","network-doze"):
         choice=find(nodes,["Sends in 10s"])
         if choice is None:
@@ -1254,7 +1277,7 @@ finally:
         adb("shell","svc","wifi","enable")
     adb("shell","wm","size","1280x800")
     adb("shell","wm","density","160")
-    if args.lifecycle=="twin-route":
+    if two_endpoints:
         adb("reverse","--remove","tcp:8631")
         stop(servers2)
     stop(servers)

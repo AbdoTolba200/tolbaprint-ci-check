@@ -27,7 +27,7 @@ sleep 5
 # Prior exact PDF Print-Job, dropped reply, same-name previews and SNMP
 # diagnostics are independently verified. Test explicit mixed Arabic page selection, copies and duplex.
 overall=0
-for mode in mixed-pages reprint-cache state-sweep v3-required; do
+for mode in alternative-incompatible alternative-compatible; do
   adb shell pm clear com.mtolba.printerhubpro > "$OUT/reset-for-lifecycle-$mode.txt"
   adb shell monkey -p com.mtolba.printerhubpro -c android.intent.category.LAUNCHER 1 > "$OUT/relaunch-lifecycle-$mode.txt"
   # On this disposable emulator only, ensure the synthetic Wi-Fi is enabled.
@@ -54,4 +54,14 @@ sys.exit(0 if r["app_acceptance"]=="REVIEW_REQUIRED" else 1)
 PY4
   then overall=1; fi
 done
+# D06: actual Android registered PrintService visibility and Settings
+# screen, not a full Android system print journey. Do not enable or
+# configure unrelated print services or send a document.
+adb shell cmd package query-services --brief --user 0 -a android.printservice.PrintService -p com.mtolba.printerhubpro > "$OUT/d06-printservice-query.txt" 2>&1 || true
+adb shell am start -a android.settings.ACTION_PRINT_SETTINGS > "$OUT/d06-print-settings-start.txt" 2>&1 || true
+sleep 4
+adb exec-out screencap -p > "$OUT/d06-print-settings.png"
+adb shell uiautomator dump /data/local/tmp/tolba-lab-d06.xml > "$OUT/d06-print-settings-dump.txt" 2>&1 || true
+adb shell cat /data/local/tmp/tolba-lab-d06.xml > "$OUT/d06-print-settings.xml" 2>/dev/null || true
+adb shell dumpsys print > "$OUT/d06-print-services.txt" 2>&1 || true
 exit "$overall"
