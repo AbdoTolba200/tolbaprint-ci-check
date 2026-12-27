@@ -259,6 +259,15 @@ def oid(s):
         while n:parts.insert(0,0x80|(n&127));n>>=7
         result.extend(parts)
     return bytes(result)
+def oid_tuple(raw):
+    groups=[];acc=0;unfinished=False
+    for b in raw:
+        acc=(acc<<7)|(b&127);unfinished=bool(b&128)
+        if not unfinished:groups.append(acc);acc=0
+    if unfinished or not groups:raise ValueError("invalid OID")
+    x=groups[0];a=min(x//40,2)
+    return (a,x-40*a,*groups[1:])
+
 class SNMP(socketserver.BaseRequestHandler):
     def handle(self):
         dat,sock=self.request;p=self.server.printer
@@ -272,14 +281,34 @@ class SNMP(socketserver.BaseRequestHandler):
             values={"1.3.6.1.2.1.1.1.0":tlv(4,b"TolbaLab Synthetic Printer"),
                     "1.3.6.1.2.1.1.5.0":tlv(4,p.name.encode()),
                     "1.3.6.1.2.1.25.3.5.1.1.1":oi(3),
-                    "1.3.6.1.2.1.43.11.1.1.9.1.1":oi(50),
-                    "1.3.6.1.2.1.43.11.1.1.8.1.1":oi(100)}
-            for _,bind in binds:
-                q=children(bind)[0][1]
-                val=next((v for k,v in values.items() if oid(k)==q),tlv(0x80,b""))
-                ans.append(tlv(0x30,tlv(6,q)+val))
-            resp=tlv(0x30,tlv(2,outer[0][1])+tlv(4,comm)+tlv(0xa2,tlv(2,req[0][1])+oi(0)+oi(0)+tlv(0x30,b"".join(ans))))
-            sock.sendto(resp,self.client_address);p.rec.event("snmp","response",printer=p.ident,bytes=len(resp))
+                    "1.3.6.1.2.1.43.11.1.1.2.1.1":oi(1),
+                    "1.3.6.1.2.1.43.11.1.1.3.1.1":oi(1),
+                    "1.3.6.1.2.1.43.11.1.1.4.1.1":oi(3),
+                    "1.3.6.1.2.1.43.11.1.1.5.1.1":oi(3),
+                    "1.3.6.1.2.1.43.11.1.1.6.1.1":tlv(4,b"Synthetic Black Toner"),
+                    "1.3.6.1.2.1.43.11.1.1.7.1.1":oi(19),
+                    "1.3.6.1.2.1.43.11.1.1.8.1.1":oi(100),
+                    "1.3.6.1.2.1.43.11.1.1.9.1.1":oi(50)}
+            mib={tuple(map(int,k.split("."))):v for k,v in values.items()}
+            keys=sorted(mib);err=idx=0;queries=[];answers=[]
+            for i,(_,bind) in enumerate(binds,1):
+                qraw=children(bind)[0][1];q=oid_tuple(qraw)
+                queries.append(".".join(map(str,q)))
+                key=q if tag==0xa0 and q in mib else (next((k for k in keys if k>q),None) if tag==0xa1 else None)
+                if key is None:
+                    if ver==0:
+                        err=2;idx=i;break
+                    response_oid=qraw;val=tlv(0x82 if tag==0xa1 else 0x80,b"")
+                    answers.append({"oid":".".join(map(str,q)),"exception":"endOfMibView" if tag==0xa1 else "noSuchObject"})
+                else:
+                    response_oid=oid(".".join(map(str,key)));val=mib[key]
+                    answers.append({"oid":".".join(map(str,key)),"value_ber_hex":val.hex()})
+                ans.append(tlv(0x30,tlv(6,response_oid)+val))
+            if err:
+                ans=[tlv(0x30,bind) for _,bind in binds]
+                answers=[]
+            resp=tlv(0x30,tlv(2,outer[0][1])+tlv(4,comm)+tlv(0xa2,tlv(2,req[0][1])+oi(err)+oi(idx)+tlv(0x30,b"".join(ans))))
+            sock.sendto(resp,self.client_address);p.rec.event("snmp","response",printer=p.ident,bytes=len(resp),pdu="getNext" if tag==0xa1 else "get",queries=queries,answers=answers,error_status=err,error_index=idx)
         except (ValueError,IndexError,OSError) as e:p.rec.event("snmp","bad_request",printer=p.ident,error=type(e).__name__)
 
 class UDP(socketserver.ThreadingUDPServer):allow_reuse_address=True;daemon_threads=True

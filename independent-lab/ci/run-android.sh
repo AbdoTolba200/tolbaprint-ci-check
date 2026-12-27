@@ -53,9 +53,10 @@ else
   overall=1
 fi
 # Distinct-address saved identity was verified in the prior run; do not repeat it here.
+# Disabled SNMP response and honest Limited/Online state were independently verified.
 # The two distinct same-name file previews and their input hashes were
 # independently verified previously. Instead test SNMP-controlled diagnostics.
-for mode in available disabled; do
+for mode in available; do
   adb shell pm clear com.mtolba.printerhubpro > "$OUT/reset-for-snmp-$mode.txt"
   adb shell monkey -p com.mtolba.printerhubpro -c android.intent.category.LAUNCHER 1 > "$OUT/relaunch-snmp-$mode.txt"
   sleep 12

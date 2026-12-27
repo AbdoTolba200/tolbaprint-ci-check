@@ -45,14 +45,14 @@ def lpd(port,queue,doc,expected=True):
         s.sendall(b"\x03"+str(len(doc)).encode()+b" dfA001lab\n")
         assert s.recv(1)==b"\x00"
         s.sendall(doc+b"\0");assert s.recv(1)==b"\x00"
-def snmp(port):
-    # Independent hand-encoded SNMPv2c GET of sysName.0, request-id 7; community synthetic.
-    q=bytes.fromhex("302602010104086c61622d74657374a017020107020100020100300c300a06082b060102010105000500")
-    # lengths corrected from actual wire component sizes, no receiver encoder used
-    varbind=bytes.fromhex("300c06082b060102010105000500")
+def snmp(port,tag=0xa0,query="2b06010201010500",version=1):
+    # Independent client constructs the request, not receiver encoder.
+    oid_bytes=bytes.fromhex(query)
+    body=b"\x06"+bytes([len(oid_bytes)])+oid_bytes+b"\x05\x00"
+    varbind=b"\x30"+bytes([len(body)])+body
     vb=b"\x30"+bytes([len(varbind)])+varbind
     pdu=bytes.fromhex("020107020100020100")+vb
-    envelope=bytes.fromhex("02010104086c61622d74657374")+b"\xa0"+bytes([len(pdu)])+pdu
+    envelope=b"\x02\x01"+bytes([version])+bytes.fromhex("04086c61622d74657374")+bytes([tag,len(pdu)])+pdu
     q=b"\x30"+bytes([len(envelope)])+envelope
     with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as s:
         s.settimeout(.6);s.sendto(q,("127.0.0.1",port));return s.recv(4096)
@@ -138,6 +138,18 @@ def main():
     def sn(p,ports,d):
         resp=snmp(ports["snmp"]);assert b"TolbaLab Twin" in resp and b"\xa2" in resp
     run("SNMP-available",["PUBLIC-CASE"],sn)
+    def sn_next(p,ports,d):
+        # v1 GETNEXT from sysDescr must advance to the next actual object,
+        # while a walk past the final object terminates with noSuchName.
+        resp=snmp(ports["snmp"],0xa1,"2b06010201010100",0)
+        assert bytes.fromhex("06082b06010201010500") in resp and b"TolbaLab Twin" in resp
+        last=snmp(ports["snmp"],0xa1,"2b060102012b0b0101090101",0)
+        assert bytes.fromhex("020107020102020101") in last
+        ev=wait_events(d,lambda es:sum(x["protocol"]=="snmp" and x["event"]=="response" for x in es)==2)
+        responses=[x for x in ev if x["protocol"]=="snmp" and x["event"]=="response"]
+        assert responses[0]["answers"][0]["oid"]=="1.3.6.1.2.1.1.5.0" and responses[1]["error_status"]==2
+        return "SNMPv1 GETNEXT advances to strictly next OID; end-of-walk noSuchName"
+    run("SNMP-getnext-termination",["PUBLIC-CASE"],sn_next)
     def timeout(p,ports,d):
         try:snmp(ports["snmp"])
         except socket.timeout:pass

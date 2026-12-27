@@ -181,13 +181,13 @@ def allow_plaintext_for_synthetic_printer(nodes):
     # nested ListView beginning near y=700, so earlier swipes starting at
     # y=675 only hit the fixed header. Temporarily enlarge this test display
     # to reach the actual Overview list, then restore before the print journey.
-    if adb("shell","wm","size","1280x1100").returncode:
+    if adb("shell","wm","size","1600x1200").returncode or adb("shell","wm","density","120").returncode:
         raise RuntimeError("could not enlarge synthetic emulator viewport")
     time.sleep(2);nodes,_=screenshot("plaintext-expanded-viewport")
     if "Printer details" not in visible(nodes) or "TolbaLabIPP" not in visible(nodes):
         raise RuntimeError("printer details not preserved during viewport expansion")
     labels=["Allow unencrypted sending","السماح بالإرسال بدون تشفير"]
-    for i in range(25):
+    for i in range(12):
         n=find(nodes,labels)
         if n is not None:
             bounds=list(map(int,re.findall(r"\d+",n.get("bounds",""))))
@@ -195,8 +195,12 @@ def allow_plaintext_for_synthetic_printer(nodes):
                 break
         if any(x.get("package","") not in ("","com.mtolba.printerhubpro") for x in nodes):
             raise RuntimeError("unexpected app during printer consent navigation")
-        adb("shell","input","swipe","1050","1000","1050","710","400")
-        time.sleep(.7);nodes,_=screenshot("plaintext-consent-scroll-"+str(i+1))
+        # Rapid flings in the nested Overview before its periodic refresh
+        # reconstructs the widget. Larger dp viewport exposes more content.
+        for j in range(3):
+            adb("shell","input","swipe","1370","1120","1370","540","130")
+            time.sleep(.22)
+        time.sleep(.5);nodes,_=screenshot("plaintext-consent-scroll-"+str(i+1))
     else:raise RuntimeError("per-printer unencrypted sending option not visible")
     warning=visible(nodes)
     if not ("no encryption" in warning.lower() or "without encryption" in warning.lower() or "بدون تشفير" in warning):
@@ -216,6 +220,7 @@ def allow_plaintext_for_synthetic_printer(nodes):
     result["plaintext_consent_ui_verified"]=True
     r.event("lab","plaintext_consent_verified",printer="ipp-A")
     adb("shell","wm","size","1280x800")
+    adb("shell","wm","density","160")
     time.sleep(2);nodes,_=screenshot("plaintext-restored-viewport")
     return nodes
 
@@ -433,6 +438,7 @@ except Exception as exc:
     if result["app_acceptance"]!="FAIL":result.update(app_acceptance="BLOCKED",reason=repr(exc))
 finally:
     adb("shell","wm","size","1280x800")
+    adb("shell","wm","density","160")
     stop(servers)
     (out/"commands.json").write_text(json.dumps(commands,indent=2))
     (out/"result.json").write_text(json.dumps(result,indent=2))
