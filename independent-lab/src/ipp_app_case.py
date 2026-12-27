@@ -6,7 +6,7 @@ Run in SAME execution environment as the emulator, with isolated synthetic recei
 import argparse,datetime,hashlib,json,pathlib,re,subprocess,sys,tempfile,time,xml.etree.ElementTree as ET
 sys.path.insert(0,str(pathlib.Path(__file__).parent))
 from receiver import Recorder,Printer,start,stop
-a=argparse.ArgumentParser();a.add_argument("--adb",default="adb");a.add_argument("--serial",default="emulator-5554");a.add_argument("--apk",required=True);a.add_argument("--commit",required=True);a.add_argument("--out",required=True);a.add_argument("--fault",choices=["none","drop_after_accept"],default="none");a.add_argument("--negative-input",choices=["encrypted","truncated"]);a.add_argument("--snmp-mode",choices=["available","disabled"]);a.add_argument("--format-mode",choices=["pdf","pwg","incompatible"],default="pdf");a.add_argument("--tls-mode",choices=["untrusted","trusted"]);a.add_argument("--lpd-queue",choices=["lp","PASSTHRU"]);args=a.parse_args()
+a=argparse.ArgumentParser();a.add_argument("--adb",default="adb");a.add_argument("--serial",default="emulator-5554");a.add_argument("--apk",required=True);a.add_argument("--commit",required=True);a.add_argument("--out",required=True);a.add_argument("--fault",choices=["none","drop_after_accept"],default="none");a.add_argument("--negative-input",choices=["encrypted","truncated"]);a.add_argument("--snmp-mode",choices=["available","disabled"]);a.add_argument("--format-mode",choices=["pdf","pwg","incompatible"],default="pdf");a.add_argument("--tls-mode",choices=["untrusted","trusted"]);a.add_argument("--lpd-queue",choices=["lp","PASSTHRU"]);a.add_argument("--lifecycle",choices=["undo-cancel","double-tap"]);args=a.parse_args()
 out=pathlib.Path(args.out);out.mkdir(parents=True,exist_ok=False)
 r=Recorder(out/"receiver")
 formats={"pdf":["application/pdf"],"pwg":["image/pwg-raster"],"incompatible":["application/x-lab-unsupported"]}[args.format_mode]
@@ -110,8 +110,9 @@ def enter_field(nodes,labels,value,stage):
 import hashlib
 from pypdf import PdfReader
 from io import BytesIO
-case=("LPD-"+args.lpd_queue) if args.lpd_queue else ("IPPS-"+args.tls_mode.upper()) if args.tls_mode else ("FORMAT-"+args.format_mode.upper()) if args.format_mode!="pdf" else ("SNMP-DIAGNOSTICS-"+args.snmp_mode.upper()) if args.snmp_mode else (("PDF-PREFLIGHT-"+args.negative_input.upper()) if args.negative_input else ("IPP-PRINT-001" if args.fault=="none" else "IPP-REPLY-LOSS-001"))
+case=("LIFECYCLE-"+args.lifecycle.upper()) if args.lifecycle else ("LPD-"+args.lpd_queue) if args.lpd_queue else ("IPPS-"+args.tls_mode.upper()) if args.tls_mode else ("FORMAT-"+args.format_mode.upper()) if args.format_mode!="pdf" else ("SNMP-DIAGNOSTICS-"+args.snmp_mode.upper()) if args.snmp_mode else (("PDF-PREFLIGHT-"+args.negative_input.upper()) if args.negative_input else ("IPP-PRINT-001" if args.fault=="none" else "IPP-REPLY-LOSS-001"))
 result={"case":case,"app_acceptance":"BLOCKED","reason":"No independently verified Print action yet","commit":args.commit,"apk_sha256":hashlib.sha256(pathlib.Path(args.apk).read_bytes()).hexdigest(),"advertised_formats":formats}
+if args.lifecycle:result["lifecycle"]=args.lifecycle
 if args.lpd_queue:
     result.update(lpd_receiver_queue=args.lpd_queue,queue_advertised=False,transport=transport,port=port)
 if args.tls_mode:
@@ -123,6 +124,18 @@ def click_known(nodes,labels,stage,wait=2):
     tap(n);time.sleep(wait);return screenshot(stage)
 def visible(nodes):
     return "\n".join(label(x) for x in nodes if label(x))
+def storage_snapshot(stage):
+    # Observational only: this freshly cleared debug APK holds exclusively
+    # synthetic fixtures. Record names/sizes under app-private cache/files
+    # and public Downloads (only this fixture), not database values, secrets
+    # or unrelated storage. No injected data, chmod, deletion or root access.
+    if not args.lifecycle:return
+    target=out/("storage-"+stage+".txt")
+    private=adb("shell","run-as","com.mtolba.printerhubpro","sh","-c","'find cache files -type f -exec stat -c %s:%n {} + 2>/dev/null'")
+    source=adb("shell","sha256sum","/sdcard/Download/TolbaLab-A.pdf")
+    target.write_text("run-as exit="+str(private.returncode)+"\n"+private.stdout.decode(errors="replace")+"\nOriginal fixture: "+source.stdout.decode(errors="replace"))
+    result.setdefault("storage_snapshots",[]).append(target.name)
+
 def goto_manual(nodes):
     for i in range(8):
         if find(nodes,["Friendly name","الاسم الودي"]) is not None:return nodes
@@ -330,6 +343,7 @@ try:
     if adb("push",str(fixture),"/sdcard/Download/"+name).returncode:raise RuntimeError("ADB push fixture failed")
     result["input_sha256"]=hashlib.sha256(fixture.read_bytes()).hexdigest()
     nodes,_=screenshot("start")
+    storage_snapshot("before-selection")
     nodes=confirm_isolated_network(nodes)
     nodes=goto_manual(nodes)
     for labels,value,stage in [(["Friendly name","الاسم الودي"],"TolbaLabIPP","name"),(["IP or hostname","IP أو Hostname"],"10.0.2.2","host"),(["Protocol","البروتوكول"],transport.upper(),"protocol"),(["Port","المنفذ"],str(port),"port")]:
@@ -481,6 +495,27 @@ try:
         time.sleep(0.9);nodes,_=screenshot("confirm-scroll-"+str(k+1))
     else:raise RuntimeError("confirm page observed but Start printing not visible after bounded scroll")
     summary="\n".join(confirm_pages)
+    if args.lifecycle=="undo-cancel":
+        choice=find(nodes,["Sends in 10s"])
+        if choice is None:
+            for k in range(3):
+                adb("shell","input","swipe","1100","350","1100","670","350")
+                time.sleep(.5);nodes,_=screenshot("undo-window-search")
+                choice=find(nodes,["Sends in 10s"])
+                if choice is not None:break
+        if choice is None:raise RuntimeError("10-second Undo window not offered")
+        nodes,_=click_known(nodes,["Sends in 10s"],"undo-window-selected",1)
+        choice=find(nodes,["Sends in 10s"])
+        result["undo_selection_ui"]=visible(nodes)
+        result["undo_selection_state"]=dict(choice.attrib) if choice is not None else None
+        if choice is None or not (choice.get("selected")=="true" or choice.get("checked")=="true"):
+            raise RuntimeError("10-second Undo window selection not confirmed")
+        start_print=find(nodes,["Start printing","بدء الطباعة"])
+        if start_print is None:
+            adb("shell","input","swipe","1100","700","1100","300","350")
+            time.sleep(.5);nodes,_=screenshot("undo-confirm-visible")
+            start_print=find(nodes,["Start printing","بدء الطباعة"])
+        if start_print is None:raise RuntimeError("Start printing not visible after Undo selection")
     if start_print.get("enabled")=="false":
         result["disabled_print_ui"]=summary
         (out/"confirmed-ui.txt").write_text(summary)
@@ -491,9 +526,31 @@ try:
         raise RuntimeError("confirmation and prior setup do not establish exact synthetic file and printer")
     result["confirm_printer_verified"]=True
     (out/"confirmed-ui.txt").write_text(summary)
+    storage_snapshot("before-print")
     r.event("lab","print_start",action="one explicit Print, synthetic fixture and verified synthetic printer")
-    tap(start_print)
-    time.sleep(45 if args.fault=="none" else 110)
+    if args.lifecycle=="double-tap":
+        b=list(map(int,re.findall(r"\d+",start_print.get("bounds",""))))
+        x,y=(b[0]+b[2])//2,(b[1]+b[3])//2
+        # Two deliberate rapid taps on the same verified synthetic Print
+        # button, in one shell invocation, as a double-click gesture.
+        adb("shell","sh","-c",f"'input tap {x} {y}; input tap {x} {y}'")
+        result["double_tap_invoked"]=True
+    else:tap(start_print)
+    if args.lifecycle=="undo-cancel":
+        # 10-second window: capture immediately and only tap an actual
+        # user-facing Undo/Cancel control before the scheduled send.
+        nodes,d=screenshot("undo-after-print")
+        if "Allow TolbaPrint to send you notifications?" in visible(nodes):
+            nodes,d=click_known(nodes,["Allow"],"undo-notification-permission",0)
+        cancel=find(nodes,["Undo","تراجع"])
+        if cancel is not None and cancel.get("enabled")!="false" and ("This job can still be undone" in visible(nodes) or "يمكنك التراجع" in visible(nodes)):
+            r.event("lab","undo_click",label=label(cancel))
+            tap(cancel);result["undo_clicked"]=True
+            nodes,d=screenshot("undo-clicked")
+            result["undo_after_ui"]=visible(nodes)
+        else: result["undo_clicked"]=False
+        time.sleep(30)
+    else:time.sleep(45 if args.fault=="none" else 110)
     nodes,d=screenshot("after-print")
     if args.lpd_queue:
         result["lpd_post_print_ui"]=visible(nodes)
@@ -511,6 +568,7 @@ try:
     if "Allow TolbaPrint to send you notifications?" in visible(nodes):
         nodes,d=click_known(nodes,["Allow"],"notification-permission-allowed",10)
     r.event("lab","print_end",action="observation done")
+    storage_snapshot("after-observation")
     ev=[json.loads(l) for l in ep.read_text().splitlines()]
     docs=[x for x in ev if x.get("event")=="document" and x.get("protocol")==transport]
     result["documents"]=len(docs);result["ui_evidence"]=str(d.relative_to(out))
@@ -534,7 +592,17 @@ try:
     result["payload_checks"]=checked
     wire_documents=[x for x in ev if x.get("event")=="request" and x.get("document_bytes",0)>0]
     result["wire_document_requests"]=wire_documents
-    if args.lpd_queue:
+    if args.lifecycle:
+        result["final_ui"]=visible(nodes)
+        result["print_request_count"]=sum(x.get("event")=="request" and x.get("op")==2 for x in ev)
+        if args.lifecycle=="undo-cancel":
+            result.update(app_acceptance="REVIEW_REQUIRED" if result.get("undo_clicked") else "BLOCKED",reason="Verify Undo action and elapsed time, zero documents and app cancellation; inspect storage snapshots")
+        elif len(docs)>1 or len(wire_documents)>1:
+            result.update(app_acceptance="FAIL",reason="More than one document submitted for deliberate double tap")
+        elif len(docs)==1 and checked[0].get("sha256")==result["input_sha256"]:
+            result.update(app_acceptance="REVIEW_REQUIRED",reason="One exact document after deliberate double tap; verify UI, timing, storage")
+        else:result.update(app_acceptance="BLOCKED",reason="No exact independently verified print after double tap")
+    elif args.lpd_queue:
         pre=[x for x in ev if x.get("event")=="command" and x.get("protocol")=="lpd"]
         result["lpd_commands"]=pre
         result["lpd_acks"]=[x for x in ev if x.get("event")=="ack" and x.get("protocol")=="lpd"]
@@ -573,7 +641,7 @@ try:
 except Exception as exc:
     if result["app_acceptance"]!="FAIL":result.update(app_acceptance="BLOCKED",reason=repr(exc))
 finally:
-    if args.format_mode!="pdf" or args.tls_mode or args.lpd_queue:
+    if args.format_mode!="pdf" or args.tls_mode or args.lpd_queue or args.lifecycle:
         # Preserve wire evidence even if an app UI blocks the progression.
         # No acceptance claim just because the harness hit a missing control.
         try:

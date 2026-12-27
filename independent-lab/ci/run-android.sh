@@ -25,15 +25,15 @@ adb shell wm size 1280x800
 adb shell wm density 160
 sleep 5
 # Prior exact PDF Print-Job, dropped reply, same-name previews and SNMP
-# diagnostics are independently verified. Test two isolated LPD queue receivers without advertised queue metadata.
+# diagnostics are independently verified. Test explicit undo and double-tap lifecycle with private-storage snapshots.
 overall=0
-for mode in lp PASSTHRU; do
-  adb shell pm clear com.mtolba.printerhubpro > "$OUT/reset-for-lpd-$mode.txt"
-  adb shell monkey -p com.mtolba.printerhubpro -c android.intent.category.LAUNCHER 1 > "$OUT/relaunch-lpd-$mode.txt"
+for mode in undo-cancel double-tap; do
+  adb shell pm clear com.mtolba.printerhubpro > "$OUT/reset-for-lifecycle-$mode.txt"
+  adb shell monkey -p com.mtolba.printerhubpro -c android.intent.category.LAUNCHER 1 > "$OUT/relaunch-lifecycle-$mode.txt"
   sleep 22
-  python independent-lab/src/ipp_app_case.py --adb "$(command -v adb)" --serial emulator-5554 --out "$OUT/LPD-${mode^^}" --apk "$APK" --commit a604742a9870b652275ce187e16c6dc5d44c4695 --lpd-queue "$mode"
-  adb logcat -d -t 1000 > "$OUT/after-lpd-$mode.log"
-  if ! python - "$OUT/LPD-${mode^^}/result.json" <<'PY4'
+  python independent-lab/src/ipp_app_case.py --adb "$(command -v adb)" --serial emulator-5554 --out "$OUT/LIFECYCLE-${mode^^}" --apk "$APK" --commit a604742a9870b652275ce187e16c6dc5d44c4695 --lifecycle "$mode"
+  adb logcat -d -t 1000 > "$OUT/after-lifecycle-$mode.log"
+  if ! python - "$OUT/LIFECYCLE-${mode^^}/result.json" <<'PY4'
 import sys,json
 r=json.load(open(sys.argv[1]))
 sys.exit(0 if r["app_acceptance"]=="REVIEW_REQUIRED" else 1)
