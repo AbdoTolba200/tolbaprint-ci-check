@@ -143,7 +143,9 @@ class IPP(http.server.BaseHTTPRequestHandler):
                 try: jid=int(first(a,"job-uri").rsplit("/",1)[-1])
                 except ValueError: pass
             if op==11:
-                groups=[ipp_group(4,p.printer_attrs(uri))]
+                attrs=p.printer_attrs(uri)
+                groups=[ipp_group(4,attrs)]
+                p.rec.event(proto,"printer_state_advertised",printer=p.ident,request_id=rid,state=p.state,printer_state=next(v for _,k,v in attrs if k=="printer-state"),printer_state_reasons=next(v for _,k,v in attrs if k=="printer-state-reasons"))
                 p.rec.event(proto,"advertised_formats",printer=p.ident,request_id=rid,formats=p.formats,uri=uri)
             elif op in (2,4,5,6):
                 fmt=first(a,"document-format",p.formats[0])

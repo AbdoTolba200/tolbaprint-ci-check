@@ -27,14 +27,18 @@ sleep 5
 # Prior exact PDF Print-Job, dropped reply, same-name previews and SNMP
 # diagnostics are independently verified. Test explicit mixed Arabic page selection, copies and duplex.
 overall=0
-for mode in mixed-pages raw-unknown reprint-cache; do
+for mode in mixed-pages reprint-cache state-sweep v3-required; do
   adb shell pm clear com.mtolba.printerhubpro > "$OUT/reset-for-lifecycle-$mode.txt"
   adb shell monkey -p com.mtolba.printerhubpro -c android.intent.category.LAUNCHER 1 > "$OUT/relaunch-lifecycle-$mode.txt"
   # On this disposable emulator only, ensure the synthetic Wi-Fi is enabled.
   adb shell svc wifi enable
   sleep 45
   adb shell cmd wifi status > "$OUT/wifi-$mode.txt" || true
-  if [[ "$mode" == raw-unknown ]]; then
+  if [[ "$mode" == state-sweep ]]; then
+    case_dir="$OUT/STATE-SWEEP"; mode_args=(--state-sweep)
+  elif [[ "$mode" == v3-required ]]; then
+    case_dir="$OUT/SNMP-DIAGNOSTICS-V3-REQUIRED"; mode_args=(--snmp-mode v3-required)
+  elif [[ "$mode" == raw-unknown ]]; then
     case_dir="$OUT/RAW-UNKNOWN"; mode_args=(--raw-unknown)
   elif [[ "$mode" == pcl || "$mode" == ps ]]; then
     case_dir="$OUT/FORMAT-${mode^^}"; mode_args=(--format-mode "$mode")

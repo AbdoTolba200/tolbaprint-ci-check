@@ -6,7 +6,7 @@ Run in SAME execution environment as the emulator, with isolated synthetic recei
 import argparse,datetime,hashlib,json,pathlib,re,subprocess,sys,tempfile,time,xml.etree.ElementTree as ET
 sys.path.insert(0,str(pathlib.Path(__file__).parent))
 from receiver import Recorder,Printer,start,stop
-a=argparse.ArgumentParser();a.add_argument("--adb",default="adb");a.add_argument("--serial",default="emulator-5554");a.add_argument("--apk",required=True);a.add_argument("--commit",required=True);a.add_argument("--out",required=True);a.add_argument("--fault",choices=["none","drop_after_accept"],default="none");a.add_argument("--negative-input",choices=["encrypted","truncated"]);a.add_argument("--snmp-mode",choices=["available","disabled"]);a.add_argument("--format-mode",choices=["pdf","pwg","pcl","ps","incompatible"],default="pdf");a.add_argument("--tls-mode",choices=["untrusted","trusted"]);a.add_argument("--lpd-queue",choices=["lp","PASSTHRU"]);a.add_argument("--raw-unknown",action="store_true");a.add_argument("--lifecycle",choices=["undo-cancel","double-tap","terminal-cleanup","diagnostic-failure","process-death","network-doze","same-file-print","twin-route","mixed-pages","reprint-cache"]);args=a.parse_args()
+a=argparse.ArgumentParser();a.add_argument("--adb",default="adb");a.add_argument("--serial",default="emulator-5554");a.add_argument("--apk",required=True);a.add_argument("--commit",required=True);a.add_argument("--out",required=True);a.add_argument("--fault",choices=["none","drop_after_accept"],default="none");a.add_argument("--negative-input",choices=["encrypted","truncated"]);a.add_argument("--snmp-mode",choices=["available","disabled","v3-required"]);a.add_argument("--state-sweep",action="store_true");a.add_argument("--format-mode",choices=["pdf","pwg","pcl","ps","incompatible"],default="pdf");a.add_argument("--tls-mode",choices=["untrusted","trusted"]);a.add_argument("--lpd-queue",choices=["lp","PASSTHRU"]);a.add_argument("--raw-unknown",action="store_true");a.add_argument("--lifecycle",choices=["undo-cancel","double-tap","terminal-cleanup","diagnostic-failure","process-death","network-doze","same-file-print","twin-route","mixed-pages","reprint-cache"]);args=a.parse_args()
 out=pathlib.Path(args.out);out.mkdir(parents=True,exist_ok=False)
 r=Recorder(out/"receiver")
 formats={"pdf":["application/pdf"],"pwg":["image/pwg-raster"],"pcl":["application/vnd.hp-PCL"],"ps":["application/postscript"],"incompatible":["application/x-lab-unsupported"]}[args.format_mode]
@@ -120,7 +120,7 @@ def enter_field(nodes,labels,value,stage):
 import hashlib
 from pypdf import PdfReader
 from io import BytesIO
-case="RAW-UNKNOWN" if args.raw_unknown else ("LIFECYCLE-"+args.lifecycle.upper()) if args.lifecycle else ("LPD-"+args.lpd_queue) if args.lpd_queue else ("IPPS-"+args.tls_mode.upper()) if args.tls_mode else ("FORMAT-"+args.format_mode.upper()) if args.format_mode!="pdf" else ("SNMP-DIAGNOSTICS-"+args.snmp_mode.upper()) if args.snmp_mode else (("PDF-PREFLIGHT-"+args.negative_input.upper()) if args.negative_input else ("IPP-PRINT-001" if args.fault=="none" else "IPP-REPLY-LOSS-001"))
+case="STATE-SWEEP" if args.state_sweep else "RAW-UNKNOWN" if args.raw_unknown else ("LIFECYCLE-"+args.lifecycle.upper()) if args.lifecycle else ("LPD-"+args.lpd_queue) if args.lpd_queue else ("IPPS-"+args.tls_mode.upper()) if args.tls_mode else ("FORMAT-"+args.format_mode.upper()) if args.format_mode!="pdf" else ("SNMP-DIAGNOSTICS-"+args.snmp_mode.upper()) if args.snmp_mode else (("PDF-PREFLIGHT-"+args.negative_input.upper()) if args.negative_input else ("IPP-PRINT-001" if args.fault=="none" else "IPP-REPLY-LOSS-001"))
 result={"case":case,"app_acceptance":"BLOCKED","reason":"No independently verified Print action yet","commit":args.commit,"apk_sha256":hashlib.sha256(pathlib.Path(args.apk).read_bytes()).hexdigest(),"advertised_formats":formats}
 if args.raw_unknown:result.update(scope="RAW listener; no format advertisement, fresh app, no network trust or plaintext consent",advertised_formats=[])
 if args.lifecycle:result["lifecycle"]=args.lifecycle
@@ -660,7 +660,10 @@ def configure_mixed_preview(nodes):
     focused=[n for n in nodes if n.get("class","").endswith("EditText") and n.get("focused")=="true"]
     if len(focused)!=1 or focused[0].get("text")!="All":raise RuntimeError("exact range input not focused")
     adb("shell","input","keyevent","KEYCODE_MOVE_END")
-    adb("shell","input","keyevent","KEYCODE_DEL","KEYCODE_DEL","KEYCODE_DEL")
+    # Earlier one-shell sequence left a leading A. Clear with individually
+    # timed key events and verify final value before Apply.
+    for _ in range(8):
+        adb("shell","input","keyevent","KEYCODE_DEL");time.sleep(.12)
     adb("shell","input","text","2,5,7")
     hide_ime();time.sleep(1);nodes,_=screenshot("mixed-range-value")
     if range_edit(nodes) is None or range_edit(nodes).get("text")!="2,5,7":raise RuntimeError("range entry not verified")
@@ -773,6 +776,25 @@ try:
     if "TolbaLabIPP" not in visible(nodes) or "10.0.2.2" not in visible(nodes):
         raise RuntimeError("saved printer identity not verified after Save")
     result["save_device_ui_verified"]=True
+    if args.state_sweep:
+        result["state_sweep"]=[]
+        # On one saved synthetic printer, change only independently advertised
+        # state and reasons; capture actual UI on every verified refresh.
+        for state in ("ready","busy","paper-out","jam","toner-low","ready"):
+            with p.lock:p.state=state
+            start_event=r.event("lab","synthetic_state_set",state=state)
+            n=find(nodes,["Refresh"])
+            if n is not None and n.get("enabled")!="false":
+                tap(n)
+            # Auto-refresh is advertised every 30s. Wait long enough for
+            # fresh attribute response; no product state injection.
+            time.sleep(38)
+            nodes,d=screenshot("state-"+state)
+            ev=[json.loads(l) for l in ep.read_text().splitlines()]
+            selected=[x for x in ev if x["seq"]>start_event["seq"] and x.get("event")=="printer_state_advertised" and x.get("state")==state]
+            result["state_sweep"].append(dict(expected=state,wire=selected,ui=visible(nodes),screen=str(d.relative_to(out))))
+        result.update(app_acceptance="REVIEW_REQUIRED",reason="Compare each actual refreshed UI against independently advertised IPP state/reasons and check zero job content; no Print.")
+        raise SystemExit(0)
     if args.tls_mode:
         # Enable downgrade canary only after target was selected and saved.
         # Use a different UUID and no compatible format: it cannot be confused
@@ -799,8 +821,16 @@ try:
         result["snmp_requests"]=[x for x in ev if x["protocol"]=="snmp" and x["event"]=="request"]
         result["snmp_responses"]=[x for x in ev if x["protocol"]=="snmp" and x["event"]=="response"]
         result["documents"]=sum(x["event"]=="document" for x in ev)
-        result.update(app_acceptance="REVIEW_REQUIRED",reason="Inspect actual SNMP requests/responses and UI source truth; no final print invoked")
-        raise SystemExit(0)
+        if args.snmp_mode!="v3-required":
+            result.update(app_acceptance="REVIEW_REQUIRED",reason="Inspect actual SNMP requests/responses and UI source truth; no final print invoked")
+            raise SystemExit(0)
+        # v3-only fixture deliberately ignores v1/v2 and does not simulate
+        # authenticated USM. Check normal IPP printing still possible.
+        overview=next((x for x in nodes if label(x).split("\n",1)[0]=="Overview" and "Tab " in label(x)),None)
+        if overview is None:raise RuntimeError("Overview tab not visible after SNMP diagnostics")
+        tap(overview);time.sleep(2)
+        adb("shell","wm","size","1280x800");adb("shell","wm","density","160")
+        time.sleep(2);nodes,_=screenshot("v3-overview-restored")
     if args.negative_input:
         servers.update(start(p,"127.0.0.1",{"raw":9100,"lpd":515}))
         r.event("lab","negative_preflight_begin",name=name)
@@ -1079,6 +1109,13 @@ try:
         r.event("lab","reprint_click",original_sha256=result["input_sha256"])
         tap(choices[0]);time.sleep(3);nodes,_=screenshot("reprint-clicked")
         result["reprint_after_click_ui"]=visible(nodes)
+        # Exact observed duplicate-risk dialog for deliberately requested
+        # second synthetic copy. Explicitly continue only that dialog.
+        if "This may print a duplicate" in visible(nodes) and "This job may already have printed" in visible(nodes):
+            choices=[n for n in nodes if label(n)=="Print again" and n.get("enabled")!="false" and n.get("clickable")=="true"]
+            if len(choices)!=1:raise RuntimeError("duplicate-risk confirm not unique")
+            r.event("lab","reprint_duplicate_risk_confirmed",scope="deliberate second independent synthetic job")
+            tap(choices[0]);time.sleep(3);nodes,_=screenshot("reprint-duplicate-confirmed")
         # Print again may open a new confirmation rather than dispatch.
         # If the exact file and saved target are clear, run normal confirm;
         # otherwise capture prompt/absence, do not guess or choose new file.
@@ -1194,7 +1231,7 @@ try:
 except Exception as exc:
     if result["app_acceptance"]!="FAIL":result.update(app_acceptance="BLOCKED",reason=repr(exc))
 finally:
-    if args.format_mode!="pdf" or args.tls_mode or args.lpd_queue or args.lifecycle or args.raw_unknown:
+    if args.format_mode!="pdf" or args.tls_mode or args.lpd_queue or args.lifecycle or args.raw_unknown or args.state_sweep or args.snmp_mode:
         # Preserve wire evidence even if an app UI blocks the progression.
         # No acceptance claim just because the harness hit a missing control.
         try:
