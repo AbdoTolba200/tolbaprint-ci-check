@@ -6,12 +6,12 @@ Run in SAME execution environment as the emulator, with isolated synthetic recei
 import argparse,datetime,hashlib,json,pathlib,re,subprocess,sys,tempfile,time,xml.etree.ElementTree as ET
 sys.path.insert(0,str(pathlib.Path(__file__).parent))
 from receiver import Recorder,Printer,start,stop
-a=argparse.ArgumentParser();a.add_argument("--adb",default="adb");a.add_argument("--serial",default="emulator-5554");a.add_argument("--apk",required=True);a.add_argument("--commit",required=True);a.add_argument("--out",required=True);a.add_argument("--fault",choices=["none","drop_after_accept"],default="none");a.add_argument("--negative-input",choices=["encrypted","truncated"]);a.add_argument("--snmp-mode",choices=["available","disabled"]);a.add_argument("--format-mode",choices=["pdf","pwg","incompatible"],default="pdf");a.add_argument("--tls-mode",choices=["untrusted","trusted"]);a.add_argument("--lpd-queue",choices=["lp","PASSTHRU"]);a.add_argument("--lifecycle",choices=["undo-cancel","double-tap","terminal-cleanup","diagnostic-failure","process-death","network-doze"]);args=a.parse_args()
+a=argparse.ArgumentParser();a.add_argument("--adb",default="adb");a.add_argument("--serial",default="emulator-5554");a.add_argument("--apk",required=True);a.add_argument("--commit",required=True);a.add_argument("--out",required=True);a.add_argument("--fault",choices=["none","drop_after_accept"],default="none");a.add_argument("--negative-input",choices=["encrypted","truncated"]);a.add_argument("--snmp-mode",choices=["available","disabled"]);a.add_argument("--format-mode",choices=["pdf","pwg","incompatible"],default="pdf");a.add_argument("--tls-mode",choices=["untrusted","trusted"]);a.add_argument("--lpd-queue",choices=["lp","PASSTHRU"]);a.add_argument("--lifecycle",choices=["undo-cancel","double-tap","terminal-cleanup","diagnostic-failure","process-death","network-doze","same-file-print"]);args=a.parse_args()
 out=pathlib.Path(args.out);out.mkdir(parents=True,exist_ok=False)
 r=Recorder(out/"receiver")
 formats={"pdf":["application/pdf"],"pwg":["image/pwg-raster"],"incompatible":["application/x-lab-unsupported"]}[args.format_mode]
 p=Printer("TolbaLabIPP","lpd-A" if args.lpd_queue else "ipp-A",r,formats,args.lpd_queue or "lp",args.fault,"ready",args.snmp_mode or "disabled")
-if args.lifecycle=="terminal-cleanup":p.complete_after_queries=2
+if args.lifecycle in ("terminal-cleanup","same-file-print"):p.complete_after_queries=2
 if args.lifecycle=="diagnostic-failure":p.fault="before_accept"
 if args.snmp_mode:
     # Only the loopback synthetic receiver uses a dummy standard community.
@@ -383,6 +383,149 @@ def choose_source(nodes):
         tap(n);time.sleep(2);nodes,_=screenshot("main-files-nav")
     raise RuntimeError("normal Files tab did not reach app file picker")
 
+def click_picker(nodes,labels,stage,wait=2):
+    return click_known(nodes,labels,stage,wait)[0]
+
+def goto_same_source(nodes,tag):
+    for attempt in range(6):
+        n=find(nodes,["Pick a file","Choose a file","Change file","Change the file","اختر ملفًا","اختيار ملف"])
+        if n is not None:
+            # The selected-file screen merges the Change file CTA into a
+            # card accessibility node. Scroll until the entire card is visible,
+            # then tap its lower button (actual screenshot shows this layout).
+            if "Change file" in label(n) or "Change the file" in label(n):
+                adb("shell","input","swipe","1100","710","1100","350","450")
+                time.sleep(.8);nodes,_=screenshot(tag+"-change-file-scroll")
+                n=find(nodes,["Change file","Change the file"])
+                if n is None:raise RuntimeError("Change file CTA not visible after scroll")
+                b=list(map(int,re.findall(r"\d+",n.get("bounds",""))))
+                if len(b)!=4 or b[3]>=800 or b[3]-b[1]<45:raise RuntimeError("Change file card not fully visible")
+                # The card contains a second outlined button, Use the last
+                # document; the Change file CTA is above it, not at card bottom.
+                last=find(nodes,["Use the last document"])
+                if last is None:raise RuntimeError("secondary control not visible for safe CTA targeting")
+                lb=list(map(int,re.findall(r"\d+",last.get("bounds",""))))
+                cy=lb[1]-44
+                if len(lb)!=4 or not b[1]<cy<b[3] or cy<145:
+                    raise RuntimeError("Change file CTA geometry not verified")
+                adb("shell","input","tap",str((b[0]+b[2])//2),str(cy))
+            else:
+                b=list(map(int,re.findall(r"\d+",n.get("bounds",""))))
+                if len(b)!=4 or b[1]<145 or b[1]+125>=b[3]:
+                    adb("shell","input","swipe","1100","680","1100","350","450")
+                    time.sleep(.8);nodes,_=screenshot(tag+"-initial-card-scroll");continue
+                adb("shell","input","tap",str((b[0]+b[2])//2),str(b[1]+125))
+            time.sleep(3);nodes,_=screenshot(tag+"-picker")
+            if not any(x.get("package","") in ("com.google.android.documentsui","com.android.documentsui") for x in nodes):
+                raise RuntimeError("native file picker not opened")
+            return nodes
+        f=find(nodes,["Files","الملفات"])
+        if f is not None:
+            tap(f);time.sleep(2);nodes,_=screenshot(tag+"-files");continue
+        skip=find(nodes,["Skip","تخطي"])
+        if skip is not None:
+            tap(skip);time.sleep(2);nodes,_=screenshot(tag+"-skip");continue
+        if "Document preview" in visible(nodes):
+            adb("shell","input","keyevent","4");time.sleep(2);nodes,_=screenshot(tag+"-back");continue
+        raise RuntimeError("Files navigation not observed")
+    raise RuntimeError("file picker not reached")
+def open_same_fixture(nodes,folder,tag):
+    # Explicitly select the internal-storage root and Download folder first.
+    # Never pick an ambiguous same.pdf from Recent.
+    # When Android reopens the previous fixture folder, the breadcrumb
+    # directly above the file list safely returns to Download. Do not tap
+    # the root name in the old underlying view after opening the drawer.
+    crumbs=[]
+    for x in nodes:
+        b=list(map(int,re.findall(r"\d+",x.get("bounds",""))))
+        if label(x)=="Download" and len(b)==4 and 80<=b[1]<=140:crumbs.append(x)
+    if len(crumbs)==1:
+        tap(crumbs[0]);time.sleep(1.2);nodes,_=screenshot(tag+"-download-breadcrumb")
+    else:
+        n=find(nodes,["Show roots","إظهار الجذور"])
+        if n is not None:
+            tap(n);time.sleep(1.0);nodes,_=screenshot(tag+"-roots")
+        roots=[]
+        for x in nodes:
+            b=list(map(int,re.findall(r"\d+",x.get("bounds",""))))
+            if label(x) in ("sdk_gphone64_x86_64","Internal storage") and len(b)==4 and b[0]<100 and b[1]>200:roots.append(x)
+        if len(roots)==1:
+            tap(roots[0]);time.sleep(1.0);nodes,_=screenshot(tag+"-internal-storage")
+            nodes=click_picker(nodes,["Download","Downloads"],tag+"-download-folder",1)
+        else:
+            nodes=click_picker(nodes,["Downloads","التنزيلات"],tag+"-downloads-root",1)
+    nodes=click_picker(nodes,[folder],tag+"-exact-folder",1)
+    # Breadcrumb/title near top must match the selected folder; do not accept
+    # a folder label appearing among an unrelated directory listing.
+    top=[]
+    for x in nodes:
+        b=list(map(int,re.findall(r"\d+",x.get("bounds",""))))
+        if len(b)==4 and b[1]<145 and label(x):top.append(label(x))
+    if not any(folder==v or folder in v.splitlines() for v in top):
+        raise RuntimeError("selected folder header not verified: "+folder)
+    choices=[x for x in nodes if x.get("text","").strip()=="same.pdf" or x.get("content-desc","").strip()=="same.pdf"]
+    if len(choices)!=1:raise RuntimeError("file leaf not uniquely visible in verified folder")
+    tap(choices[0]);time.sleep(4);return screenshot(tag+"-select-file")
+
+def print_same_file(nodes,slot,expected):
+    tag="same-file-"+slot
+    nodes=goto_same_source(nodes,tag)
+    nodes,d=open_same_fixture(nodes,"TolbaFixture"+slot,tag)
+    item={"slot":slot,"folder":"TolbaFixture"+slot,"input_sha256":expected,"selected":str(d.relative_to(out))}
+    result["same_file_prints"].append(item)
+    setup=False;pages=[]
+    for _ in range(10):
+        desc=visible(nodes)
+        if "Step 3 of 5: Setup" in desc and "same.pdf" in desc and "TolbaLabIPP" in desc and "Pages: 1" in desc:
+            setup=True;item["setup_ui"]=desc
+        if "Step 4 of 5: Confirm" in desc or "Step 4: confirm printing" in desc or "Job summary" in desc:
+            pages.append(desc);break
+        for labels in [["Continue to preview","معاينة"],["Continue to print","المتابعة للطباعة"],["Use the printer defaults","Use printer defaults","Print with printer defaults"],["Confirm printing","تأكيد الطباعة"],["Print setup","إعداد الطباعة"],["Preview","معاينة"]]:
+            n=find(nodes,labels)
+            if n is not None and n.get("enabled")!="false":
+                tap(n);time.sleep(3);nodes,_=screenshot(tag+"-print-nav");break
+        else:raise RuntimeError("same-name normal print route missing")
+    else:raise RuntimeError("same-name confirmation not reached")
+    for k in range(12):
+        pages.append(visible(nodes));b=find(nodes,["Start printing","بدء الطباعة"])
+        if b is not None:
+            bounds=list(map(int,re.findall(r"\d+",b.get("bounds",""))))
+            if len(bounds)==4 and bounds[3]-bounds[1]>=35:break
+        adb("shell","input","swipe","1100","700","1100","290","450")
+        time.sleep(.9);nodes,_=screenshot(tag+"-confirm-scroll")
+    else:raise RuntimeError("same-name Print button not visible")
+    summary="\n".join(pages)
+    item["confirm_ui"]=summary
+    if not setup or "TolbaLabIPP" not in summary or b.get("enabled")=="false":
+        raise RuntimeError("same-name file target not fully verified before Print")
+    start_event=r.event("lab","same_file_print_start",slot=slot,sha256=expected)
+    tap(b);time.sleep(65)
+    nodes,d=screenshot(tag+"-after-print")
+    if "Allow TolbaPrint to send you notifications?" in visible(nodes):
+        nodes,d=click_known(nodes,["Allow"],tag+"-notification-permission",10)
+    item["final_ui"]=visible(nodes);item["after_evidence"]=str(d.relative_to(out))
+    r.event("lab","same_file_print_end",slot=slot)
+    ev=[json.loads(l) for l in (out/"receiver/events.jsonl").read_text().splitlines()]
+    begin=max(x["seq"] for x in ev if x["event"]=="same_file_print_start" and x.get("slot")==slot)
+    docs=[x for x in ev if x["seq"]>begin and x.get("event")=="document"]
+    requests=[x for x in ev if x["seq"]>begin and x.get("event")=="request" and x.get("document_bytes",0)>0]
+    item["documents"]=docs;item["wire_document_requests"]=requests
+    if len(docs)!=1 or len(requests)!=1 or docs[0]["sha256"]!=expected:
+        result.update(app_acceptance="FAIL" if docs or requests else "BLOCKED",reason="Same-name selected fixture did not match exactly one received payload")
+        raise RuntimeError("same-name actual document mismatch or absent payload")
+    actual=(out/"receiver"/docs[0]["file"]).read_bytes()
+    item["decoded_text"]=" ".join((x.extract_text() or "") for x in PdfReader(BytesIO(actual),strict=True).pages)
+    item["exact_payload"]=hashlib.sha256(actual).hexdigest()==expected
+    if not item["exact_payload"] or "SYNTHETIC DOC "+slot+" PAGE 1" not in item["decoded_text"]:
+        result.update(app_acceptance="FAIL",reason="Incorrect same-name document bytes or decoded content")
+        raise RuntimeError("wrong same-name PDF")
+    if "Confirmed by printer" not in visible(nodes):
+        raise RuntimeError("first/second synthetic job not at terminal state")
+    n=find(nodes,["Dismiss"])
+    if n is not None:
+        tap(n);time.sleep(2);nodes,_=screenshot(tag+"-dismiss")
+    return nodes
+
 try:
     fixture=pathlib.Path(__file__).resolve().parents[1]/"fixtures"/"A"/"same.pdf"
     name="TolbaLab-A.pdf"
@@ -476,6 +619,21 @@ try:
     elif not args.tls_mode:
         nodes=allow_plaintext_for_synthetic_printer(nodes)
     result["route"]="main-files-tab"
+    if args.lifecycle=="same-file-print":
+        result["same_file_prints"]=[]
+        hashes={}
+        for slot in ("A","B"):
+            f=fixture.parents[1]/slot/"same.pdf"
+            folder="/sdcard/Download/TolbaFixture"+slot
+            if adb("shell","mkdir","-p",folder).returncode or adb("push",str(f),folder+"/same.pdf").returncode:
+                raise RuntimeError("could not push isolated same-name file")
+            hashes[slot]=hashlib.sha256(f.read_bytes()).hexdigest()
+        if hashes["A"]==hashes["B"]:raise RuntimeError("same-name inputs must have different hashes")
+        result["same_file_input_hashes"]=hashes
+        for slot in ("A","B"):
+            nodes=print_same_file(nodes,slot,hashes[slot])
+        result.update(app_acceptance="REVIEW_REQUIRED",reason="Two distinct same-name files each submitted exactly once and independently decoded on same app/receiver session")
+        raise SystemExit(0)
     # The app's regular file picker must select only the pushed synthetic file.
     nodes=choose_source(nodes)
     for i in range(7):

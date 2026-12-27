@@ -25,9 +25,9 @@ adb shell wm size 1280x800
 adb shell wm density 160
 sleep 5
 # Prior exact PDF Print-Job, dropped reply, same-name previews and SNMP
-# diagnostics are independently verified. Test process death and network/Doze transitions during actual pending Undo.
+# diagnostics are independently verified. Test two distinct same-name PDFs sent to one simulated printer in one app session.
 overall=0
-for mode in process-death network-doze; do
+for mode in same-file-print; do
   adb shell pm clear com.mtolba.printerhubpro > "$OUT/reset-for-lifecycle-$mode.txt"
   adb shell monkey -p com.mtolba.printerhubpro -c android.intent.category.LAUNCHER 1 > "$OUT/relaunch-lifecycle-$mode.txt"
   # On this disposable emulator only, ensure the synthetic Wi-Fi is enabled.
