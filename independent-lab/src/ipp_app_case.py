@@ -480,6 +480,19 @@ def print_same_file(nodes,slot,expected):
             setup=True;item["setup_ui"]=desc
         if "Step 4 of 5: Confirm" in desc or "Step 4: confirm printing" in desc or "Job summary" in desc:
             pages.append(desc);break
+        if "Step 1 of 5: Source" in desc:
+            # Previous capture verified that Flutter merges the entire selected
+            # document card; its midpoint is NOT the Continue CTA. The button
+            # center is 52dp above the fully visible card bottom (screens 31-41).
+            card=find(nodes,["Continue to preview"])
+            if card is None or "same.pdf" not in label(card):raise RuntimeError("selected same-name card not verified")
+            b=list(map(int,re.findall(r"\d+",card.get("bounds",""))))
+            if len(b)!=4:raise RuntimeError("selected card bounds missing")
+            if b[3]-b[1]<200 or b[3]>720:
+                adb("shell","input","swipe","1100","700","1100","365","400")
+                time.sleep(.7);nodes,_=screenshot(tag+"-selected-card-scroll");continue
+            adb("shell","input","tap",str((b[0]+b[2])//2),str(b[3]-52))
+            time.sleep(3);nodes,_=screenshot(tag+"-selected-continue");continue
         for labels in [["Continue to preview","معاينة"],["Continue to print","المتابعة للطباعة"],["Use the printer defaults","Use printer defaults","Print with printer defaults"],["Confirm printing","تأكيد الطباعة"],["Print setup","إعداد الطباعة"],["Preview","معاينة"]]:
             n=find(nodes,labels)
             if n is not None and n.get("enabled")!="false":
