@@ -616,17 +616,27 @@ def configure_mixed_preview(nodes):
         time.sleep(3);nodes,_=screenshot("mixed-preview-open")
     if "Step 2 of 5: Preview" not in visible(nodes) and "Document preview" not in visible(nodes):
         raise RuntimeError("mixed document preview not verified")
-    for i in range(16):
+    # The observed 1280x800 Preview has fixed bottom CTAs across y610-730;
+    # y700 is on the overlay, so swiping there never moved the page. Expand
+    # the disposable emulator as for the validated consent UI. Scroll from
+    # a non-image left gutter above the fixed CTAs, not the zoomable PDF.
+    adb("shell","wm","size","1600x1200")
+    adb("shell","wm","density","120")
+    time.sleep(3);nodes,_=screenshot("mixed-preview-expanded")
+    for i in range(8):
         ctr,edit=edit_for_label(nodes,["Range"])
         if edit is not None:break
-        adb("shell","input","swipe","1100","700","1100","290","350")
+        adb("shell","input","swipe","272","950","272","320","450")
         time.sleep(.7);nodes,_=screenshot("mixed-range-search")
-    else:raise RuntimeError("page-range field absent from actual Preview")
+    else:raise RuntimeError("page-range field absent from actual expanded Preview")
     nodes=enter_field(nodes,["Range"],"2,5,7","mixed-range-value")
     nodes,_=click_known(nodes,["Apply"],"mixed-range-apply",3)
     desc=visible(nodes);result["mixed_range_ui"]=desc
     if not re.search(r"Currently selected:\s*2\s*,\s*5\s*,\s*7",desc) or not re.search(r"Total selected:\s*3",desc):
         raise RuntimeError("exact three selected pages not UI-confirmed")
+    adb("shell","wm","size","1280x800")
+    adb("shell","wm","density","160")
+    time.sleep(2);nodes,_=screenshot("mixed-preview-restored")
     # Use normal top-level Setup route, which retains the current selection.
     n=find(nodes,["Print setup"])
     if n is None:raise RuntimeError("Print setup not visible")
