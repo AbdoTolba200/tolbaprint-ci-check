@@ -6,7 +6,7 @@ Run in SAME execution environment as the emulator, with isolated synthetic recei
 import argparse,datetime,hashlib,json,pathlib,re,subprocess,sys,tempfile,time,xml.etree.ElementTree as ET
 sys.path.insert(0,str(pathlib.Path(__file__).parent))
 from receiver import Recorder,Printer,start,stop
-a=argparse.ArgumentParser();a.add_argument("--adb",default="adb");a.add_argument("--serial",default="emulator-5554");a.add_argument("--apk",required=True);a.add_argument("--commit",required=True);a.add_argument("--out",required=True);a.add_argument("--fault",choices=["none","drop_after_accept"],default="none");a.add_argument("--negative-input",choices=["encrypted","truncated"]);a.add_argument("--snmp-mode",choices=["available","disabled"]);a.add_argument("--format-mode",choices=["pdf","pwg","incompatible"],default="pdf");a.add_argument("--tls-mode",choices=["untrusted","trusted"]);a.add_argument("--lpd-queue",choices=["lp","PASSTHRU"]);a.add_argument("--lifecycle",choices=["undo-cancel","double-tap","terminal-cleanup","diagnostic-failure"]);args=a.parse_args()
+a=argparse.ArgumentParser();a.add_argument("--adb",default="adb");a.add_argument("--serial",default="emulator-5554");a.add_argument("--apk",required=True);a.add_argument("--commit",required=True);a.add_argument("--out",required=True);a.add_argument("--fault",choices=["none","drop_after_accept"],default="none");a.add_argument("--negative-input",choices=["encrypted","truncated"]);a.add_argument("--snmp-mode",choices=["available","disabled"]);a.add_argument("--format-mode",choices=["pdf","pwg","incompatible"],default="pdf");a.add_argument("--tls-mode",choices=["untrusted","trusted"]);a.add_argument("--lpd-queue",choices=["lp","PASSTHRU"]);a.add_argument("--lifecycle",choices=["undo-cancel","double-tap","terminal-cleanup","diagnostic-failure","process-death","network-doze"]);args=a.parse_args()
 out=pathlib.Path(args.out);out.mkdir(parents=True,exist_ok=False)
 r=Recorder(out/"receiver")
 formats={"pdf":["application/pdf"],"pwg":["image/pwg-raster"],"incompatible":["application/x-lab-unsupported"]}[args.format_mode]
@@ -553,7 +553,7 @@ try:
         time.sleep(0.9);nodes,_=screenshot("confirm-scroll-"+str(k+1))
     else:raise RuntimeError("confirm page observed but Start printing not visible after bounded scroll")
     summary="\n".join(confirm_pages)
-    if args.lifecycle=="undo-cancel":
+    if args.lifecycle in ("undo-cancel","process-death","network-doze"):
         choice=find(nodes,["Sends in 10s"])
         if choice is None:
             for k in range(3):
@@ -594,20 +594,79 @@ try:
         adb("shell","sh","-c",f"'input tap {x} {y}; input tap {x} {y}'")
         result["double_tap_invoked"]=True
     else:tap(start_print)
-    if args.lifecycle=="undo-cancel":
+    if args.lifecycle in ("undo-cancel","process-death","network-doze"):
         # 10-second window: capture immediately and only tap an actual
         # user-facing Undo/Cancel control before the scheduled send.
         nodes,d=screenshot("undo-after-print")
         if "Allow TolbaPrint to send you notifications?" in visible(nodes):
             nodes,d=click_known(nodes,["Allow"],"undo-notification-permission",0)
         cancel=find(nodes,["Undo","تراجع"])
-        if cancel is not None and cancel.get("enabled")!="false" and ("This job can still be undone" in visible(nodes) or "يمكنك التراجع" in visible(nodes)):
+        held=cancel is not None and cancel.get("enabled")!="false" and ("This job can still be undone" in visible(nodes) or "يمكنك التراجع" in visible(nodes))
+        result["pending_undo_ui"]=visible(nodes)
+        if args.lifecycle=="process-death" and held:
+            # Kill the observed process, not force-stop, using its own debug
+            # UID. This is a disposable emulator with only synthetic data.
+            old=adb("shell","pidof","com.mtolba.printerhubpro").stdout.decode().strip().split()
+            if len(old)!=1 or not old[0].isdigit():raise RuntimeError("unique live process not verified")
+            r.event("lab","pending_process_death",pid=int(old[0]))
+            killed=adb("shell","run-as","com.mtolba.printerhubpro","kill","-9",old[0])
+            if killed.returncode:raise RuntimeError("app process termination not permitted")
+            time.sleep(2)
+            now=adb("shell","pidof","com.mtolba.printerhubpro").stdout.decode().strip().split()
+            result["death_verified"]=old[0] not in now
+            result["old_pid"]=old[0]
+            result["pid_after_kill"]=now
+            if not result["death_verified"]:raise RuntimeError("old process did not terminate")
+            time.sleep(12)
+            adb("shell","monkey","-p","com.mtolba.printerhubpro","-c","android.intent.category.LAUNCHER","1")
+            time.sleep(35)
+            nodes,d=screenshot("reopened-after-death")
+            result["reopen_ui"]=visible(nodes)
+            job=find(nodes,["Jobs"])
+            if job is not None:
+                tap(job);time.sleep(2);nodes,d=screenshot("jobs-after-reopen")
+                result["jobs_after_reopen_ui"]=visible(nodes)
+            time.sleep(30)
+        elif args.lifecycle=="network-doze" and held:
+            # Preserve the pre-event network configuration, then change Wi-Fi
+            # only on the CI emulator while the synthetic job is pending.
+            before=adb("shell","cmd","wifi","status").stdout.decode(errors="replace")
+            (out/"network-before.txt").write_text(before)
+            r.event("lab","wifi_disable_while_pending")
+            if adb("shell","svc","wifi","disable").returncode:raise RuntimeError("Wi-Fi disable failed")
+            adb("shell","svc","data","enable")
+            time.sleep(4)
+            (out/"network-during.txt").write_text(adb("shell","cmd","wifi","status").stdout.decode(errors="replace")+"\n"+adb("shell","dumpsys","connectivity").stdout.decode(errors="replace"))
+            r.event("lab","doze_force")
+            adb("shell","input","keyevent","KEYCODE_HOME")
+            idle=adb("shell","dumpsys","deviceidle","force-idle")
+            (out/"deviceidle-force.txt").write_bytes(idle.stdout+idle.stderr)
+            time.sleep(45)
+            (out/"deviceidle-during.txt").write_bytes(adb("shell","dumpsys","deviceidle","get","deep").stdout)
+            r.event("lab","wifi_restore")
+            adb("shell","dumpsys","deviceidle","unforce")
+            adb("shell","svc","wifi","enable")
+            time.sleep(20)
+            (out/"network-after.txt").write_text(adb("shell","cmd","wifi","status").stdout.decode(errors="replace")+"\n"+adb("shell","dumpsys","connectivity").stdout.decode(errors="replace"))
+            adb("shell","monkey","-p","com.mtolba.printerhubpro","-c","android.intent.category.LAUNCHER","1")
+            time.sleep(25)
+            nodes,d=screenshot("reopened-after-network")
+            result["network_resume_ui"]=visible(nodes)
+            job=find(nodes,["Jobs"])
+            if job is not None:
+                tap(job);time.sleep(2);nodes,d=screenshot("jobs-after-network")
+                result["jobs_after_network_ui"]=visible(nodes)
+            time.sleep(30)
+        elif args.lifecycle=="undo-cancel" and held:
             r.event("lab","undo_click",label=label(cancel))
             tap(cancel);result["undo_clicked"]=True
             nodes,d=screenshot("undo-clicked")
             result["undo_after_ui"]=visible(nodes)
-        else: result["undo_clicked"]=False
-        time.sleep(30)
+            time.sleep(30)
+        else:
+            result["undo_clicked"]=False
+            if args.lifecycle!="undo-cancel":raise RuntimeError("pending Undo window not observed; no event injected")
+            time.sleep(30)
     else:time.sleep(85 if args.lifecycle=="terminal-cleanup" else 45 if args.fault=="none" else 110)
     nodes,d=screenshot("after-print")
     if args.lpd_queue:
@@ -658,6 +717,8 @@ try:
         result["print_request_count"]=sum(x.get("event")=="request" and x.get("op")==2 for x in ev)
         if args.lifecycle=="undo-cancel":
             result.update(app_acceptance="REVIEW_REQUIRED" if result.get("undo_clicked") else "BLOCKED",reason="Verify Undo action and elapsed time, zero documents and app cancellation; inspect storage snapshots")
+        elif args.lifecycle in ("process-death","network-doze"):
+            result.update(app_acceptance="REVIEW_REQUIRED",reason="Inspect verified pending Undo, process/network event, wire timeline and restart UI. Not general durable scheduled queue acceptance.")
         elif args.lifecycle=="diagnostic-failure":
             result.update(app_acceptance="REVIEW_REQUIRED",reason="Inspect rejected submission and actual diagnostics surfaces for safe export affordance; no external share")
         elif args.lifecycle=="terminal-cleanup":
@@ -722,6 +783,9 @@ finally:
             if args.format_mode=="incompatible" and result["wire_document_requests"]:
                 result.update(app_acceptance="FAIL",reason="Document bytes transmitted to unsupported-only endpoint")
         except Exception as exc:result["wire_parse_error"]=repr(exc)
+    if args.lifecycle=="network-doze":
+        adb("shell","dumpsys","deviceidle","unforce")
+        adb("shell","svc","wifi","enable")
     adb("shell","wm","size","1280x800")
     adb("shell","wm","density","160")
     stop(servers)
