@@ -153,18 +153,25 @@ def observe_diagnostics_and_job_details(nodes):
     if history is not None:
         tap(history);time.sleep(2);nodes,_=screenshot("diagnostic-jobs")
         desc=visible(nodes);result["diagnostic_surfaces"]["jobs"]=desc
-        candidates=[n for n in nodes if "TolbaLab-A.pdf" in label(n) and n.get("clickable")=="true"]
-        if len(candidates)==1:
+        # Previous actual history showed Prepared files rather than source
+        # name, and a uniquely labelled Job details control. Only the
+        # isolated synthetic failed job is present in this cleared app.
+        candidates=[n for n in nodes if label(n)=="Job details" and n.get("clickable")=="true" and n.get("enabled")!="false"]
+        if len(candidates)==1 and "TolbaLabIPP" in desc and "Failed" in desc:
             tap(candidates[0]);time.sleep(2);nodes,_=screenshot("diagnostic-job-detail")
+            adb("shell","wm","size","1600x1200");adb("shell","wm","density","120")
+            time.sleep(2);nodes,_=screenshot("diagnostic-job-detail-expanded")
             desc=visible(nodes)
             result["diagnostic_surfaces"]["job_detail"]=desc
             for j in range(8):
-                adb("shell","input","swipe","1100","700","1100","280","400")
+                adb("shell","input","swipe","1200","1000","1200","300","400")
                 time.sleep(.5);nodes,_=screenshot("diagnostic-job-detail-scroll-"+str(j+1))
                 page=visible(nodes)
                 if page==desc:break
                 result["diagnostic_surfaces"]["job_detail"]+="\n"+page
                 desc=page
+            adb("shell","wm","size","1280x800");adb("shell","wm","density","160")
+            time.sleep(2);nodes,_=screenshot("diagnostic-job-detail-restored")
     n=find(nodes,["Diagnostics"])
     if n is None:
         n=find(nodes,["Home"])
@@ -623,17 +630,38 @@ def configure_mixed_preview(nodes):
     adb("shell","wm","size","1600x1200")
     adb("shell","wm","density","120")
     time.sleep(3);nodes,_=screenshot("mixed-preview-expanded")
-    for i in range(8):
-        ctr,edit=edit_for_label(nodes,["Range"])
-        if edit is not None:break
+    # UIAutomator exposes the visual Range field as a single EditText
+    # named by its current value ("All"), containing the Apply button.
+    def range_edit(ns):
+        apply=find(ns,["Apply"])
+        if apply is None:return None
+        a=list(map(int,re.findall(r"\d+",apply.get("bounds",""))))
+        candidates=[]
+        for n in ns:
+            b=list(map(int,re.findall(r"\d+",n.get("bounds",""))))
+            if n.get("class","").endswith("EditText") and len(b)==len(a)==4 and b[0]<=a[0]<a[2]<=b[2] and b[1]<=a[1]<a[3]<=b[3]:candidates.append(n)
+        return candidates[0] if len(candidates)==1 else None
+    for i in range(5):
+        edit=range_edit(nodes)
+        if edit is not None and edit.get("text")=="All":break
         adb("shell","input","swipe","272","950","272","320","450")
         time.sleep(.7);nodes,_=screenshot("mixed-range-search")
-    else:raise RuntimeError("page-range field absent from actual expanded Preview")
-    nodes=enter_field(nodes,["Range"],"2,5,7","mixed-range-value")
-    nodes,_=click_known(nodes,["Apply"],"mixed-range-apply",3)
-    desc=visible(nodes);result["mixed_range_ui"]=desc
-    if not re.search(r"Currently selected:\s*2\s*,\s*5\s*,\s*7",desc) or not re.search(r"Total selected:\s*3",desc):
-        raise RuntimeError("exact three selected pages not UI-confirmed")
+    else:raise RuntimeError("range EditText with Apply button absent from actual expanded Preview")
+    tap(edit);time.sleep(1.1);nodes,_=screenshot("mixed-range-focus")
+    focused=[n for n in nodes if n.get("class","").endswith("EditText") and n.get("focused")=="true"]
+    if len(focused)!=1 or focused[0].get("text")!="All":raise RuntimeError("exact range input not focused")
+    adb("shell","input","keyevent","KEYCODE_MOVE_END")
+    adb("shell","input","keyevent","KEYCODE_DEL","KEYCODE_DEL","KEYCODE_DEL")
+    adb("shell","input","text","2,5,7")
+    hide_ime();time.sleep(1);nodes,_=screenshot("mixed-range-value")
+    if range_edit(nodes) is None or range_edit(nodes).get("text")!="2,5,7":raise RuntimeError("range entry not verified")
+    nodes,d=click_known(nodes,["Apply"],"mixed-range-apply",3)
+    result["mixed_range_ui"]=visible(nodes)
+    result["mixed_range_image"]=str(d.relative_to(out))
+    if range_edit(nodes) is None or range_edit(nodes).get("text")!="2,5,7":raise RuntimeError("range value not retained after Apply")
+    # The selected count chips are drawn but absent from accessibility XML.
+    # Preserve the screenshot for independent visual selection validation;
+    # strictly require range in final confirmation before any Print.
     adb("shell","wm","size","1280x800")
     adb("shell","wm","density","160")
     time.sleep(2);nodes,_=screenshot("mixed-preview-restored")

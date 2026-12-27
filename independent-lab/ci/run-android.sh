@@ -27,7 +27,7 @@ sleep 5
 # Prior exact PDF Print-Job, dropped reply, same-name previews and SNMP
 # diagnostics are independently verified. Test explicit mixed Arabic page selection, copies and duplex.
 overall=0
-for mode in mixed-pages; do
+for mode in mixed-pages diagnostic-failure; do
   adb shell pm clear com.mtolba.printerhubpro > "$OUT/reset-for-lifecycle-$mode.txt"
   adb shell monkey -p com.mtolba.printerhubpro -c android.intent.category.LAUNCHER 1 > "$OUT/relaunch-lifecycle-$mode.txt"
   # On this disposable emulator only, ensure the synthetic Wi-Fi is enabled.
