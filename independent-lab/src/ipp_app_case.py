@@ -6,10 +6,10 @@ Run in SAME execution environment as the emulator, with isolated synthetic recei
 import argparse,datetime,hashlib,json,pathlib,re,subprocess,sys,tempfile,time,xml.etree.ElementTree as ET
 sys.path.insert(0,str(pathlib.Path(__file__).parent))
 from receiver import Recorder,Printer,start,stop
-a=argparse.ArgumentParser();a.add_argument("--adb",default="adb");a.add_argument("--serial",default="emulator-5554");a.add_argument("--apk",required=True);a.add_argument("--commit",required=True);a.add_argument("--out",required=True);a.add_argument("--fault",choices=["none","drop_after_accept"],default="none");a.add_argument("--negative-input",choices=["encrypted","truncated"]);a.add_argument("--snmp-mode",choices=["available","disabled"]);a.add_argument("--format-mode",choices=["pdf","pwg","incompatible"],default="pdf");a.add_argument("--tls-mode",choices=["untrusted","trusted"]);a.add_argument("--lpd-queue",choices=["lp","PASSTHRU"]);a.add_argument("--lifecycle",choices=["undo-cancel","double-tap","terminal-cleanup","diagnostic-failure","process-death","network-doze","same-file-print","twin-route","mixed-pages"]);args=a.parse_args()
+a=argparse.ArgumentParser();a.add_argument("--adb",default="adb");a.add_argument("--serial",default="emulator-5554");a.add_argument("--apk",required=True);a.add_argument("--commit",required=True);a.add_argument("--out",required=True);a.add_argument("--fault",choices=["none","drop_after_accept"],default="none");a.add_argument("--negative-input",choices=["encrypted","truncated"]);a.add_argument("--snmp-mode",choices=["available","disabled"]);a.add_argument("--format-mode",choices=["pdf","pwg","pcl","ps","incompatible"],default="pdf");a.add_argument("--tls-mode",choices=["untrusted","trusted"]);a.add_argument("--lpd-queue",choices=["lp","PASSTHRU"]);a.add_argument("--lifecycle",choices=["undo-cancel","double-tap","terminal-cleanup","diagnostic-failure","process-death","network-doze","same-file-print","twin-route","mixed-pages"]);args=a.parse_args()
 out=pathlib.Path(args.out);out.mkdir(parents=True,exist_ok=False)
 r=Recorder(out/"receiver")
-formats={"pdf":["application/pdf"],"pwg":["image/pwg-raster"],"incompatible":["application/x-lab-unsupported"]}[args.format_mode]
+formats={"pdf":["application/pdf"],"pwg":["image/pwg-raster"],"pcl":["application/vnd.hp-PCL"],"ps":["application/postscript"],"incompatible":["application/x-lab-unsupported"]}[args.format_mode]
 p=Printer("TolbaLabIPP","lpd-A" if args.lpd_queue else "ipp-A",r,formats,args.lpd_queue or "lp",args.fault,"ready",args.snmp_mode or "disabled")
 if args.lifecycle in ("terminal-cleanup","same-file-print","twin-route"):p.complete_after_queries=2
 if args.lifecycle=="diagnostic-failure":p.fault="before_accept"
@@ -643,11 +643,17 @@ def configure_mixed_preview(nodes):
         return candidates[0] if len(candidates)==1 else None
     for i in range(5):
         edit=range_edit(nodes)
-        if edit is not None and edit.get("text")=="All":break
+        # Accessibility includes elements behind the fixed CTA overlay.
+        # Require the whole actual range card above y1000 first.
+        b=list(map(int,re.findall(r"\d+",edit.get("bounds","")))) if edit is not None else []
+        if len(b)==4 and b[1]>=110 and b[3]<=1000 and edit.get("text")=="All":break
         adb("shell","input","swipe","272","950","272","320","450")
         time.sleep(.7);nodes,_=screenshot("mixed-range-search")
     else:raise RuntimeError("range EditText with Apply button absent from actual expanded Preview")
-    tap(edit);time.sleep(1.1);nodes,_=screenshot("mixed-range-focus")
+    # Visual field is inset within the merged card; tap near the value
+    # seen in the screenshot, avoiding its Apply button and overlay.
+    adb("shell","input","tap",str(b[0]+50),str((b[1]+b[3])//2-2))
+    time.sleep(1.1);nodes,_=screenshot("mixed-range-focus")
     focused=[n for n in nodes if n.get("class","").endswith("EditText") and n.get("focused")=="true"]
     if len(focused)!=1 or focused[0].get("text")!="All":raise RuntimeError("exact range input not focused")
     adb("shell","input","keyevent","KEYCODE_MOVE_END")
@@ -1056,6 +1062,12 @@ try:
                 item["decoded"]=inspect(out/"receiver"/doc["file"],out/"decoded-raster")
                 item["pages"]=len(item["decoded"]["pages"])
                 item["magic_hex"]=raw[:8].hex()
+            elif args.format_mode in ("pcl","ps"):
+                item["magic_hex"]=raw[:32].hex()
+                item["is_pdf_header"]=raw.startswith(b"%PDF-")
+                item["is_ps_header"]=raw.lstrip().startswith(b"%!PS")
+                item["contains_pjl"]=b"@PJL" in raw[:4096]
+                item["language_signature_review_required"]=True
             else:
                 reader=PdfReader(BytesIO(raw),strict=True)
                 item["pages"]=len(reader.pages);item["text"]=" ".join((p.extract_text() or "") for p in reader.pages)
@@ -1111,6 +1123,9 @@ try:
         elif checked[0].get("format")!="image/pwg-raster" or checked[0].get("pages")!=1 or not checked[0].get("magic_hex","").startswith("52615332"):
             result.update(app_acceptance="FAIL",reason="Received document not independently decoded as one-page PWG Raster")
         else:result.update(app_acceptance="REVIEW_REQUIRED",reason="PWG Raster header and one page independently decoded. Review exact dimensions, raster pixels, content and UI.")
+    elif args.format_mode in ("pcl","ps"):
+        result["final_ui"]=visible(nodes)
+        result.update(app_acceptance="FAIL" if wire_documents and (len(docs)!=1 or any(x.get("attrs",{}).get("document-format")!=formats for x in wire_documents) or any(x.get("is_pdf_header") for x in checked)) else "REVIEW_REQUIRED",reason="PCL/PS-only capability: compare actual wire format, receipt, language and independent rendering; do not count MIME or header alone as acceptance")
     elif len(docs)>1:result.update(app_acceptance="FAIL",reason="More than one document received after one explicit Print")
     elif not docs:result.update(app_acceptance="BLOCKED",reason="No received document; review app UI and protocol events")
     elif checked[0].get("pages")!=1 or "SYNTHETIC DOC A PAGE 1" not in checked[0].get("text",""):

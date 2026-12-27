@@ -27,16 +27,21 @@ sleep 5
 # Prior exact PDF Print-Job, dropped reply, same-name previews and SNMP
 # diagnostics are independently verified. Test explicit mixed Arabic page selection, copies and duplex.
 overall=0
-for mode in mixed-pages diagnostic-failure; do
+for mode in mixed-pages pcl ps; do
   adb shell pm clear com.mtolba.printerhubpro > "$OUT/reset-for-lifecycle-$mode.txt"
   adb shell monkey -p com.mtolba.printerhubpro -c android.intent.category.LAUNCHER 1 > "$OUT/relaunch-lifecycle-$mode.txt"
   # On this disposable emulator only, ensure the synthetic Wi-Fi is enabled.
   adb shell svc wifi enable
   sleep 45
   adb shell cmd wifi status > "$OUT/wifi-$mode.txt" || true
-  python independent-lab/src/ipp_app_case.py --adb "$(command -v adb)" --serial emulator-5554 --out "$OUT/LIFECYCLE-${mode^^}" --apk "$APK" --commit a604742a9870b652275ce187e16c6dc5d44c4695 --lifecycle "$mode"
+  if [[ "$mode" == pcl || "$mode" == ps ]]; then
+    case_dir="$OUT/FORMAT-${mode^^}"; mode_args=(--format-mode "$mode")
+  else
+    case_dir="$OUT/LIFECYCLE-${mode^^}"; mode_args=(--lifecycle "$mode")
+  fi
+  python independent-lab/src/ipp_app_case.py --adb "$(command -v adb)" --serial emulator-5554 --out "$case_dir" --apk "$APK" --commit a604742a9870b652275ce187e16c6dc5d44c4695 "${mode_args[@]}"
   adb logcat -d -t 1000 > "$OUT/after-lifecycle-$mode.log"
-  if ! python - "$OUT/LIFECYCLE-${mode^^}/result.json" <<'PY4'
+  if ! python - "$case_dir/result.json" <<'PY4'
 import sys,json
 r=json.load(open(sys.argv[1]))
 sys.exit(0 if r["app_acceptance"]=="REVIEW_REQUIRED" else 1)
