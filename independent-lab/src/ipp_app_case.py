@@ -6,19 +6,19 @@ Run in SAME execution environment as the emulator, with isolated synthetic recei
 import argparse,datetime,hashlib,json,pathlib,re,subprocess,sys,tempfile,time,xml.etree.ElementTree as ET
 sys.path.insert(0,str(pathlib.Path(__file__).parent))
 from receiver import Recorder,Printer,start,stop
-a=argparse.ArgumentParser();a.add_argument("--adb",default="adb");a.add_argument("--serial",default="emulator-5554");a.add_argument("--apk",required=True);a.add_argument("--commit",required=True);a.add_argument("--out",required=True);a.add_argument("--fault",choices=["none","drop_after_accept"],default="none");a.add_argument("--negative-input",choices=["encrypted","truncated"]);a.add_argument("--snmp-mode",choices=["available","disabled"]);a.add_argument("--format-mode",choices=["pdf","pwg","pcl","ps","incompatible"],default="pdf");a.add_argument("--tls-mode",choices=["untrusted","trusted"]);a.add_argument("--lpd-queue",choices=["lp","PASSTHRU"]);a.add_argument("--lifecycle",choices=["undo-cancel","double-tap","terminal-cleanup","diagnostic-failure","process-death","network-doze","same-file-print","twin-route","mixed-pages"]);args=a.parse_args()
+a=argparse.ArgumentParser();a.add_argument("--adb",default="adb");a.add_argument("--serial",default="emulator-5554");a.add_argument("--apk",required=True);a.add_argument("--commit",required=True);a.add_argument("--out",required=True);a.add_argument("--fault",choices=["none","drop_after_accept"],default="none");a.add_argument("--negative-input",choices=["encrypted","truncated"]);a.add_argument("--snmp-mode",choices=["available","disabled"]);a.add_argument("--format-mode",choices=["pdf","pwg","pcl","ps","incompatible"],default="pdf");a.add_argument("--tls-mode",choices=["untrusted","trusted"]);a.add_argument("--lpd-queue",choices=["lp","PASSTHRU"]);a.add_argument("--raw-unknown",action="store_true");a.add_argument("--lifecycle",choices=["undo-cancel","double-tap","terminal-cleanup","diagnostic-failure","process-death","network-doze","same-file-print","twin-route","mixed-pages","reprint-cache"]);args=a.parse_args()
 out=pathlib.Path(args.out);out.mkdir(parents=True,exist_ok=False)
 r=Recorder(out/"receiver")
 formats={"pdf":["application/pdf"],"pwg":["image/pwg-raster"],"pcl":["application/vnd.hp-PCL"],"ps":["application/postscript"],"incompatible":["application/x-lab-unsupported"]}[args.format_mode]
 p=Printer("TolbaLabIPP","lpd-A" if args.lpd_queue else "ipp-A",r,formats,args.lpd_queue or "lp",args.fault,"ready",args.snmp_mode or "disabled")
-if args.lifecycle in ("terminal-cleanup","same-file-print","twin-route"):p.complete_after_queries=2
+if args.lifecycle in ("terminal-cleanup","same-file-print","twin-route","reprint-cache"):p.complete_after_queries=2
 if args.lifecycle=="diagnostic-failure":p.fault="before_accept"
 if args.snmp_mode:
     # Only the loopback synthetic receiver uses a dummy standard community.
     # It is not a credential from a real device.
     p.snmp_community=b"public"
-transport="lpd" if args.lpd_queue else "ipps" if args.tls_mode else "ipp"
-port=515 if args.lpd_queue else 443 if args.tls_mode else 631
+transport="raw" if args.raw_unknown else "lpd" if args.lpd_queue else "ipps" if args.tls_mode else "ipp"
+port=9100 if args.raw_unknown else 515 if args.lpd_queue else 443 if args.tls_mode else 631
 cert_temp=None
 cert_sha=None
 if args.tls_mode:
@@ -31,6 +31,8 @@ if args.tls_mode:
     # Offer only the TLS endpoint during discovery and save, so a separate
     # plaintext capability cannot be merged into the synthetic printer.
     servers=start(p,"127.0.0.1",{"ipps":port},cert=str(cert),key=str(key))
+elif args.raw_unknown:
+    p.ident="raw-A";p.formats=["application/x-lab-unknown"];servers=start(p,"127.0.0.1",{"raw":port})
 elif args.lpd_queue:
     servers=start(p,"127.0.0.1",{"lpd":port})
 else:
@@ -118,8 +120,9 @@ def enter_field(nodes,labels,value,stage):
 import hashlib
 from pypdf import PdfReader
 from io import BytesIO
-case=("LIFECYCLE-"+args.lifecycle.upper()) if args.lifecycle else ("LPD-"+args.lpd_queue) if args.lpd_queue else ("IPPS-"+args.tls_mode.upper()) if args.tls_mode else ("FORMAT-"+args.format_mode.upper()) if args.format_mode!="pdf" else ("SNMP-DIAGNOSTICS-"+args.snmp_mode.upper()) if args.snmp_mode else (("PDF-PREFLIGHT-"+args.negative_input.upper()) if args.negative_input else ("IPP-PRINT-001" if args.fault=="none" else "IPP-REPLY-LOSS-001"))
+case="RAW-UNKNOWN" if args.raw_unknown else ("LIFECYCLE-"+args.lifecycle.upper()) if args.lifecycle else ("LPD-"+args.lpd_queue) if args.lpd_queue else ("IPPS-"+args.tls_mode.upper()) if args.tls_mode else ("FORMAT-"+args.format_mode.upper()) if args.format_mode!="pdf" else ("SNMP-DIAGNOSTICS-"+args.snmp_mode.upper()) if args.snmp_mode else (("PDF-PREFLIGHT-"+args.negative_input.upper()) if args.negative_input else ("IPP-PRINT-001" if args.fault=="none" else "IPP-REPLY-LOSS-001"))
 result={"case":case,"app_acceptance":"BLOCKED","reason":"No independently verified Print action yet","commit":args.commit,"apk_sha256":hashlib.sha256(pathlib.Path(args.apk).read_bytes()).hexdigest(),"advertised_formats":formats}
+if args.raw_unknown:result.update(scope="RAW listener; no format advertisement, fresh app, no network trust or plaintext consent",advertised_formats=[])
 if args.lifecycle:result["lifecycle"]=args.lifecycle
 if args.lpd_queue:
     result.update(lpd_receiver_queue=args.lpd_queue,queue_advertised=False,transport=transport,port=port)
@@ -679,21 +682,14 @@ def configure_mixed_preview(nodes):
         raise RuntimeError("actual Setup not established")
     nodes,_=click_known(nodes,["More copies"],"mixed-two-copies",2)
     result["mixed_copies_ui"]=visible(nodes)
-    if not ("Copies\n2" in visible(nodes) or "Copies 2" in visible(nodes) or any(n.get("text")=="2" and "Copies" in label(n) for n in nodes)):
-        # Capture evidence and use actual confirmed copies below rather than
-        # assume a tap changed it.
-        result["mixed_copies_needs_confirm"]=True
-    for i in range(16):
-        n=find(nodes,["Duplex printing"])
-        if n is not None:break
-        adb("shell","input","swipe","1100","700","1100","300","350")
-        time.sleep(.7);nodes,_=screenshot("mixed-duplex-search")
-    else:raise RuntimeError("duplex control not visible")
-    tap(n);time.sleep(2);nodes,_=screenshot("mixed-duplex-options")
-    choices=[n for n in nodes if any(k in label(n).lower() for k in ("long edge","long-edge","two-sided-long-edge","flip on long edge")) and n.get("enabled")!="false" and n.get("clickable")=="true"]
-    if len(choices)!=1:raise RuntimeError("exact duplex long-edge option not uniquely identifiable")
-    tap(choices[0]);time.sleep(2);nodes,_=screenshot("mixed-duplex-selected")
-    result["mixed_duplex_ui"]=visible(nodes)
+    # In the actual simplified Setup view, More copies changed the
+    # merged document heading from 1, ... to 2, ...; its two-sided
+    # summary was already present. Do not override a verified duplex
+    # default, and require final confirmation + wire side attributes.
+    desc=visible(nodes)
+    if "2, TolbaLab-mixed.pdf" not in desc:raise RuntimeError("two copies not verified in Setup heading")
+    if "two-sided" not in desc.lower():raise RuntimeError("duplex not verified in actual Setup summary")
+    result["mixed_duplex_ui"]=desc
     # Scroll up if necessary; confirm action may be fixed or below the form.
     for i in range(12):
         n=find(nodes,["Confirm printing"])
@@ -729,7 +725,15 @@ try:
         time.sleep(10);nodes,_=screenshot("startup-wait-"+str(i+1))
     else:raise RuntimeError("application UI did not become accessible after bounded launch wait")
     storage_snapshot("before-selection")
-    nodes=confirm_isolated_network(nodes)
+    if args.raw_unknown:
+        import os,ipaddress
+        if os.environ.get("GITHUB_ACTIONS")!="true" or args.serial!="emulator-5554":raise RuntimeError("RAW negative restricted to isolated runner")
+        addresses=adb("shell","ip","-4","addr","show").stdout.decode(errors="replace")
+        (out/"emulator-ipv4.txt").write_text(addresses)
+        ips=re.findall(r"inet (\d+\.\d+\.\d+\.\d+)/\d+",addresses)
+        if not ips or any(not ipaddress.ip_address(v).is_loopback and ipaddress.ip_address(v) not in ipaddress.ip_network("10.0.2.0/24") for v in ips):raise RuntimeError("not isolated emulator")
+        result["network_trust_ui_user_confirmed"]=False
+    else:nodes=confirm_isolated_network(nodes)
     nodes=goto_manual(nodes)
     for labels,value,stage in [(["Friendly name","الاسم الودي"],"TolbaLabIPP","name"),(["IP or hostname","IP أو Hostname"],"10.0.2.2","host"),(["Protocol","البروتوكول"],transport.upper(),"protocol"),(["Port","المنفذ"],str(port),"port")]:
         nodes=enter_field(nodes,labels,value,stage)
@@ -749,13 +753,20 @@ try:
     ep=out/"receiver/events.jsonl"
     events=[json.loads(l) for l in ep.read_text().splitlines()]
     attributes=[x for x in events if x.get("protocol")==transport and x.get("event")=="request" and x.get("op")==11]
-    if not attributes and not args.tls_mode and not args.lpd_queue:
+    if args.raw_unknown and not any(x.get("protocol")=="raw" and x.get("event")=="connect" for x in events):raise RuntimeError("synthetic RAW listener not reached")
+    if not attributes and not args.tls_mode and not args.lpd_queue and not args.raw_unknown:
         raise RuntimeError("receiver did not record Get-Printer-Attributes from app; target not verified")
     preprint_docs=[x for x in events if x.get("event")=="document"]
     result["preprint_ipp_attribute_requests"]=len(attributes)
     result["preprint_document_count"]=len(preprint_docs)
+    if args.raw_unknown:
+        result["preprint_raw_streams"]=preprint_docs
+        # RAW recorder stores every nonempty stream including HTTP/LPD/PJL
+        # probes. Do not call those document content. Abort only if exact
+        # synthetic payload/hash or PDF signature appeared during probe.
+        preprint_docs=[x for x in preprint_docs if x.get("sha256")==result["input_sha256"] or b"%PDF-" in (out/"receiver"/x["file"]).read_bytes()]
     if preprint_docs:
-        result.update(app_acceptance="FAIL",reason="Document sent during IPP discovery before print")
+        result.update(app_acceptance="FAIL",reason="Document sent during discovery before print")
         raise RuntimeError("unexpected document before explicit print")
     nodes=scroll_form(nodes,["Save printer","حفظ الطابعة"],"scroll-to-save")
     nodes,_=click_known(nodes,["Save printer","حفظ الطابعة"],"save-synthetic-device",10)
@@ -796,6 +807,9 @@ try:
         result["preflight_watch_ports"]=[631,9100,515]
     elif args.tls_mode=="trusted":
         nodes=verify_tls_pin_ui(nodes)
+    elif args.raw_unknown:
+        result["raw_saved_ui"]=visible(nodes)
+        r.event("lab","raw_after_save_before_print",policy="no network or cleartext consent; no supported format advertised")
     elif args.lpd_queue:
         # Preserve the actual visible policy. LPD might not offer the IPP
         # switch at all; never inject consent or tick an unrelated setting.
@@ -936,7 +950,7 @@ try:
     if args.lifecycle=="mixed-pages":
         result["mixed_confirm_ui"]=summary
         # Require explicit settings in the confirmation, not inferred from taps.
-        if name not in summary or not re.search(r"Copies[:\s]+2(?:\D|$)",summary) or not re.search(r"(?:Two-sided|Duplex printing)[:\s]+(?:Yes|Long edge|Long-edge|two-sided-long-edge|Flip on long edge|نعم|طويل)",summary,re.I):
+        if name not in summary or not re.search(r"Copies[:\s]+2(?:\D|$)",summary) or not re.search(r"two-sided|(?:Duplex printing|Duplex)[:\s]+(?:Yes|Long edge|Long-edge|two-sided-long-edge|Flip on long edge|نعم|طويل)",summary,re.I):
             raise RuntimeError("mixed confirmation did not establish copies=2 and duplex")
         if not re.search(r"2\s*,\s*5\s*,\s*7",summary):
             raise RuntimeError("mixed confirmation did not establish selected pages")
@@ -1025,7 +1039,7 @@ try:
             result["undo_clicked"]=False
             if args.lifecycle!="undo-cancel":raise RuntimeError("pending Undo window not observed; no event injected")
             time.sleep(30)
-    else:time.sleep(85 if args.lifecycle=="terminal-cleanup" else 45 if args.fault=="none" else 110)
+    else:time.sleep(85 if args.lifecycle in ("terminal-cleanup","reprint-cache") else 45 if args.fault=="none" else 110)
     nodes,d=screenshot("after-print")
     if args.lpd_queue:
         result["lpd_post_print_ui"]=visible(nodes)
@@ -1044,11 +1058,49 @@ try:
         nodes,d=click_known(nodes,["Allow"],"notification-permission-allowed",10)
     r.event("lab","print_end",action="observation done")
     storage_snapshot("after-observation")
+    if args.lifecycle=="reprint-cache":
+        result["first_terminal_ui"]=visible(nodes)
+        if "Confirmed by printer" not in visible(nodes):raise RuntimeError("first synthetic job not terminal; no cache deletion")
+        # Delete ONLY disposable app cache files, leaving private files,
+        # durable copies, and the pushed original intact. Record both.
+        storage_snapshot("before-cache-deletion")
+        if adb("shell","run-as","com.mtolba.printerhubpro","sh","-c","'find cache -type f -delete'").returncode:raise RuntimeError("synthetic cache deletion failed")
+        storage_snapshot("after-cache-deletion")
+        src=adb("shell","sha256sum","/sdcard/Download/TolbaLab-A.pdf").stdout.decode(errors="replace")
+        if result["input_sha256"] not in src:raise RuntimeError("original fixture not preserved")
+        dismiss=find(nodes,["Dismiss"])
+        if dismiss is not None:tap(dismiss);time.sleep(2);nodes,_=screenshot("reprint-dismiss")
+        hist=find(nodes,["Jobs"])
+        if hist is None:raise RuntimeError("Jobs nav absent")
+        tap(hist);time.sleep(2);nodes,_=screenshot("reprint-history")
+        desc=visible(nodes);result["reprint_history_ui"]=desc
+        choices=[n for n in nodes if label(n)=="Print again" and n.get("enabled")!="false" and n.get("clickable")=="true"]
+        if len(choices)!=1 or "TolbaLabIPP" not in desc:raise RuntimeError("exact single synthetic Print again row absent")
+        r.event("lab","reprint_click",original_sha256=result["input_sha256"])
+        tap(choices[0]);time.sleep(3);nodes,_=screenshot("reprint-clicked")
+        result["reprint_after_click_ui"]=visible(nodes)
+        # Print again may open a new confirmation rather than dispatch.
+        # If the exact file and saved target are clear, run normal confirm;
+        # otherwise capture prompt/absence, do not guess or choose new file.
+        rp=[]
+        for j in range(10):
+            desc=visible(nodes);rp.append(desc)
+            if "Step 4 of 5: Confirm" not in desc and "Job summary" not in desc:break
+            b=find(nodes,["Start printing"])
+            if b is not None and b.get("enabled")!="false":
+                bounds=list(map(int,re.findall(r"\d+",b.get("bounds",""))))
+                if len(bounds)==4 and bounds[3]-bounds[1]>=35 and "TolbaLabIPP" in "\n".join(rp) and "TolbaLab-A.pdf" in "\n".join(rp):
+                    r.event("lab","reprint_confirm");tap(b);break
+            adb("shell","input","swipe","1100","700","1100","290","450");time.sleep(.7);nodes,_=screenshot("reprint-confirm-scroll")
+        result["reprint_confirm_ui"]="\n".join(rp)
+        time.sleep(70);nodes,d=screenshot("reprint-observation")
+        result["reprint_final_ui"]=visible(nodes)
+        storage_snapshot("after-reprint")
     if args.lifecycle=="diagnostic-failure":
         result["failure_ui"]=visible(nodes)
         nodes=observe_diagnostics_and_job_details(nodes)
     ev=[json.loads(l) for l in ep.read_text().splitlines()]
-    docs=[x for x in ev if x.get("event")=="document" and x.get("protocol")==transport]
+    docs=[x for x in ev if x.get("event")=="document" and x.get("protocol")==transport and not args.raw_unknown]
     result["documents"]=len(docs);result["ui_evidence"]=str(d.relative_to(out))
     result["reply_drops"]=sum(x["event"]=="reply_dropped" for x in ev)
     checked=[]
@@ -1085,6 +1137,8 @@ try:
             result.update(app_acceptance="REVIEW_REQUIRED",reason="Verify independent PDF page order and total copies from wire attributes, exact selected pages, duplex, visual Arabic content and no repeated sends")
         elif args.lifecycle in ("process-death","network-doze"):
             result.update(app_acceptance="REVIEW_REQUIRED",reason="Inspect verified pending Undo, process/network event, wire timeline and restart UI. Not general durable scheduled queue acceptance.")
+        elif args.lifecycle=="reprint-cache":
+            result.update(app_acceptance="REVIEW_REQUIRED",reason="Verify cache deletion, source preserved, actual reprint or explicit request to reselect; compare both wire hashes and job IDs")
         elif args.lifecycle=="diagnostic-failure":
             result.update(app_acceptance="REVIEW_REQUIRED",reason="Inspect rejected submission and actual diagnostics surfaces for safe export affordance; no external share")
         elif args.lifecycle=="terminal-cleanup":
@@ -1095,6 +1149,9 @@ try:
         elif len(docs)==1 and checked[0].get("sha256")==result["input_sha256"]:
             result.update(app_acceptance="REVIEW_REQUIRED",reason="One exact document after deliberate double tap; verify UI, timing, storage")
         else:result.update(app_acceptance="BLOCKED",reason="No exact independently verified print after double tap")
+    elif args.raw_unknown:
+        result["raw_post_print_ui"]=visible(nodes)
+        result.update(app_acceptance="REVIEW_REQUIRED",reason="RAW unknown-format no-consent first attempt: classify raw streams vs original fixture, verify warning/refusal and timing; no consent given.")
     elif args.lpd_queue:
         pre=[x for x in ev if x.get("event")=="command" and x.get("protocol")=="lpd"]
         result["lpd_commands"]=pre
@@ -1137,13 +1194,16 @@ try:
 except Exception as exc:
     if result["app_acceptance"]!="FAIL":result.update(app_acceptance="BLOCKED",reason=repr(exc))
 finally:
-    if args.format_mode!="pdf" or args.tls_mode or args.lpd_queue or args.lifecycle:
+    if args.format_mode!="pdf" or args.tls_mode or args.lpd_queue or args.lifecycle or args.raw_unknown:
         # Preserve wire evidence even if an app UI blocks the progression.
         # No acceptance claim just because the harness hit a missing control.
         try:
             ev=[json.loads(l) for l in (out/"receiver/events.jsonl").read_text().splitlines()]
             result["wire_document_requests"]=[x for x in ev if x.get("event")=="request" and x.get("document_bytes",0)>0]
             result["document_events"]=[x for x in ev if x.get("event")=="document"]
+            if args.raw_unknown:
+                result["raw_streams"]=[x for x in ev if x.get("protocol")=="raw" and x.get("event") in ("connect","receive","close","payload","document")]
+                result["raw_print_events"]=[x for x in ev if x.get("protocol")=="lab"]
             if args.lpd_queue:
                 result["lpd_commands"]=[x for x in ev if x.get("event")=="command" and x.get("protocol")=="lpd"]
                 result["lpd_acks"]=[x for x in ev if x.get("event")=="ack" and x.get("protocol")=="lpd"]
