@@ -133,7 +133,7 @@ class IPP(http.server.BaseHTTPRequestHandler):
             p.rec.event(proto,"bad_request",printer=p.ident,error=type(e).__name__)
             self.send_error(400);return
         # No authentication or personal data in this synthetic lab; keep only named test attributes.
-        safe={k:a[k] for k in a if k in {"document-format","printer-uri","job-id","job-name","copies","sides","media","print-color-mode","last-document","requested-attributes"}}
+        safe={k:a[k] for k in a if k in {"document-format","printer-uri","job-id","job-name","copies","sides","media","print-color-mode","last-document","requested-attributes","page-ranges","multiple-document-handling","number-up","orientation-requested"}}
         p.rec.event(proto,"request",printer=p.ident,op=op,request_id=rid,attrs=safe,wire_bytes=len(data),document_bytes=len(payload),document_sha256=hashbytes(payload) if payload else None)
         uri=first(a,"printer-uri",f"{proto}://{self.headers.get('Host','localhost')}/ipp/print")
         status=0; groups=[]; drop=False

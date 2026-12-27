@@ -6,7 +6,7 @@ Run in SAME execution environment as the emulator, with isolated synthetic recei
 import argparse,datetime,hashlib,json,pathlib,re,subprocess,sys,tempfile,time,xml.etree.ElementTree as ET
 sys.path.insert(0,str(pathlib.Path(__file__).parent))
 from receiver import Recorder,Printer,start,stop
-a=argparse.ArgumentParser();a.add_argument("--adb",default="adb");a.add_argument("--serial",default="emulator-5554");a.add_argument("--apk",required=True);a.add_argument("--commit",required=True);a.add_argument("--out",required=True);a.add_argument("--fault",choices=["none","drop_after_accept"],default="none");a.add_argument("--negative-input",choices=["encrypted","truncated"]);a.add_argument("--snmp-mode",choices=["available","disabled"]);a.add_argument("--format-mode",choices=["pdf","pwg","incompatible"],default="pdf");a.add_argument("--tls-mode",choices=["untrusted","trusted"]);a.add_argument("--lpd-queue",choices=["lp","PASSTHRU"]);a.add_argument("--lifecycle",choices=["undo-cancel","double-tap","terminal-cleanup","diagnostic-failure","process-death","network-doze","same-file-print","twin-route"]);args=a.parse_args()
+a=argparse.ArgumentParser();a.add_argument("--adb",default="adb");a.add_argument("--serial",default="emulator-5554");a.add_argument("--apk",required=True);a.add_argument("--commit",required=True);a.add_argument("--out",required=True);a.add_argument("--fault",choices=["none","drop_after_accept"],default="none");a.add_argument("--negative-input",choices=["encrypted","truncated"]);a.add_argument("--snmp-mode",choices=["available","disabled"]);a.add_argument("--format-mode",choices=["pdf","pwg","incompatible"],default="pdf");a.add_argument("--tls-mode",choices=["untrusted","trusted"]);a.add_argument("--lpd-queue",choices=["lp","PASSTHRU"]);a.add_argument("--lifecycle",choices=["undo-cancel","double-tap","terminal-cleanup","diagnostic-failure","process-death","network-doze","same-file-print","twin-route","mixed-pages"]);args=a.parse_args()
 out=pathlib.Path(args.out);out.mkdir(parents=True,exist_ok=False)
 r=Recorder(out/"receiver")
 formats={"pdf":["application/pdf"],"pwg":["image/pwg-raster"],"incompatible":["application/x-lab-unsupported"]}[args.format_mode]
@@ -604,9 +604,67 @@ def choose_twin(nodes,host):
         time.sleep(.8);nodes,_=screenshot("twin-list-scroll")
     raise RuntimeError("exact same-name printer card not found")
 
+def configure_mixed_preview(nodes):
+    # When Flutter merges the selected-file card, click the verified bottom CTA.
+    if "Step 1 of 5: Source" in visible(nodes):
+        card=find(nodes,["Continue to preview"])
+        if card is None or "TolbaLab-mixed.pdf" not in label(card):raise RuntimeError("mixed source card not verified")
+        b=list(map(int,re.findall(r"\d+",card.get("bounds",""))))
+        if len(b)!=4 or b[3]-b[1]<180 or b[3]>740:
+            raise RuntimeError("mixed selected document card not fully visible")
+        adb("shell","input","tap",str((b[0]+b[2])//2),str(b[3]-52))
+        time.sleep(3);nodes,_=screenshot("mixed-preview-open")
+    if "Step 2 of 5: Preview" not in visible(nodes) and "Document preview" not in visible(nodes):
+        raise RuntimeError("mixed document preview not verified")
+    for i in range(16):
+        ctr,edit=edit_for_label(nodes,["Range"])
+        if edit is not None:break
+        adb("shell","input","swipe","1100","700","1100","290","350")
+        time.sleep(.7);nodes,_=screenshot("mixed-range-search")
+    else:raise RuntimeError("page-range field absent from actual Preview")
+    nodes=enter_field(nodes,["Range"],"2,5,7","mixed-range-value")
+    nodes,_=click_known(nodes,["Apply"],"mixed-range-apply",3)
+    desc=visible(nodes);result["mixed_range_ui"]=desc
+    if not re.search(r"Currently selected:\s*2\s*,\s*5\s*,\s*7",desc) or not re.search(r"Total selected:\s*3",desc):
+        raise RuntimeError("exact three selected pages not UI-confirmed")
+    # Use normal top-level Setup route, which retains the current selection.
+    n=find(nodes,["Print setup"])
+    if n is None:raise RuntimeError("Print setup not visible")
+    tap(n);time.sleep(3);nodes,_=screenshot("mixed-setup-open")
+    if "Step 3 of 5: Setup" not in visible(nodes) and "Ready to print" not in visible(nodes):
+        raise RuntimeError("actual Setup not established")
+    nodes,_=click_known(nodes,["More copies"],"mixed-two-copies",2)
+    result["mixed_copies_ui"]=visible(nodes)
+    if not ("Copies\n2" in visible(nodes) or "Copies 2" in visible(nodes) or any(n.get("text")=="2" and "Copies" in label(n) for n in nodes)):
+        # Capture evidence and use actual confirmed copies below rather than
+        # assume a tap changed it.
+        result["mixed_copies_needs_confirm"]=True
+    for i in range(16):
+        n=find(nodes,["Duplex printing"])
+        if n is not None:break
+        adb("shell","input","swipe","1100","700","1100","300","350")
+        time.sleep(.7);nodes,_=screenshot("mixed-duplex-search")
+    else:raise RuntimeError("duplex control not visible")
+    tap(n);time.sleep(2);nodes,_=screenshot("mixed-duplex-options")
+    choices=[n for n in nodes if any(k in label(n).lower() for k in ("long edge","long-edge","two-sided-long-edge","flip on long edge")) and n.get("enabled")!="false" and n.get("clickable")=="true"]
+    if len(choices)!=1:raise RuntimeError("exact duplex long-edge option not uniquely identifiable")
+    tap(choices[0]);time.sleep(2);nodes,_=screenshot("mixed-duplex-selected")
+    result["mixed_duplex_ui"]=visible(nodes)
+    # Scroll up if necessary; confirm action may be fixed or below the form.
+    for i in range(12):
+        n=find(nodes,["Confirm printing"])
+        if n is not None and n.get("enabled")!="false":
+            tap(n);time.sleep(3);nodes,_=screenshot("mixed-confirm-nav");return nodes
+        adb("shell","input","swipe","1100","700" if i<6 else "300","1100","300" if i<6 else "700","350")
+        time.sleep(.7);nodes,_=screenshot("mixed-confirm-search")
+    raise RuntimeError("Confirm printing missing after settings")
+
 try:
     fixture=pathlib.Path(__file__).resolve().parents[1]/"fixtures"/"A"/"same.pdf"
     name="TolbaLab-A.pdf"
+    if args.lifecycle=="mixed-pages":
+        fixture=fixture.parents[1]/"mixed-seven.pdf"
+        name="TolbaLab-mixed.pdf"
     if args.negative_input:
         fixture=fixture.parents[1]/(args.negative_input+".pdf")
         name="TolbaLab-"+args.negative_input+".pdf"
@@ -766,6 +824,7 @@ try:
         else:
             result.update(app_acceptance="REVIEW_REQUIRED",reason="No document payload during attempted invalid file selection; review actual error and ability to proceed. No final print invoked.")
         raise SystemExit(0)
+    if args.lifecycle=="mixed-pages":nodes=configure_mixed_preview(nodes)
     # Use regular preview/setup/confirm UI only. Never invoke internal bridge or print intent directly.
     # Setup and Confirm have substantial content above the final action. Capture the
     # actual verified file/printer in Setup, and confirm the same job before pressing.
@@ -828,8 +887,15 @@ try:
         raise RuntimeError("verified print button disabled")
     # Require exact file and target evidence on the same continuous Setup/Confirm
     # flow, with the printer also identified in the captured Confirm viewport.
-    if "TolbaLabIPP" not in summary or (name not in summary and not setup_verified):
+    if "TolbaLabIPP" not in summary or (name not in summary and not setup_verified and args.lifecycle!="mixed-pages"):
         raise RuntimeError("confirmation and prior setup do not establish exact synthetic file and printer")
+    if args.lifecycle=="mixed-pages":
+        result["mixed_confirm_ui"]=summary
+        # Require explicit settings in the confirmation, not inferred from taps.
+        if name not in summary or not re.search(r"Copies[:\s]+2(?:\D|$)",summary) or not re.search(r"(?:Two-sided|Duplex printing)[:\s]+(?:Yes|Long edge|Long-edge|two-sided-long-edge|Flip on long edge|نعم|طويل)",summary,re.I):
+            raise RuntimeError("mixed confirmation did not establish copies=2 and duplex")
+        if not re.search(r"2\s*,\s*5\s*,\s*7",summary):
+            raise RuntimeError("mixed confirmation did not establish selected pages")
     result["confirm_printer_verified"]=True
     (out/"confirmed-ui.txt").write_text(summary)
     storage_snapshot("before-print")
@@ -965,6 +1031,8 @@ try:
         result["print_request_count"]=sum(x.get("event")=="request" and x.get("op")==2 for x in ev)
         if args.lifecycle=="undo-cancel":
             result.update(app_acceptance="REVIEW_REQUIRED" if result.get("undo_clicked") else "BLOCKED",reason="Verify Undo action and elapsed time, zero documents and app cancellation; inspect storage snapshots")
+        elif args.lifecycle=="mixed-pages":
+            result.update(app_acceptance="REVIEW_REQUIRED",reason="Verify independent PDF page order and total copies from wire attributes, exact selected pages, duplex, visual Arabic content and no repeated sends")
         elif args.lifecycle in ("process-death","network-doze"):
             result.update(app_acceptance="REVIEW_REQUIRED",reason="Inspect verified pending Undo, process/network event, wire timeline and restart UI. Not general durable scheduled queue acceptance.")
         elif args.lifecycle=="diagnostic-failure":
