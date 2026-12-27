@@ -30,7 +30,10 @@ overall=0
 for mode in terminal-cleanup diagnostic-failure; do
   adb shell pm clear com.mtolba.printerhubpro > "$OUT/reset-for-lifecycle-$mode.txt"
   adb shell monkey -p com.mtolba.printerhubpro -c android.intent.category.LAUNCHER 1 > "$OUT/relaunch-lifecycle-$mode.txt"
-  sleep 22
+  # On this disposable emulator only, ensure the synthetic Wi-Fi is enabled.
+  adb shell svc wifi enable
+  sleep 45
+  adb shell cmd wifi status > "$OUT/wifi-$mode.txt" || true
   python independent-lab/src/ipp_app_case.py --adb "$(command -v adb)" --serial emulator-5554 --out "$OUT/LIFECYCLE-${mode^^}" --apk "$APK" --commit a604742a9870b652275ce187e16c6dc5d44c4695 --lifecycle "$mode"
   adb logcat -d -t 1000 > "$OUT/after-lifecycle-$mode.log"
   if ! python - "$OUT/LIFECYCLE-${mode^^}/result.json" <<'PY4'

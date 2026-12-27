@@ -230,6 +230,11 @@ def confirm_isolated_network(nodes):
         else:raise RuntimeError("user-facing discovery navigation unavailable")
     else:raise RuntimeError("discovery start control not found")
     nodes,_=click_known(nodes,["Start a real discovery cycle"],"trust-request",3)
+    # On a slower fresh emulator a privacy explanation can precede trust.
+    # It explicitly limits discovery to the local network; do not bypass or
+    # accept a different prompt. Only this isolated emulator is authorised.
+    if "Before the search starts" in visible(nodes) and "local network" in visible(nodes) and "Nothing is sent to the internet" in visible(nodes):
+        nodes,_=click_known(nodes,["Understood, start the search"],"isolated-local-search-explanation",3)
     if "Do you trust this network?" not in visible(nodes):
         raise RuntimeError("explicit network trust confirmation not offered")
     nodes,_=click_known(nodes,["I trust this network"],"trust-confirmed-via-ui",4)
@@ -390,6 +395,12 @@ try:
     if adb("push",str(fixture),"/sdcard/Download/"+name).returncode:raise RuntimeError("ADB push fixture failed")
     result["input_sha256"]=hashlib.sha256(fixture.read_bytes()).hexdigest()
     nodes,_=screenshot("start")
+    # Some launches remain on the Android splash beyond the initial retries.
+    # Wait for real app accessibility, preserving each capture; no blind tap.
+    for i in range(6):
+        if nodes and any(n.get("package")=="com.mtolba.printerhubpro" for n in nodes):break
+        time.sleep(10);nodes,_=screenshot("startup-wait-"+str(i+1))
+    else:raise RuntimeError("application UI did not become accessible after bounded launch wait")
     storage_snapshot("before-selection")
     nodes=confirm_isolated_network(nodes)
     nodes=goto_manual(nodes)
