@@ -24,50 +24,20 @@ adb logcat -d -t 1000 > "$OUT/initial.log"
 adb shell wm size 1280x800
 adb shell wm density 160
 sleep 5
-# RAW discovery failed on this exact APK in a prior isolated run. Do not
-# consume more CI re-running an unchanged product defect. Exercise independent IPP.
-python independent-lab/src/ipp_app_case.py --adb "$(command -v adb)" --serial emulator-5554 --out "$OUT/IPP-PRINT-001" --apk "$APK" --commit a604742a9870b652275ce187e16c6dc5d44c4695
-adb logcat -d -t 1000 > "$OUT/after-ipp.log"
+# Prior exact PDF Print-Job, dropped reply, same-name previews and SNMP
+# diagnostics are independently verified. Test new format negotiation.
 overall=0
-# Only proceed to loss-of-response scenario if the app actually submitted the expected document.
-if python - "$OUT/IPP-PRINT-001/result.json" <<'PY1'
-import sys,json
-r=json.load(open(sys.argv[1]))
-sys.exit(0 if r["app_acceptance"]=="REVIEW_REQUIRED" else 1)
-PY1
-then
-  # Reset only the isolated installed app and synthetic files; no user device or data.
-  adb shell pm clear com.mtolba.printerhubpro > "$OUT/reset-for-lost-reply.txt"
-  adb shell monkey -p com.mtolba.printerhubpro -c android.intent.category.LAUNCHER 1 > "$OUT/relaunch.txt"
-  sleep 15
-  python independent-lab/src/ipp_app_case.py --adb "$(command -v adb)" --serial emulator-5554 --out "$OUT/IPP-REPLY-LOSS-001" --apk "$APK" --commit a604742a9870b652275ce187e16c6dc5d44c4695 --fault drop_after_accept
-  adb logcat -d -t 1000 > "$OUT/after-reply-loss.log"
-  if ! python - "$OUT/IPP-REPLY-LOSS-001/result.json" <<'PY2'
-import sys,json
-r=json.load(open(sys.argv[1]))
-sys.exit(0 if r["app_acceptance"]=="REVIEW_REQUIRED" else 1)
-PY2
-  then overall=1; fi
-else
-  printf 'Not run: independent baseline print did not complete.\n' > "$OUT/reply-loss-not-run.txt"
-  overall=1
-fi
-# Distinct-address saved identity was verified in the prior run; do not repeat it here.
-# Disabled SNMP response and honest Limited/Online state were independently verified.
-# The two distinct same-name file previews and their input hashes were
-# independently verified previously. Instead test SNMP-controlled diagnostics.
-for mode in available; do
-  adb shell pm clear com.mtolba.printerhubpro > "$OUT/reset-for-snmp-$mode.txt"
-  adb shell monkey -p com.mtolba.printerhubpro -c android.intent.category.LAUNCHER 1 > "$OUT/relaunch-snmp-$mode.txt"
+for mode in pwg incompatible; do
+  adb shell pm clear com.mtolba.printerhubpro > "$OUT/reset-for-format-$mode.txt"
+  adb shell monkey -p com.mtolba.printerhubpro -c android.intent.category.LAUNCHER 1 > "$OUT/relaunch-format-$mode.txt"
   sleep 12
-  python independent-lab/src/ipp_app_case.py --adb "$(command -v adb)" --serial emulator-5554 --out "$OUT/SNMP-DIAGNOSTICS-${mode^^}" --apk "$APK" --commit a604742a9870b652275ce187e16c6dc5d44c4695 --snmp-mode "$mode"
-  adb logcat -d -t 1000 > "$OUT/after-snmp-$mode.log"
-  if ! python - "$OUT/SNMP-DIAGNOSTICS-${mode^^}/result.json" <<'PY4'
+  python independent-lab/src/ipp_app_case.py --adb "$(command -v adb)" --serial emulator-5554 --out "$OUT/FORMAT-${mode^^}" --apk "$APK" --commit a604742a9870b652275ce187e16c6dc5d44c4695 --format-mode "$mode"
+  adb logcat -d -t 1000 > "$OUT/after-format-$mode.log"
+  if ! python - "$OUT/FORMAT-${mode^^}/result.json" <<'PY4'
 import sys,json
 r=json.load(open(sys.argv[1]))
 sys.exit(0 if r["app_acceptance"]=="REVIEW_REQUIRED" else 1)
 PY4
   then overall=1; fi
 done
-# Invalid PDF preflight evidence was collected in the prior run; do not repeat unchanged UI failures.
 exit "$overall"

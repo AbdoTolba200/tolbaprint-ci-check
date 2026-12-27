@@ -83,7 +83,8 @@ class Printer:
             (0x47,"charset-configured","utf-8"),(0x47,"charset-supported","utf-8"),
             (0x48,"natural-language-configured","en"),(0x48,"generated-natural-language-supported",["en","ar"]),
             (0x44,"compression-supported","none"),
-            (0x41,"printer-device-id","MFG:TolbaLab;MDL:"+self.ident+";CMD:"+("PDF" if "application/pdf" in self.formats else "PWGRaster")+";")
+            (0x41,"printer-device-id","MFG:TolbaLab;MDL:"+self.ident+";CMD:"+",".join([x for x,fmt in [("PDF","application/pdf"),("PWGRaster","image/pwg-raster"),("PCL","application/vnd.hp-PCL"),("POSTSCRIPT","application/postscript")] if fmt in self.formats] or ["UNKNOWN"])+";"),
+            *([(0x44,"pwg-raster-document-type-supported",["srgb_8","sgray_8"]),(0x32,"pwg-raster-document-resolution-supported",struct.pack(">iiB",300,300,3)),(0x44,"pwg-raster-document-sheet-back","normal")] if "image/pwg-raster" in self.formats else [])
         ]
     def newjob(self,attrs):
         jid=len(self.jobs)+1

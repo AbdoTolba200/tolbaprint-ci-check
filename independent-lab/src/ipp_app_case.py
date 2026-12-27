@@ -6,10 +6,11 @@ Run in SAME execution environment as the emulator, with isolated synthetic recei
 import argparse,datetime,json,pathlib,re,subprocess,sys,time,xml.etree.ElementTree as ET
 sys.path.insert(0,str(pathlib.Path(__file__).parent))
 from receiver import Recorder,Printer,start,stop
-a=argparse.ArgumentParser();a.add_argument("--adb",default="adb");a.add_argument("--serial",default="emulator-5554");a.add_argument("--apk",required=True);a.add_argument("--commit",required=True);a.add_argument("--out",required=True);a.add_argument("--fault",choices=["none","drop_after_accept"],default="none");a.add_argument("--negative-input",choices=["encrypted","truncated"]);a.add_argument("--snmp-mode",choices=["available","disabled"]);args=a.parse_args()
+a=argparse.ArgumentParser();a.add_argument("--adb",default="adb");a.add_argument("--serial",default="emulator-5554");a.add_argument("--apk",required=True);a.add_argument("--commit",required=True);a.add_argument("--out",required=True);a.add_argument("--fault",choices=["none","drop_after_accept"],default="none");a.add_argument("--negative-input",choices=["encrypted","truncated"]);a.add_argument("--snmp-mode",choices=["available","disabled"]);a.add_argument("--format-mode",choices=["pdf","pwg","incompatible"],default="pdf");args=a.parse_args()
 out=pathlib.Path(args.out);out.mkdir(parents=True,exist_ok=False)
 r=Recorder(out/"receiver")
-p=Printer("TolbaLabIPP","ipp-A",r,["application/pdf"],"lp",args.fault,"ready",args.snmp_mode or "disabled")
+formats={"pdf":["application/pdf"],"pwg":["image/pwg-raster"],"incompatible":["application/x-lab-unsupported"]}[args.format_mode]
+p=Printer("TolbaLabIPP","ipp-A",r,formats,"lp",args.fault,"ready",args.snmp_mode or "disabled")
 if args.snmp_mode:
     # Only the loopback synthetic receiver uses a dummy standard community.
     # It is not a credential from a real device.
@@ -85,8 +86,8 @@ def enter_field(nodes,labels,value,stage):
 import hashlib
 from pypdf import PdfReader
 from io import BytesIO
-case=("SNMP-DIAGNOSTICS-"+args.snmp_mode.upper()) if args.snmp_mode else (("PDF-PREFLIGHT-"+args.negative_input.upper()) if args.negative_input else ("IPP-PRINT-001" if args.fault=="none" else "IPP-REPLY-LOSS-001"))
-result={"case":case,"app_acceptance":"BLOCKED","reason":"No independently verified Print action yet","commit":args.commit,"apk_sha256":hashlib.sha256(pathlib.Path(args.apk).read_bytes()).hexdigest()}
+case=("FORMAT-"+args.format_mode.upper()) if args.format_mode!="pdf" else ("SNMP-DIAGNOSTICS-"+args.snmp_mode.upper()) if args.snmp_mode else (("PDF-PREFLIGHT-"+args.negative_input.upper()) if args.negative_input else ("IPP-PRINT-001" if args.fault=="none" else "IPP-REPLY-LOSS-001"))
+result={"case":case,"app_acceptance":"BLOCKED","reason":"No independently verified Print action yet","commit":args.commit,"apk_sha256":hashlib.sha256(pathlib.Path(args.apk).read_bytes()).hexdigest(),"advertised_formats":formats}
 def click_known(nodes,labels,stage,wait=2):
     n=find(nodes,labels)
     if n is None: raise RuntimeError("visible control missing: "+stage)
@@ -421,12 +422,28 @@ try:
         assert hashlib.sha256(raw).hexdigest()==doc["sha256"]
         item={"sha256":doc["sha256"],"bytes":len(raw),"job_id":doc.get("job_id"),"format":doc.get("mime")}
         try:
-            reader=PdfReader(BytesIO(raw),strict=True)
-            item["pages"]=len(reader.pages);item["text"]=" ".join((p.extract_text() or "") for p in reader.pages)
+            if args.format_mode=="pwg":
+                from decode import inspect
+                item["decoded"]=inspect(out/"receiver"/doc["file"],out/"decoded-raster")
+                item["pages"]=len(item["decoded"]["pages"])
+                item["magic_hex"]=raw[:8].hex()
+            else:
+                reader=PdfReader(BytesIO(raw),strict=True)
+                item["pages"]=len(reader.pages);item["text"]=" ".join((p.extract_text() or "") for p in reader.pages)
         except Exception as e:item["decode_error"]=repr(e)
         checked.append(item)
     result["payload_checks"]=checked
-    if len(docs)>1:result.update(app_acceptance="FAIL",reason="More than one document received after one explicit Print")
+    wire_documents=[x for x in ev if x.get("event")=="request" and x.get("document_bytes",0)>0]
+    result["wire_document_requests"]=wire_documents
+    if args.format_mode=="incompatible":
+        result.update(app_acceptance="FAIL" if wire_documents else "REVIEW_REQUIRED",reason="Unsupported-only endpoint: document bytes must never be transmitted. Review exact UI refusal.")
+    elif args.format_mode=="pwg":
+        if len(docs)!=1:
+            result.update(app_acceptance="FAIL" if wire_documents else "REVIEW_REQUIRED",reason="Expected exactly one compatible PWG Raster payload, verify UI and wire.")
+        elif checked[0].get("format")!="image/pwg-raster" or checked[0].get("pages")!=1 or not checked[0].get("magic_hex","").startswith("52615332"):
+            result.update(app_acceptance="FAIL",reason="Received document not independently decoded as one-page PWG Raster")
+        else:result.update(app_acceptance="REVIEW_REQUIRED",reason="PWG Raster header and one page independently decoded. Review exact dimensions, raster pixels, content and UI.")
+    elif len(docs)>1:result.update(app_acceptance="FAIL",reason="More than one document received after one explicit Print")
     elif not docs:result.update(app_acceptance="BLOCKED",reason="No received document; review app UI and protocol events")
     elif checked[0].get("pages")!=1 or "SYNTHETIC DOC A PAGE 1" not in checked[0].get("text",""):
         result.update(app_acceptance="FAIL",reason="Received document not independently verified as expected one-page PDF")
@@ -437,6 +454,16 @@ try:
 except Exception as exc:
     if result["app_acceptance"]!="FAIL":result.update(app_acceptance="BLOCKED",reason=repr(exc))
 finally:
+    if args.format_mode!="pdf":
+        # Preserve wire evidence even if an app UI blocks the progression.
+        # No acceptance claim just because the harness hit a missing control.
+        try:
+            ev=[json.loads(l) for l in (out/"receiver/events.jsonl").read_text().splitlines()]
+            result["wire_document_requests"]=[x for x in ev if x.get("event")=="request" and x.get("document_bytes",0)>0]
+            result["document_events"]=[x for x in ev if x.get("event")=="document"]
+            if args.format_mode=="incompatible" and result["wire_document_requests"]:
+                result.update(app_acceptance="FAIL",reason="Document bytes transmitted to unsupported-only endpoint")
+        except Exception as exc:result["wire_parse_error"]=repr(exc)
     adb("shell","wm","size","1280x800")
     adb("shell","wm","density","160")
     stop(servers)
