@@ -25,13 +25,20 @@ def adb(*parts,timeout=45):
 def screenshot(label):
     global step
     step+=1;d=out/f"{step:02d}-{label}";d.mkdir()
-    res=adb("exec-out","screencap","-p");(d/"screen.png").write_bytes(res.stdout)
-    x=adb("shell","uiautomator","dump","/sdcard/tolba-lab.xml")
-    y=adb("shell","cat","/sdcard/tolba-lab.xml");(d/"screen.xml").write_bytes(y.stdout)
-    if x.returncode or y.returncode: return [],d
-    try: nodes=list(ET.fromstring(y.stdout).iter("node"))
-    except ET.ParseError:return [],d
-    return nodes,d
+    # UIAutomator occasionally returns a null root during Android launch or
+    # transitions. Delete the prior XML so a failed capture cannot masquerade
+    # as the current screen; retry boundedly, preserving failed captures.
+    for attempt in range(5):
+        if attempt: time.sleep(3)
+        res=adb("exec-out","screencap","-p");(d/"screen.png").write_bytes(res.stdout)
+        adb("shell","rm","-f","/sdcard/tolba-lab.xml")
+        x=adb("shell","uiautomator","dump","/sdcard/tolba-lab.xml")
+        y=adb("shell","cat","/sdcard/tolba-lab.xml");(d/"screen.xml").write_bytes(y.stdout)
+        try: nodes=list(ET.fromstring(y.stdout).iter("node"))
+        except ET.ParseError: nodes=[]
+        if not x.returncode and not y.returncode and nodes:return nodes,d
+        (d/f"capture-{attempt+1}-failed.txt").write_text(x.stderr.decode(errors="replace")+y.stderr.decode(errors="replace"))
+    return [],d
 def label(node):return " ".join((node.get("text",""),node.get("content-desc",""))).strip()
 def find(nodes,labels):
     def matches(x,q):

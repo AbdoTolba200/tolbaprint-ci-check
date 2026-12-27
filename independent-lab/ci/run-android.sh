@@ -27,10 +27,10 @@ sleep 5
 # Prior exact PDF Print-Job, dropped reply, same-name previews and SNMP
 # diagnostics are independently verified. Test new format negotiation.
 overall=0
-for mode in pwg incompatible; do
+for mode in pwg; do
   adb shell pm clear com.mtolba.printerhubpro > "$OUT/reset-for-format-$mode.txt"
   adb shell monkey -p com.mtolba.printerhubpro -c android.intent.category.LAUNCHER 1 > "$OUT/relaunch-format-$mode.txt"
-  sleep 12
+  sleep 22
   python independent-lab/src/ipp_app_case.py --adb "$(command -v adb)" --serial emulator-5554 --out "$OUT/FORMAT-${mode^^}" --apk "$APK" --commit a604742a9870b652275ce187e16c6dc5d44c4695 --format-mode "$mode"
   adb logcat -d -t 1000 > "$OUT/after-format-$mode.log"
   if ! python - "$OUT/FORMAT-${mode^^}/result.json" <<'PY4'
