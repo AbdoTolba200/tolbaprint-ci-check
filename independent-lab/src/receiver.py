@@ -60,6 +60,8 @@ class Printer:
         self.name=name;self.ident=ident;self.rec=rec;self.formats=formats;self.queue=queue
         self.fault=fault;self.state=state;self.snmp=snmp;self.jobs={};self.lock=threading.RLock()
         self.uuid=str(uuid.uuid5(uuid.NAMESPACE_DNS,ident+".tolbaprint.test"))
+        self.complete_after_queries=0
+        self.job_queries={}
     def printer_attrs(self, uri):
         reasons={"ready":"none","busy":"none","paper-out":"media-empty","jam":"media-jam","toner-low":"toner-low"}
         state={"ready":3,"busy":4,"paper-out":5,"jam":5,"toner-low":3}.get(self.state,3)
@@ -166,7 +168,12 @@ class IPP(http.server.BaseHTTPRequestHandler):
             elif op==9:
                 if jid not in p.jobs: status=0x0406
                 elif p.fault=="drop_after_accept": status=0x0502
-                else: groups=[ipp_group(2,p.jobattrs(jid,uri))]
+                else:
+                    p.job_queries[jid]=p.job_queries.get(jid,0)+1
+                    if p.complete_after_queries and p.job_queries[jid]>=p.complete_after_queries:
+                        p.jobs[jid]["state"]=9
+                    groups=[ipp_group(2,p.jobattrs(jid,uri))]
+                    p.rec.event(proto,"job_state_reported",printer=p.ident,job_id=jid,state=p.jobs[jid]["state"],query_count=p.job_queries[jid])
             elif op==10:
                 if p.fault=="drop_after_accept": status=0x0502
                 else: groups=[ipp_group(2,p.jobattrs(j,uri)) for j in p.jobs]

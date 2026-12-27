@@ -25,9 +25,9 @@ adb shell wm size 1280x800
 adb shell wm density 160
 sleep 5
 # Prior exact PDF Print-Job, dropped reply, same-name previews and SNMP
-# diagnostics are independently verified. Test explicit undo and double-tap lifecycle with private-storage snapshots.
+# diagnostics are independently verified. Test simulator terminal state and actual diagnostic export affordances.
 overall=0
-for mode in undo-cancel double-tap; do
+for mode in terminal-cleanup diagnostic-failure; do
   adb shell pm clear com.mtolba.printerhubpro > "$OUT/reset-for-lifecycle-$mode.txt"
   adb shell monkey -p com.mtolba.printerhubpro -c android.intent.category.LAUNCHER 1 > "$OUT/relaunch-lifecycle-$mode.txt"
   sleep 22

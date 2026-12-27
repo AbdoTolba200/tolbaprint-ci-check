@@ -6,11 +6,13 @@ Run in SAME execution environment as the emulator, with isolated synthetic recei
 import argparse,datetime,hashlib,json,pathlib,re,subprocess,sys,tempfile,time,xml.etree.ElementTree as ET
 sys.path.insert(0,str(pathlib.Path(__file__).parent))
 from receiver import Recorder,Printer,start,stop
-a=argparse.ArgumentParser();a.add_argument("--adb",default="adb");a.add_argument("--serial",default="emulator-5554");a.add_argument("--apk",required=True);a.add_argument("--commit",required=True);a.add_argument("--out",required=True);a.add_argument("--fault",choices=["none","drop_after_accept"],default="none");a.add_argument("--negative-input",choices=["encrypted","truncated"]);a.add_argument("--snmp-mode",choices=["available","disabled"]);a.add_argument("--format-mode",choices=["pdf","pwg","incompatible"],default="pdf");a.add_argument("--tls-mode",choices=["untrusted","trusted"]);a.add_argument("--lpd-queue",choices=["lp","PASSTHRU"]);a.add_argument("--lifecycle",choices=["undo-cancel","double-tap"]);args=a.parse_args()
+a=argparse.ArgumentParser();a.add_argument("--adb",default="adb");a.add_argument("--serial",default="emulator-5554");a.add_argument("--apk",required=True);a.add_argument("--commit",required=True);a.add_argument("--out",required=True);a.add_argument("--fault",choices=["none","drop_after_accept"],default="none");a.add_argument("--negative-input",choices=["encrypted","truncated"]);a.add_argument("--snmp-mode",choices=["available","disabled"]);a.add_argument("--format-mode",choices=["pdf","pwg","incompatible"],default="pdf");a.add_argument("--tls-mode",choices=["untrusted","trusted"]);a.add_argument("--lpd-queue",choices=["lp","PASSTHRU"]);a.add_argument("--lifecycle",choices=["undo-cancel","double-tap","terminal-cleanup","diagnostic-failure"]);args=a.parse_args()
 out=pathlib.Path(args.out);out.mkdir(parents=True,exist_ok=False)
 r=Recorder(out/"receiver")
 formats={"pdf":["application/pdf"],"pwg":["image/pwg-raster"],"incompatible":["application/x-lab-unsupported"]}[args.format_mode]
 p=Printer("TolbaLabIPP","lpd-A" if args.lpd_queue else "ipp-A",r,formats,args.lpd_queue or "lp",args.fault,"ready",args.snmp_mode or "disabled")
+if args.lifecycle=="terminal-cleanup":p.complete_after_queries=2
+if args.lifecycle=="diagnostic-failure":p.fault="before_accept"
 if args.snmp_mode:
     # Only the loopback synthetic receiver uses a dummy standard community.
     # It is not a credential from a real device.
@@ -133,8 +135,53 @@ def storage_snapshot(stage):
     target=out/("storage-"+stage+".txt")
     private=adb("shell","run-as","com.mtolba.printerhubpro","sh","-c","'find cache files -type f -exec stat -c %s:%n {} + 2>/dev/null'")
     source=adb("shell","sha256sum","/sdcard/Download/TolbaLab-A.pdf")
-    target.write_text("run-as exit="+str(private.returncode)+"\n"+private.stdout.decode(errors="replace")+"\nOriginal fixture: "+source.stdout.decode(errors="replace"))
+    known=adb("shell","run-as","com.mtolba.printerhubpro","sha256sum","files/last_job_payload.bin")
+    target.write_text("run-as exit="+str(private.returncode)+"\n"+private.stdout.decode(errors="replace")+"\nOriginal fixture: "+source.stdout.decode(errors="replace")+"\nKnown synthetic last-job payload: "+known.stdout.decode(errors="replace"))
     result.setdefault("storage_snapshots",[]).append(target.name)
+
+def observe_diagnostics_and_job_details(nodes):
+    # Navigate only visible, ordinary app controls; never share or send a
+    # report externally. The isolated synthetic failure is the only job.
+    result["diagnostic_surfaces"]={}
+    history=find(nodes,["Jobs"])
+    if history is not None:
+        tap(history);time.sleep(2);nodes,_=screenshot("diagnostic-jobs")
+        desc=visible(nodes);result["diagnostic_surfaces"]["jobs"]=desc
+        candidates=[n for n in nodes if "TolbaLab-A.pdf" in label(n) and n.get("clickable")=="true"]
+        if len(candidates)==1:
+            tap(candidates[0]);time.sleep(2);nodes,_=screenshot("diagnostic-job-detail")
+            desc=visible(nodes)
+            result["diagnostic_surfaces"]["job_detail"]=desc
+            for j in range(8):
+                adb("shell","input","swipe","1100","700","1100","280","400")
+                time.sleep(.5);nodes,_=screenshot("diagnostic-job-detail-scroll-"+str(j+1))
+                page=visible(nodes)
+                if page==desc:break
+                result["diagnostic_surfaces"]["job_detail"]+="\n"+page
+                desc=page
+    n=find(nodes,["Diagnostics"])
+    if n is None:
+        n=find(nodes,["Home"])
+        if n is not None:tap(n);time.sleep(2);nodes,_=screenshot("diagnostic-home")
+        n=find(nodes,["Diagnostics"])
+    if n is None:raise RuntimeError("actual Diagnostics Center navigation not visible")
+    tap(n);time.sleep(3);nodes,_=screenshot("diagnostics-center")
+    desc=visible(nodes)
+    if "Diagnostics" not in desc:raise RuntimeError("diagnostic center not verified")
+    result["diagnostic_surfaces"]["center"]=desc
+    for j in range(12):
+        adb("shell","input","swipe","1100","700","1100","280","450")
+        time.sleep(.6);nodes,_=screenshot("diagnostics-center-scroll-"+str(j+1))
+        page=visible(nodes)
+        if page==desc:break
+        result["diagnostic_surfaces"]["center"]+="\n"+page
+        desc=page
+    # If the app actually offers Export Diagnostics, capture its review screen
+    # only. No sharing, no external recipient. Do not confuse general Backup.
+    if "Export Diagnostics" in result["diagnostic_surfaces"]["center"]:
+        result["diagnostics_export_label_seen"]=True
+    else:result["diagnostics_export_label_seen"]=False
+    return nodes
 
 def goto_manual(nodes):
     for i in range(8):
@@ -550,7 +597,7 @@ try:
             result["undo_after_ui"]=visible(nodes)
         else: result["undo_clicked"]=False
         time.sleep(30)
-    else:time.sleep(45 if args.fault=="none" else 110)
+    else:time.sleep(85 if args.lifecycle=="terminal-cleanup" else 45 if args.fault=="none" else 110)
     nodes,d=screenshot("after-print")
     if args.lpd_queue:
         result["lpd_post_print_ui"]=visible(nodes)
@@ -569,6 +616,9 @@ try:
         nodes,d=click_known(nodes,["Allow"],"notification-permission-allowed",10)
     r.event("lab","print_end",action="observation done")
     storage_snapshot("after-observation")
+    if args.lifecycle=="diagnostic-failure":
+        result["failure_ui"]=visible(nodes)
+        nodes=observe_diagnostics_and_job_details(nodes)
     ev=[json.loads(l) for l in ep.read_text().splitlines()]
     docs=[x for x in ev if x.get("event")=="document" and x.get("protocol")==transport]
     result["documents"]=len(docs);result["ui_evidence"]=str(d.relative_to(out))
@@ -597,6 +647,11 @@ try:
         result["print_request_count"]=sum(x.get("event")=="request" and x.get("op")==2 for x in ev)
         if args.lifecycle=="undo-cancel":
             result.update(app_acceptance="REVIEW_REQUIRED" if result.get("undo_clicked") else "BLOCKED",reason="Verify Undo action and elapsed time, zero documents and app cancellation; inspect storage snapshots")
+        elif args.lifecycle=="diagnostic-failure":
+            result.update(app_acceptance="REVIEW_REQUIRED",reason="Inspect rejected submission and actual diagnostics surfaces for safe export affordance; no external share")
+        elif args.lifecycle=="terminal-cleanup":
+            result["simulated_job_states"]=[x for x in ev if x.get("event")=="job_state_reported"]
+            result.update(app_acceptance="REVIEW_REQUIRED",reason="Inspect exact PDF, simulator job-state completed, actual UI, terminal cache and retention; not physical printing")
         elif len(docs)>1 or len(wire_documents)>1:
             result.update(app_acceptance="FAIL",reason="More than one document submitted for deliberate double tap")
         elif len(docs)==1 and checked[0].get("sha256")==result["input_sha256"]:
