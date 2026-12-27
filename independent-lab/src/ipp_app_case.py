@@ -23,10 +23,12 @@ if args.tls_mode:
     cert_temp=tempfile.TemporaryDirectory(prefix="tolbalab-synthetic-tls-")
     cert=out/"synthetic-public-cert.pem"
     key=pathlib.Path(cert_temp.name)/"key.pem"
-    subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","2","-subj","/CN=10.0.2.2","-addext","subjectAltName=IP:10.0.2.2","-keyout",str(key),"-out",str(cert)],check=True,capture_output=True)
+    subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","2","-subj","/CN=10.0.2.2","-addext","subjectAltName=IP:10.0.2.2","-addext","basicConstraints=critical,CA:FALSE","-addext","keyUsage=critical,digitalSignature,keyEncipherment","-addext","extendedKeyUsage=serverAuth","-keyout",str(key),"-out",str(cert)],check=True,capture_output=True)
     cert_sha=hashlib.sha256(subprocess.check_output(["openssl","x509","-in",str(cert),"-outform","DER"])).hexdigest()
-    # Plain listener is a downgrade canary; no plaintext consent is granted.
-    servers=start(p,"127.0.0.1",{"ipps":port,"ipp":631},cert=str(cert),key=str(key))
+    # The first run classified a simultaneous plaintext service as IPP.
+    # Offer only the TLS endpoint during discovery and save, so a separate
+    # plaintext capability cannot be merged into the synthetic printer.
+    servers=start(p,"127.0.0.1",{"ipps":port},cert=str(cert),key=str(key))
 else:
     servers=start(p,"127.0.0.1",dict(ipp=631,**({"snmp":161} if args.snmp_mode else {})))
 commands=[];step=0
@@ -350,6 +352,12 @@ try:
     if "TolbaLabIPP" not in visible(nodes) or "10.0.2.2" not in visible(nodes):
         raise RuntimeError("saved printer identity not verified after Save")
     result["save_device_ui_verified"]=True
+    if args.tls_mode:
+        # Enable downgrade canary only after target was selected and saved.
+        # Use a different UUID and no compatible format: it cannot be confused
+        # with the chosen TLS printer or accept a synthetic document.
+        canary=Printer("TolbaLabDowngradeCanary","downgrade-canary",r,["application/x-lab-unsupported"],"lp","none","ready","disabled")
+        servers.update(start(canary,"127.0.0.1",{"ipp":631}))
     if args.snmp_mode:
         # Independent state/diagnostic observation: no Print. Compare the
         # renderer and wire responses with the controlled SNMP mode.
@@ -458,7 +466,10 @@ try:
         time.sleep(0.9);nodes,_=screenshot("confirm-scroll-"+str(k+1))
     else:raise RuntimeError("confirm page observed but Start printing not visible after bounded scroll")
     summary="\n".join(confirm_pages)
-    if start_print.get("enabled")=="false":raise RuntimeError("verified print button disabled")
+    if start_print.get("enabled")=="false":
+        result["disabled_print_ui"]=summary
+        (out/"confirmed-ui.txt").write_text(summary)
+        raise RuntimeError("verified print button disabled")
     # Require exact file and target evidence on the same continuous Setup/Confirm
     # flow, with the printer also identified in the captured Confirm viewport.
     if "TolbaLabIPP" not in summary or (name not in summary and not setup_verified):
