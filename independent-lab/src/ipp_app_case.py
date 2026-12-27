@@ -6,12 +6,12 @@ Run in SAME execution environment as the emulator, with isolated synthetic recei
 import argparse,datetime,hashlib,json,pathlib,re,subprocess,sys,tempfile,time,xml.etree.ElementTree as ET
 sys.path.insert(0,str(pathlib.Path(__file__).parent))
 from receiver import Recorder,Printer,start,stop
-a=argparse.ArgumentParser();a.add_argument("--adb",default="adb");a.add_argument("--serial",default="emulator-5554");a.add_argument("--apk",required=True);a.add_argument("--commit",required=True);a.add_argument("--out",required=True);a.add_argument("--fault",choices=["none","drop_after_accept"],default="none");a.add_argument("--negative-input",choices=["encrypted","truncated"]);a.add_argument("--snmp-mode",choices=["available","disabled"]);a.add_argument("--format-mode",choices=["pdf","pwg","incompatible"],default="pdf");a.add_argument("--tls-mode",choices=["untrusted","trusted"]);a.add_argument("--lpd-queue",choices=["lp","PASSTHRU"]);a.add_argument("--lifecycle",choices=["undo-cancel","double-tap","terminal-cleanup","diagnostic-failure","process-death","network-doze","same-file-print"]);args=a.parse_args()
+a=argparse.ArgumentParser();a.add_argument("--adb",default="adb");a.add_argument("--serial",default="emulator-5554");a.add_argument("--apk",required=True);a.add_argument("--commit",required=True);a.add_argument("--out",required=True);a.add_argument("--fault",choices=["none","drop_after_accept"],default="none");a.add_argument("--negative-input",choices=["encrypted","truncated"]);a.add_argument("--snmp-mode",choices=["available","disabled"]);a.add_argument("--format-mode",choices=["pdf","pwg","incompatible"],default="pdf");a.add_argument("--tls-mode",choices=["untrusted","trusted"]);a.add_argument("--lpd-queue",choices=["lp","PASSTHRU"]);a.add_argument("--lifecycle",choices=["undo-cancel","double-tap","terminal-cleanup","diagnostic-failure","process-death","network-doze","same-file-print","twin-route"]);args=a.parse_args()
 out=pathlib.Path(args.out);out.mkdir(parents=True,exist_ok=False)
 r=Recorder(out/"receiver")
 formats={"pdf":["application/pdf"],"pwg":["image/pwg-raster"],"incompatible":["application/x-lab-unsupported"]}[args.format_mode]
 p=Printer("TolbaLabIPP","lpd-A" if args.lpd_queue else "ipp-A",r,formats,args.lpd_queue or "lp",args.fault,"ready",args.snmp_mode or "disabled")
-if args.lifecycle in ("terminal-cleanup","same-file-print"):p.complete_after_queries=2
+if args.lifecycle in ("terminal-cleanup","same-file-print","twin-route"):p.complete_after_queries=2
 if args.lifecycle=="diagnostic-failure":p.fault="before_accept"
 if args.snmp_mode:
     # Only the loopback synthetic receiver uses a dummy standard community.
@@ -35,6 +35,12 @@ elif args.lpd_queue:
     servers=start(p,"127.0.0.1",{"lpd":port})
 else:
     servers=start(p,"127.0.0.1",dict(ipp=631,**({"snmp":161} if args.snmp_mode else {})))
+servers2={}
+p2=None
+if args.lifecycle=="twin-route":
+    p2=Printer("TolbaLabIPP","ipp-B",r,["application/pdf"],"lp","none","ready","disabled")
+    p2.complete_after_queries=2
+    servers2=start(p2,"127.0.0.1",{"ipp":8631})
 commands=[];step=0
 def adb(*parts,timeout=45):
     cmd=[args.adb,"-s",args.serial,*parts];t=time.monotonic()
@@ -262,12 +268,12 @@ def confirm_isolated_network(nodes):
         time.sleep(.7);nodes,_=screenshot("trust-discovery-inspect")
     return nodes
 
-def allow_plaintext_for_synthetic_printer(nodes):
+def allow_plaintext_for_synthetic_printer(nodes,host="10.0.2.2",ident="ipp-A"):
     # The previous run fully exercised the refusal and recorded zero bytes.
     # This case is the independent positive-control path: explicitly opt in
     # using the app's per-printer switch, only for the isolated synthetic IPP
     # endpoint and synthetic fixture, before any Print action.
-    if "TolbaLabIPP" not in visible(nodes) or "10.0.2.2" not in visible(nodes):
+    if "TolbaLabIPP" not in visible(nodes) or "Address\n"+host not in visible(nodes):
         raise RuntimeError("saved synthetic printer not verified for consent")
     if "Printer details" not in visible(nodes):
         raise RuntimeError("printer details not open")
@@ -302,7 +308,7 @@ def allow_plaintext_for_synthetic_printer(nodes):
     if n.get("checked")=="true":
         raise RuntimeError("unexpected preexisting plaintext consent on clean app")
     result["plaintext_consent_prior_ui"]=warning
-    r.event("lab","plaintext_consent_click",printer="ipp-A")
+    r.event("lab","plaintext_consent_click",printer=ident)
     nodes,d=click_known(nodes,labels,"plaintext-consent-clicked",3)
     n=find(nodes,labels)
     result["plaintext_consent_after_ui"]=visible(nodes)
@@ -312,7 +318,7 @@ def allow_plaintext_for_synthetic_printer(nodes):
     if not checked:
         raise RuntimeError("per-printer plaintext consent not verified ON")
     result["plaintext_consent_ui_verified"]=True
-    r.event("lab","plaintext_consent_verified",printer="ipp-A")
+    r.event("lab","plaintext_consent_verified",printer=ident)
     adb("shell","wm","size","1280x800")
     adb("shell","wm","density","160")
     time.sleep(2);nodes,_=screenshot("plaintext-restored-viewport")
@@ -467,7 +473,7 @@ def open_same_fixture(nodes,folder,tag):
     if len(choices)!=1:raise RuntimeError("file leaf not uniquely visible in verified folder")
     tap(choices[0]);time.sleep(4);return screenshot(tag+"-select-file")
 
-def print_same_file(nodes,slot,expected):
+def print_same_file(nodes,slot,expected,expected_host=None,expected_receiver=None):
     tag="same-file-"+slot
     nodes=goto_same_source(nodes,tag)
     nodes,d=open_same_fixture(nodes,"TolbaFixture"+slot,tag)
@@ -511,6 +517,10 @@ def print_same_file(nodes,slot,expected):
     item["confirm_ui"]=summary
     if not setup or "TolbaLabIPP" not in summary or b.get("enabled")=="false":
         raise RuntimeError("same-name file target not fully verified before Print")
+    if expected_host and "Printer\nTolbaLabIPP\n"+expected_host not in summary:
+        raise RuntimeError("same-name printer endpoint not visible on confirmation")
+    item["expected_host"]=expected_host
+    item["expected_receiver"]=expected_receiver
     start_event=r.event("lab","same_file_print_start",slot=slot,sha256=expected)
     tap(b);time.sleep(65)
     nodes,d=screenshot(tag+"-after-print")
@@ -523,7 +533,7 @@ def print_same_file(nodes,slot,expected):
     docs=[x for x in ev if x["seq"]>begin and x.get("event")=="document"]
     requests=[x for x in ev if x["seq"]>begin and x.get("event")=="request" and x.get("document_bytes",0)>0]
     item["documents"]=docs;item["wire_document_requests"]=requests
-    if len(docs)!=1 or len(requests)!=1 or docs[0]["sha256"]!=expected:
+    if len(docs)!=1 or len(requests)!=1 or docs[0]["sha256"]!=expected or (expected_receiver and docs[0]["printer"]!=expected_receiver):
         result.update(app_acceptance="FAIL" if docs or requests else "BLOCKED",reason="Same-name selected fixture did not match exactly one received payload")
         raise RuntimeError("same-name actual document mismatch or absent payload")
     actual=(out/"receiver"/docs[0]["file"]).read_bytes()
@@ -539,6 +549,61 @@ def print_same_file(nodes,slot,expected):
         tap(n);time.sleep(2);nodes,_=screenshot(tag+"-dismiss")
     return nodes
 
+def save_second_twin(nodes):
+    nodes=goto_manual(nodes)
+    for labels,value,stage in [(["Friendly name","الاسم الودي"],"TolbaLabIPP","name"),(["IP or hostname","IP أو Hostname"],"127.0.0.1","host"),(["Protocol","البروتوكول"],"IPP","protocol"),(["Port","المنفذ"],"8631","port")]:
+        nodes=enter_field(nodes,labels,value,"twin-B-"+stage)
+    nodes,_=screenshot("twin-B-before-test")
+    for labels,value in [(["Friendly name","الاسم الودي"],"TolbaLabIPP"),(["IP or hostname","IP أو Hostname"],"127.0.0.1"),(["Protocol","البروتوكول"],"IPP"),(["Port","المنفذ"],"8631")]:
+        _,edit=edit_for_label(nodes,labels)
+        if edit is None or edit.get("text","")!=value:raise RuntimeError("second endpoint field not verified")
+    r.event("lab","twin_B_probe")
+    nodes=scroll_form(nodes,["Test connection","اختبار الاتصال"],"twin-B-scroll-probe")
+    nodes,_=click_known(nodes,["Test connection","اختبار الاتصال"],"twin-B-test",20)
+    ev=[json.loads(l) for l in (out/"receiver/events.jsonl").read_text().splitlines()]
+    begin=max(x["seq"] for x in ev if x["event"]=="twin_B_probe")
+    if not any(x["seq"]>begin and x.get("printer")=="ipp-B" and x.get("op")==11 for x in ev):
+        raise RuntimeError("second independent receiver did not receive attribute request")
+    nodes=scroll_form(nodes,["Save printer","حفظ الطابعة"],"twin-B-scroll-save")
+    nodes,_=click_known(nodes,["Save printer","حفظ الطابعة"],"twin-B-save",10)
+    if "Address\n127.0.0.1" not in visible(nodes) or "TolbaLabIPP" not in visible(nodes):
+        raise RuntimeError("second saved printer details not verified")
+    return allow_plaintext_for_synthetic_printer(nodes,"127.0.0.1","ipp-B")
+
+def choose_twin(nodes,host):
+    # A duplicate-name warning contains the *other* address too. Require the
+    # card's own standalone address line rather than a mere substring match.
+    nodes,_=click_known(nodes,["Saved printers","الطابعات المحفوظة"],"twin-list",3)
+    for j in range(12):
+        cards=[n for n in nodes if label(n).splitlines()[:2]==["TolbaLabIPP",host] and n.get("clickable")=="true"]
+        if len(cards)==1:
+            c=cards[0]
+            cb=list(map(int,re.findall(r"\d+",c.get("bounds",""))))
+            buttons=[]
+            for n in nodes:
+                b=list(map(int,re.findall(r"\d+",n.get("bounds",""))))
+                if label(n)=="Print" and len(b)==4 and len(cb)==4 and cb[0]<=b[0]<b[2]<=cb[2] and cb[1]<=b[1]<b[3]<=cb[3] and n.get("enabled")!="false":
+                    buttons.append(n)
+            result.setdefault("twin_selection_ui",[]).append({"host":host,"card":label(c),"bounds":c.get("bounds")})
+            if len(buttons)==1:
+                tap(buttons[0]);time.sleep(2);nodes,_=screenshot("twin-selected-print-source")
+            else:
+                # Card body chooses the printer and opens Details or Setup.
+                # Navigation to Files uses the app's top-level tab.
+                tap(c);time.sleep(3);nodes,_=screenshot("twin-selected-body")
+            f=find(nodes,["Files"])
+            if "Step 1 of 5: Source" not in visible(nodes) and f is not None:
+                tap(f);time.sleep(2);nodes,_=screenshot("twin-selected-files")
+            desc=visible(nodes)
+            if "Printing to: TolbaLabIPP" not in desc or host not in desc:
+                raise RuntimeError("selected same-name printer address not explicitly confirmed in source UI")
+            return nodes
+        # The prior list began with B above A; alternate bounded scroll.
+        y1,y2=(700,300) if j<6 else (300,700)
+        adb("shell","input","swipe","1100",str(y1),"1100",str(y2),"400")
+        time.sleep(.8);nodes,_=screenshot("twin-list-scroll")
+    raise RuntimeError("exact same-name printer card not found")
+
 try:
     fixture=pathlib.Path(__file__).resolve().parents[1]/"fixtures"/"A"/"same.pdf"
     name="TolbaLab-A.pdf"
@@ -547,6 +612,10 @@ try:
         name="TolbaLab-"+args.negative_input+".pdf"
         result["negative_input"]=args.negative_input
         result["scope"]="Preflight with verified saved IPP target, plus RAW/LPD listeners after manual save; observe all document and RAW bytes. No print claim."
+    if args.lifecycle=="twin-route":
+        if adb("reverse","tcp:8631","tcp:8631").returncode:raise RuntimeError("second isolated endpoint reverse failed")
+        (out/"reverse-list.txt").write_bytes(adb("reverse","--list").stdout)
+        result["twin_endpoints"]=[{"name":"TolbaLabIPP","host":"10.0.2.2","port":631,"uuid":p.uuid},{"name":"TolbaLabIPP","host":"127.0.0.1","port":8631,"uuid":p2.uuid}]
     if not fixture.is_file():raise RuntimeError("synthetic input fixture missing")
     if adb("push",str(fixture),"/sdcard/Download/"+name).returncode:raise RuntimeError("ADB push fixture failed")
     result["input_sha256"]=hashlib.sha256(fixture.read_bytes()).hexdigest()
@@ -632,7 +701,11 @@ try:
     elif not args.tls_mode:
         nodes=allow_plaintext_for_synthetic_printer(nodes)
     result["route"]="main-files-tab"
-    if args.lifecycle=="same-file-print":
+    if args.lifecycle in ("same-file-print","twin-route"):
+        if args.lifecycle=="twin-route":
+            result["twin_A_consent_ui_verified"]=result.get("plaintext_consent_ui_verified")
+            nodes=save_second_twin(nodes)
+            result["twin_B_consent_ui_verified"]=result.get("plaintext_consent_ui_verified")
         result["same_file_prints"]=[]
         hashes={}
         for slot in ("A","B"):
@@ -644,7 +717,11 @@ try:
         if hashes["A"]==hashes["B"]:raise RuntimeError("same-name inputs must have different hashes")
         result["same_file_input_hashes"]=hashes
         for slot in ("A","B"):
-            nodes=print_same_file(nodes,slot,hashes[slot])
+            if args.lifecycle=="twin-route":
+                host="10.0.2.2" if slot=="A" else "127.0.0.1"
+                nodes=choose_twin(nodes,host)
+                nodes=print_same_file(nodes,slot,hashes[slot],host,"ipp-"+slot)
+            else:nodes=print_same_file(nodes,slot,hashes[slot])
         result.update(app_acceptance="REVIEW_REQUIRED",reason="Two distinct same-name files each submitted exactly once and independently decoded on same app/receiver session")
         raise SystemExit(0)
     # The app's regular file picker must select only the pushed synthetic file.
@@ -959,6 +1036,9 @@ finally:
         adb("shell","svc","wifi","enable")
     adb("shell","wm","size","1280x800")
     adb("shell","wm","density","160")
+    if args.lifecycle=="twin-route":
+        adb("reverse","--remove","tcp:8631")
+        stop(servers2)
     stop(servers)
     if cert_temp:cert_temp.cleanup()
     (out/"commands.json").write_text(json.dumps(commands,indent=2))
