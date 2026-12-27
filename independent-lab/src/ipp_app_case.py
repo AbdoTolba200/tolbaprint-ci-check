@@ -56,9 +56,9 @@ def screenshot(label):
     for attempt in range(5):
         if attempt: time.sleep(3)
         res=adb("exec-out","screencap","-p");(d/"screen.png").write_bytes(res.stdout)
-        adb("shell","rm","-f","/sdcard/tolba-lab.xml")
-        x=adb("shell","uiautomator","dump","/sdcard/tolba-lab.xml")
-        y=adb("shell","cat","/sdcard/tolba-lab.xml");(d/"screen.xml").write_bytes(y.stdout)
+        adb("shell","rm","-f","/data/local/tmp/tolba-lab.xml")
+        x=adb("shell","uiautomator","dump","/data/local/tmp/tolba-lab.xml")
+        y=adb("shell","cat","/data/local/tmp/tolba-lab.xml");(d/"screen.xml").write_bytes(y.stdout)
         try: nodes=list(ET.fromstring(y.stdout).iter("node"))
         except ET.ParseError: nodes=[]
         if not x.returncode and not y.returncode and nodes:return nodes,d
