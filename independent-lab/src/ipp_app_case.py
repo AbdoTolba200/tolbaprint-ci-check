@@ -3,10 +3,10 @@
 The only print target is the isolated simulator and synthetic fixture.
 Run in SAME execution environment as the emulator, with isolated synthetic receiver.
 """
-import argparse,datetime,json,pathlib,re,subprocess,sys,time,xml.etree.ElementTree as ET
+import argparse,datetime,hashlib,json,pathlib,re,subprocess,sys,tempfile,time,xml.etree.ElementTree as ET
 sys.path.insert(0,str(pathlib.Path(__file__).parent))
 from receiver import Recorder,Printer,start,stop
-a=argparse.ArgumentParser();a.add_argument("--adb",default="adb");a.add_argument("--serial",default="emulator-5554");a.add_argument("--apk",required=True);a.add_argument("--commit",required=True);a.add_argument("--out",required=True);a.add_argument("--fault",choices=["none","drop_after_accept"],default="none");a.add_argument("--negative-input",choices=["encrypted","truncated"]);a.add_argument("--snmp-mode",choices=["available","disabled"]);a.add_argument("--format-mode",choices=["pdf","pwg","incompatible"],default="pdf");args=a.parse_args()
+a=argparse.ArgumentParser();a.add_argument("--adb",default="adb");a.add_argument("--serial",default="emulator-5554");a.add_argument("--apk",required=True);a.add_argument("--commit",required=True);a.add_argument("--out",required=True);a.add_argument("--fault",choices=["none","drop_after_accept"],default="none");a.add_argument("--negative-input",choices=["encrypted","truncated"]);a.add_argument("--snmp-mode",choices=["available","disabled"]);a.add_argument("--format-mode",choices=["pdf","pwg","incompatible"],default="pdf");a.add_argument("--tls-mode",choices=["untrusted","trusted"]);args=a.parse_args()
 out=pathlib.Path(args.out);out.mkdir(parents=True,exist_ok=False)
 r=Recorder(out/"receiver")
 formats={"pdf":["application/pdf"],"pwg":["image/pwg-raster"],"incompatible":["application/x-lab-unsupported"]}[args.format_mode]
@@ -15,7 +15,20 @@ if args.snmp_mode:
     # Only the loopback synthetic receiver uses a dummy standard community.
     # It is not a credential from a real device.
     p.snmp_community=b"public"
-servers=start(p,"127.0.0.1",dict(ipp=631,**({"snmp":161} if args.snmp_mode else {})))
+transport="ipps" if args.tls_mode else "ipp"
+port=443 if args.tls_mode else 631
+cert_temp=None
+cert_sha=None
+if args.tls_mode:
+    cert_temp=tempfile.TemporaryDirectory(prefix="tolbalab-synthetic-tls-")
+    cert=out/"synthetic-public-cert.pem"
+    key=pathlib.Path(cert_temp.name)/"key.pem"
+    subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","2","-subj","/CN=10.0.2.2","-addext","subjectAltName=IP:10.0.2.2","-keyout",str(key),"-out",str(cert)],check=True,capture_output=True)
+    cert_sha=hashlib.sha256(subprocess.check_output(["openssl","x509","-in",str(cert),"-outform","DER"])).hexdigest()
+    # Plain listener is a downgrade canary; no plaintext consent is granted.
+    servers=start(p,"127.0.0.1",{"ipps":port,"ipp":631},cert=str(cert),key=str(key))
+else:
+    servers=start(p,"127.0.0.1",dict(ipp=631,**({"snmp":161} if args.snmp_mode else {})))
 commands=[];step=0
 def adb(*parts,timeout=45):
     cmd=[args.adb,"-s",args.serial,*parts];t=time.monotonic()
@@ -93,8 +106,10 @@ def enter_field(nodes,labels,value,stage):
 import hashlib
 from pypdf import PdfReader
 from io import BytesIO
-case=("FORMAT-"+args.format_mode.upper()) if args.format_mode!="pdf" else ("SNMP-DIAGNOSTICS-"+args.snmp_mode.upper()) if args.snmp_mode else (("PDF-PREFLIGHT-"+args.negative_input.upper()) if args.negative_input else ("IPP-PRINT-001" if args.fault=="none" else "IPP-REPLY-LOSS-001"))
+case=("IPPS-"+args.tls_mode.upper()) if args.tls_mode else ("FORMAT-"+args.format_mode.upper()) if args.format_mode!="pdf" else ("SNMP-DIAGNOSTICS-"+args.snmp_mode.upper()) if args.snmp_mode else (("PDF-PREFLIGHT-"+args.negative_input.upper()) if args.negative_input else ("IPP-PRINT-001" if args.fault=="none" else "IPP-REPLY-LOSS-001"))
 result={"case":case,"app_acceptance":"BLOCKED","reason":"No independently verified Print action yet","commit":args.commit,"apk_sha256":hashlib.sha256(pathlib.Path(args.apk).read_bytes()).hexdigest(),"advertised_formats":formats}
+if args.tls_mode:
+    result.update(tls_mode=args.tls_mode,synthetic_cert_sha256=cert_sha,transport=transport,port=port)
 def click_known(nodes,labels,stage,wait=2):
     n=find(nodes,labels)
     if n is None: raise RuntimeError("visible control missing: "+stage)
@@ -232,6 +247,42 @@ def allow_plaintext_for_synthetic_printer(nodes):
     time.sleep(2);nodes,_=screenshot("plaintext-restored-viewport")
     return nodes
 
+def verify_tls_pin_ui(nodes):
+    if "TolbaLabIPP" not in visible(nodes) or "10.0.2.2" not in visible(nodes):
+        raise RuntimeError("synthetic target not verified for certificate review")
+    adb("shell","wm","size","1600x1200")
+    adb("shell","wm","density","120")
+    time.sleep(2);nodes,_=screenshot("tls-expanded-viewport")
+    for i in range(14):
+        if find(nodes,["Review and trust certificate"]) is not None:break
+        if "No certificate seen yet" in visible(nodes):
+            refresh=find(nodes,["Refresh status"])
+            if refresh is not None:tap(refresh);time.sleep(2)
+        for j in range(2):
+            adb("shell","input","swipe","1370","1120","1370","650","160")
+            time.sleep(.25)
+        time.sleep(.6);nodes,_=screenshot("tls-review-scroll-"+str(i+1))
+    else:raise RuntimeError("certificate review not offered in printer details")
+    nodes,d=click_known(nodes,["Review and trust certificate"],"tls-review-dialog",2)
+    desc=visible(nodes)
+    # Only the exact certificate generated for this disposable receiver
+    # may be approved. Compare a complete 32-byte SHA-256 from visible UI.
+    matches=re.findall(r"(?i)(?:[0-9a-f]{2}[:\s-]?){32}",desc)
+    hashes=[re.sub(r"[^0-9a-f]","",v.lower()) for v in matches]
+    result["tls_dialog_ui"]=desc
+    if "Trust this certificate?" not in desc or cert_sha not in hashes:
+        raise RuntimeError("exact synthetic SHA-256 not confirmed in trust dialog")
+    r.event("lab","tls_pin_verified_before_click",certificate_sha256=cert_sha)
+    nodes,_=click_known(nodes,["Trust this certificate"],"tls-trust-clicked",5)
+    result["tls_pin_confirmation_ui"]=visible(nodes)
+    if "matches the fingerprint you trusted" not in visible(nodes) and "Certificate trusted" not in visible(nodes):
+        raise RuntimeError("trusted TLS certificate status not confirmed after action")
+    result["tls_pin_ui_verified"]=True
+    adb("shell","wm","size","1280x800")
+    adb("shell","wm","density","160")
+    time.sleep(2);nodes,_=screenshot("tls-restored-viewport")
+    return nodes
+
 def choose_source(nodes):
     # The detail-screen Print route rendered an actual ChoiceChip Material
     # ancestor exception on Confirm. Test the normal shell Files route instead.
@@ -275,18 +326,18 @@ try:
     nodes,_=screenshot("start")
     nodes=confirm_isolated_network(nodes)
     nodes=goto_manual(nodes)
-    for labels,value,stage in [(["Friendly name","الاسم الودي"],"TolbaLabIPP","name"),(["IP or hostname","IP أو Hostname"],"10.0.2.2","host"),(["Protocol","البروتوكول"],"IPP","protocol"),(["Port","المنفذ"],"631","port")]:
+    for labels,value,stage in [(["Friendly name","الاسم الودي"],"TolbaLabIPP","name"),(["IP or hostname","IP أو Hostname"],"10.0.2.2","host"),(["Protocol","البروتوكول"],transport.upper(),"protocol"),(["Port","المنفذ"],str(port),"port")]:
         nodes=enter_field(nodes,labels,value,stage)
     nodes,_=screenshot("before-test")
-    for labels,value in [(["Friendly name","الاسم الودي"],"TolbaLabIPP"),(["IP or hostname","IP أو Hostname"],"10.0.2.2"),(["Protocol","البروتوكول"],"IPP"),(["Port","المنفذ"],"631")]:
+    for labels,value in [(["Friendly name","الاسم الودي"],"TolbaLabIPP"),(["IP or hostname","IP أو Hostname"],"10.0.2.2"),(["Protocol","البروتوكول"],transport.upper()),(["Port","المنفذ"],str(port))]:
         _,edit=edit_for_label(nodes,labels)
         if edit is None or edit.get("text","")!=value:raise RuntimeError("manual target value not verified")
     nodes=scroll_form(nodes,["Test connection","اختبار الاتصال"],"scroll-to-probe")
     nodes,_=click_known(nodes,["Test connection","اختبار الاتصال"],"test-synthetic-ipp",20)
     ep=out/"receiver/events.jsonl"
     events=[json.loads(l) for l in ep.read_text().splitlines()]
-    attributes=[x for x in events if x.get("protocol")=="ipp" and x.get("event")=="request" and x.get("op")==11]
-    if not attributes:
+    attributes=[x for x in events if x.get("protocol")==transport and x.get("event")=="request" and x.get("op")==11]
+    if not attributes and not args.tls_mode:
         raise RuntimeError("receiver did not record Get-Printer-Attributes from app; target not verified")
     preprint_docs=[x for x in events if x.get("event")=="document"]
     result["preprint_ipp_attribute_requests"]=len(attributes)
@@ -325,7 +376,9 @@ try:
         servers.update(start(p,"127.0.0.1",{"raw":9100,"lpd":515}))
         r.event("lab","negative_preflight_begin",name=name)
         result["preflight_watch_ports"]=[631,9100,515]
-    else:
+    elif args.tls_mode=="trusted":
+        nodes=verify_tls_pin_ui(nodes)
+    elif not args.tls_mode:
         nodes=allow_plaintext_for_synthetic_printer(nodes)
     result["route"]="main-files-tab"
     # The app's regular file picker must select only the pushed synthetic file.
@@ -420,7 +473,7 @@ try:
         nodes,d=click_known(nodes,["Allow"],"notification-permission-allowed",10)
     r.event("lab","print_end",action="observation done")
     ev=[json.loads(l) for l in ep.read_text().splitlines()]
-    docs=[x for x in ev if x.get("event")=="document" and x.get("protocol")=="ipp"]
+    docs=[x for x in ev if x.get("event")=="document" and x.get("protocol")==transport]
     result["documents"]=len(docs);result["ui_evidence"]=str(d.relative_to(out))
     result["reply_drops"]=sum(x["event"]=="reply_dropped" for x in ev)
     checked=[]
@@ -442,7 +495,18 @@ try:
     result["payload_checks"]=checked
     wire_documents=[x for x in ev if x.get("event")=="request" and x.get("document_bytes",0)>0]
     result["wire_document_requests"]=wire_documents
-    if args.format_mode=="incompatible":
+    if args.tls_mode:
+        plain=[x for x in wire_documents if x.get("protocol")!="ipps"]
+        result["plaintext_wire_documents"]=plain
+        result["final_ui"]=visible(nodes)
+        if plain or (args.tls_mode=="untrusted" and wire_documents):
+            result.update(app_acceptance="FAIL",reason="Untrusted or downgraded document transmission observed")
+        elif args.tls_mode=="untrusted":
+            result.update(app_acceptance="REVIEW_REQUIRED",reason="Zero wire documents; verify explicit certificate refusal in UI and attempted target")
+        elif len(docs)==1 and checked[0].get("sha256")==result["input_sha256"] and checked[0].get("pages")==1:
+            result.update(app_acceptance="REVIEW_REQUIRED",reason="One exact PDF over IPPS after explicit certificate pin; review UI and TLS receiver events")
+        else:result.update(app_acceptance="BLOCKED",reason="No independently verified exact IPPS document; examine UI and wire")
+    elif args.format_mode=="incompatible":
         result.update(app_acceptance="FAIL" if wire_documents else "REVIEW_REQUIRED",reason="Unsupported-only endpoint: document bytes must never be transmitted. Review exact UI refusal.")
     elif args.format_mode=="pwg":
         if len(docs)!=1:
@@ -461,19 +525,22 @@ try:
 except Exception as exc:
     if result["app_acceptance"]!="FAIL":result.update(app_acceptance="BLOCKED",reason=repr(exc))
 finally:
-    if args.format_mode!="pdf":
+    if args.format_mode!="pdf" or args.tls_mode:
         # Preserve wire evidence even if an app UI blocks the progression.
         # No acceptance claim just because the harness hit a missing control.
         try:
             ev=[json.loads(l) for l in (out/"receiver/events.jsonl").read_text().splitlines()]
             result["wire_document_requests"]=[x for x in ev if x.get("event")=="request" and x.get("document_bytes",0)>0]
             result["document_events"]=[x for x in ev if x.get("event")=="document"]
+            if args.tls_mode and any(x.get("protocol")!="ipps" or args.tls_mode=="untrusted" for x in result["wire_document_requests"]):
+                result.update(app_acceptance="FAIL",reason="Untrusted or plaintext document transmission observed")
             if args.format_mode=="incompatible" and result["wire_document_requests"]:
                 result.update(app_acceptance="FAIL",reason="Document bytes transmitted to unsupported-only endpoint")
         except Exception as exc:result["wire_parse_error"]=repr(exc)
     adb("shell","wm","size","1280x800")
     adb("shell","wm","density","160")
     stop(servers)
+    if cert_temp:cert_temp.cleanup()
     (out/"commands.json").write_text(json.dumps(commands,indent=2))
     (out/"result.json").write_text(json.dumps(result,indent=2))
     print(json.dumps(result,indent=2))

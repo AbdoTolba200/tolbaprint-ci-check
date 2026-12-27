@@ -101,6 +101,8 @@ class IPP(http.server.BaseHTTPRequestHandler):
     def log_message(self,*a): pass
     def setup(self):
         super().setup(); self.connection.settimeout(8)
+        if isinstance(self.connection,ssl.SSLSocket):
+            self.server.printer.rec.event("ipps","tls_session",printer=self.server.printer.ident,tls_version=self.connection.version(),cipher=self.connection.cipher()[0])
     def read_body(self):
         if self.headers.get("Transfer-Encoding","").lower()=="chunked":
             b=bytearray()
@@ -140,6 +142,7 @@ class IPP(http.server.BaseHTTPRequestHandler):
                 except ValueError: pass
             if op==11:
                 groups=[ipp_group(4,p.printer_attrs(uri))]
+                p.rec.event(proto,"advertised_formats",printer=p.ident,request_id=rid,formats=p.formats,uri=uri)
             elif op in (2,4,5,6):
                 fmt=first(a,"document-format",p.formats[0])
                 if fmt not in p.formats: status=0x040A
