@@ -6,17 +6,17 @@ Run in SAME execution environment as the emulator, with isolated synthetic recei
 import argparse,datetime,hashlib,json,pathlib,re,subprocess,sys,tempfile,time,xml.etree.ElementTree as ET
 sys.path.insert(0,str(pathlib.Path(__file__).parent))
 from receiver import Recorder,Printer,start,stop
-a=argparse.ArgumentParser();a.add_argument("--adb",default="adb");a.add_argument("--serial",default="emulator-5554");a.add_argument("--apk",required=True);a.add_argument("--commit",required=True);a.add_argument("--out",required=True);a.add_argument("--fault",choices=["none","drop_after_accept"],default="none");a.add_argument("--negative-input",choices=["encrypted","truncated"]);a.add_argument("--snmp-mode",choices=["available","disabled"]);a.add_argument("--format-mode",choices=["pdf","pwg","incompatible"],default="pdf");a.add_argument("--tls-mode",choices=["untrusted","trusted"]);args=a.parse_args()
+a=argparse.ArgumentParser();a.add_argument("--adb",default="adb");a.add_argument("--serial",default="emulator-5554");a.add_argument("--apk",required=True);a.add_argument("--commit",required=True);a.add_argument("--out",required=True);a.add_argument("--fault",choices=["none","drop_after_accept"],default="none");a.add_argument("--negative-input",choices=["encrypted","truncated"]);a.add_argument("--snmp-mode",choices=["available","disabled"]);a.add_argument("--format-mode",choices=["pdf","pwg","incompatible"],default="pdf");a.add_argument("--tls-mode",choices=["untrusted","trusted"]);a.add_argument("--lpd-queue",choices=["lp","PASSTHRU"]);args=a.parse_args()
 out=pathlib.Path(args.out);out.mkdir(parents=True,exist_ok=False)
 r=Recorder(out/"receiver")
 formats={"pdf":["application/pdf"],"pwg":["image/pwg-raster"],"incompatible":["application/x-lab-unsupported"]}[args.format_mode]
-p=Printer("TolbaLabIPP","ipp-A",r,formats,"lp",args.fault,"ready",args.snmp_mode or "disabled")
+p=Printer("TolbaLabIPP","lpd-A" if args.lpd_queue else "ipp-A",r,formats,args.lpd_queue or "lp",args.fault,"ready",args.snmp_mode or "disabled")
 if args.snmp_mode:
     # Only the loopback synthetic receiver uses a dummy standard community.
     # It is not a credential from a real device.
     p.snmp_community=b"public"
-transport="ipps" if args.tls_mode else "ipp"
-port=443 if args.tls_mode else 631
+transport="lpd" if args.lpd_queue else "ipps" if args.tls_mode else "ipp"
+port=515 if args.lpd_queue else 443 if args.tls_mode else 631
 cert_temp=None
 cert_sha=None
 if args.tls_mode:
@@ -29,6 +29,8 @@ if args.tls_mode:
     # Offer only the TLS endpoint during discovery and save, so a separate
     # plaintext capability cannot be merged into the synthetic printer.
     servers=start(p,"127.0.0.1",{"ipps":port},cert=str(cert),key=str(key))
+elif args.lpd_queue:
+    servers=start(p,"127.0.0.1",{"lpd":port})
 else:
     servers=start(p,"127.0.0.1",dict(ipp=631,**({"snmp":161} if args.snmp_mode else {})))
 commands=[];step=0
@@ -108,8 +110,10 @@ def enter_field(nodes,labels,value,stage):
 import hashlib
 from pypdf import PdfReader
 from io import BytesIO
-case=("IPPS-"+args.tls_mode.upper()) if args.tls_mode else ("FORMAT-"+args.format_mode.upper()) if args.format_mode!="pdf" else ("SNMP-DIAGNOSTICS-"+args.snmp_mode.upper()) if args.snmp_mode else (("PDF-PREFLIGHT-"+args.negative_input.upper()) if args.negative_input else ("IPP-PRINT-001" if args.fault=="none" else "IPP-REPLY-LOSS-001"))
+case=("LPD-"+args.lpd_queue) if args.lpd_queue else ("IPPS-"+args.tls_mode.upper()) if args.tls_mode else ("FORMAT-"+args.format_mode.upper()) if args.format_mode!="pdf" else ("SNMP-DIAGNOSTICS-"+args.snmp_mode.upper()) if args.snmp_mode else (("PDF-PREFLIGHT-"+args.negative_input.upper()) if args.negative_input else ("IPP-PRINT-001" if args.fault=="none" else "IPP-REPLY-LOSS-001"))
 result={"case":case,"app_acceptance":"BLOCKED","reason":"No independently verified Print action yet","commit":args.commit,"apk_sha256":hashlib.sha256(pathlib.Path(args.apk).read_bytes()).hexdigest(),"advertised_formats":formats}
+if args.lpd_queue:
+    result.update(lpd_receiver_queue=args.lpd_queue,queue_advertised=False,transport=transport,port=port)
 if args.tls_mode:
     result.update(tls_mode=args.tls_mode,synthetic_cert_sha256=cert_sha,transport=transport,port=port)
 def click_known(nodes,labels,stage,wait=2):
@@ -331,6 +335,13 @@ try:
     for labels,value,stage in [(["Friendly name","الاسم الودي"],"TolbaLabIPP","name"),(["IP or hostname","IP أو Hostname"],"10.0.2.2","host"),(["Protocol","البروتوكول"],transport.upper(),"protocol"),(["Port","المنفذ"],str(port),"port")]:
         nodes=enter_field(nodes,labels,value,stage)
     nodes,_=screenshot("before-test")
+    if args.lpd_queue:
+        result["manual_queue_ui"]=visible(nodes)
+        # Enter only a queue field actually offered by the product.
+        _,queue_edit=edit_for_label(nodes,["LPD queue","Queue name","اسم قائمة الانتظار"])
+        if queue_edit is not None:
+            nodes=enter_field(nodes,["LPD queue","Queue name","اسم قائمة الانتظار"],args.lpd_queue,"lpd-queue")
+            result["queue_entered_via_ui"]=True
     for labels,value in [(["Friendly name","الاسم الودي"],"TolbaLabIPP"),(["IP or hostname","IP أو Hostname"],"10.0.2.2"),(["Protocol","البروتوكول"],transport.upper()),(["Port","المنفذ"],str(port))]:
         _,edit=edit_for_label(nodes,labels)
         if edit is None or edit.get("text","")!=value:raise RuntimeError("manual target value not verified")
@@ -339,7 +350,7 @@ try:
     ep=out/"receiver/events.jsonl"
     events=[json.loads(l) for l in ep.read_text().splitlines()]
     attributes=[x for x in events if x.get("protocol")==transport and x.get("event")=="request" and x.get("op")==11]
-    if not attributes and not args.tls_mode:
+    if not attributes and not args.tls_mode and not args.lpd_queue:
         raise RuntimeError("receiver did not record Get-Printer-Attributes from app; target not verified")
     preprint_docs=[x for x in events if x.get("event")=="document"]
     result["preprint_ipp_attribute_requests"]=len(attributes)
@@ -386,6 +397,10 @@ try:
         result["preflight_watch_ports"]=[631,9100,515]
     elif args.tls_mode=="trusted":
         nodes=verify_tls_pin_ui(nodes)
+    elif args.lpd_queue:
+        # Preserve the actual visible policy. LPD might not offer the IPP
+        # switch at all; never inject consent or tick an unrelated setting.
+        result["lpd_saved_ui"]=visible(nodes)
     elif not args.tls_mode:
         nodes=allow_plaintext_for_synthetic_printer(nodes)
     result["route"]="main-files-tab"
@@ -480,6 +495,19 @@ try:
     tap(start_print)
     time.sleep(45 if args.fault=="none" else 110)
     nodes,d=screenshot("after-print")
+    if args.lpd_queue:
+        result["lpd_post_print_ui"]=visible(nodes)
+        # If a queue prompt appears here, enter only the verified synthetic
+        # queue. Do not ignore a preflight or trust refusal.
+        _,qe=edit_for_label(nodes,["LPD queue","Queue name","اسم قائمة الانتظار"])
+        if qe is not None:
+            nodes=enter_field(nodes,["LPD queue","Queue name","اسم قائمة الانتظار"],args.lpd_queue,"lpd-queue-prompt")
+            result["queue_entered_via_ui"]=True
+            # Require a specifically labelled submission action, not a generic
+            # OK on an unknown alert.
+            submit=find(nodes,["Print","Start printing","Continue printing"])
+            if submit is not None and submit.get("enabled")!="false":
+                tap(submit);time.sleep(45);nodes,d=screenshot("lpd-after-queue-print")
     if "Allow TolbaPrint to send you notifications?" in visible(nodes):
         nodes,d=click_known(nodes,["Allow"],"notification-permission-allowed",10)
     r.event("lab","print_end",action="observation done")
@@ -506,7 +534,16 @@ try:
     result["payload_checks"]=checked
     wire_documents=[x for x in ev if x.get("event")=="request" and x.get("document_bytes",0)>0]
     result["wire_document_requests"]=wire_documents
-    if args.tls_mode:
+    if args.lpd_queue:
+        pre=[x for x in ev if x.get("event")=="command" and x.get("protocol")=="lpd"]
+        result["lpd_commands"]=pre
+        result["lpd_acks"]=[x for x in ev if x.get("event")=="ack" and x.get("protocol")=="lpd"]
+        result["final_ui"]=visible(nodes)
+        if len(docs)==1 and docs[0].get("complete") and docs[0].get("queue")==args.lpd_queue:
+            result.update(app_acceptance="REVIEW_REQUIRED",reason="One complete LPD payload accepted by exact queue; independently verify content, UI and lack of guessed queue")
+        elif len(docs)>1:result.update(app_acceptance="FAIL",reason="Multiple LPD documents after one requested print")
+        else:result.update(app_acceptance="REVIEW_REQUIRED",reason="No complete LPD document; inspect exact queue selection/rejection and UI")
+    elif args.tls_mode:
         plain=[x for x in wire_documents if x.get("protocol")!="ipps"]
         result["plaintext_wire_documents"]=plain
         result["final_ui"]=visible(nodes)
@@ -536,13 +573,16 @@ try:
 except Exception as exc:
     if result["app_acceptance"]!="FAIL":result.update(app_acceptance="BLOCKED",reason=repr(exc))
 finally:
-    if args.format_mode!="pdf" or args.tls_mode:
+    if args.format_mode!="pdf" or args.tls_mode or args.lpd_queue:
         # Preserve wire evidence even if an app UI blocks the progression.
         # No acceptance claim just because the harness hit a missing control.
         try:
             ev=[json.loads(l) for l in (out/"receiver/events.jsonl").read_text().splitlines()]
             result["wire_document_requests"]=[x for x in ev if x.get("event")=="request" and x.get("document_bytes",0)>0]
             result["document_events"]=[x for x in ev if x.get("event")=="document"]
+            if args.lpd_queue:
+                result["lpd_commands"]=[x for x in ev if x.get("event")=="command" and x.get("protocol")=="lpd"]
+                result["lpd_acks"]=[x for x in ev if x.get("event")=="ack" and x.get("protocol")=="lpd"]
             if args.tls_mode and any(x.get("protocol")!="ipps" or args.tls_mode=="untrusted" for x in result["wire_document_requests"]):
                 result.update(app_acceptance="FAIL",reason="Untrusted or plaintext document transmission observed")
             if args.format_mode=="incompatible" and result["wire_document_requests"]:

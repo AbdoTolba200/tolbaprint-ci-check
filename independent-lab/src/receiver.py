@@ -215,6 +215,13 @@ class LPD(socketserver.StreamRequestHandler):
             if not line:return
             queue=line[1:].rstrip(b"\n").decode("ascii","replace")
             p.rec.event("lpd","command",printer=p.ident,command=line[:1].hex(),queue=queue)
+            if line[:1] in (b"\x03",b"\x04"):
+                # RFC 1179 short/long queue status: ASCII response, no ACK.
+                q=queue.split(" ",1)[0]
+                msg=(b"no entries\n" if q==p.queue else b"unknown printer\n")
+                self.wfile.write(msg);self.wfile.flush()
+                p.rec.event("lpd","queue_status",printer=p.ident,queue=q,known=q==p.queue,bytes=len(msg))
+                return
             if line[:1]!=b"\x02" or queue!=p.queue:
                 self.ack(p,"queue",False);return
             self.ack(p,"queue",True)
