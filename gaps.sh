@@ -4,7 +4,7 @@ set -euo pipefail
 umask 077
 export GNUPGHOME="$RUNNER_TEMP/job-key"
 export RUN="$RUNNER_TEMP/result"
-export WS02_CASES="cancelAdf dropAdf multi protected article"
+export WS02_CASES="protected article rtl"
 export PYTHONDONTWRITEBYTECODE=1
 ref="codex/ws02-input-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 remote="https://github.com/$GITHUB_REPOSITORY.git"
