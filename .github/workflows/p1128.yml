@@ -1,0 +1,51 @@
+name: Scan Center timing on Android KVM
+on:
+  push:
+    branches: [codex/scan-document-sources]
+    paths: [.github/workflows/p1128.yml, measure.sh, bundle.sha256, evidence-recipient.asc]
+permissions:
+  contents: read
+jobs:
+  camera:
+    if: github.repository == 'AbdoTolba200/tolbaprint-ci-check' && github.ref == 'refs/heads/codex/scan-document-sources'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Require hardware acceleration and create a per-job recipient
+        run: |
+          set -eu
+          umask 077
+          test -c /dev/kvm
+          if [ ! -w /dev/kvm ]; then sudo setfacl -m "u:$(id -un):rw" /dev/kvm; fi
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+          export GNUPGHOME="$RUNNER_TEMP/job-key"
+          mkdir -m 700 "$GNUPGHOME"
+          gpg --batch --pinentry-mode loopback --passphrase '' --quick-generate-key "Android job $GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" rsa3072 encr 1d
+          gpg --batch --armor --export "Android job $GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" > "$RUNNER_TEMP/recipient.asc"
+          test -s "$RUNNER_TEMP/recipient.asc"
+      - name: Publish only the temporary public key
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: job-recipient-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/recipient.asc
+          retention-days: 1
+          if-no-files-found: error
+      - name: Prepare the disposable Android 10 image
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "system-images;android-29;default;x86_64"
+          python3 -m venv "$RUNNER_TEMP/reader"
+          "$RUNNER_TEMP/reader/bin/pip" install 'Pillow>=10' 'PyMuPDF>=1.24'
+      - name: Run the single camera test and seal the evidence
+        run: bash measure.sh
+      - name: Upload only encrypted Android evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sealed-evidence-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/evidence.gpg
+          if-no-files-found: error
+          retention-days: 2
+          compression-level: 0
