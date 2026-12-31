@@ -1,0 +1,20 @@
+﻿commit,run,نتيجة التشغيل,نسخة الاختبار,الحالة,المعرّفات,نتيجة الحالة,الدليل الخاص,الاستئناف بعد هذه الدفعة
+89a999ba7a4b8678c2e9124145099cc9b7ff8b4f,53022061551,failure,v1,cancelAdf,D-07 V2-P0641–0643,NOT STARTED,runs/53022061551/raw/accel/guest.txt + accel/name.txt,"cancelAdf, dropAdf, multi, protected, article, rtl"
+89a999ba7a4b8678c2e9124145099cc9b7ff8b4f,53022061551,failure,v1,dropAdf,D-07 V2-P0641–0643,NOT STARTED,runs/53022061551/raw/accel/guest.txt + accel/name.txt,"cancelAdf, dropAdf, multi, protected, article, rtl"
+89a999ba7a4b8678c2e9124145099cc9b7ff8b4f,53022061551,failure,v1,multi,D-03 V2-P0649–0650 V2-P1125,NOT STARTED,runs/53022061551/raw/accel/guest.txt + accel/name.txt,"cancelAdf, dropAdf, multi, protected, article, rtl"
+89a999ba7a4b8678c2e9124145099cc9b7ff8b4f,53022061551,failure,v1,protected,D-06 D-07 V2-P1115–1119,NOT STARTED,runs/53022061551/raw/accel/guest.txt + accel/name.txt,"cancelAdf, dropAdf, multi, protected, article, rtl"
+89a999ba7a4b8678c2e9124145099cc9b7ff8b4f,53022061551,failure,v1,article,D-03 D-07 V2-P1108–1114 V2-P1118–1119,NOT STARTED,runs/53022061551/raw/accel/guest.txt + accel/name.txt,"cancelAdf, dropAdf, multi, protected, article, rtl"
+1949e857d096e0c8415285d7b6f43ed02db28fe1,53022351445,failure,v1,cancelAdf,D-07 V2-P0641–0643,PASS,runs/53022351445/raw/cancelAdf/events.txt + cancelAdf/instrumentation.txt,"protected, article, rtl"
+1949e857d096e0c8415285d7b6f43ed02db28fe1,53022351445,failure,v1,dropAdf,D-07 V2-P0641–0643,PASS,runs/53022351445/raw/dropAdf/events.txt + dropAdf/instrumentation.txt,"protected, article, rtl"
+1949e857d096e0c8415285d7b6f43ed02db28fe1,53022351445,failure,v1,multi,D-03 V2-P0649–0650 V2-P1125,PASS,runs/53022351445/raw/multi/events.txt + multi/instrumentation.txt,"protected, article, rtl"
+1949e857d096e0c8415285d7b6f43ed02db28fe1,53022351445,failure,v1,protected,D-06 D-07 V2-P1115–1119,FAIL,runs/53022351445/raw/protected/failure.png + protected/instrumentation.txt,"protected, article, rtl"
+1949e857d096e0c8415285d7b6f43ed02db28fe1,53022351445,failure,v1,article,D-03 D-07 V2-P1108–1114 V2-P1118–1119,FAIL,runs/53022351445/raw/article/failure.png + article/instrumentation.txt,"protected, article, rtl"
+499ddf1ff9e5034f8da7237f384e64336560ee70,53023088481,failure,v2,protected,D-06 D-07 V2-P1115–1119,FAIL,runs/53023088481/raw/protected/failure.png + protected/instrumentation.txt,"protected, article, rtl"
+499ddf1ff9e5034f8da7237f384e64336560ee70,53023088481,failure,v2,article,D-03 D-07 V2-P1108–1114 V2-P1118–1119,FAIL,runs/53023088481/raw/article/failure.png + article/instrumentation.txt,"protected, article, rtl"
+499ddf1ff9e5034f8da7237f384e64336560ee70,53023088481,failure,v2,rtl,D-06 V2-P0631 V2-P0644,FAIL,runs/53023088481/raw/rtl/failure.png + rtl/instrumentation.txt,"protected, article, rtl"
+7b40178ead154caff541fa3f133a2fc406bcfbec,53032075625,failure,v3,protected,D-06 D-07 V2-P1115–1119,FAIL,runs/53032075625/raw/protected/failure.png + protected/instrumentation.txt,"protected, article"
+7b40178ead154caff541fa3f133a2fc406bcfbec,53032075625,failure,v3,article,D-03 D-07 V2-P1108–1114 V2-P1118–1119,FAIL,runs/53032075625/raw/article/failure.png + article/instrumentation.txt,"protected, article"
+7b40178ead154caff541fa3f133a2fc406bcfbec,53032075625,failure,v3,rtl,D-06 V2-P0631 V2-P0644,PASS,runs/53032075625/raw/rtl/events.txt + rtl/instrumentation.txt,"protected, article"
+f9267eac7562beee7ebcc384c3264b79db0036b5,53032557747,failure,v4,protected,D-06 D-07 V2-P1115–1119,PASS,runs/53032557747/raw/protected/events.txt + protected/instrumentation.txt,article
+f9267eac7562beee7ebcc384c3264b79db0036b5,53032557747,failure,v4,article,D-03 D-07 V2-P1108–1114 V2-P1118–1119,FAIL,runs/53032557747/raw/article/failure.png + article/instrumentation.txt,article
+ab9d89b45752851e6421e44a54ab0bf8fb2efafc,53033165086,success,v5,article,D-03 D-07 V2-P1108–1114 V2-P1118–1119,PASS,runs/53033165086/raw/article/events.txt + article/instrumentation.txt,تدقيق الأدلة والتسليم فقط

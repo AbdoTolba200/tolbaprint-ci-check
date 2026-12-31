@@ -1,7 +1,7 @@
-# Scan Center timing
+# TolbaPrint · Android document sources
 
-This branch runs the V2-P1128 Android acceptance test in a disposable x86_64 KVM emulator. A fresh camera capture must be reviewed and confirmed for three copies. The local IPP receiver must accept exactly one matching PDF. The time from opening the camera to the in-app acceptance banner must be strictly below 30 seconds.
+[التسليم والنتائج وحدود الاختبار](HANDOFF.md) · [مصفوفة البنود الـ46](MATRIX.csv) · [سجل محاولات المحاكاة](BATCHES.csv) · [قياس النسخ](RESULT.md)
 
-The workflow uses a temporary job recipient for the digest-pinned input. Only encrypted evidence is returned. Application files, Android instrumentation, screenshots and the receiver log stay private. No personal camera, real printer or live document is involved.
+All six additional Android scenarios passed across the recorded attempts. The article journey ended with one accepted IPP request containing the exact reviewed PDF. The earlier 6.288-second camera result was preserved. The application, test APKs and raw results are private.
 
-[Measured result and limitations](RESULT.md)
+This isolated branch contains the KVM runners, input digests, an offline evidence auditor and summaries. The workflows require sealed private input for each job. The private handoff includes the original evidence and commands for offline review. No scheduled run is pending.
