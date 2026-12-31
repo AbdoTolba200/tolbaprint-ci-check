@@ -2,7 +2,7 @@ name: WS02 outstanding Android simulations
 on:
   push:
     branches: [codex/scan-document-sources]
-    paths: [.github/workflows/ws02-gaps.yml, gaps.sh, gap-kit.sha256]
+    paths: [.github/workflows/ws02-gaps.yml, gaps.sh, gap-kit.sha256, wait-for-gaps.sh]
 permissions:
   contents: read
 jobs:

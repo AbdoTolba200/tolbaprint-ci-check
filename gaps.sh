@@ -29,12 +29,12 @@ sha256sum --quiet -c INPUT.sha256
 # Replace the one-shot route probe before Android instrumentation. Preserve the
 # original launcher in the private kit so the route adjustment can be audited.
 grep -q '^adb shell .*ip -4 route get 10.0.2.2' docs/ws02/gaps.sh
-sed '/^adb shell .*ip -4 route get 10.0.2.2/c\bash "$GITHUB_WORKSPACE/wait-for-wifi.sh" > "$a/guest.txt" 2>&1' docs/ws02/gaps.sh > launch.sh
+sed '/^adb shell .*ip -4 route get 10.0.2.2/c\bash "$GITHUB_WORKSPACE/wait-for-gaps.sh" > "$a/guest.txt" 2>&1' docs/ws02/gaps.sh > launch.sh
 status=0
 bash launch.sh --reuse "$PWD/apks" >"$RUNNER_TEMP/android.log" 2>&1 || status=$?
 mkdir -p "$RUN"
 mv "$RUNNER_TEMP/android.log" "$RUN/android.log"
-cp INPUT.sha256 REVISION launch.sh "$GITHUB_WORKSPACE/wait-for-wifi.sh" "$RUN/"
+cp INPUT.sha256 REVISION launch.sh "$GITHUB_WORKSPACE/wait-for-gaps.sh" "$RUN/"
 cd "$RUN"
 printf '%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$status" > run.txt
 find . -type f ! -name '*.apk' ! -name 'EVIDENCE.*' -print0 | sort -z | xargs -0 sha256sum > EVIDENCE.tmp
