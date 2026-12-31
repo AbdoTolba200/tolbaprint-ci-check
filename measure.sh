@@ -26,11 +26,15 @@ mkdir -m 700 "$RUNNER_TEMP/kit"
 tar -xzf bundle.tgz -C "$RUNNER_TEMP/kit"
 cd "$RUNNER_TEMP/kit"
 sha256sum --quiet -c INPUT.sha256
+# Replace the one-shot route probe before Android instrumentation. Preserve the
+# pinned kit, including its host verifier and the exact camera/receipt clock.
+grep -q '^adb shell .*ip -4 route get 10.0.2.2' docs/ws02/p1128.sh
+sed '/^adb shell .*ip -4 route get 10.0.2.2/c\bash "$GITHUB_WORKSPACE/wait-for-wifi.sh" > "$a/guest.txt" 2>&1' docs/ws02/p1128.sh > launch.sh
 status=0
-bash docs/ws02/p1128.sh --reuse "$PWD/apks" >"$RUNNER_TEMP/android.log" 2>&1 || status=$?
+bash launch.sh --reuse "$PWD/apks" >"$RUNNER_TEMP/android.log" 2>&1 || status=$?
 mkdir -p "$RUN"
 mv "$RUNNER_TEMP/android.log" "$RUN/android.log"
-cp INPUT.sha256 REVISION "$RUN/"
+cp INPUT.sha256 REVISION launch.sh "$GITHUB_WORKSPACE/wait-for-wifi.sh" "$RUN/"
 cd "$RUN"
 printf '%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$status" > run.txt
 find . -type f ! -name '*.apk' ! -name 'EVIDENCE.*' -print0 | sort -z | xargs -0 sha256sum > EVIDENCE.tmp

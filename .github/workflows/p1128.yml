@@ -2,7 +2,7 @@ name: Scan Center timing on Android KVM
 on:
   push:
     branches: [codex/scan-document-sources]
-    paths: [.github/workflows/p1128.yml, measure.sh, bundle.sha256, evidence-recipient.asc]
+    paths: [.github/workflows/p1128.yml, measure.sh, wait-for-wifi.sh, bundle.sha256, evidence-recipient.asc]
 permissions:
   contents: read
 jobs:
